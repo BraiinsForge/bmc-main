@@ -35,21 +35,21 @@ pub(crate) fn cached_bitmap_dimensions(blob: &crate::disk_cache::CachedBlob) -> 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum AssetBacking {
     Package(PackageAssetId),
-    Cache(String),
-    Volatile,
+    FlashCache(String),
+    Pinned,
 }
 
 impl AssetBacking {
     pub(crate) fn is_restorable(&self) -> bool {
-        !matches!(self, Self::Volatile)
+        !matches!(self, Self::Pinned)
     }
 
     pub(crate) fn can_transition_to(&self, next: &Self) -> bool {
         self == next
             || matches!(
                 (self, next),
-                (Self::Volatile, Self::Cache(_))
-                    | (Self::Cache(_), Self::Volatile | Self::Cache(_))
+                (Self::Pinned, Self::FlashCache(_))
+                    | (Self::FlashCache(_), Self::Pinned | Self::FlashCache(_))
             )
     }
 }
@@ -154,7 +154,7 @@ impl RendererAssetLedger {
                 return Err(record);
             }
             record.demand_restoration = match (existing.demand_restoration, &record.backing) {
-                (DemandRestoration::Unavailable, AssetBacking::Cache(_)) => {
+                (DemandRestoration::Unavailable, AssetBacking::FlashCache(_)) => {
                     DemandRestoration::Pending
                 }
                 (state, _) => state,
@@ -277,36 +277,36 @@ mod tests {
     }
 
     #[test]
-    fn only_cache_and_volatile_backings_can_replace_each_other() {
+    fn only_flash_cache_and_pinned_backings_can_replace_each_other() {
         let package = AssetBacking::Package(PackageAssetId::from_bytes([7; 32]));
-        let cache_a = AssetBacking::Cache("a".into());
-        let cache_b = AssetBacking::Cache("b".into());
-        let volatile = AssetBacking::Volatile;
+        let cache_a = AssetBacking::FlashCache("a".into());
+        let cache_b = AssetBacking::FlashCache("b".into());
+        let pinned = AssetBacking::Pinned;
 
         assert!(package.can_transition_to(&package));
         assert!(!package.can_transition_to(&cache_a));
         assert!(!cache_a.can_transition_to(&package));
         assert!(cache_a.can_transition_to(&cache_b));
-        assert!(cache_a.can_transition_to(&volatile));
-        assert!(volatile.can_transition_to(&cache_a));
+        assert!(cache_a.can_transition_to(&pinned));
+        assert!(pinned.can_transition_to(&cache_a));
     }
 
     #[test]
-    fn restorable_records_exclude_volatile_assets_and_keep_tag_order() {
+    fn restorable_records_exclude_pinned_assets_and_keep_tag_order() {
         let mut ledger = RendererAssetLedger::default();
         ledger
-            .record("volatile".to_owned(), svg_record(1, AssetBacking::Volatile))
+            .record("pinned".to_owned(), svg_record(1, AssetBacking::Pinned))
             .expect("first record must be accepted");
         ledger
             .record(
                 "cache-b".to_owned(),
-                svg_record(2, AssetBacking::Cache("b".into())),
+                svg_record(2, AssetBacking::FlashCache("b".into())),
             )
             .expect("first record must be accepted");
         ledger
             .record(
                 "cache-a".to_owned(),
-                svg_record(3, AssetBacking::Cache("a".into())),
+                svg_record(3, AssetBacking::FlashCache("a".into())),
             )
             .expect("first record must be accepted");
 
@@ -324,25 +324,25 @@ mod tests {
     fn record_rejects_kind_or_id_changes_without_replacing_the_owner() {
         let mut ledger = RendererAssetLedger::default();
         ledger
-            .record("asset".to_owned(), svg_record(1, AssetBacking::Volatile))
+            .record("asset".to_owned(), svg_record(1, AssetBacking::Pinned))
             .expect("first record must be accepted");
 
         assert!(
             ledger
-                .record("asset".to_owned(), svg_record(2, AssetBacking::Volatile))
+                .record("asset".to_owned(), svg_record(2, AssetBacking::Pinned))
                 .is_err()
         );
         assert_eq!(
             ledger.get("asset"),
-            Some(&svg_record(1, AssetBacking::Volatile))
+            Some(&svg_record(1, AssetBacking::Pinned))
         );
-        assert!(!ledger.owns(svg_record(2, AssetBacking::Volatile).id));
+        assert!(!ledger.owns(svg_record(2, AssetBacking::Pinned).id));
     }
 
     #[test]
     fn repeated_registration_preserves_residency_but_cache_refill_rearms_a_miss() {
         let mut ledger = RendererAssetLedger::default();
-        let record = svg_record(1, AssetBacking::Cache("asset".into()));
+        let record = svg_record(1, AssetBacking::FlashCache("asset".into()));
         let id = record.id;
         ledger
             .record("asset".to_owned(), record.clone())
@@ -376,7 +376,7 @@ mod tests {
     #[test]
     fn ownership_ends_when_the_widget_evicts_its_tag() {
         let mut ledger = RendererAssetLedger::default();
-        let record = svg_record(1, AssetBacking::Volatile);
+        let record = svg_record(1, AssetBacking::Pinned);
         let id = record.id;
         ledger
             .record("asset".to_owned(), record)
@@ -392,7 +392,7 @@ mod tests {
     #[test]
     fn clearing_the_ledger_ends_ownership() {
         let mut ledger = RendererAssetLedger::default();
-        let record = svg_record(1, AssetBacking::Volatile);
+        let record = svg_record(1, AssetBacking::Pinned);
         let id = record.id;
         ledger
             .record("asset".to_owned(), record)
@@ -406,7 +406,7 @@ mod tests {
     #[test]
     fn record_rejects_an_id_owned_by_another_tag() {
         let mut ledger = RendererAssetLedger::default();
-        let record = svg_record(1, AssetBacking::Volatile);
+        let record = svg_record(1, AssetBacking::Pinned);
         let id = record.id;
         ledger
             .record("first".to_owned(), record.clone())
@@ -422,13 +422,13 @@ mod tests {
         ledger
             .record(
                 "first".to_owned(),
-                svg_record(1, AssetBacking::Cache("first".into())),
+                svg_record(1, AssetBacking::FlashCache("first".into())),
             )
             .expect("first record must be accepted");
         ledger
             .record(
                 "second".to_owned(),
-                svg_record(2, AssetBacking::Cache("second".into())),
+                svg_record(2, AssetBacking::FlashCache("second".into())),
             )
             .expect("second record must be accepted");
 
@@ -457,7 +457,7 @@ mod tests {
     #[test]
     fn unowned_warning_is_emitted_once_for_the_runtime() {
         let mut ledger = RendererAssetLedger::default();
-        let record = svg_record(1, AssetBacking::Volatile);
+        let record = svg_record(1, AssetBacking::Pinned);
 
         assert!(ledger.should_warn_unowned());
         assert!(!ledger.should_warn_unowned());
@@ -473,7 +473,7 @@ mod tests {
         let mut ledger = RendererAssetLedger::default();
         for (tag, id) in [("image", 1), ("image:thumb", 2), ("image2", 3)] {
             ledger
-                .record(tag.to_owned(), svg_record(id, AssetBacking::Volatile))
+                .record(tag.to_owned(), svg_record(id, AssetBacking::Pinned))
                 .expect("fixture tags must be distinct");
         }
 

@@ -9,17 +9,24 @@ resident because it can be used without a render target.
 
 ## Backing classes
 
-The runtime records one backing class for every renderer registration:
+The runtime records one backing class for every renderer registration. Two separate properties decide how a class
+behaves across sleep: whether its renderer payload is released on sleep, and whether the host can rebuild that payload
+without the widget.
 
-| Backing    | Source                                                           | Dormant behavior               | Restore behavior                                      |
-| ---------- | ---------------------------------------------------------------- | ------------------------------ | ----------------------------------------------------- |
-| `Package`  | immutable file installed beside the widget                       | suspend the renderer payload   | load and verify the package file                      |
-| `Cache`    | decoded RGBA in the widget instance's on-disk cache              | suspend the renderer payload   | mmap and upload a cache hit; tolerate a missing entry |
-| `Volatile` | bytes supplied through a pointer into the widget's linear memory | keep the renderer payload live | no automatic restore source exists                    |
+| Backing      | Source                                                           | Released on sleep | Host can rebuild it                 | Draws after wake because                                                                    |
+| ------------ | ---------------------------------------------------------------- | ----------------- | ----------------------------------- | ------------------------------------------------------------------------------------------- |
+| `Package`    | immutable file installed beside the widget                       | yes               | yes, from the verified package file | the first draw that uses it restores it                                                     |
+| `FlashCache` | decoded RGBA in the widget instance's flash cache                | yes               | on a cache hit, by mmap and upload  | the first draw restores it; after a miss it draws nothing until the widget decodes it again |
+| `Pinned`     | bytes supplied through a pointer into the widget's linear memory | no                | no                                  | its payload never left the renderer                                                         |
 
-`Package` and `Cache` are restorable: the host owns a source outside WASM linear memory. `Volatile` preserves the SDK
-0.2 pointer-registration contract. Automatically suspending a volatile asset would leave the widget holding an ID that
-the host could not make usable again, so volatile assets stay resident until explicit eviction or runtime teardown.
+A backing is *restorable* when the host can rebuild its payload: `Package` and `FlashCache` are, because the host owns a
+source outside WASM linear memory. Only restorable payloads are released on sleep.
+
+A pinned asset is never restored; it draws after wake because it was never released. This preserves the SDK 0.2
+pointer-registration contract, under which a widget may discard the bytes once it has the ID and is never asked for them
+again. Releasing a pinned payload would leave the widget holding an ID that the host could not make usable again, so
+pinned assets stay resident until explicit eviction or runtime teardown. A restarted runtime starts the widget afresh,
+so it registers them again.
 
 The backing class describes the restore source, not whether the guest currently holds the encoded input. Registration
 may transiently copy or decode input, but a package/cache restore does not move the complete source through WASM linear
@@ -61,7 +68,7 @@ payload merely because the widget requested an ID. During rendering, the host re
 when its ID reaches the corresponding renderer draw. Submitted and cached trees use the same draw-time path, without a
 separate asset-reference walk.
 
-Volatile registration remains allowed and resident while the slot is dormant for compatibility.
+Pointer registration stays allowed for compatibility and creates a pinned asset, resident while the slot is dormant.
 
 A suspended reservation still owns its ID. Drawing it cannot alias another asset: renderer lookup reports no resident
 payload until restoration fills that exact reservation. Destructive eviction removes the reservation and its runtime
@@ -84,7 +91,7 @@ On a renderable-to-dormant edge, the host:
 
 1. invokes `on_sleep` while current assets remain usable;
 2. suspends every package- and cache-backed SVG, bitmap, and mesh;
-3. leaves volatile assets resident;
+3. leaves pinned assets resident;
 4. releases the slot's render target.
 
 Widgets do not need to evict restorable assets in `on_sleep`. `Slot::evict()` and `evict_all()` remain explicit,
@@ -106,7 +113,7 @@ Two opposite edges can arrive before renderer delivery:
 - `SleepThenWake` invokes both hooks in order without suspending payloads that were already resident. Package/cache
   reservations first created by `on_sleep` stay suspended until a draw uses them.
 - `WakeThenSleep` keeps the final dormant mutation policy, invokes both hooks, and performs no render. Package/cache
-  registration may reserve but does not upload; volatile registration retains its compatibility behavior.
+  registration may reserve but does not upload; pinned registration retains its compatibility behavior.
 
 There is no render between either pair of coalesced hooks.
 
@@ -122,8 +129,8 @@ for pixels it cached, and ends the guest's pending decode through `__on_image_dr
 `DecodeOutcome::WhileDormant` whatever the result, a free callback nothing. The image widget's `on_wake` cache check
 preserves the same ID on a hit and refetches on a miss.
 
-If the cache write fails while active, the decoded bitmap can remain volatile for that session. If it fails while
-dormant, the host does not create an unrestorable resident bitmap.
+If the cache write fails while active, the decoded bitmap can stay pinned for that session. If it fails while dormant,
+the host does not create an unrestorable resident bitmap.
 
 The cache layout, lifetime, and cross-host garbage collection are documented in
 [`asset-cache-gc.md`](asset-cache-gc.md).

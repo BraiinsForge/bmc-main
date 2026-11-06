@@ -730,7 +730,7 @@ fn restore_renderer_asset(
         AssetBacking::Package(id) => {
             restore_package_asset(package_assets, renderer, raw_tag, &tag, record, *id)?
         }
-        AssetBacking::Cache(key) => {
+        AssetBacking::FlashCache(key) => {
             let Some(cache) = asset_cache else {
                 return Ok(RendererAssetRestore::Skipped);
             };
@@ -745,7 +745,7 @@ fn restore_renderer_asset(
                 .register_bitmap_rgba(&tag, blob.bytes(), width, height)
                 .map(RendererAssetId::Bitmap)
         }
-        AssetBacking::Volatile => return Ok(RendererAssetRestore::Skipped),
+        AssetBacking::Pinned => return Ok(RendererAssetRestore::Skipped),
     };
     let Some(restored) = restored else {
         return Err(format!(

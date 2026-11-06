@@ -2189,18 +2189,18 @@ fn sleep_suspends_cache_assets_but_keeps_pointer_assets_resident() {
     assert_eq!(
         call_export(&mut runtime, &mut renderer, "promote_bitmap_from_cache"),
         bitmap_id.to_ffi(),
-        "cache promotion must retain the volatile bitmap reservation"
+        "cache promotion must retain the pinned bitmap reservation"
     );
     assert_eq!(
         renderer.bitmap_tag_state(&bitmap_tag),
         AssetTagState::Suspended(bitmap_id),
-        "cache promotion while dormant must release the resident volatile payload"
+        "cache promotion while dormant must release the resident pinned payload"
     );
 
     assert_ne!(
         call_export(&mut runtime, &mut renderer, "promote_bitmap_to_cache"),
         0,
-        "a dormant volatile bitmap must be eligible for cache promotion"
+        "a dormant pinned bitmap must be eligible for cache promotion"
     );
     let deadline = Instant::now() + IMAGE_DECODE_COMPLETION_TIMEOUT;
     while runtime.has_pending_image_decodes() && Instant::now() < deadline {
@@ -2211,12 +2211,12 @@ fn sleep_suspends_cache_assets_but_keeps_pointer_assets_resident() {
     }
     assert!(
         !runtime.has_pending_image_decodes(),
-        "volatile-to-cache decode did not complete within {IMAGE_DECODE_COMPLETION_TIMEOUT:?}"
+        "pinned-to-cache decode did not complete within {IMAGE_DECODE_COMPLETION_TIMEOUT:?}"
     );
     assert_eq!(
         renderer.bitmap_tag_state(&bitmap_tag),
         AssetTagState::Suspended(bitmap_id),
-        "cache promotion while dormant must release the formerly volatile payload"
+        "cache promotion while dormant must release the formerly pinned payload"
     );
 
     runtime.notify_wake();

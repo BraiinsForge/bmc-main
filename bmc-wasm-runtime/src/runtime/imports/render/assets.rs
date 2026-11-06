@@ -214,7 +214,7 @@ fn register_bitmap_from_cache_import(linker: &mut Linker<HostState>) -> Result<(
             let Some(raw_tag) = read_tag(&caller, tag_ptr, tag_len) else {
                 return Ok(0);
             };
-            let backing = AssetBacking::Cache(raw_tag.clone());
+            let backing = AssetBacking::FlashCache(raw_tag.clone());
             let kind = RendererAssetKind::Bitmap(bmc_wasm_protocol::BitmapSampling::Linear);
             if !caller
                 .data()
@@ -308,7 +308,7 @@ fn register_svg_import(linker: &mut Linker<HostState>) -> Result<()> {
             if !caller.data().renderer_asset_registration_matches(
                 &raw_tag,
                 kind,
-                &AssetBacking::Volatile,
+                &AssetBacking::Pinned,
             ) {
                 return Ok(0);
             }
@@ -320,7 +320,7 @@ fn register_svg_import(linker: &mut Linker<HostState>) -> Result<()> {
                     raw_tag.clone(),
                     kind,
                     RendererAssetId::Svg(id),
-                    AssetBacking::Volatile,
+                    AssetBacking::Pinned,
                 )
             {
                 return Ok(id.to_ffi());
@@ -336,7 +336,7 @@ fn register_svg_import(linker: &mut Linker<HostState>) -> Result<()> {
                     raw_tag,
                     kind,
                     RendererAssetId::Svg(id),
-                    AssetBacking::Volatile,
+                    AssetBacking::Pinned,
                 ) {
                     id.to_ffi()
                 } else {
@@ -367,7 +367,7 @@ fn register_bitmap_import(linker: &mut Linker<HostState>) -> Result<()> {
             if !caller.data().renderer_asset_registration_matches(
                 &raw_tag,
                 kind,
-                &AssetBacking::Volatile,
+                &AssetBacking::Pinned,
             ) {
                 return Ok(0);
             }
@@ -379,7 +379,7 @@ fn register_bitmap_import(linker: &mut Linker<HostState>) -> Result<()> {
                     raw_tag.clone(),
                     kind,
                     RendererAssetId::Bitmap(id),
-                    AssetBacking::Volatile,
+                    AssetBacking::Pinned,
                 )
             {
                 return Ok(id.to_ffi());
@@ -404,7 +404,7 @@ fn register_bitmap_import(linker: &mut Linker<HostState>) -> Result<()> {
                         raw_tag,
                         kind,
                         RendererAssetId::Bitmap(id),
-                        AssetBacking::Volatile,
+                        AssetBacking::Pinned,
                     ) {
                         id.to_ffi()
                     } else {
@@ -437,7 +437,7 @@ fn register_bitmap_nearest_import(linker: &mut Linker<HostState>) -> Result<()> 
             if !caller.data().renderer_asset_registration_matches(
                 &raw_tag,
                 kind,
-                &AssetBacking::Volatile,
+                &AssetBacking::Pinned,
             ) {
                 return Ok(0);
             }
@@ -449,7 +449,7 @@ fn register_bitmap_nearest_import(linker: &mut Linker<HostState>) -> Result<()> 
                     raw_tag.clone(),
                     kind,
                     RendererAssetId::Bitmap(id),
-                    AssetBacking::Volatile,
+                    AssetBacking::Pinned,
                 )
             {
                 return Ok(id.to_ffi());
@@ -475,7 +475,7 @@ fn register_bitmap_nearest_import(linker: &mut Linker<HostState>) -> Result<()> 
                         raw_tag,
                         kind,
                         RendererAssetId::Bitmap(id),
-                        AssetBacking::Volatile,
+                        AssetBacking::Pinned,
                     ) {
                         id.to_ffi()
                     } else {
@@ -654,7 +654,7 @@ fn register_bitmap_fit_import(linker: &mut Linker<HostState>) -> Result<()> {
             if !caller.data().renderer_asset_registration_matches(
                 &raw_tag,
                 kind,
-                &AssetBacking::Volatile,
+                &AssetBacking::Pinned,
             ) {
                 return 0;
             }
@@ -701,7 +701,7 @@ fn register_bitmap_fit_ref_import(linker: &mut Linker<HostState>) -> Result<()> 
             if !caller.data().renderer_asset_registration_matches(
                 &raw_tag,
                 kind,
-                &AssetBacking::Volatile,
+                &AssetBacking::Pinned,
             ) {
                 return 0;
             }
@@ -739,7 +739,7 @@ fn register_mesh_import(linker: &mut Linker<HostState>) -> Result<()> {
             if !caller.data().renderer_asset_registration_matches(
                 &raw_tag,
                 kind,
-                &AssetBacking::Volatile,
+                &AssetBacking::Pinned,
             ) {
                 return Ok(0);
             }
@@ -751,7 +751,7 @@ fn register_mesh_import(linker: &mut Linker<HostState>) -> Result<()> {
                     raw_tag.clone(),
                     kind,
                     RendererAssetId::Mesh(id),
-                    AssetBacking::Volatile,
+                    AssetBacking::Pinned,
                 )
             {
                 return Ok(id.to_ffi());
@@ -773,7 +773,7 @@ fn register_mesh_import(linker: &mut Linker<HostState>) -> Result<()> {
                         raw_tag,
                         kind,
                         RendererAssetId::Mesh(id),
-                        AssetBacking::Volatile,
+                        AssetBacking::Pinned,
                     ) {
                         id.to_ffi()
                     } else {

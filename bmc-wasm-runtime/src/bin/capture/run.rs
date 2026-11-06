@@ -1346,8 +1346,8 @@ fn prepare_unified_kv_dir(
 /// Per-tag bucket cap for the replay blob cache, matching the device's flash cap.
 const CAPTURE_CACHE_MAX_BYTES: u64 = 16 * 1_024 * 1_024;
 
-/// A fresh blob cache for replay: without one an image stays `Volatile`,
-/// so a dormant view drops it and the frame draws fallback, not artwork.
+/// A fresh blob cache for replay: without one, a decode landing on a dormant view is dropped,
+/// and the frame draws fallback, not artwork.
 fn prepare_unified_blob_dir(ctx: &CaptureCtx, widget_name: &str) -> PathBuf {
     let blob_dir = std::env::temp_dir()
         .join("bmc-wasm-capture")

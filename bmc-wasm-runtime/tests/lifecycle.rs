@@ -1677,7 +1677,7 @@ fn wake_after_rendererless_delivery_runs_hooks_without_asset_churn() {
     assert_eq!(
         runtime.call_export_i32("sleep_registration_id"),
         Some(i32::try_from(asset_id.to_ffi()).expect("BUG: SVG ID must fit i32")),
-        "a volatile pointer asset must remain usable during the dormant hook"
+        "a pinned pointer asset must remain usable during the dormant hook"
     );
     assert_eq!(
         runtime.call_export_i32("wake_probe_id"),
@@ -1779,7 +1779,7 @@ fn sleep_after_deferred_wake_delivers_both_hooks_in_final_dormant_state() {
     assert_eq!(
         runtime.call_export_i32("wake_restore_id"),
         Some(i32::try_from(asset_id.to_ffi()).expect("BUG: SVG ID must fit i32")),
-        "the resident volatile asset must remain usable during both hooks"
+        "the resident pinned asset must remain usable during both hooks"
     );
     assert!(
         runtime.renderer_assets_are_dormant_for_test(),
@@ -1970,7 +1970,7 @@ fn first_wake_frame_runs_guest_with_resident_asset() {
 }
 
 #[test]
-fn dormant_callback_can_destructively_evict_and_recreate_a_volatile_asset() {
+fn dormant_callback_can_destructively_evict_and_recreate_a_pinned_asset() {
     let Some(gl) = headless_egl::try_init(320, 240) else {
         return;
     };

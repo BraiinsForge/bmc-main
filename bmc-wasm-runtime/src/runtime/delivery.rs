@@ -448,17 +448,20 @@ impl WasmWidgetRuntime {
             // decode failure.
             let backing = match done.cache_write {
                 crate::host_api::CacheWriteOutcome::Stored => {
-                    crate::renderer_assets::AssetBacking::Cache(done.raw_tag.clone())
+                    crate::renderer_assets::AssetBacking::FlashCache(done.raw_tag.clone())
                 }
                 crate::host_api::CacheWriteOutcome::Failed(error) => {
                     tracing::warn!(tag = %done.raw_tag, %error, "image cache write failed");
-                    crate::renderer_assets::AssetBacking::Volatile
+                    crate::renderer_assets::AssetBacking::Pinned
                 }
                 crate::host_api::CacheWriteOutcome::Disabled => {
-                    crate::renderer_assets::AssetBacking::Volatile
+                    crate::renderer_assets::AssetBacking::Pinned
                 }
             };
-            let cache_backed = matches!(&backing, crate::renderer_assets::AssetBacking::Cache(_));
+            let cache_backed = matches!(
+                &backing,
+                crate::renderer_assets::AssetBacking::FlashCache(_)
+            );
             let lazy = dormant && cache_backed;
             let skip_dormant_upload = dormant && !cache_backed;
             let bitmap_id = match done.result {
@@ -533,7 +536,7 @@ impl WasmWidgetRuntime {
         // SAFETY: parked by `WasmWidgetRuntime::with_renderer` on this thread;
         // single-threaded wasmi dispatch means no other `&mut Renderer` is live.
         let renderer: &mut dyn Renderer = unsafe { ptr.as_mut() };
-        let cache_backed = matches!(backing, crate::renderer_assets::AssetBacking::Cache(_));
+        let cache_backed = matches!(backing, crate::renderer_assets::AssetBacking::FlashCache(_));
         let lazy = cache_backed && self.store.data().renderer_assets_are_dormant();
         let id = if lazy {
             let id = renderer.reserve_bitmap(tag)?;
