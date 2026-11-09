@@ -244,6 +244,7 @@ bmc-net-dns = { path = "bmc-net/bmc-net-dns" }
 bmc-net-drv = { path = "bmc-net/bmc-net-drv" }
 bmc-net-mdns = { path = "bmc-net/bmc-net-mdns" }
 bmc-net-observe = { path = "bmc-net/bmc-net-observe" }
+bmc-net-tcp = { path = "bmc-net/bmc-net-tcp" }
 bmc-net-types = { path = "bmc-net/bmc-net-types" }
 bmc-nix = { path = "bmc-nix" }
 bmc-overlay-alarm = { path = "system-overlays/bmc-overlay-alarm" }
