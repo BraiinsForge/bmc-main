@@ -130,6 +130,11 @@ impl Default for WidgetTracker {
 
 impl WidgetTracker {
     #[must_use]
+    pub fn screen_width(&self) -> u32 {
+        self.screen_width
+    }
+
+    #[must_use]
     pub fn with_screen_width(width: u32) -> Self {
         Self {
             screen_width: width,
@@ -399,8 +404,8 @@ impl WidgetTracker {
             // scene covers the whole panel, so there is no seam to compensate.
             let width = i32::try_from(self.screen_width).unwrap_or(i32::MAX);
             let (outgoing_offset, incoming_offset) = match transition_frame {
-                Some(TransitionFrame::Slide { offset }) => {
-                    (offset, offset + width - seam_overlap_px)
+                Some(TransitionFrame::Slide { to_rest }) => {
+                    (to_rest - width, to_rest - seam_overlap_px)
                 }
                 Some(TransitionFrame::Fade { .. }) | None => (0, width),
             };

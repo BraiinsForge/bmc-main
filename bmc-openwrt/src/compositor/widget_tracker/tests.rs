@@ -317,7 +317,7 @@ fn rendered_scenes_include_offsets_during_automatic_transition() {
     t.set_scene_cycling(vec![scene_with_widget("a"), scene_with_widget("b")]);
     t.begin_automatic_transition_to_next();
 
-    let rendered = t.rendered_scenes(Some(TransitionFrame::Slide { offset: -120 }), 3);
+    let rendered = t.rendered_scenes(Some(TransitionFrame::Slide { to_rest: 880 }), 3);
 
     assert_eq!(rendered.len(), 2);
     assert_eq!(rendered[0].scene.widgets[0].instance_id, "a");

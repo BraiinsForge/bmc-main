@@ -27,8 +27,8 @@ use super::{
     scene_buffers_committed, transition_incoming_widget_ids, transition_warm_up_ready,
 };
 use crate::compositor::scene_cycling::{
-    AUTOMATIC_TRANSITION_DURATION, AutomaticCycling, AutomaticCyclingPhase,
-    PRE_TRANSITION_DURATION, SceneCyclingRuntimeConfig,
+    AnimatedTransition, AutomaticCycling, AutomaticCyclingPhase, PRE_TRANSITION_DURATION,
+    SceneCyclingRuntimeConfig,
 };
 use crate::compositor::state::compositor_protocol_test::{
     TestClient, commit_frame, date_last_callbacks, dispatch_server, widget_after_its_first_callback,
@@ -798,7 +798,11 @@ fn automatic_transition_timer_tick_marks_output_damage() {
         .widgets
         .begin_automatic_transition_to_next()
         .expect("BUG: two scenes should have an automatic transition target");
-    state.automatic_cycling.enter_transition(now);
+    state.automatic_cycling.enter_transition(
+        now,
+        AnimatedTransition::Slide,
+        state.compositor.widgets.screen_width(),
+    );
 
     state.on_scene_cycling_timer(now + Duration::from_millis(16));
 
@@ -822,7 +826,11 @@ fn pre_transition_keeps_widget_animation_running_until_motion_starts() {
 
     assert!(!state.widget_frame_callbacks_suppressed());
 
-    state.automatic_cycling.enter_transition(now);
+    state.automatic_cycling.enter_transition(
+        now,
+        AnimatedTransition::Slide,
+        state.compositor.widgets.screen_width(),
+    );
 
     assert!(state.widget_frame_callbacks_suppressed());
 }
@@ -857,10 +865,15 @@ fn automatic_transition_finish_defers_lifecycle_until_rendered_frame() {
         .widgets
         .begin_automatic_transition_to_next()
         .expect("BUG: two scenes should have an automatic transition target");
-    state.automatic_cycling.enter_transition(now);
+    state.automatic_cycling.enter_transition(
+        now,
+        AnimatedTransition::Slide,
+        state.compositor.widgets.screen_width(),
+    );
     state.compositor.clear_output_damage();
+    let after_the_slide = now + Duration::from_secs(1);
 
-    state.on_scene_cycling_timer(now + AUTOMATIC_TRANSITION_DURATION);
+    state.on_scene_cycling_timer(after_the_slide);
 
     assert!(state.pending_lifecycle_emission);
     assert!(state.compositor.needs_redraw());
@@ -1796,7 +1809,11 @@ fn a_flip_at_panel_rate_holds_callbacks_back_during_a_transition() {
     state.frame_pacing = FramePacing::Panel;
     let _client = widget_owed_a_callback(&mut state);
     state.compositor.mark_widgets_rendered();
-    state.automatic_cycling.enter_transition(Instant::now());
+    state.automatic_cycling.enter_transition(
+        Instant::now(),
+        AnimatedTransition::Slide,
+        state.compositor.widgets.screen_width(),
+    );
 
     state.on_page_flip();
 
@@ -1885,7 +1902,11 @@ fn transition_in_progress() -> AppState {
         .widgets
         .begin_automatic_transition_to_next()
         .expect("BUG: two scenes should have an automatic transition target");
-    state.automatic_cycling.enter_transition(Instant::now());
+    state.automatic_cycling.enter_transition(
+        Instant::now(),
+        AnimatedTransition::Slide,
+        state.compositor.widgets.screen_width(),
+    );
     state
 }
 
@@ -2020,9 +2041,13 @@ fn suspending_mid_slide_reverts_the_slide() {
 }
 
 /// Put `state` into an automatic transition already moving on screen, from `b` toward `a`.
-fn move_automatic_transition(state: &mut AppState) {
+fn move_automatic_transition(state: &mut AppState, transition: AnimatedTransition) {
     begin_automatic_slide(state);
-    state.automatic_cycling.enter_transition(Instant::now());
+    state.automatic_cycling.enter_transition(
+        Instant::now(),
+        transition,
+        state.compositor.widgets.screen_width(),
+    );
 }
 
 /// A destinations clock old enough that the drag-readiness ceiling has passed.
@@ -2035,7 +2060,7 @@ fn expired_ceiling() -> Instant {
 #[test]
 fn a_touch_mid_slide_lands_it_on_the_incoming_scene() {
     let mut state = make_cycling_app_state();
-    move_automatic_transition(&mut state);
+    move_automatic_transition(&mut state, AnimatedTransition::Slide);
     let active_scene = state.active_scene_tx.subscribe();
 
     assert!(state.land_automatic_transition_for_touch(Instant::now()));
@@ -2060,13 +2085,7 @@ fn a_touch_mid_slide_lands_it_on_the_incoming_scene() {
 #[test]
 fn a_touch_mid_fade_lands_it_on_the_incoming_scene() {
     let mut state = make_cycling_app_state();
-    state
-        .automatic_cycling
-        .set_config(SceneCyclingRuntimeConfig {
-            transition: SceneCyclingTransition::Fade,
-            ..cycling_config(true)
-        });
-    move_automatic_transition(&mut state);
+    move_automatic_transition(&mut state, AnimatedTransition::Fade);
 
     assert!(state.land_automatic_transition_for_touch(Instant::now()));
 
@@ -2097,7 +2116,7 @@ fn a_wake_touch_on_a_dark_screen_reverts_a_moving_slide() {
     let mut state = make_cycling_app_state();
     let screen = FakeScreenVisibility::new(false);
     state.screen_visibility = Some(Arc::clone(&screen) as Arc<dyn ScreenVisibility>);
-    move_automatic_transition(&mut state);
+    move_automatic_transition(&mut state, AnimatedTransition::Slide);
     let active_scene = state.active_scene_tx.subscribe();
 
     state.on_touch_down(&FakeTouchEvent::at_x(0, 1, 240.0));

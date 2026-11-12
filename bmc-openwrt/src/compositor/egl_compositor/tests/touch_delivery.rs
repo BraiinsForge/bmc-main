@@ -19,8 +19,8 @@
 // the grant above.
 
 use super::{
-    AppState, FakeBackend, FakeTouchEvent, FakeTouchscreen, TouchOwner, expired_ceiling,
-    make_cycling_app_state, move_automatic_transition,
+    AnimatedTransition, AppState, FakeBackend, FakeTouchEvent, FakeTouchscreen, TouchOwner,
+    expired_ceiling, make_cycling_app_state, move_automatic_transition,
 };
 use crate::compositor::screen_edge::{EdgeFlags, ScreenEdgeSession, ScreenEdgeUserData};
 use crate::compositor::state::create_test_shm_buffer;
@@ -504,7 +504,7 @@ fn sliding_onto_a_connected_widget(state: &mut AppState) -> Connected {
         .compositor
         .render_surfaces
         .insert("a".to_owned(), widget.surface.clone());
-    move_automatic_transition(state);
+    move_automatic_transition(state, AnimatedTransition::Slide);
     widget
 }
 

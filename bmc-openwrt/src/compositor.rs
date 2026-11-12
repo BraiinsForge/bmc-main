@@ -38,6 +38,7 @@ mod scene_cycling;
 mod scene_renderer;
 mod screen_edge;
 mod settings;
+mod settle_spring;
 mod startup_commands;
 mod state;
 mod touch_gesture;

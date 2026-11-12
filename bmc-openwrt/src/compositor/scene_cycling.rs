@@ -23,8 +23,13 @@
 use bmc::compositor::SceneCyclingTransition;
 use std::time::{Duration, Instant};
 
+use super::settle_spring::SettleSpring;
+
 pub(crate) const PRE_TRANSITION_DURATION: Duration = Duration::from_millis(100);
-pub(crate) const AUTOMATIC_TRANSITION_DURATION: Duration = Duration::from_millis(300);
+const FADE_DURATION: Duration = Duration::from_millis(300);
+/// Angular frequency of the slide's spring, in 1/s.
+/// Gentler than a swipe's settle: a Deck-wide slide lands in about 550 ms.
+const SLIDE_OMEGA: f64 = 16.0;
 const AUTOMATIC_TRANSITION_TICK: Duration = Duration::from_millis(16);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,27 +58,82 @@ impl From<bmc::compositor::SceneCycling> for SceneCyclingRuntimeConfig {
 /// Per-frame animation value of an in-flight automatic transition.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum TransitionFrame {
-    /// X-offset of the outgoing scene, `0` down to `-logical_width`;
-    /// the incoming scene follows one screen width to the right.
-    Slide { offset: i32 },
+    /// How far the incoming scene still is from its resting place, `logical_width` down to `0`;
+    /// the outgoing scene leads it by one screen width.
+    Slide { to_rest: i32 },
     /// Cross-fade progress, `0.0` to `1.0`: the incoming scene's opacity,
     /// with the outgoing scene at the complement.
     Fade { progress: f32 },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum AutomaticCyclingPhase {
-    PausedDisabled { started_at: Instant },
-    WaitingForTimer { started_at: Instant },
-    PreTransition { started_at: Instant },
-    Transition { started_at: Instant },
+    PausedDisabled {
+        started_at: Instant,
+    },
+    WaitingForTimer {
+        started_at: Instant,
+    },
+    PreTransition {
+        started_at: Instant,
+    },
+    Transition {
+        started_at: Instant,
+        motion: TransitionMotion,
+    },
+}
+
+/// A configured transition that moves on screen; a cut finishes straight from the pre-transition.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AnimatedTransition {
+    Slide,
+    Fade,
+}
+
+/// How a transition animates, fixed when it starts.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum TransitionMotion {
+    /// The incoming scene glides into place on the settle spring, from rest.
+    Slide(SettleSpring),
+    Fade,
+}
+
+impl TransitionMotion {
+    fn new(transition: AnimatedTransition, logical_width: u32) -> Self {
+        match transition {
+            AnimatedTransition::Slide => Self::Slide(SettleSpring::new(
+                f64::from(logical_width),
+                0.0,
+                SLIDE_OMEGA,
+            )),
+            AnimatedTransition::Fade => Self::Fade,
+        }
+    }
+
+    fn finished(self, elapsed: Duration) -> bool {
+        match self {
+            Self::Slide(spring) => spring.landed(elapsed),
+            Self::Fade => elapsed >= FADE_DURATION,
+        }
+    }
+
+    fn frame(self, elapsed: Duration) -> TransitionFrame {
+        match self {
+            Self::Slide(spring) => TransitionFrame::Slide {
+                to_rest: spring.offset_at(elapsed),
+            },
+            Self::Fade => TransitionFrame::Fade {
+                progress: (elapsed.as_secs_f32() / FADE_DURATION.as_secs_f32()).min(1.0),
+            },
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AutomaticCyclingAction {
     None,
     BeginPreTransition,
-    BeginTransition,
+    BeginTransition(AnimatedTransition),
     FinishTransition,
 }
 
@@ -115,18 +175,6 @@ impl AutomaticCycling {
     #[cfg(test)]
     pub(crate) fn transition(&self) -> SceneCyclingTransition {
         self.config.transition
-    }
-
-    /// Animation length of the configured effect. `None` is a zero-length
-    /// transition: it commits straight from the warmed-up pre-transition
-    /// and never enters the `Transition` phase.
-    fn transition_duration(&self) -> Duration {
-        match self.config.transition {
-            SceneCyclingTransition::Slide | SceneCyclingTransition::Fade => {
-                AUTOMATIC_TRANSITION_DURATION
-            }
-            SceneCyclingTransition::None => Duration::ZERO,
-        }
     }
 
     pub(crate) fn set_config(&mut self, config: SceneCyclingRuntimeConfig) {
@@ -178,38 +226,23 @@ impl AutomaticCycling {
         self.phase = AutomaticCyclingPhase::PreTransition { started_at: now };
     }
 
-    pub(crate) fn enter_transition(&mut self, now: Instant) {
-        self.phase = AutomaticCyclingPhase::Transition { started_at: now };
+    pub(crate) fn enter_transition(
+        &mut self,
+        now: Instant,
+        transition: AnimatedTransition,
+        logical_width: u32,
+    ) {
+        self.phase = AutomaticCyclingPhase::Transition {
+            started_at: now,
+            motion: TransitionMotion::new(transition, logical_width),
+        };
     }
 
-    pub(crate) fn transition_frame(
-        &self,
-        logical_width: u32,
-        now: Instant,
-    ) -> Option<TransitionFrame> {
-        let AutomaticCyclingPhase::Transition { started_at } = self.phase else {
+    pub(crate) fn transition_frame(&self, now: Instant) -> Option<TransitionFrame> {
+        let AutomaticCyclingPhase::Transition { started_at, motion } = self.phase else {
             return None;
         };
-        let elapsed = now.saturating_duration_since(started_at);
-        let progress =
-            (elapsed.as_secs_f32() / AUTOMATIC_TRANSITION_DURATION.as_secs_f32()).min(1.0);
-        match self.config.transition {
-            SceneCyclingTransition::Slide => {
-                #[expect(
-                    clippy::cast_precision_loss,
-                    reason = "transition pixel offset is panel-sized"
-                )]
-                #[expect(
-                    clippy::cast_possible_truncation,
-                    reason = "transition pixel offset is panel-sized"
-                )]
-                let offset = -((logical_width as f32) * progress).round() as i32;
-                Some(TransitionFrame::Slide { offset })
-            }
-            SceneCyclingTransition::Fade => Some(TransitionFrame::Fade { progress }),
-            // None commits straight from PreTransition and never enters this phase.
-            SceneCyclingTransition::None => None,
-        }
+        Some(motion.frame(now.saturating_duration_since(started_at)))
     }
 
     pub(crate) fn next_delay(&self, now: Instant, active_duration: Duration) -> Option<Duration> {
@@ -241,17 +274,21 @@ impl AutomaticCycling {
             }
             AutomaticCyclingPhase::PreTransition { started_at, .. } => {
                 if now.saturating_duration_since(started_at) >= PRE_TRANSITION_DURATION {
-                    if self.transition_duration().is_zero() {
-                        AutomaticCyclingAction::FinishTransition
-                    } else {
-                        AutomaticCyclingAction::BeginTransition
+                    match self.config.transition {
+                        SceneCyclingTransition::None => AutomaticCyclingAction::FinishTransition,
+                        SceneCyclingTransition::Slide => {
+                            AutomaticCyclingAction::BeginTransition(AnimatedTransition::Slide)
+                        }
+                        SceneCyclingTransition::Fade => {
+                            AutomaticCyclingAction::BeginTransition(AnimatedTransition::Fade)
+                        }
                     }
                 } else {
                     AutomaticCyclingAction::None
                 }
             }
-            AutomaticCyclingPhase::Transition { started_at, .. } => {
-                if now.saturating_duration_since(started_at) >= self.transition_duration() {
+            AutomaticCyclingPhase::Transition { started_at, motion } => {
+                if motion.finished(now.saturating_duration_since(started_at)) {
                     AutomaticCyclingAction::FinishTransition
                 } else {
                     AutomaticCyclingAction::None
@@ -357,39 +394,129 @@ mod tests {
 
         assert_eq!(
             state.on_timer(now + PRE_TRANSITION_DURATION, Duration::from_secs(30)),
-            AutomaticCyclingAction::BeginTransition
+            AutomaticCyclingAction::BeginTransition(AnimatedTransition::Slide)
         );
     }
 
     #[test]
-    fn automatic_cycling_transition_finishes_after_duration() {
+    fn a_fade_begins_as_a_fade() {
         let now = Instant::now();
-        let mut state = AutomaticCycling::new(now, cycling_config(true));
-        state.enter_transition(now);
+        let mut state = AutomaticCycling::new(
+            now,
+            cycling_config_with_transition(SceneCyclingTransition::Fade),
+        );
+        state.enter_pre_transition(now);
 
         assert_eq!(
-            state.on_timer(now + AUTOMATIC_TRANSITION_DURATION, Duration::from_secs(30)),
+            state.on_timer(now + PRE_TRANSITION_DURATION, Duration::from_secs(30)),
+            AutomaticCyclingAction::BeginTransition(AnimatedTransition::Fade)
+        );
+    }
+
+    /// When a full-width slide on a 1000 px panel lands.
+    fn slide_landing() -> Duration {
+        SettleSpring::new(1000.0, 0.0, SLIDE_OMEGA).landing_time()
+    }
+
+    fn slide_to_rest(state: &AutomaticCycling, at: Instant) -> i32 {
+        match state.transition_frame(at) {
+            Some(TransitionFrame::Slide { to_rest }) => to_rest,
+            other => panic!("BUG: expected a slide frame, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn automatic_cycling_slide_finishes_when_the_spring_lands() {
+        let now = Instant::now();
+        let mut state = AutomaticCycling::new(now, cycling_config(true));
+        state.enter_transition(now, AnimatedTransition::Slide, 1000);
+
+        let landing = slide_landing();
+        assert!(
+            (Duration::from_millis(522)..Duration::from_millis(536)).contains(&landing),
+            "a 1000 px slide lands in about 530 ms, not at a fixed duration: {landing:?}"
+        );
+        assert_eq!(
+            state.on_timer(
+                now + landing.saturating_sub(Duration::from_millis(1)),
+                Duration::from_secs(30)
+            ),
+            AutomaticCyclingAction::None
+        );
+        assert_eq!(
+            state.on_timer(now + landing, Duration::from_secs(30)),
             AutomaticCyclingAction::FinishTransition
         );
     }
 
     #[test]
-    fn automatic_cycling_slide_frame_follows_elapsed_progress() {
+    fn automatic_cycling_fade_finishes_after_its_duration() {
         let now = Instant::now();
-        let mut state = AutomaticCycling::new(now, cycling_config(true));
-        state.enter_transition(now);
+        let mut state = AutomaticCycling::new(
+            now,
+            cycling_config_with_transition(SceneCyclingTransition::Fade),
+        );
+        state.enter_transition(now, AnimatedTransition::Fade, 1000);
 
         assert_eq!(
-            state.transition_frame(1000, now),
-            Some(TransitionFrame::Slide { offset: 0 })
+            state.on_timer(
+                now + FADE_DURATION.saturating_sub(Duration::from_millis(1)),
+                Duration::from_secs(30)
+            ),
+            AutomaticCyclingAction::None
         );
         assert_eq!(
-            state.transition_frame(1000, now + Duration::from_millis(150)),
-            Some(TransitionFrame::Slide { offset: -500 }),
+            state.on_timer(now + FADE_DURATION, Duration::from_secs(30)),
+            AutomaticCyclingAction::FinishTransition
         );
-        assert_eq!(
-            state.transition_frame(1000, now + Duration::from_millis(600)),
-            Some(TransitionFrame::Slide { offset: -1000 }),
+    }
+
+    #[test]
+    fn automatic_cycling_slide_frame_follows_the_spring_from_rest() {
+        let now = Instant::now();
+        let mut state = AutomaticCycling::new(now, cycling_config(true));
+        state.enter_transition(now, AnimatedTransition::Slide, 1000);
+
+        assert_eq!(slide_to_rest(&state, now), 1000);
+        let mid_slide = slide_to_rest(&state, now + Duration::from_millis(150));
+        assert!(
+            (307..=309).contains(&mid_slide),
+            "150 ms in, the incoming scene is about 308 px from rest: {mid_slide}"
+        );
+        assert_eq!(slide_to_rest(&state, now + slide_landing()), 0);
+        assert_eq!(slide_to_rest(&state, now + Duration::from_millis(900)), 0);
+    }
+
+    #[test]
+    fn automatic_cycling_slide_never_moves_back_toward_the_outgoing_scene() {
+        let now = Instant::now();
+        let mut state = AutomaticCycling::new(now, cycling_config(true));
+        state.enter_transition(now, AnimatedTransition::Slide, 1000);
+
+        let mut previous = slide_to_rest(&state, now);
+        for ms in 1..=600 {
+            let to_rest = slide_to_rest(&state, now + Duration::from_millis(ms));
+            assert!(
+                to_rest <= previous,
+                "moved back at {ms} ms: {previous} -> {to_rest}"
+            );
+            previous = to_rest;
+        }
+    }
+
+    #[test]
+    fn automatic_cycling_slide_speeds_up_from_rest() {
+        let now = Instant::now();
+        let mut state = AutomaticCycling::new(now, cycling_config(true));
+        state.enter_transition(now, AnimatedTransition::Slide, 1000);
+
+        let tick = Duration::from_millis(16);
+        let first_frame = slide_to_rest(&state, now) - slide_to_rest(&state, now + tick);
+        let second_frame =
+            slide_to_rest(&state, now + tick) - slide_to_rest(&state, now + tick * 2);
+        assert!(
+            first_frame < second_frame,
+            "the slide must not leave at its top speed: {first_frame} px then {second_frame} px"
         );
     }
 
@@ -400,34 +527,19 @@ mod tests {
             now,
             cycling_config_with_transition(SceneCyclingTransition::Fade),
         );
-        state.enter_transition(now);
+        state.enter_transition(now, AnimatedTransition::Fade, 1000);
 
         assert_eq!(
-            state.transition_frame(1000, now),
+            state.transition_frame(now),
             Some(TransitionFrame::Fade { progress: 0.0 })
         );
         assert_eq!(
-            state.transition_frame(1000, now + Duration::from_millis(150)),
+            state.transition_frame(now + Duration::from_millis(150)),
             Some(TransitionFrame::Fade { progress: 0.5 }),
         );
         assert_eq!(
-            state.transition_frame(1000, now + Duration::from_millis(600)),
+            state.transition_frame(now + Duration::from_millis(600)),
             Some(TransitionFrame::Fade { progress: 1.0 }),
-        );
-    }
-
-    #[test]
-    fn automatic_cycling_none_transition_yields_no_frame() {
-        let now = Instant::now();
-        let mut state = AutomaticCycling::new(
-            now,
-            cycling_config_with_transition(SceneCyclingTransition::None),
-        );
-        state.enter_transition(now);
-
-        assert_eq!(
-            state.transition_frame(1000, now + Duration::from_millis(150)),
-            None
         );
     }
 
@@ -440,7 +552,7 @@ mod tests {
         );
         state.enter_pre_transition(now);
 
-        assert_eq!(state.transition_frame(1000, now), None);
+        assert_eq!(state.transition_frame(now), None);
     }
 
     #[test]
@@ -458,23 +570,23 @@ mod tests {
         ));
         assert_eq!(
             state.on_timer(now + PRE_TRANSITION_DURATION, Duration::from_secs(30)),
-            AutomaticCyclingAction::BeginTransition,
+            AutomaticCyclingAction::BeginTransition(AnimatedTransition::Slide),
         );
 
-        state.enter_transition(now + PRE_TRANSITION_DURATION);
+        state.enter_transition(
+            now + PRE_TRANSITION_DURATION,
+            AnimatedTransition::Slide,
+            1000,
+        );
         assert_eq!(
             state.on_timer(
-                now + PRE_TRANSITION_DURATION + AUTOMATIC_TRANSITION_DURATION,
+                now + PRE_TRANSITION_DURATION + slide_landing(),
                 Duration::from_secs(30)
             ),
             AutomaticCyclingAction::FinishTransition,
         );
 
-        state.reset_waiting(
-            now + PRE_TRANSITION_DURATION + AUTOMATIC_TRANSITION_DURATION,
-            2,
-            false,
-        );
+        state.reset_waiting(now + PRE_TRANSITION_DURATION + slide_landing(), 2, false);
         assert!(matches!(
             state.phase(),
             AutomaticCyclingPhase::PausedDisabled { .. }
@@ -534,7 +646,7 @@ mod tests {
     fn disabling_during_transition_waits_until_next_wait_period() {
         let now = Instant::now();
         let mut state = AutomaticCycling::new(now, cycling_config(true));
-        state.enter_transition(now);
+        state.enter_transition(now, AnimatedTransition::Slide, 1000);
 
         state.set_config(cycling_config(false));
         state.reevaluate(now, true, 2, false);
@@ -544,11 +656,11 @@ mod tests {
             AutomaticCyclingPhase::Transition { .. }
         ));
         assert_eq!(
-            state.on_timer(now + AUTOMATIC_TRANSITION_DURATION, Duration::from_secs(30)),
+            state.on_timer(now + slide_landing(), Duration::from_secs(30)),
             AutomaticCyclingAction::FinishTransition,
         );
 
-        state.reset_waiting(now + AUTOMATIC_TRANSITION_DURATION, 2, false);
+        state.reset_waiting(now + slide_landing(), 2, false);
         assert!(matches!(
             state.phase(),
             AutomaticCyclingPhase::PausedDisabled { .. }
@@ -574,17 +686,17 @@ mod tests {
     fn transition_change_during_transition_defers_until_next_wait_period() {
         let now = Instant::now();
         let mut state = AutomaticCycling::new(now, cycling_config(true));
-        state.enter_transition(now);
+        state.enter_transition(now, AnimatedTransition::Slide, 1000);
 
         state.set_config(cycling_config_with_transition(SceneCyclingTransition::Fade));
 
         assert_eq!(state.transition(), SceneCyclingTransition::Slide);
-        assert_eq!(
-            state.transition_frame(1000, now + Duration::from_millis(150)),
-            Some(TransitionFrame::Slide { offset: -500 })
-        );
+        assert!(matches!(
+            state.transition_frame(now + Duration::from_millis(150)),
+            Some(TransitionFrame::Slide { .. })
+        ));
 
-        state.reset_waiting(now + AUTOMATIC_TRANSITION_DURATION, 2, false);
+        state.reset_waiting(now + slide_landing(), 2, false);
         assert_eq!(state.transition(), SceneCyclingTransition::Fade);
         assert!(matches!(
             state.phase(),

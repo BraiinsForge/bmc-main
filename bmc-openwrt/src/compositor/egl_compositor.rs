@@ -851,10 +851,8 @@ impl EglCompositor {
                     let capture_frames: Vec<_> =
                         std::mem::take(&mut app_state.compositor.pending_capture_frames);
                     let capture_active = !app_state.compositor.capture_sessions.is_empty();
-                    let logical_width = renderer.logical_size().0;
-                    let transition_frame = app_state
-                        .automatic_cycling
-                        .transition_frame(logical_width, Instant::now());
+                    let transition_frame =
+                        app_state.automatic_cycling.transition_frame(Instant::now());
                     let layer_items = app_state.compositor.layer_render_items();
                     let (rendered, unconsumed_captures, capture_failed) = renderer
                         .render_scene(
@@ -1516,7 +1514,7 @@ impl AppState {
                     self.reset_automatic_waiting(now);
                 }
             }
-            AutomaticCyclingAction::BeginTransition => {
+            AutomaticCyclingAction::BeginTransition(transition) => {
                 debug_assert!(
                     matches!(
                         self.automatic_cycling.phase(),
@@ -1527,7 +1525,11 @@ impl AppState {
                 if !self.take_transition_warm_up(now) {
                     return;
                 }
-                self.automatic_cycling.enter_transition(now);
+                self.automatic_cycling.enter_transition(
+                    now,
+                    transition,
+                    self.compositor.widgets.screen_width(),
+                );
                 self.compositor.mark_output_damage();
                 self.schedule_scene_cycling_timer(now);
             }
