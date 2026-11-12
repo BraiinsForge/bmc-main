@@ -87,6 +87,7 @@ swipes and automatic rotation.
 
 - Swipe left or right moves through enabled scenes in the configured order.
 - Scene transitions are animated so the outgoing and incoming scenes remain visually connected.
+- After the finger lifts, the scenes glide to rest rather than jump; see [Touch & Gesture Input](touch-and-gestures.md).
 - Manual touch interaction pauses automatic scene cycling until the touch interaction finishes.
 
 ### Cycle scenes automatically
@@ -99,6 +100,8 @@ swipes and automatic rotation.
 - A scene can override the default duration when it needs more or less time on screen.
 - Automatic cycling follows the same configured scene order as manual navigation.
 - Automatic cycling skips disabled or unsupported scenes.
+- A touch while a slide or fade is under way finishes it on the incoming scene at once, as a touch during a swipe's
+  glide does. That touch never reaches a widget, though an overlay still receives it.
 
 ### Choose the transition effect
 
@@ -106,7 +109,8 @@ swipes and automatic rotation.
 > of my way entirely.
 
 - The web UI's screen cycling settings offer three transition effects: Slide, Fade, and None.
-- Slide moves the outgoing scene off one side of the display while the incoming scene follows it in.
+- Slide moves the outgoing scene off one side of the display while the incoming scene follows it in. The slide starts
+  smoothly and comes to rest the way a released swipe does, in about 550 ms on the Deck.
 - Fade cross-fades in place: the outgoing scene dissolves as the incoming scene appears over it.
 - None switches scenes instantly with no animation, for users who find motion distracting.
 - Whatever the effect, a scene change never shows a blank or half-drawn scene: the incoming scene is fully prepared

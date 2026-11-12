@@ -62,8 +62,9 @@ upgrade.
 
 ### [Touch & Gestures](touch-and-gestures.md)
 
-Swipe left/right to navigate between scenes and tap/drag to interact with widgets via touch events forwarded through the
-Wayland protocol.
+Swipe left/right to navigate between scenes, which glide to rest after the finger lifts, and tap/drag to interact with
+widgets via touch events forwarded through the Wayland protocol. A touch on a gliding scene stops it without pressing
+the widget underneath.
 
 ### [Settings Tray](settings-tray.md)
 
