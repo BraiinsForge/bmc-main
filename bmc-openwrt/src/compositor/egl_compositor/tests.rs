@@ -2482,6 +2482,53 @@ fn no_automatic_transition_starts_during_a_settle() {
     assert!(state.compositor.widgets.settling());
 }
 
+#[test]
+fn a_touch_on_the_settle_lets_the_held_flush_out() {
+    let mut state = make_cycling_app_state();
+    committing_swipe(&mut state, 1);
+
+    state.on_touch_down(&FakeTouchEvent::at_x(0, 60, 240.0));
+    let emission = emit_pending_lifecycle(&mut state);
+
+    assert!(
+        emission
+            .acquires
+            .contains(&("a".to_owned(), LifecycleState::Visible)),
+        "{emission:?}"
+    );
+}
+
+#[test]
+fn a_second_flick_moves_on_when_the_scene_beyond_is_ready() {
+    let mut state = make_cycling_app_state();
+    committing_swipe(&mut state, 1);
+    // On hardware the scene beyond still holds the buffers it drew before.
+    state.destinations_emptied_at = Some(expired_ceiling());
+
+    committing_swipe(&mut state, 60);
+
+    assert_eq!(
+        state.compositor.widgets.active_visible_widget_ids(),
+        vec!["b".to_owned()]
+    );
+}
+
+/// The scene beyond only starts waking when the settle lands, here at the second touch-down.
+#[test]
+fn a_second_flick_is_held_back_while_the_scene_beyond_has_no_buffer() {
+    let mut state = make_cycling_app_state();
+    committing_swipe(&mut state, 1);
+
+    committing_swipe(&mut state, 60);
+
+    assert_eq!(
+        state.compositor.widgets.active_visible_widget_ids(),
+        vec!["a".to_owned()],
+        "a swipe toward a scene still waking is refused"
+    );
+    assert!(!state.compositor.widgets.strip_moving());
+}
+
 /// A swipe back that starts before the committed swipe's lifecycle flushed.
 /// The first drag emits inline (`a` Entering, `b` Leaving),
 /// the commit defers its emission to the next handled frame,

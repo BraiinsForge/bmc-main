@@ -589,6 +589,59 @@ fn the_next_touch_reaches_the_widget_again() {
     );
 }
 
+/// Commit a swipe from scene `b` to `a`, then connect `a`'s widget.
+/// The settle still runs.
+fn settling_onto_a_connected_widget(state: &mut AppState) -> Connected {
+    batch(state, [down(1, 400.0, 600.0)]);
+    batch(state, [motion(20, 100.0, 600.0)]);
+    batch(state, [up(40)]);
+    assert!(state.compositor.widgets.settling());
+    connect_widget(state)
+}
+
+#[test]
+fn a_touch_during_the_settle_lands_it_and_reaches_no_widget() {
+    let mut state = make_cycling_app_state();
+    let mut widget = settling_onto_a_connected_widget(&mut state);
+    state.compositor.clear_output_damage();
+
+    batch(&mut state, [down(60, 240.0, 600.0)]);
+
+    assert!(!state.compositor.widgets.strip_moving());
+    assert!(state.compositor.needs_redraw());
+
+    batch(&mut state, [motion(70, 245.0, 600.0)]);
+    batch(&mut state, [up(80)]);
+    assert_eq!(
+        widget.received(&mut state),
+        [],
+        "the settle may have carried the widget under the finger"
+    );
+    assert_eq!(
+        state.compositor.widgets.active_visible_widget_ids(),
+        vec!["a".to_owned()],
+        "the touch that landed the settle does not swipe"
+    );
+}
+
+#[test]
+fn a_touch_that_landed_the_settle_swipes_on_without_a_widget_cancel() {
+    let mut state = make_cycling_app_state();
+    let mut widget = settling_onto_a_connected_widget(&mut state);
+    state.destinations_emptied_at = Some(expired_ceiling());
+
+    batch(&mut state, [down(60, 400.0, 600.0)]);
+    batch(&mut state, [motion(80, 100.0, 600.0)]);
+    assert_eq!(state.touch_owner, TouchOwner::SceneDrag);
+    batch(&mut state, [up(100)]);
+
+    assert_eq!(widget.received(&mut state), []);
+    assert_eq!(
+        state.compositor.widgets.active_visible_widget_ids(),
+        vec!["b".to_owned()]
+    );
+}
+
 #[test]
 fn a_libinput_cancel_after_a_scene_swipe_does_not_cancel_the_widget_again() {
     let mut state = make_cycling_app_state();

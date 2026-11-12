@@ -132,9 +132,9 @@ gesture does not activate, the edge candidate is rejected and the surface keeps 
 touch-down outside the hot zone never participates in the reveal. This keeps a single defined owner of the touch at
 every moment and adds no separate input path.
 
-A touch-down that lands an automatic slide or fade still moving on screen reveals no edge, and it reaches no widget,
-since the moving scenes may have carried one under the finger. An overlay that appeared meanwhile, such as a ringing
-alarm, still takes it.
+A touch-down that lands scenes still moving on screen, an automatic slide or fade or a released swipe settling, reveals
+no edge, and it reaches no widget, since the moving scenes may have carried one under the finger. An overlay that
+appeared meanwhile, such as a ringing alarm, still takes it.
 
 ## `deck_screen_edge_v1` dispatch
 

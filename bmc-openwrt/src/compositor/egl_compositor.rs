@@ -1861,7 +1861,13 @@ impl AppState {
             tracing::info!("consumed touch on dark screen: wake only");
             return;
         }
-        let landed_motion = self.land_automatic_transition_for_touch(Instant::now());
+        let landed_transition = self.land_automatic_transition_for_touch(Instant::now());
+        // Landed rather than caught, so the next swipe starts from rest under the usual rules.
+        let landed_settle = self.compositor.widgets.land_settle();
+        if landed_settle {
+            self.compositor.mark_output_damage();
+        }
+        let landed_motion = landed_transition || landed_settle;
 
         self.gesture_slot = Some(slot);
         self.gesture.on_down(location, time);
