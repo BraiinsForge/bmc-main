@@ -29,12 +29,13 @@ use super::{
     protocol::DeckWidgetProtocolState,
     render::{DrmOutput, EglContext},
     scene_cycling::{
-        AutomaticCycling, AutomaticCyclingAction, AutomaticCyclingPhase, SceneCyclingRuntimeConfig,
+        ANIMATION_TICK, AutomaticCycling, AutomaticCyclingAction, AutomaticCyclingPhase,
+        SceneCyclingRuntimeConfig,
     },
     scene_renderer::SceneRenderer,
     state::{CallbacksUpTo, ClientState, CompositorState, release_widget_buffers},
     touch_gesture::{GestureBorder, GestureConfig, GestureState, MotionActivation, TouchGesture},
-    widget_tracker::{Direction, LifecycleState, SceneTransitionTarget},
+    widget_tracker::{Direction, LifecycleState, Release, SceneTransitionTarget},
 };
 use bmc::compositor::{
     AccessPointInfo, ActiveScene, AlarmCommand, Compositor, CompositorError, CompositorEvent,
@@ -583,6 +584,7 @@ impl EglCompositor {
             pending_transition_warm_up: None,
             destinations_emptied_at: None,
             scene_cycling_timer_generation: 0,
+            settle_tick_generation: 0,
             alarm_fallback_generation: 0,
             alarm_no_overlay_since: None,
             last_neighbors_suppressed: false,
@@ -851,13 +853,14 @@ impl EglCompositor {
                     let capture_frames: Vec<_> =
                         std::mem::take(&mut app_state.compositor.pending_capture_frames);
                     let capture_active = !app_state.compositor.capture_sessions.is_empty();
-                    let transition_frame =
-                        app_state.automatic_cycling.transition_frame(Instant::now());
+                    let frame_time = Instant::now();
+                    let transition_frame = app_state.automatic_cycling.transition_frame(frame_time);
                     let layer_items = app_state.compositor.layer_render_items();
                     let (rendered, unconsumed_captures, capture_failed) = renderer
                         .render_scene(
                             &app_state.compositor.widgets,
                             transition_frame,
+                            frame_time,
                             &app_state.compositor.widget_buffers,
                             &layer_items,
                             &dirty,
@@ -1103,6 +1106,8 @@ struct AppState {
     /// compositor has rendered one frame of the committed scene, so the host
     /// only starts re-rendering after the compositor's GPU work for that frame
     /// is done — avoiding a host/compositor render overlap across the handoff.
+    /// Held while a swipe settle runs, since waking and redrawing widgets mid-glide
+    /// takes the CPU and the GPU render lock the glide needs.
     pending_lifecycle_emission: bool,
     automatic_cycling: AutomaticCycling,
     pending_transition_warm_up: Option<TransitionWarmUp>,
@@ -1124,12 +1129,18 @@ struct AppState {
     /// by the time they come back, admitting the next swipe onto an empty
     /// destination.
     ///
+    /// Every deferred lifecycle flush restarts the clock as well,
+    /// as the destinations only start waking when it goes out.
+    /// It usually trails the scene change by a frame, but a swipe holds it until its settle ends.
+    ///
     /// A widget that never commits must stay reachable, and the renderer
     /// already has an answer for a scene with no buffers — `ScenePlaceholder` —
     /// so past the ceiling the swipe goes through and shows that rather than
     /// locking the direction for good.
     destinations_emptied_at: Option<Instant>,
     scene_cycling_timer_generation: u64,
+    /// Generation guard for the swipe settle tick; a new settle invalidates an earlier one's tick.
+    settle_tick_generation: u64,
     /// Generation guard for the alarm no-overlay fallback watchdog timer; a
     /// bump invalidates any in-flight timer (mirrors `scene_cycling_timer_generation`).
     alarm_fallback_generation: u64,
@@ -1170,7 +1181,7 @@ impl AppState {
     /// Suppress callbacks during scene motion to avoid contention with compositor work.
     /// Suppressed callbacks remain queued.
     fn widget_frame_callbacks_suppressed(&self) -> bool {
-        self.compositor.widgets.drag_offset().is_some()
+        self.compositor.widgets.strip_moving()
             || matches!(
                 self.automatic_cycling.phase(),
                 AutomaticCyclingPhase::Transition { .. }
@@ -1273,6 +1284,7 @@ impl AppState {
 
     /// Re-emit lifecycle when the neighbour-suppression predicate flips,
     /// and restart the drag ceiling when it clears.
+    /// A running settle leaves both to the flush it holds, which reads the suppression when it goes out.
     ///
     /// Suppression releases the neighbours' buffers without a scene change.
     /// The moment it ends they are `Prepared` again and owe a buffer each.
@@ -1284,6 +1296,10 @@ impl AppState {
             return;
         }
         self.last_neighbors_suppressed = suppressed;
+        if self.compositor.widgets.settling() {
+            self.pending_lifecycle_emission = true;
+            return;
+        }
         emit_lifecycle_transitions(self);
         if !suppressed {
             self.destinations_emptied_at = Some(now);
@@ -1436,6 +1452,39 @@ impl AppState {
         if let Err(e) = result {
             tracing::error!("failed to schedule scene cycling timer: {e}");
         }
+    }
+
+    /// Drive a swipe settle's frames, one output damage per [`ANIMATION_TICK`].
+    fn arm_settle_tick(&mut self) {
+        self.settle_tick_generation = self.settle_tick_generation.saturating_add(1);
+        let generation = self.settle_tick_generation;
+        let timer = Timer::from_duration(ANIMATION_TICK);
+        let result = self.loop_handle.insert_source(timer, move |_, (), state| {
+            if state.settle_tick_generation == generation && state.on_settle_tick(Instant::now()) {
+                TimeoutAction::ToDuration(ANIMATION_TICK)
+            } else {
+                TimeoutAction::Drop
+            }
+        });
+        if let Err(e) = result {
+            tracing::error!("failed to schedule the swipe settle tick, landing the settle: {e}");
+            // Nothing else would end it, and it holds the lifecycle flush and widget animation.
+            self.compositor.widgets.land_settle();
+            self.compositor.mark_output_damage();
+        }
+    }
+
+    /// One settle frame. Returns whether the settle still runs.
+    fn on_settle_tick(&mut self, now: Instant) -> bool {
+        if !self.compositor.widgets.settling() {
+            return false;
+        }
+        self.compositor.mark_output_damage();
+        if self.compositor.widgets.finish_landed_settle(now) {
+            self.reset_automatic_waiting(now);
+            return false;
+        }
+        true
     }
 
     /// Arm the no-overlay fallback watchdog for a freshly-ringing alarm. Seeds
@@ -2005,33 +2054,24 @@ impl AppState {
     }
 
     fn end_scene_drag(&mut self, gesture_result: Option<TouchGesture>) {
-        if let Some(TouchGesture::DragEnd { dx, velocity_x }) = gesture_result {
-            #[expect(
-                clippy::cast_possible_truncation,
-                reason = "drag offsets are panel-sized; fractional pixels round to i32"
-            )]
-            let dx_px = dx as i32;
-            let active_scene_before = (
-                self.compositor.widgets.active_scene_id(),
-                self.compositor.widgets.active_visible_widget_ids(),
-            );
-            let committed = self.compositor.widgets.end_drag(dx_px, velocity_x);
-            after_scene_change(self);
-            if committed {
-                emit_active_scene_changed_if_changed(self, &active_scene_before);
-                tracing::info!(
-                    "Scene transition committed (dx={:.1}, vel={:.0})",
-                    dx,
-                    velocity_x
-                );
-            } else {
-                tracing::info!("Scene transition snapped back");
-            }
-        } else {
-            // Drag started but gesture classification didn't finalize —
-            // snap back to the origin rather than leaving the scene offset.
-            self.compositor.widgets.end_drag(0, 0.0);
-            after_scene_change(self);
+        // A lift the gesture machine did not classify as a drag end
+        // still settles from where the strip was drawn, under the same commit rule.
+        let velocity_x = match gesture_result {
+            Some(TouchGesture::DragEnd { velocity_x }) => velocity_x,
+            Some(TouchGesture::Tap) | None => 0.0,
+        };
+        let active_scene_before = (
+            self.compositor.widgets.active_scene_id(),
+            self.compositor.widgets.active_visible_widget_ids(),
+        );
+        let release = self.compositor.widgets.end_drag(velocity_x, Instant::now());
+        tracing::info!(?release, velocity_x, "scene drag released");
+        if release != Release::AtRest {
+            self.arm_settle_tick();
+        }
+        after_scene_change(self);
+        if release == Release::Commits {
+            emit_active_scene_changed_if_changed(self, &active_scene_before);
         }
     }
 
@@ -2043,7 +2083,9 @@ impl AppState {
         match std::mem::take(&mut self.touch_owner) {
             TouchOwner::EdgeReveal | TouchOwner::Withheld => {}
             TouchOwner::SceneDrag => {
-                self.compositor.widgets.end_drag(0, 0.0);
+                if self.compositor.widgets.cancel_drag(Instant::now()) != Release::AtRest {
+                    self.arm_settle_tick();
+                }
                 after_scene_change(self);
             }
             TouchOwner::Surface | TouchOwner::OverlayOverLandedMotion => self.cancel_widget_touch(),
@@ -2363,13 +2405,14 @@ fn after_drag_scene_update(state: &mut AppState) {
 }
 
 /// Flush the lifecycle transitions armed by [`after_scene_change`], once the
-/// compositor has rendered a frame of the committed scene.
+/// compositor has rendered a frame of the committed scene and no settle runs.
 /// Returns what went out: nothing unless an emission is pending.
 fn emit_pending_lifecycle(state: &mut AppState) -> Emission {
-    if !state.pending_lifecycle_emission {
+    if !state.pending_lifecycle_emission || state.compositor.widgets.settling() {
         return Emission::default();
     }
     state.pending_lifecycle_emission = false;
+    state.destinations_emptied_at = Some(Instant::now());
     emit_lifecycle_transitions(state)
 }
 

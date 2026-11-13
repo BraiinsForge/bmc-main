@@ -117,7 +117,7 @@ enum FrameChange {
 )]
 pub(super) struct FrameExtras {
     pub(super) transition: bool,
-    pub(super) drag: bool,
+    pub(super) strip_moving: bool,
     pub(super) layers: bool,
     pub(super) logo: bool,
     pub(super) probe: bool,
@@ -125,7 +125,7 @@ pub(super) struct FrameExtras {
 
 impl FrameExtras {
     fn any(self) -> bool {
-        self.transition || self.drag || self.layers || self.logo || self.probe
+        self.transition || self.strip_moving || self.layers || self.logo || self.probe
     }
 }
 

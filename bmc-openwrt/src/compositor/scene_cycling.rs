@@ -30,7 +30,8 @@ const FADE_DURATION: Duration = Duration::from_millis(300);
 /// Angular frequency of the slide's spring, in 1/s.
 /// Gentler than a swipe's settle: a Deck-wide slide lands in about 550 ms.
 const SLIDE_OMEGA: f64 = 16.0;
-const AUTOMATIC_TRANSITION_TICK: Duration = Duration::from_millis(16);
+/// Frame tick of the animations the compositor drives.
+pub(crate) const ANIMATION_TICK: Duration = Duration::from_millis(16);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct SceneCyclingRuntimeConfig {
@@ -254,7 +255,7 @@ impl AutomaticCycling {
             AutomaticCyclingPhase::PreTransition { started_at, .. } => {
                 Some(remaining_delay(now, started_at, PRE_TRANSITION_DURATION))
             }
-            AutomaticCyclingPhase::Transition { .. } => Some(AUTOMATIC_TRANSITION_TICK),
+            AutomaticCyclingPhase::Transition { .. } => Some(ANIMATION_TICK),
         }
     }
 

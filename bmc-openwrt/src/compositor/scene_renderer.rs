@@ -27,6 +27,7 @@ mod redraw;
 pub use branding::Branding;
 
 use std::collections::HashMap;
+use std::time::Instant;
 
 use anyhow::{Context, Result};
 use bmc::compositor::ScenePlaceholder;
@@ -746,6 +747,7 @@ impl SceneRenderer {
         &mut self,
         widgets: &WidgetTracker,
         transition_frame: Option<TransitionFrame>,
+        now: Instant,
         buffers: &[(WlBuffer, bmc::compositor::InstanceId)],
         layers: &[(WlBuffer, Rectangle<i32, Logical>)],
         dirty: &[ObjectId],
@@ -762,7 +764,7 @@ impl SceneRenderer {
 
         #[cfg(feature = "profiling")]
         self.output
-            .render_started(transition_frame.is_some() || widgets.drag_offset().is_some());
+            .render_started(transition_frame.is_some() || widgets.strip_moving());
         let probe = self.probe.mode;
         let dirty = probe.imports(dirty, |id| self.texture_cache.contains_key(id));
         let last_frame = self.last_frame.take();
@@ -786,7 +788,7 @@ impl SceneRenderer {
         let mut combined_scene_grids: Vec<CombinedSceneGrid> = Vec::new();
         let mut logo_scenes: Vec<LogoScene> = Vec::new();
 
-        for rendered in widgets.rendered_scenes(transition_frame) {
+        for rendered in widgets.rendered_scenes(transition_frame, now) {
             collect_scene_widgets(
                 rendered.scene,
                 buffers,
@@ -903,7 +905,7 @@ impl SceneRenderer {
 
         let extras = FrameExtras {
             transition: transition_frame.is_some(),
-            drag: widgets.drag_offset().is_some(),
+            strip_moving: widgets.strip_moving(),
             layers: !layers.is_empty(),
             logo: !logo_scenes.is_empty(),
             probe: !probe.is_normal(),

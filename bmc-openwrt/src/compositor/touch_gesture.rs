@@ -127,7 +127,7 @@ impl DragInfo {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum TouchGesture {
     Tap,
-    DragEnd { dx: f64, velocity_x: f32 },
+    DragEnd { velocity_x: f32 },
 }
 
 /// Which screen edge a reveal gesture originated from.
@@ -359,7 +359,7 @@ impl GestureState {
         if self.drag_active {
             let velocity_x = compute_velocity(&self.velocity_samples);
             tracing::info!("DragEnd: dx={:.1}, velocity={:.0} px/s", dx, velocity_x);
-            return Some(TouchGesture::DragEnd { dx, velocity_x });
+            return Some(TouchGesture::DragEnd { velocity_x });
         }
 
         if duration <= self.config.tap_max_duration_ms
@@ -468,10 +468,9 @@ mod tests {
         let gesture = g
             .on_up(200)
             .expect("BUG: drag release must produce a gesture");
-        let TouchGesture::DragEnd { dx, velocity_x } = gesture else {
+        let TouchGesture::DragEnd { velocity_x } = gesture else {
             panic!("BUG: expected DragEnd, got {gesture:?}");
         };
-        assert!((dx - 150.0).abs() < f64::EPSILON);
         assert!(
             velocity_x > 0.0,
             "velocity must be positive for rightward drag"
@@ -499,7 +498,7 @@ mod tests {
         let gesture = g
             .on_up(42)
             .expect("BUG: drag release must produce a gesture");
-        let TouchGesture::DragEnd { velocity_x, .. } = gesture else {
+        let TouchGesture::DragEnd { velocity_x } = gesture else {
             panic!("BUG: expected DragEnd, got {gesture:?}");
         };
         assert!(

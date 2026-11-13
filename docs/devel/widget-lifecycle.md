@@ -185,9 +185,10 @@ The initial configure batch is emitted when the keyed surface attaches, followed
 initial `Entering` is clamped to `Prepared`, and an initial `Leaving` is clamped to `Visible`, because a new client has
 no prior transition history.
 
-Regular committed scene changes defer lifecycle emission until after the compositor renders the committed frame. Drag
-motion and automatic pre-transition emit non-releasing transitions immediately so widget rendering stops before it can
-contend with transition rendering.
+Regular committed scene changes defer lifecycle emission until after the compositor renders the committed frame. After a
+released swipe the deferral lasts until its settle lands, and a neighbour-suppression change during the glide waits for
+the same flush. Drag motion and automatic pre-transition emit non-releasing transitions immediately so widget rendering
+stops before it can contend with transition rendering.
 
 Transitions into `Dormant` form a release batch. The compositor sends dormant transitions and releases held buffers,
 flushes those clients, and only then sends and flushes acquire transitions into the other states. Clients should treat

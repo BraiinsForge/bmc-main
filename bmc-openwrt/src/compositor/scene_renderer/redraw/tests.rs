@@ -332,7 +332,7 @@ fn every_extra_redraws_everything_and_leaves_nothing_to_build_on() {
             ..FrameExtras::default()
         },
         FrameExtras {
-            drag: true,
+            strip_moving: true,
             ..FrameExtras::default()
         },
         FrameExtras {

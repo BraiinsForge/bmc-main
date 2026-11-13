@@ -201,6 +201,7 @@ fn make_app_state() -> AppState {
         pending_transition_warm_up: None,
         destinations_emptied_at: None,
         scene_cycling_timer_generation: 0,
+        settle_tick_generation: 0,
         alarm_fallback_generation: 0,
         alarm_no_overlay_since: None,
         last_neighbors_suppressed: false,
@@ -844,10 +845,18 @@ fn manual_drag_suppresses_widget_animation() {
         .set_scene_cycling(vec![test_scene("a"), test_scene("b")]);
 
     state.compositor.widgets.start_drag();
+    state.compositor.widgets.update_drag(-100);
 
     assert!(state.widget_frame_callbacks_suppressed());
 
-    state.compositor.widgets.end_drag(0, 0.0);
+    state.compositor.widgets.end_drag(0.0, Instant::now());
+
+    assert!(
+        state.widget_frame_callbacks_suppressed(),
+        "the settle keeps widget animation suppressed while the strip moves"
+    );
+
+    state.compositor.widgets.land_settle();
 
     assert!(!state.widget_frame_callbacks_suppressed());
 }
@@ -2208,6 +2217,269 @@ fn reset_landing_mid_drag_survives_the_lift() {
         "a lift past the commit threshold must not advance off the scene \
          the reset chose"
     );
+}
+
+/// Swipe left from x=400 to x=100 and lift: past the commit distance of a 480 px panel.
+fn committing_swipe(state: &mut AppState, start_ms: u32) {
+    state.on_touch_down(&FakeTouchEvent::at_x(0, start_ms, 400.0));
+    state.on_touch_motion(&FakeTouchEvent::at_x(0, start_ms + 20, 100.0));
+    state.on_touch_up(&FakeTouchEvent::at_x(0, start_ms + 40, 100.0));
+}
+
+/// Long after any settle has landed.
+fn after_the_settle() -> Instant {
+    Instant::now() + Duration::from_secs(2)
+}
+
+#[test]
+fn a_committing_swipe_changes_the_scene_and_notifies_at_the_lift() {
+    let mut state = make_cycling_app_state();
+    let active_scene = state.active_scene_tx.subscribe();
+
+    committing_swipe(&mut state, 1);
+
+    assert!(state.compositor.widgets.settling());
+    assert_eq!(
+        state.compositor.widgets.active_visible_widget_ids(),
+        vec!["a".to_owned()]
+    );
+    assert!(
+        active_scene
+            .has_changed()
+            .expect("BUG: the sender lives in the state"),
+        "the active-scene notification goes out at the lift"
+    );
+    assert!(state.pending_lifecycle_emission);
+}
+
+#[test]
+fn a_snap_back_announces_nothing() {
+    let mut state = make_cycling_app_state();
+    let active_scene = state.active_scene_tx.subscribe();
+
+    state.on_touch_down(&FakeTouchEvent::at_x(0, 1, 400.0));
+    state.on_touch_motion(&FakeTouchEvent::at_x(0, 300, 370.0));
+    state.on_touch_motion(&FakeTouchEvent::at_x(0, 600, 360.0));
+    state.on_touch_up(&FakeTouchEvent::at_x(0, 900, 360.0));
+
+    assert!(state.compositor.widgets.settling());
+    assert_eq!(
+        state.compositor.widgets.active_visible_widget_ids(),
+        vec!["b".to_owned()]
+    );
+    assert!(
+        !active_scene
+            .has_changed()
+            .expect("BUG: the sender lives in the state")
+    );
+}
+
+#[test]
+fn a_touch_cancel_mid_drag_settles_back_without_a_scene_change() {
+    let mut state = make_cycling_app_state();
+    let active_scene = state.active_scene_tx.subscribe();
+    state.on_touch_down(&FakeTouchEvent::at_x(0, 1, 400.0));
+    state.on_touch_motion(&FakeTouchEvent::at_x(0, 20, 100.0));
+
+    state.on_touch_cancel();
+
+    assert!(
+        state.compositor.widgets.settling(),
+        "a cancel past the commit distance settles back"
+    );
+    assert_eq!(
+        state.compositor.widgets.active_visible_widget_ids(),
+        vec!["b".to_owned()]
+    );
+    assert!(
+        !active_scene
+            .has_changed()
+            .expect("BUG: the sender lives in the state")
+    );
+}
+
+#[test]
+fn the_lifecycle_flush_is_held_until_the_settle_lands() {
+    let mut state = make_cycling_app_state();
+    committing_swipe(&mut state, 1);
+
+    let mid_slide = emit_pending_lifecycle(&mut state);
+
+    assert!(mid_slide.is_empty(), "{mid_slide:?}");
+    assert!(state.pending_lifecycle_emission);
+
+    assert!(!state.on_settle_tick(after_the_settle()));
+    let landed = emit_pending_lifecycle(&mut state);
+
+    assert!(
+        landed
+            .acquires
+            .contains(&("a".to_owned(), LifecycleState::Visible)),
+        "{landed:?}"
+    );
+}
+
+#[test]
+fn the_drag_ceiling_restarts_when_the_held_flush_goes_out() {
+    let mut state = make_cycling_app_state();
+    committing_swipe(&mut state, 1);
+    let long_ago = expired_ceiling();
+    state.destinations_emptied_at = Some(long_ago);
+
+    emit_pending_lifecycle(&mut state);
+    assert_eq!(state.destinations_emptied_at, Some(long_ago));
+
+    state.on_settle_tick(after_the_settle());
+    emit_pending_lifecycle(&mut state);
+
+    assert!(
+        state
+            .destinations_emptied_at
+            .is_some_and(|at| at > long_ago),
+        "the destinations only start waking once the flush goes out"
+    );
+}
+
+#[test]
+fn a_settle_tick_damages_the_output_until_the_spring_lands() {
+    let mut state = make_cycling_app_state();
+    let before_the_lift = Instant::now();
+    committing_swipe(&mut state, 1);
+    state.compositor.clear_output_damage();
+
+    assert!(state.on_settle_tick(before_the_lift));
+    assert!(state.compositor.needs_redraw());
+
+    let landed = after_the_settle();
+    assert!(!state.on_settle_tick(landed));
+
+    assert!(!state.compositor.widgets.strip_moving());
+    assert_eq!(
+        state.automatic_cycling.phase(),
+        AutomaticCyclingPhase::WaitingForTimer { started_at: landed },
+        "cycling waits a full period from the landing"
+    );
+}
+
+#[test]
+fn a_lift_into_a_settle_arms_its_tick() {
+    let mut state = make_cycling_app_state();
+    let generation_before = state.settle_tick_generation;
+
+    committing_swipe(&mut state, 1);
+
+    assert!(state.compositor.widgets.settling());
+    assert_ne!(
+        state.settle_tick_generation, generation_before,
+        "nothing else drives the settle's frames"
+    );
+}
+
+#[test]
+fn a_cancel_into_a_settle_arms_its_tick() {
+    let mut state = make_cycling_app_state();
+    state.on_touch_down(&FakeTouchEvent::at_x(0, 1, 400.0));
+    state.on_touch_motion(&FakeTouchEvent::at_x(0, 20, 100.0));
+    let generation_before = state.settle_tick_generation;
+
+    state.on_touch_cancel();
+
+    assert!(state.compositor.widgets.settling());
+    assert_ne!(
+        state.settle_tick_generation, generation_before,
+        "nothing else drives the settle's frames"
+    );
+}
+
+#[test]
+fn a_settle_tick_after_a_landing_drops_itself_without_damage() {
+    let mut state = make_cycling_app_state();
+    committing_swipe(&mut state, 1);
+    state.compositor.widgets.land_settle();
+    state.compositor.clear_output_damage();
+
+    assert!(!state.on_settle_tick(Instant::now()));
+
+    assert!(!state.compositor.needs_redraw());
+}
+
+#[test]
+fn a_reset_to_the_first_scene_mid_settle_releases_the_flush() {
+    let mut state = make_cycling_app_state();
+    committing_swipe(&mut state, 1);
+
+    handle_command(&mut state, CompositorCommand::ResetToFirstScene);
+
+    assert!(!state.compositor.widgets.strip_moving());
+    let emission = emit_pending_lifecycle(&mut state);
+    assert!(!emission.is_empty());
+    assert!(!state.pending_lifecycle_emission);
+}
+
+#[test]
+fn a_new_active_scene_mid_settle_releases_the_flush() {
+    let mut state = make_cycling_app_state();
+    committing_swipe(&mut state, 1);
+
+    handle_command(
+        &mut state,
+        CompositorCommand::SetActiveScene {
+            layout: test_scene("b"),
+        },
+    );
+
+    assert!(!state.compositor.widgets.strip_moving());
+    let emission = emit_pending_lifecycle(&mut state);
+    assert!(!emission.is_empty());
+    assert!(!state.pending_lifecycle_emission);
+}
+
+#[test]
+fn a_new_cycling_list_mid_settle_releases_the_flush() {
+    let mut state = make_cycling_app_state();
+    committing_swipe(&mut state, 1);
+
+    handle_command(
+        &mut state,
+        CompositorCommand::SetSceneCycling {
+            scenes: vec![test_scene("a"), test_scene("b"), test_scene("c")],
+        },
+    );
+
+    assert!(!state.compositor.widgets.strip_moving());
+    let emission = emit_pending_lifecycle(&mut state);
+    assert!(!emission.is_empty());
+    assert!(!state.pending_lifecycle_emission);
+}
+
+/// An overlay mapping or unmapping mid-glide changes which neighbours stay awake.
+/// Sent at once, it would wake or put to sleep the scenes the glide is drawing.
+#[test]
+fn a_neighbour_suppression_flip_mid_settle_waits_for_the_held_flush() {
+    let mut state = make_cycling_app_state();
+    committing_swipe(&mut state, 1);
+
+    state.apply_neighbors_suppressed(true, Instant::now());
+
+    assert!(!state.on_settle_tick(after_the_settle()));
+    let landed = emit_pending_lifecycle(&mut state);
+    assert!(
+        landed
+            .acquires
+            .contains(&("a".to_owned(), LifecycleState::Visible)),
+        "the at-rest states must not go out before the settle lands: {landed:?}"
+    );
+}
+
+#[test]
+fn no_automatic_transition_starts_during_a_settle() {
+    let mut state = make_cycling_app_state();
+    committing_swipe(&mut state, 1);
+
+    state.on_scene_cycling_timer(Instant::now() + Duration::from_secs(60));
+
+    assert!(!state.compositor.widgets.automatic_transition_active());
+    assert!(state.compositor.widgets.settling());
 }
 
 /// A swipe back that starts before the committed swipe's lifecycle flushed.
