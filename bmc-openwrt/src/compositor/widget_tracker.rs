@@ -70,6 +70,27 @@ struct AutomaticTransition {
     target: SceneTransitionTarget,
 }
 
+/// Which neighbour of a scene in the cycling list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Direction {
+    /// The scene after it, drawn to its right.
+    Next,
+    /// The scene before it, drawn to its left.
+    Previous,
+}
+
+impl Direction {
+    /// The neighbour a drag offset reveals: moving left (or not yet at all) shows the next scene.
+    #[must_use]
+    pub fn revealed_at(offset: i32) -> Self {
+        if offset <= 0 {
+            Self::Next
+        } else {
+            Self::Previous
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct RenderedScene<'a> {
     pub scene: &'a SceneLayout,
@@ -216,9 +237,8 @@ impl WidgetTracker {
             .collect()
     }
 
-    /// Get the neighbor scene in the given direction (+1 = next, -1 = prev).
     #[must_use]
-    pub fn neighbor_scene(&self, direction: i32) -> Option<&SceneLayout> {
+    pub fn neighbor_scene(&self, direction: Direction) -> Option<&SceneLayout> {
         let idx = self.neighbor_index(direction)?;
         self.scenes.get(idx)
     }
@@ -232,9 +252,7 @@ impl WidgetTracker {
 
     #[must_use]
     pub fn drag_neighbor_scene(&self) -> Option<&SceneLayout> {
-        let dx = self.drag_offset?;
-        let direction = if dx <= 0 { 1 } else { -1 };
-        self.neighbor_scene(direction)
+        self.neighbor_scene(Direction::revealed_at(self.drag_offset?))
     }
 
     #[must_use]
@@ -296,9 +314,7 @@ impl WidgetTracker {
         let should_commit = commit_by_distance || commit_by_velocity;
 
         if should_commit {
-            // Drag left (dx < 0) → next scene; drag right (dx > 0) → prev scene
-            let direction = if dx < 0 { 1 } else { -1 };
-            self.advance(direction);
+            self.advance(Direction::revealed_at(dx));
             true
         } else {
             false
@@ -319,7 +335,7 @@ impl WidgetTracker {
         if self.drag_offset.is_some() {
             return None;
         }
-        let to_index = self.neighbor_index(1)?;
+        let to_index = self.neighbor_index(Direction::Next)?;
         let target = SceneTransitionTarget {
             from_index: self.current_index,
             to_index,
@@ -431,7 +447,7 @@ impl WidgetTracker {
     ///
     /// - The widget in the active scene is `Visible` (idle) or `Leaving`
     ///   (during a drag).
-    /// - The widgets in the immediate cycle neighbours (both -1 and +1)
+    /// - The widgets in the immediate cycle neighbours (in both directions)
     ///   are `Prepared` regardless of drag state. In a 2-scene cycle the
     ///   two neighbour indices wrap to the same scene, so the single
     ///   neighbouring widget is simply marked `Prepared` once.
@@ -479,7 +495,7 @@ impl WidgetTracker {
             }
         }
 
-        for direction in [-1_i32, 1] {
+        for direction in [Direction::Previous, Direction::Next] {
             if let Some(neighbour) = self.neighbor_scene(direction) {
                 for widget in &neighbour.widgets {
                     if widget.visible {
@@ -505,7 +521,7 @@ impl WidgetTracker {
         target: SceneTransitionTarget,
         out: &mut std::collections::HashMap<InstanceId, LifecycleState>,
     ) {
-        for index in [-1_i32, 1]
+        for index in [Direction::Previous, Direction::Next]
             .into_iter()
             .filter_map(|direction| self.neighbor_index_from(target.from_index, direction))
         {
@@ -530,25 +546,22 @@ impl WidgetTracker {
         }
     }
 
-    fn neighbor_index_from(&self, index: usize, direction: i32) -> Option<usize> {
+    fn neighbor_index_from(&self, index: usize, direction: Direction) -> Option<usize> {
         let len = self.scenes.len();
         if len <= 1 || index >= len {
             return None;
         }
-        Some(if direction > 0 {
-            (index + 1) % len
-        } else if index == 0 {
-            len - 1
-        } else {
-            index - 1
+        Some(match direction {
+            Direction::Next => (index + 1) % len,
+            Direction::Previous => index.checked_sub(1).unwrap_or(len - 1),
         })
     }
 
-    fn neighbor_index(&self, direction: i32) -> Option<usize> {
+    fn neighbor_index(&self, direction: Direction) -> Option<usize> {
         self.neighbor_index_from(self.current_index, direction)
     }
 
-    fn advance(&mut self, direction: i32) {
+    fn advance(&mut self, direction: Direction) {
         if let Some(idx) = self.neighbor_index(direction) {
             tracing::info!(
                 "Scene change: {} -> {} (of {})",

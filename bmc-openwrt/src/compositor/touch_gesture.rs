@@ -110,6 +110,19 @@ pub struct DragInfo {
     pub dx: f64,
 }
 
+impl DragInfo {
+    /// The offset in whole logical pixels, truncated toward zero.
+    #[must_use]
+    pub fn offset_px(self) -> i32 {
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "drag offsets are panel-sized; the fraction of a pixel is dropped"
+        )]
+        let offset = self.dx as i32;
+        offset
+    }
+}
+
 /// Gesture classification emitted on touch release.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum TouchGesture {

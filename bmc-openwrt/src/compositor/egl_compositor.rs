@@ -34,7 +34,7 @@ use super::{
     scene_renderer::SceneRenderer,
     state::{CallbacksUpTo, ClientState, CompositorState, release_widget_buffers},
     touch_gesture::{GestureBorder, GestureConfig, GestureState, MotionActivation, TouchGesture},
-    widget_tracker::{LifecycleState, SceneTransitionTarget},
+    widget_tracker::{Direction, LifecycleState, SceneTransitionTarget},
 };
 use bmc::compositor::{
     AccessPointInfo, ActiveScene, AlarmCommand, Compositor, CompositorError, CompositorEvent,
@@ -1252,13 +1252,6 @@ impl AppState {
         self.schedule_scene_cycling_timer(now);
     }
 
-    /// Whether the scene this drag is heading for has content to show.
-    ///
-    /// Asked of the destination alone, so a drag back toward a scene that is
-    /// ready is never refused because the *other* neighbour is not. Answered
-    /// from the buffers each widget currently holds: they are dropped per
-    /// instance on sleep and reappear on the first commit after waking, so no
-    /// snapshot has to be armed at the scene change and no generation compared.
     /// Re-emit lifecycle when the neighbour-suppression predicate flips,
     /// and restart the drag ceiling when it clears.
     ///
@@ -1278,13 +1271,18 @@ impl AppState {
         }
     }
 
+    /// Whether the scene this drag is heading for has content to show.
+    ///
+    /// Asked of the destination alone, so a drag back toward a scene that is
+    /// ready is never refused because the *other* neighbour is not. Answered
+    /// from the buffers each widget currently holds: they are dropped per
+    /// instance on sleep and reappear on the first commit after waking, so no
+    /// snapshot has to be armed at the scene change and no generation compared.
     fn scene_settled(&mut self, now: Instant) -> bool {
         let Some(drag) = self.gesture.drag_info() else {
             return true;
         };
-        // Same sign rule as `drag_neighbor_scene`: dragging left reveals the
-        // scene after this one.
-        let direction = if drag.dx <= 0.0 { 1 } else { -1 };
+        let direction = Direction::revealed_at(drag.offset_px());
         let Some(destination) = self.compositor.widgets.neighbor_scene(direction) else {
             return true;
         };
@@ -1888,14 +1886,7 @@ impl AppState {
 
         if self.scene_drag_active {
             if let Some(info) = self.gesture.drag_info() {
-                // Scene navigation and widget layout stay in integer logical
-                // pixels; round once at the gesture/scene boundary.
-                #[expect(
-                    clippy::cast_possible_truncation,
-                    reason = "drag offsets are panel-sized; fractional pixels round to i32"
-                )]
-                let dx = info.dx as i32;
-                self.compositor.widgets.update_drag(dx);
+                self.compositor.widgets.update_drag(info.offset_px());
                 after_drag_scene_update(self);
             }
         } else {
