@@ -18,7 +18,9 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
-use super::{AppState, FakeBackend, FakeTouchEvent, FakeTouchscreen, make_cycling_app_state};
+use super::{
+    AppState, FakeBackend, FakeTouchEvent, FakeTouchscreen, TouchOwner, make_cycling_app_state,
+};
 use crate::compositor::screen_edge::{EdgeFlags, ScreenEdgeSession, ScreenEdgeUserData};
 use crate::compositor::state::{ClientState, CompositorState};
 use deck_screen_edge_v1::server::{
@@ -337,8 +339,9 @@ fn a_scene_swipe_cancels_the_widget_touch() {
     );
 
     batch(&mut state, [motion(20, 100.0, 600.0)]);
-    assert!(
-        state.scene_drag_active,
+    assert_eq!(
+        state.touch_owner,
+        TouchOwner::SceneDrag,
         "a 300 px swipe must start a scene drag"
     );
     assert_eq!(
@@ -363,8 +366,9 @@ fn a_libinput_cancel_after_a_scene_swipe_does_not_cancel_the_widget_again() {
 
     batch(&mut state, [down(1, 400.0, 600.0)]);
     batch(&mut state, [motion(10, 100.0, 600.0)]);
-    assert!(
-        state.scene_drag_active,
+    assert_eq!(
+        state.touch_owner,
+        TouchOwner::SceneDrag,
         "a 300 px swipe must start a scene drag"
     );
     assert_eq!(
@@ -406,8 +410,9 @@ fn a_top_edge_reveal_cancels_the_widget_touch() {
     );
 
     batch(&mut state, [motion(20, 240.0, 200.0)]);
-    assert!(
-        state.edge_reveal_active,
+    assert_eq!(
+        state.touch_owner,
+        TouchOwner::EdgeReveal,
         "a 100 px pull from the top must reveal it"
     );
     assert_eq!(

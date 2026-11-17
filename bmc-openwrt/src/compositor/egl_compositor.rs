@@ -563,8 +563,7 @@ impl EglCompositor {
             active_touch_slots: HashSet::new(),
             touch_sequence_reported: false,
             screen_visibility,
-            scene_drag_active: false,
-            edge_reveal_active: false,
+            touch_owner: TouchOwner::Surface,
             touch_frame_dirty: false,
             widget_touch_position: None,
             logical_width,
@@ -1012,6 +1011,17 @@ fn frame_in_flight(
         }
 }
 
+/// Who the primary touch sequence goes to.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum TouchOwner {
+    /// The surface under the finger, through `wl_touch`.
+    #[default]
+    Surface,
+    SceneDrag,
+    /// The screen edge the touch revealed, until the lift.
+    EdgeReveal,
+}
+
 #[expect(
     clippy::struct_excessive_bools,
     reason = "discrete latches on independent subsystems (touch sequence, redraw, retry); a state-machine refactor would tangle unrelated lifecycles"
@@ -1051,15 +1061,11 @@ struct AppState {
     /// Deliberately not a `bool` mirrored from a screen-power command to keep
     /// the backlight driver a single source of the truth.
     screen_visibility: Option<Arc<dyn ScreenVisibility>>,
-    /// `true` once the current touch has been arbitrated to scene-drag
-    /// mode; cleared on [`GestureState::on_up`] / cancel. Separate from
-    /// `gesture.drag_active()` so the cancel-on-first-drag-sample and
-    /// end-drag-on-release transitions are unambiguous even when the
-    /// gesture state machine resets `drag_active` mid-handler.
-    scene_drag_active: bool,
-    /// `true` once the current sequence is claimed by edge reveal;
-    /// subsequent motion/up are owned by reveal until lift.
-    edge_reveal_active: bool,
+    /// Who the current primary touch sequence goes to; reset at its end.
+    /// Kept apart from `gesture.drag_active()` so the cancel on the first drag sample
+    /// and the end of the drag on release stay unambiguous
+    /// even when the gesture state machine resets `drag_active` mid-handler.
+    touch_owner: TouchOwner,
     /// `true` when at least one `wl_touch` event has been emitted since
     /// the last `wl_touch.frame`. Ensures `wl_touch.frame` is sent exactly
     /// once per libinput `TouchFrame` that produced forwarding.
@@ -1780,8 +1786,7 @@ impl AppState {
 
         self.gesture_slot = Some(slot);
         self.gesture.on_down(location, time);
-        self.scene_drag_active = false;
-        self.edge_reveal_active = false;
+        self.touch_owner = TouchOwner::Surface;
 
         let touch_handle = self.compositor.touch_handle.clone();
         let focus = self.compositor.touch_focus_at(location.x, location.y);
@@ -1834,7 +1839,7 @@ impl AppState {
 
         let activation = self.gesture.on_motion(location, time);
 
-        if !self.edge_reveal_active
+        if self.touch_owner != TouchOwner::EdgeReveal
             && let MotionActivation::RevealEdge(gesture_border) = activation
         {
             use deck_screen_edge_v1::server::deck_screen_edge_manager_v1::Border;
@@ -1853,7 +1858,7 @@ impl AppState {
                     "screen-edge swipe consumed"
                 );
                 self.gesture.confirm_edge_reveal();
-                self.edge_reveal_active = true;
+                self.touch_owner = TouchOwner::EdgeReveal;
                 self.cancel_widget_touch();
                 return;
             }
@@ -1863,14 +1868,14 @@ impl AppState {
                 "reveal gesture activated, but no armed edge consumed it"
             );
         }
-        if self.edge_reveal_active {
+        if self.touch_owner == TouchOwner::EdgeReveal {
             return;
         }
 
         let drag_activated = matches!(activation, MotionActivation::SceneDrag);
 
         if drag_activated
-            && !self.scene_drag_active
+            && self.touch_owner != TouchOwner::SceneDrag
             && self.compositor.widgets.can_drag()
             && !self.compositor.neighbors_suppressed()
             && self.scene_settled(Instant::now())
@@ -1879,12 +1884,12 @@ impl AppState {
             // wl_touch sequence the widget is currently seeing. Skipped when
             // the layout has only one scene — there is nothing to swipe to,
             // so the widget keeps owning the touch sequence.
-            self.scene_drag_active = true;
+            self.touch_owner = TouchOwner::SceneDrag;
             self.cancel_widget_touch();
             self.compositor.widgets.start_drag();
         }
 
-        if self.scene_drag_active {
+        if self.touch_owner == TouchOwner::SceneDrag {
             if let Some(info) = self.gesture.drag_info() {
                 self.compositor.widgets.update_drag(info.offset_px());
                 after_drag_scene_update(self);
@@ -1924,6 +1929,7 @@ impl AppState {
 
         self.gesture_slot = None;
         self.widget_touch_position = None;
+        let owner = std::mem::take(&mut self.touch_owner);
         if !touch_sequence_finished {
             // Legitimate for a multi-finger hold, but also the moment a
             // leaked slot (up/cancel never delivered) becomes observable.
@@ -1934,57 +1940,23 @@ impl AppState {
         }
         let gesture_result = self.gesture.on_up(time);
 
-        if self.edge_reveal_active {
-            self.edge_reveal_active = false;
-            if touch_sequence_finished {
-                self.reset_automatic_waiting(Instant::now());
-            }
-            return;
-        }
-
-        if self.scene_drag_active {
-            self.scene_drag_active = false;
-            if let Some(TouchGesture::DragEnd { dx, velocity_x }) = gesture_result {
-                #[expect(
-                    clippy::cast_possible_truncation,
-                    reason = "drag offsets are panel-sized; fractional pixels round to i32"
-                )]
-                let dx_px = dx as i32;
-                let active_scene_before = (
-                    self.compositor.widgets.active_scene_id(),
-                    self.compositor.widgets.active_visible_widget_ids(),
+        match owner {
+            TouchOwner::EdgeReveal => {}
+            TouchOwner::SceneDrag => self.end_scene_drag(gesture_result),
+            TouchOwner::Surface => {
+                let touch_handle = self.compositor.touch_handle.clone();
+                touch_handle.up(
+                    &mut self.compositor,
+                    &UpEvent {
+                        slot,
+                        time,
+                        serial: SERIAL_COUNTER.next_serial(),
+                    },
                 );
-                let committed = self.compositor.widgets.end_drag(dx_px, velocity_x);
-                after_scene_change(self);
-                if committed {
-                    emit_active_scene_changed_if_changed(self, &active_scene_before);
-                    tracing::info!(
-                        "Scene transition committed (dx={:.1}, vel={:.0})",
-                        dx,
-                        velocity_x
-                    );
-                } else {
-                    tracing::info!("Scene transition snapped back");
+                self.touch_frame_dirty = true;
+                if matches!(gesture_result, Some(TouchGesture::Tap)) {
+                    tracing::debug!("Tap detected");
                 }
-            } else {
-                // Drag started but gesture classification didn't finalize —
-                // snap back to the origin rather than leaving the scene offset.
-                self.compositor.widgets.end_drag(0, 0.0);
-                after_scene_change(self);
-            }
-        } else {
-            let touch_handle = self.compositor.touch_handle.clone();
-            touch_handle.up(
-                &mut self.compositor,
-                &UpEvent {
-                    slot,
-                    time,
-                    serial: SERIAL_COUNTER.next_serial(),
-                },
-            );
-            self.touch_frame_dirty = true;
-            if matches!(gesture_result, Some(TouchGesture::Tap)) {
-                tracing::debug!("Tap detected");
             }
         }
         if touch_sequence_finished {
@@ -1992,22 +1964,49 @@ impl AppState {
         }
     }
 
+    fn end_scene_drag(&mut self, gesture_result: Option<TouchGesture>) {
+        if let Some(TouchGesture::DragEnd { dx, velocity_x }) = gesture_result {
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "drag offsets are panel-sized; fractional pixels round to i32"
+            )]
+            let dx_px = dx as i32;
+            let active_scene_before = (
+                self.compositor.widgets.active_scene_id(),
+                self.compositor.widgets.active_visible_widget_ids(),
+            );
+            let committed = self.compositor.widgets.end_drag(dx_px, velocity_x);
+            after_scene_change(self);
+            if committed {
+                emit_active_scene_changed_if_changed(self, &active_scene_before);
+                tracing::info!(
+                    "Scene transition committed (dx={:.1}, vel={:.0})",
+                    dx,
+                    velocity_x
+                );
+            } else {
+                tracing::info!("Scene transition snapped back");
+            }
+        } else {
+            // Drag started but gesture classification didn't finalize —
+            // snap back to the origin rather than leaving the scene offset.
+            self.compositor.widgets.end_drag(0, 0.0);
+            after_scene_change(self);
+        }
+    }
+
     fn on_touch_cancel(&mut self) {
         self.gesture.on_cancel();
-        let edge_reveal_active = self.edge_reveal_active;
-        self.edge_reveal_active = false;
         self.gesture_slot = None;
         self.active_touch_slots.clear();
 
-        if self.scene_drag_active {
-            self.scene_drag_active = false;
-            self.compositor.widgets.end_drag(0, 0.0);
-            after_scene_change(self);
-        } else if edge_reveal_active {
-            self.reset_automatic_waiting(Instant::now());
-            return;
-        } else {
-            self.cancel_widget_touch();
+        match std::mem::take(&mut self.touch_owner) {
+            TouchOwner::EdgeReveal => {}
+            TouchOwner::SceneDrag => {
+                self.compositor.widgets.end_drag(0, 0.0);
+                after_scene_change(self);
+            }
+            TouchOwner::Surface => self.cancel_widget_touch(),
         }
         self.reset_automatic_waiting(Instant::now());
     }
