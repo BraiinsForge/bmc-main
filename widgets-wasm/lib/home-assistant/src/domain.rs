@@ -28,6 +28,7 @@
 pub mod automation;
 pub mod binary_sensor;
 pub mod button;
+pub mod cover;
 pub mod input_boolean;
 pub mod input_button;
 pub mod light;
@@ -37,6 +38,7 @@ pub mod script;
 pub mod sensor;
 pub mod siren;
 pub mod switch;
+pub mod valve;
 
 use crate::{Entity, is_entity_id};
 
@@ -47,6 +49,10 @@ pub const UNAVAILABLE: &str = "unavailable";
 pub const UNKNOWN: &str = "unknown";
 const ON: &str = "on";
 const OFF: &str = "off";
+/// Which of its domain's services an entity supports, as bits its domain defines.
+const SUPPORTED_FEATURES: &str = "supported_features";
+const DEVICE_CLASS: &str = "device_class";
+const ASSUMED_STATE: &str = "assumed_state";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Domain {
@@ -121,6 +127,28 @@ pub fn on_off(entity: &Entity) -> Option<bool> {
     }
 }
 
+/// The integration cannot read the state back, as for a radio-controlled blind: the state is only a guess.
+#[must_use]
+pub fn assumed_state(entity: &Entity) -> bool {
+    entity.boolean(ASSUMED_STATE) == Some(true)
+}
+
+/// The bits of an entity's `supported_features`; no bits while it reports none, or something that is not a bit field.
+fn feature_bits(entity: &Entity) -> u32 {
+    entity
+        .number(SUPPORTED_FEATURES)
+        .filter(|bits| bits.fract() == 0.0 && (0.0..=f64::from(u32::MAX)).contains(bits))
+        .map_or(0, |bits| {
+            #[expect(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "a whole number within u32, checked above"
+            )]
+            let bits = bits as u32;
+            bits
+        })
+}
+
 /// The entity's state; none before the first one, or while the entity cannot be reached.
 fn known_state(entity: &Entity) -> Option<&str> {
     entity
@@ -132,6 +160,7 @@ fn known_state(entity: &Entity) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::AttributeValue;
     use bmc_wasm_sdk::wasm_test;
 
     #[wasm_test]
@@ -192,6 +221,35 @@ mod tests {
         for other in [UNKNOWN, UNAVAILABLE, "open"] {
             assert_eq!(position(other), None, "{other}");
         }
+    }
+
+    #[wasm_test]
+    fn only_an_assumed_state_of_true_is_assumed() {
+        let assumed = |value| {
+            assumed_state(&Entity::reporting(
+                "on",
+                vec![(ASSUMED_STATE, AttributeValue::Bool(value))],
+            ))
+        };
+        assert!(assumed(true));
+        assert!(!assumed(false));
+        assert!(!assumed_state(&Entity::reporting("on", vec![])));
+    }
+
+    #[wasm_test]
+    fn only_a_whole_number_within_32_bits_reads_as_feature_bits() {
+        let bits = |value| {
+            feature_bits(&Entity::reporting(
+                "open",
+                vec![(SUPPORTED_FEATURES, AttributeValue::Number(value))],
+            ))
+        };
+        assert_eq!(bits(15.0), 15);
+        assert_eq!(bits(f64::from(u32::MAX)), u32::MAX);
+        for odd in [1.5, -1.0, f64::from(u32::MAX) + 1.0, f64::NAN] {
+            assert_eq!(bits(odd), 0, "{odd}");
+        }
+        assert_eq!(feature_bits(&Entity::reporting("open", vec![])), 0);
     }
 
     #[wasm_test]

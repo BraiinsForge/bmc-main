@@ -20,13 +20,12 @@
 
 //! Sensors: a reading an integration reports, such as a temperature, a time or a word.
 
-use super::known_state;
+use super::{DEVICE_CLASS, known_state};
 use crate::Entity;
 use crate::format::{is_numeric, state_number, written_decimals};
 
 pub(super) const DOMAIN: &str = "sensor";
 const UNIT: &str = "unit_of_measurement";
-const DEVICE_CLASS: &str = "device_class";
 const STATE_CLASS: &str = "state_class";
 pub const ATTRIBUTES: &[&str] = &[UNIT, DEVICE_CLASS, STATE_CLASS];
 const TIMESTAMP: &str = "timestamp";

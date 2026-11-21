@@ -20,10 +20,10 @@
 
 //! Binary sensors: something an integration finds on or off, such as an open door or smoke.
 
+use super::DEVICE_CLASS;
 use crate::Entity;
 
 pub(super) const DOMAIN: &str = "binary_sensor";
-const DEVICE_CLASS: &str = "device_class";
 pub const ATTRIBUTES: &[&str] = &[DEVICE_CLASS];
 
 /// What on means for the sensor, such as open for a door: the classes Home Assistant documents.

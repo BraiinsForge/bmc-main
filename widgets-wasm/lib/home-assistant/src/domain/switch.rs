@@ -20,10 +20,10 @@
 
 //! Switches an integration provides, such as a smart plug or a relay.
 
+use super::DEVICE_CLASS;
 use crate::{Entity, ServiceCall};
 
 pub(super) const DOMAIN: &str = "switch";
-const DEVICE_CLASS: &str = "device_class";
 pub const ATTRIBUTES: &[&str] = &[DEVICE_CLASS];
 
 /// What a switch powers, as its device class names it.
