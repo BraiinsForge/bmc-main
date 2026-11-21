@@ -891,13 +891,46 @@ fn the_capture_owes_the_other_buffer_a_full_repaint() {
 }
 
 #[test]
-fn a_fresh_frame_never_keeps_the_target() {
+fn a_fresh_frame_keeps_the_target_only_where_it_may_patch_the_layer() {
     let mut r = layers();
     let (mut ui, _) = settled(&mut r);
     assert_eq!(
         ui.prepare_target(FrameKind::Fresh, SIZE),
-        TargetContents::Cleared
+        TargetContents::Preserved
     );
+    assert_eq!(
+        ui.prepare_target(FrameKind::Fresh, (200, 20)),
+        TargetContents::Cleared,
+        "a layer of another size cannot be patched"
+    );
+}
+
+/// A frame the host kept the target for repaints all of it
+/// when it captures the layer rather than patching it.
+#[test]
+fn a_kept_frame_that_captures_repaints_the_whole_target() {
+    let mut r = layers();
+    let (mut ui, _) = settled(&mut r);
+    ui.prepare_target(FrameKind::Fresh, SIZE);
+    let other_page = panel(BLUE, spinner_panel());
+    let captured = ui
+        .render_after(
+            FrameKind::Fresh,
+            Layering::Layered,
+            SIZE,
+            16,
+            &mut r,
+            &english(),
+            || other_page,
+        )
+        .expect("BUG: render must succeed")
+        .profile;
+    assert_eq!(
+        captured.static_layer,
+        StaticLayer::Captured { empty: false }
+    );
+    let surface = usize::try_from(SIZE.0 * SIZE.1).expect("BUG: a test surface fits usize");
+    assert_eq!(captured.repainted_px, surface);
 }
 
 #[test]
@@ -953,16 +986,16 @@ fn every_way_a_buffer_is_lost_repaints_both_in_full() {
     }
 }
 
-/// The host kept the target for a replay, so a frame that builds instead
-/// would draw the new tree over the old one.
+/// An unlayered frame paints the whole tree without the layer,
+/// so over a kept target it would draw the tree over the old one.
 #[test]
-fn a_kept_target_refuses_a_frame_that_is_not_its_replay() {
+fn a_kept_target_refuses_an_unlayered_frame() {
     let mut r = layers();
     let (mut ui, tree) = settled(&mut r);
     ui.prepare_target(FrameKind::AnimationOnly, SIZE);
     let refused = ui.render_after(
-        FrameKind::Fresh,
-        Layering::Layered,
+        FrameKind::AnimationOnly,
+        Layering::Unlayered,
         SIZE,
         16,
         &mut r,
@@ -979,13 +1012,18 @@ fn a_kept_target_refuses_a_frame_that_is_not_its_replay() {
 
 /// Paint a `kind` frame of `ui` the way a host does, drawing no tree,
 /// and say what its target was found to hold.
-fn paint_no_tree(ui: &mut TreeUi, r: &mut ShapingRecorder, kind: FrameKind) -> TargetContents {
+fn paint_no_tree(
+    ui: &mut TreeUi,
+    r: &mut ShapingRecorder,
+    kind: FrameKind,
+    size: (u32, u32),
+) -> TargetContents {
     let mut found = None;
     let _ = crate::paint_surface_frame(
         ui,
         |ui| Some(ui),
         r,
-        SIZE,
+        size,
         kind,
         |contents| {
             found = Some(contents);
@@ -1004,7 +1042,7 @@ fn a_kept_frame_that_draws_no_tree_is_cleared_and_repaints_both_buffers() {
     let mut r = layers();
     let (mut ui, _) = settled(&mut r);
     assert_eq!(
-        paint_no_tree(&mut ui, &mut r, FrameKind::AnimationOnly),
+        paint_no_tree(&mut ui, &mut r, FrameKind::AnimationOnly, SIZE),
         TargetContents::Preserved,
         "the fixture must be a frame the host keeps the buffer for"
     );
@@ -1049,8 +1087,9 @@ fn a_frame_that_fails_to_bind_repaints_both_buffers() {
 fn a_cleared_frame_that_draws_no_tree_repaints_both_buffers() {
     let mut r = layers();
     let (mut ui, _) = settled(&mut r);
+    // At another size, which nothing can patch.
     assert_eq!(
-        paint_no_tree(&mut ui, &mut r, FrameKind::Fresh),
+        paint_no_tree(&mut ui, &mut r, FrameKind::Fresh, (200, 20)),
         TargetContents::Cleared
     );
     assert_eq!(r.clears, 0, "a cleared frame needs no second clear");

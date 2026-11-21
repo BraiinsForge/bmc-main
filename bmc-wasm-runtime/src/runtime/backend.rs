@@ -1454,7 +1454,7 @@ impl WasmWidgetRuntime {
         let frame = state.layered.begin(renderer, tree, target, width, height);
         let mut ctx = bmc_render::ProcessContext {
             static_layer: state.layered.layer_use(&frame),
-            damage_rects: frame.damage(),
+            target: frame.walk_target(),
             layout_outlines: state.layout_outlines.is_some(),
             stroke_outlines: bmc_render::tree::debug_layout_enabled(),
             ..state
@@ -1492,16 +1492,13 @@ impl WasmWidgetRuntime {
             render_result
         };
         match render_result {
-            Ok((result, has_active)) => {
+            Ok((mut result, has_active)) => {
                 state.last_timings = timings;
                 let walked_assets = AssetGeneration::Ledger(state.renderer_assets.generation());
-                state.last_repaint = state.layered.finish(
-                    renderer,
-                    frame,
-                    result.static_layer,
-                    &result.dynamic_rects,
-                    walked_assets,
-                );
+                state.last_repaint =
+                    state
+                        .layered
+                        .finish_walk(renderer, &frame, &mut result, walked_assets);
                 state.keep_outlines(result.layout_outlines);
                 let had_interaction = !result.clicks.is_empty() || !result.drags.is_empty();
                 // No WASM execution, no deserialization on cached frames

@@ -21,6 +21,7 @@
 use super::{
     AssetGeneration, FrameTree, LayerCommit, LayerKey, LayerPlan, MissPolicy, StaticLayerCache,
 };
+use crate::partition::subtree::LayerNodes;
 use crate::partition::{LayoutKey, StaticHash};
 use crate::renderer::LayerOwner;
 use crate::renderer::prelude::*;
@@ -67,15 +68,17 @@ fn cache(policy: MissPolicy) -> StaticLayerCache {
     StaticLayerCache::new(owner(), policy)
 }
 
-/// Plan a frame and commit what its walk is taken to have done with the layer.
+/// Plan a frame and commit what its walk is taken to have done with the layer,
+/// and the `nodes` it reported.
 fn frame(
     cache: &mut StaticLayerCache,
     renderer: &mut ShapingRecorder,
     tree: FrameTree,
     layer: StaticLayer,
+    nodes: Option<LayerNodes>,
 ) -> LayerPlan {
     let plan = cache.plan(renderer, tree);
-    cache.commit(renderer, plan, layer, None, AssetGeneration::Unchanging);
+    cache.commit(renderer, plan, layer, nodes, AssetGeneration::Unchanging);
     plan
 }
 
@@ -83,7 +86,7 @@ fn frame(
 fn captured(policy: MissPolicy, renderer: &mut ShapingRecorder, key: LayerKey) -> StaticLayerCache {
     let mut cache = cache(policy);
     assert!(renderer.begin_static_layer(&owner(), 100, 20));
-    frame(&mut cache, renderer, fresh(key), CAPTURED);
+    frame(&mut cache, renderer, fresh(key), CAPTURED, None);
     cache
 }
 
@@ -160,6 +163,7 @@ fn an_empty_capture_frees_the_layer_and_its_key_goes_without() {
         &mut r,
         fresh(key(1)),
         StaticLayer::Captured { empty: true },
+        None,
     );
     assert!(r.static_layer_owners().is_empty());
     assert!(
@@ -182,9 +186,10 @@ fn returning_to_an_empty_key_frees_the_layer_another_tree_left() {
         &mut r,
         fresh(key(1)),
         StaticLayer::Captured { empty: true },
+        None,
     );
     assert!(r.begin_static_layer(&owner(), 100, 20));
-    frame(&mut cache, &mut r, fresh(key(2)), CAPTURED);
+    frame(&mut cache, &mut r, fresh(key(2)), CAPTURED, None);
     assert_eq!(cache.plan(&mut r, fresh(key(1))), LayerPlan::Ignore);
     assert!(r.static_layer_owners().is_empty());
 }
@@ -193,7 +198,13 @@ fn returning_to_an_empty_key_frees_the_layer_another_tree_left() {
 fn a_miss_frees_the_layer() {
     let mut r = layers();
     let mut cache = captured(MissPolicy::Release, &mut r, key(1));
-    frame(&mut cache, &mut r, replay(key(1)), StaticLayer::Missed);
+    frame(
+        &mut cache,
+        &mut r,
+        replay(key(1)),
+        StaticLayer::Missed,
+        None,
+    );
     assert!(r.static_layer_owners().is_empty());
 }
 
@@ -201,7 +212,7 @@ fn a_miss_frees_the_layer() {
 fn a_miss_under_the_release_policy_stops_capturing_until_released() {
     let mut r = layers();
     let mut cache = cache(MissPolicy::Release);
-    frame(&mut cache, &mut r, fresh(key(1)), StaticLayer::Missed);
+    frame(&mut cache, &mut r, fresh(key(1)), StaticLayer::Missed, None);
     assert_eq!(cache.plan(&mut r, fresh(key(2))), LayerPlan::Ignore);
     assert!(!cache.is_on());
     cache.release(&mut r);
@@ -215,7 +226,7 @@ fn a_miss_under_the_release_policy_stops_capturing_until_released() {
 fn a_miss_under_the_next_tree_policy_stops_capturing_until_a_fresh_tree() {
     let mut r = layers();
     let mut cache = cache(MissPolicy::NextTree);
-    frame(&mut cache, &mut r, fresh(key(1)), StaticLayer::Missed);
+    frame(&mut cache, &mut r, fresh(key(1)), StaticLayer::Missed, None);
     assert_eq!(cache.plan(&mut r, replay(key(1))), LayerPlan::Ignore);
     assert_eq!(
         cache.plan(&mut r, fresh(key(1))),
@@ -243,6 +254,7 @@ fn release_frees_the_layer_and_forgets_the_empty_key() {
         &mut r,
         fresh(key(1)),
         StaticLayer::Captured { empty: true },
+        None,
     );
     assert!(r.begin_static_layer(&owner(), 100, 20));
     cache.release(&mut r);
@@ -388,7 +400,7 @@ fn a_capture_may_leave_a_layer_until_released() {
         !cache.may_hold_layer(),
         "nothing is captured before the first frame"
     );
-    frame(&mut cache, &mut r, fresh(key(1)), CAPTURED);
+    frame(&mut cache, &mut r, fresh(key(1)), CAPTURED, None);
     assert!(cache.may_hold_layer());
     cache.release(&mut r);
     assert!(!cache.may_hold_layer());
@@ -416,4 +428,97 @@ fn a_tree_without_a_layer_frees_what_the_last_one_left() {
     };
     let _ = cache.plan(&mut r, unkeyed);
     assert!(!cache.may_hold_layer());
+}
+
+fn patchable(key: LayerKey) -> FrameTree {
+    FrameTree {
+        patchable: true,
+        ..fresh(key)
+    }
+}
+
+/// Capture `key` with a node table, as a walk handed the tree's hashes reports it.
+fn captured_with_nodes(renderer: &mut ShapingRecorder, key: LayerKey) -> StaticLayerCache {
+    let mut cache = cache(MissPolicy::Release);
+    assert!(renderer.begin_static_layer(&owner(), 100, 20));
+    let nodes = Some(LayerNodes::default());
+    frame(&mut cache, renderer, fresh(key), CAPTURED, nodes);
+    cache
+}
+
+#[test]
+fn a_new_key_patches_a_layer_held_with_its_nodes() {
+    let mut r = layers();
+    let mut cache = captured_with_nodes(&mut r, key(1));
+    assert_eq!(
+        cache.plan(&mut r, patchable(key(2))),
+        LayerPlan::Patch(key(2))
+    );
+}
+
+#[test]
+fn a_patch_needs_nodes_the_same_size_and_assets_and_no_scroll() {
+    let mut r = layers();
+    let mut without_nodes = captured(MissPolicy::Release, &mut r, key(1));
+    assert_eq!(
+        without_nodes.plan(&mut r, patchable(key(2))),
+        LayerPlan::Capture(key(2)),
+        "no node table to diff against"
+    );
+    let other_size = LayerKey {
+        size: (100, 40),
+        ..key(2)
+    };
+    let other_assets = LayerKey {
+        assets: AssetGeneration::Ledger(7),
+        ..key(2)
+    };
+    for (tree, why) in [
+        (patchable(other_size), "another size"),
+        (patchable(other_assets), "other assets"),
+        (
+            FrameTree {
+                scrolling: true,
+                ..patchable(key(2))
+            },
+            "a scroll in progress",
+        ),
+    ] {
+        let mut cache = captured_with_nodes(&mut r, key(1));
+        assert!(
+            matches!(cache.plan(&mut r, tree), LayerPlan::Capture(_)),
+            "{why} captures"
+        );
+    }
+}
+
+#[test]
+fn a_fresh_patchable_tree_under_the_held_key_reuses_the_layer() {
+    let mut r = layers();
+    let mut cache = captured_with_nodes(&mut r, key(1));
+    assert_eq!(
+        cache.plan(&mut r, patchable(key(1))),
+        LayerPlan::Reuse(key(1))
+    );
+}
+
+#[test]
+fn a_blit_keeps_the_held_nodes_and_forgetting_drops_them() {
+    let mut r = layers();
+    let mut cache = captured_with_nodes(&mut r, key(1));
+    let plan = cache.plan(&mut r, replay(key(1)));
+    cache.commit(
+        &mut r,
+        plan,
+        StaticLayer::Blitted,
+        None,
+        AssetGeneration::Unchanging,
+    );
+    assert!(
+        cache.can_patch((100, 20)),
+        "a blit reports no nodes of its own"
+    );
+    assert!(!cache.can_patch((100, 40)), "only at the held size");
+    cache.forget();
+    assert!(!cache.can_patch((100, 20)));
 }

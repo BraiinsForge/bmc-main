@@ -102,8 +102,8 @@ pub mod ui {
     pub type Skin = bmc_ui::Skin<EmbeddedSource>;
 }
 pub use tree::{
-    ProcessContext, deserialize_tree, layout_and_render, layout_and_render_with_asset_resolver,
-    process_tree,
+    ProcessContext, WalkTarget, deserialize_tree, layout_and_render,
+    layout_and_render_with_asset_resolver, process_tree,
 };
 
 // ── State types needed by layout_and_render ─────────────────────────

@@ -22,28 +22,31 @@ use super::{DamageHistory, EXPORT_BUFFERS, FrameRepaint, TargetContents, damage_
 use crate::interaction::Rect;
 use crate::partition::static_layer::{AssetGeneration, FrameTree, LayerCommit, LayerPlan};
 use crate::tree::StaticLayer;
+use crate::tree::WalkTarget;
 
-/// Only a blit under some regions leaves the rest of the target alone;
-/// a whole-layer blit, a capture or a miss repaints all of it, whatever damage it was handed.
+/// Only a blit or a patch that presented its rects over a kept target leaves the rest of it alone;
+/// one over a cleared target, a capture or a miss repaints all of it.
 #[test]
 fn only_a_partial_blit_reports_a_damage_repaint() {
     let region = Rect::new(1.0, 2.0, 3.0, 4.0);
-    let partial = FrameRepaint::of_walk(StaticLayer::Blitted, vec![region]);
-    assert!(
-        matches!(&partial, FrameRepaint::Damage { blitted } if blitted.len() == 1),
-        "got {partial:?}"
-    );
-    let whole_blit = FrameRepaint::of_walk(StaticLayer::Blitted, Vec::new());
-    assert!(
-        matches!(whole_blit, FrameRepaint::Full),
-        "got {whole_blit:?}"
-    );
+    for partial in [StaticLayer::Blitted, StaticLayer::Patched] {
+        let repaint = FrameRepaint::of_walk(partial, Some(vec![region]));
+        assert!(
+            matches!(&repaint, FrameRepaint::Damage { blitted } if blitted == &[region]),
+            "got {repaint:?}"
+        );
+        let over_cleared = FrameRepaint::of_walk(partial, None);
+        assert!(
+            matches!(over_cleared, FrameRepaint::Full),
+            "got {over_cleared:?}"
+        );
+    }
     for whole in [
         StaticLayer::Captured { empty: false },
         StaticLayer::Missed,
         StaticLayer::Unused,
     ] {
-        let repaint = FrameRepaint::of_walk(whole, vec![region]);
+        let repaint = FrameRepaint::of_walk(whole, Some(vec![region]));
         assert!(matches!(repaint, FrameRepaint::Full), "got {repaint:?}");
     }
 }
@@ -74,13 +77,7 @@ fn frame_damage_follows_the_rects_it_comes_from() {
     );
     let moved = Rect::new(600.0, 200.0, 40.0, 40.0);
     for _ in 0..EXPORT_BUFFERS {
-        history.walked(
-            LayerCommit::Reused,
-            false,
-            StaticLayer::Blitted,
-            &[moved],
-            Vec::new(),
-        );
+        history.walked(LayerCommit::Reused, false, &[moved]);
     }
     assert_eq!(history.frame_damage(1280.0, 480.0), [moved]);
 }
@@ -98,7 +95,8 @@ fn the_damage_span_covers_both_walks() {
     let newest = Rect::new(0.0, 0.0, 20.0, 20.0);
     let previous = Rect::new(60.0, 60.0, 20.0, 20.0);
 
-    let damage = damage_rects(&[vec![newest], vec![previous]], 200.0, 200.0);
+    let damage = damage_rects(&[vec![newest], vec![previous]], 200.0, 200.0)
+        .expect("BUG: two small rects are under the cap");
 
     for stale in [newest, previous] {
         assert!(
@@ -154,7 +152,7 @@ fn a_walk_owes_the_other_buffers_only_when_its_static_half_may_have_changed() {
         (LayerCommit::Unlayered, false, 0),
     ] {
         let mut history = settled();
-        history.walked(committed, fresh, StaticLayer::Unused, &[], Vec::new());
+        history.walked(committed, fresh, &[]);
         assert_eq!(
             history.owed_full_repaints(),
             owed,
@@ -182,51 +180,14 @@ fn only_a_replay_over_the_layer_with_damage_keeps_the_target() {
 }
 
 #[test]
-fn a_cleared_target_gets_no_damage() {
-    assert!(
-        settled()
-            .damage_for(TargetContents::Cleared, 1280.0, 480.0)
-            .is_empty()
-    );
-}
-
-#[test]
-fn a_walk_reports_a_damage_repaint_only_for_a_blit_under_its_damage() {
-    let region = Rect::new(1.0, 2.0, 3.0, 4.0);
-    let repaint = settled().walked(
-        LayerCommit::Reused,
-        false,
-        StaticLayer::Blitted,
-        &[region],
-        vec![region],
-    );
-    assert!(
-        matches!(&repaint, FrameRepaint::Damage { blitted } if blitted == &[region]),
-        "got {repaint:?}"
-    );
-}
-
-#[test]
 fn the_last_two_walks_are_what_differs_from_the_buffer_painted_before() {
     let (before, moved) = (
         Rect::new(0.0, 0.0, 10.0, 10.0),
         Rect::new(50.0, 0.0, 10.0, 10.0),
     );
     let mut history = DamageHistory::settled(&[Rect::new(200.0, 0.0, 10.0, 10.0)]);
-    history.walked(
-        LayerCommit::Reused,
-        false,
-        StaticLayer::Blitted,
-        &[before],
-        Vec::new(),
-    );
-    history.walked(
-        LayerCommit::Reused,
-        false,
-        StaticLayer::Blitted,
-        &[moved],
-        Vec::new(),
-    );
+    history.walked(LayerCommit::Reused, false, &[before]);
+    history.walked(LayerCommit::Reused, false, &[moved]);
 
     let changed = history.last_two_walks();
     assert!(
@@ -246,7 +207,7 @@ fn overlapping_damage_from_two_walks_merges_into_one_rect() {
         ],
         vec![Rect::new(102.0, 100.0, 200.0, 200.0)],
     ];
-    let mut rects = damage_rects(&recent, 1280.0, 480.0);
+    let mut rects = damage_rects(&recent, 1280.0, 480.0).expect("BUG: under the cap");
     rects.sort_by(|a, b| a.x.total_cmp(&b.x));
     let corners: Vec<(f32, f32, f32, f32)> = rects.into_iter().map(Into::into).collect();
     assert_eq!(
@@ -262,7 +223,7 @@ fn rects_overlapping_at_a_corner_stay_apart() {
     let upper_left = Rect::new(400.0, 40.0, 210.0, 210.0);
     let lower_right = Rect::new(600.0, 240.0, 200.0, 200.0);
     let recent = [vec![upper_left, lower_right], Vec::new()];
-    let mut rects = damage_rects(&recent, 1280.0, 480.0);
+    let mut rects = damage_rects(&recent, 1280.0, 480.0).expect("BUG: under the cap");
     rects.sort_by(|a, b| a.x.total_cmp(&b.x));
     let corners: Vec<(f32, f32, f32, f32)> = rects.into_iter().map(Into::into).collect();
     assert_eq!(corners, [upper_left.into(), lower_right.into()]);
@@ -275,6 +236,7 @@ fn the_cap_is_measured_on_the_merged_area_not_the_double_count() {
     let region = Rect::new(0.0, 0.0, 1280.0 * 0.35, 480.0);
     let recent = [vec![region], vec![region]];
     let merged: Vec<(f32, f32, f32, f32)> = damage_rects(&recent, 1280.0, 480.0)
+        .expect("BUG: under the cap once merged")
         .into_iter()
         .map(Into::into)
         .collect();
@@ -304,6 +266,22 @@ fn layered() -> super::LayeredTree {
     ));
     *layered.damage_mut() = settled();
     layered
+}
+
+/// Finish `frame` as a walk that did `static_layer` and moved `dynamic_rects` reports it.
+fn finish(
+    layered: &mut super::LayeredTree,
+    renderer: &mut dyn crate::renderer::Renderer,
+    frame: &super::LayeredFrame,
+    static_layer: StaticLayer,
+    dynamic_rects: &[Rect],
+) {
+    let mut result = crate::tree::TreeResult {
+        static_layer,
+        dynamic_rects: dynamic_rects.to_vec(),
+        ..crate::tree::TreeResult::default()
+    };
+    let _ = layered.finish_walk(renderer, frame, &mut result, AssetGeneration::Unchanging);
 }
 
 /// A walk that failed may have left its target half painted,
@@ -338,9 +316,10 @@ fn a_stopped_layer_keeps_no_target() {
     );
 }
 
-/// The damage a frame scissors to and how it repainted come from the one plan.
+/// Once every buffer holds the captured layer,
+/// a frame over a kept target scissors to what the last walks moved.
 #[test]
-fn a_finished_frame_reports_the_damage_it_was_planned_with() {
+fn a_frame_over_a_kept_target_scissors_to_the_last_walks() {
     let mut renderer =
         crate::renderer::test_support::ShapingRecorder::new(1280.0, 480.0).with_static_layers();
     let mut layered = layered();
@@ -361,13 +340,7 @@ fn a_finished_frame_reports_the_damage_it_was_planned_with() {
         (TargetContents::Cleared, StaticLayer::Blitted),
     ] {
         let frame = layered.begin(&mut renderer, tree(), target, 1280.0, 480.0);
-        let _ = layered.finish(
-            &mut renderer,
-            frame,
-            walked,
-            &[moved],
-            AssetGeneration::Unchanging,
-        );
+        finish(&mut layered, &mut renderer, &frame, walked, &[moved]);
     }
     let frame = layered.begin(
         &mut renderer,
@@ -376,16 +349,109 @@ fn a_finished_frame_reports_the_damage_it_was_planned_with() {
         1280.0,
         480.0,
     );
-    assert_eq!(frame.damage(), [moved]);
-    let repaint = layered.finish(
+    assert!(
+        matches!(frame.walk_target(), WalkTarget::Kept(damage) if damage == [moved]),
+        "got {:?}",
+        frame.walk_target()
+    );
+}
+
+#[test]
+fn known_damage_tells_nothing_moved_from_too_much_to_track() {
+    assert_eq!(
+        DamageHistory::settled(&[]).known_damage(100.0, 100.0),
+        Some(Vec::new()),
+        "nothing moved"
+    );
+    assert_eq!(
+        DamageHistory::settled(&[Rect::new(0.0, 0.0, 100.0, 100.0)]).known_damage(100.0, 100.0),
+        None,
+        "the whole surface moved"
+    );
+}
+
+#[test]
+fn a_rewritten_layer_leaves_no_known_damage() {
+    let mut history = DamageHistory::settled(&[]);
+    history.walked(LayerCommit::Rewritten, true, &[]);
+    assert_eq!(history.known_damage(100.0, 100.0), None);
+}
+
+#[test]
+fn patched_rects_join_the_next_frames_damage() {
+    let patch = Rect::new(10.0, 10.0, 20.0, 20.0);
+    let mut history = DamageHistory::settled(&[]);
+    history.walked(LayerCommit::Patched, true, &[]);
+    history.patched(&[patch]);
+    assert_eq!(
+        history.known_damage(100.0, 100.0),
+        Some(vec![patch]),
+        "the buffer the patch did not paint is owed it"
+    );
+}
+
+#[test]
+fn a_kept_target_is_cleared_unless_the_plan_draws_over_a_tracked_history() {
+    let mut renderer =
+        crate::renderer::test_support::ShapingRecorder::new(1280.0, 480.0).with_static_layers();
+    let mut layered = layered();
+    let tree = || FrameTree {
+        key: Some(key()),
+        has_static_content: true,
+        scrolling: false,
+        fresh: false,
+        patchable: false,
+    };
+    let frame = layered.begin(
         &mut renderer,
-        frame,
-        StaticLayer::Blitted,
-        &[moved],
-        AssetGeneration::Unchanging,
+        tree(),
+        TargetContents::Preserved,
+        1280.0,
+        480.0,
     );
     assert!(
-        matches!(&repaint, FrameRepaint::Damage { blitted } if blitted == &[moved]),
-        "got {repaint:?}"
+        matches!(frame.walk_target(), WalkTarget::Cleared),
+        "nothing is held to reuse yet"
+    );
+    assert_eq!(renderer.clears, 1, "a capture over a kept target clears it");
+    finish(
+        &mut layered,
+        &mut renderer,
+        &frame,
+        StaticLayer::Captured { empty: false },
+        &[],
+    );
+    let owed = layered.begin(
+        &mut renderer,
+        tree(),
+        TargetContents::Preserved,
+        1280.0,
+        480.0,
+    );
+    assert!(
+        matches!(owed.walk_target(), WalkTarget::Cleared),
+        "the other buffer is owed the capture, so its pixels are no damage's"
+    );
+    assert_eq!(
+        renderer.clears, 2,
+        "a reuse over a buffer owed a repaint clears it"
+    );
+    *layered.damage_mut() = settled();
+    let frame = layered.begin(
+        &mut renderer,
+        tree(),
+        TargetContents::Preserved,
+        1280.0,
+        480.0,
+    );
+    assert!(
+        matches!(frame.walk_target(), WalkTarget::Kept(_)),
+        "the held layer is reused"
+    );
+    assert_eq!(renderer.clears, 2, "a reuse draws over what it kept");
+    let _ = super::LayeredTree::begin_unlayered(&mut renderer, TargetContents::Preserved, true);
+    assert_eq!(
+        renderer.clears, 3,
+        "an unlayered frame clears a kept target"
     );
 }

@@ -232,10 +232,16 @@ pub trait Coalesce: Sized {
     /// and the survivors may overlap.
     #[must_use]
     fn coalesce_within(self, tolerance: f32) -> Self {
+        self.coalesce_near(tolerance, 0.0)
+    }
+
+    /// [`Self::coalesce_within`], also merging rectangles less than `gap` apart.
+    #[must_use]
+    fn coalesce_near(self, tolerance: f32, gap: f32) -> Self {
         self.coalesce_by(|a, b| {
             let mut union = a;
             union.union(b);
-            a.overlaps(b) && union.area() <= tolerance * (a.area() + b.area())
+            a.overlaps(b.grow(gap, gap)) && union.area() <= tolerance * (a.area() + b.area())
         })
     }
 }

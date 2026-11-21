@@ -450,7 +450,7 @@ fn render_dynamic_pass(
         frame_counter: 3,
         emit: super::EmitMode::DynamicOnly,
         static_layer: LayerUse::Reuse(&TEST_OWNER),
-        damage_rects: damage,
+        target: crate::tree::WalkTarget::Kept(damage),
         ..state.context(16, 0, &intl)
     };
     let mut timings = FrameTimings::default();

@@ -87,7 +87,7 @@ fn render(tree: &Node) -> Vec<DrawnParagraph> {
         static_layer: LayerUse::Ignore,
         layout_outlines: false,
         stroke_outlines: false,
-        damage_rects: &[],
+        target: crate::tree::WalkTarget::Cleared,
         node_hashes: None,
     };
     let mut timings = FrameTimings::default();

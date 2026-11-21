@@ -20,9 +20,8 @@
 
 //! Per-node hashes of a tree, so a frame can tell which of its subtrees changed since the last.
 //!
-//! Each node's static and dynamic bytes hash apart:
-//! a static change is re-rendered in the layer,
-//! a dynamic one only repainted over a kept target.
+//! A node's hashes leave its dynamic bytes out:
+//! a change there alone, which every frame repaints anyway, re-renders nothing in the layer.
 
 use std::hash::Hasher;
 use std::ops::Range;
@@ -37,9 +36,7 @@ use crate::tree::Node;
 pub struct NodeHash {
     /// The node's own static bytes, its children's left out.
     pub own: u64,
-    /// The node's own dynamic bytes.
-    pub dynamic: u64,
-    /// The node's own bytes and its children's subtree hashes, in order.
+    /// The node's own static bytes and its children's subtree hashes, in order.
     pub subtree: u64,
     /// How many nodes the subtree holds, its own included.
     pub subtree_len: usize,
@@ -61,13 +58,12 @@ impl NodeHashes {
 }
 
 /// Hash every node of the tree `data` holds, from the spans the decoder recorded,
-/// its `dynamic_ranges` apart from the rest.
+/// leaving its `dynamic_ranges` out.
 #[must_use]
 pub fn node_hashes(data: &[u8], spans: &[NodeSpan], dynamic_ranges: &[Range<usize>]) -> NodeHashes {
     let mut hashes = vec![
         NodeHash {
             own: 0,
-            dynamic: 0,
             subtree: 0,
             subtree_len: 0,
         };
@@ -76,28 +72,23 @@ pub fn node_hashes(data: &[u8], spans: &[NodeSpan], dynamic_ranges: &[Range<usiz
     // Children follow their parent, so walking backwards finds them hashed.
     for index in (0..spans.len()).rev() {
         let span = &spans[index];
-        let mut own = OwnHashers {
-            fixed: seeded_hasher(),
-            dynamic: seeded_hasher(),
-        };
+        let mut own = seeded_hasher();
         let mut subtree = seeded_hasher();
         let mut start = span.bytes.start;
         let mut child_count = 0_usize;
         for child in children(spans, index, |span| span.subtree_len) {
             let child_bytes = &spans[child].bytes;
-            own.segment(data, start..child_bytes.start, dynamic_ranges);
+            hash_static(data, start..child_bytes.start, dynamic_ranges, &mut own);
             start = child_bytes.end;
             subtree.write_u64(hashes[child].subtree);
             child_count += 1;
         }
-        own.segment(data, start..span.bytes.end, dynamic_ranges);
-        let (own, dynamic) = (own.fixed.finish(), own.dynamic.finish());
+        hash_static(data, start..span.bytes.end, dynamic_ranges, &mut own);
+        let own = own.finish();
         subtree.write_u64(own);
-        subtree.write_u64(dynamic);
         subtree.write_usize(child_count);
         hashes[index] = NodeHash {
             own,
-            dynamic,
             subtree: subtree.finish(),
             subtree_len: span.subtree_len,
         };
@@ -105,28 +96,24 @@ pub fn node_hashes(data: &[u8], spans: &[NodeSpan], dynamic_ranges: &[Range<usiz
     NodeHashes(hashes)
 }
 
-/// A node's own bytes, hashed into its static and its dynamic half.
-struct OwnHashers<H> {
-    fixed: H,
-    dynamic: H,
-}
-
-impl<H: Hasher> OwnHashers<H> {
-    /// Hash `data[bytes]`, the parts inside the sorted, disjoint `dynamic_ranges` apart.
-    fn segment(&mut self, data: &[u8], bytes: Range<usize>, dynamic_ranges: &[Range<usize>]) {
-        let first = dynamic_ranges.partition_point(|range| range.end <= bytes.start);
-        let mut start = bytes.start;
-        for range in dynamic_ranges[first..]
-            .iter()
-            .take_while(|range| range.start < bytes.end)
-        {
-            let (from, to) = (range.start.max(start), range.end.min(bytes.end));
-            hash_segment(&data[start..from], &mut self.fixed);
-            hash_segment(&data[from..to], &mut self.dynamic);
-            start = to;
-        }
-        hash_segment(&data[start..bytes.end], &mut self.fixed);
+/// Hash `data[bytes]` into `hasher`,
+/// leaving out the parts inside the sorted, disjoint `dynamic_ranges`.
+fn hash_static(
+    data: &[u8],
+    bytes: Range<usize>,
+    dynamic_ranges: &[Range<usize>],
+    hasher: &mut impl Hasher,
+) {
+    let first = dynamic_ranges.partition_point(|range| range.end <= bytes.start);
+    let mut start = bytes.start;
+    for range in dynamic_ranges[first..]
+        .iter()
+        .take_while(|range| range.start < bytes.end)
+    {
+        hash_segment(&data[start..range.start.max(start)], hasher);
+        start = range.end.min(bytes.end);
     }
+    hash_segment(&data[start..bytes.end], hasher);
 }
 
 /// The indices of `index`'s children among `nodes` in preorder,
@@ -210,6 +197,18 @@ impl LayerNodes {
             old.iter().zip(new).all(|(old, new)| old.band == new.band)
         })
     }
+
+    /// Take the bands of the nodes `diff` matched from `old`,
+    /// for a frame that walked no static pass to band them.
+    pub fn copy_bands(&mut self, old: &Self, diff: &SubtreeDiff) {
+        for run in &diff.matched {
+            let old = &old.0[run.old..run.old + run.len];
+            let new = &mut self.0[run.new..run.new + run.len];
+            for (new, old) in new.iter_mut().zip(old) {
+                new.band = old.band;
+            }
+        }
+    }
 }
 
 /// Nodes of two trees that sit at the same place in each and paint alike,
@@ -224,7 +223,7 @@ pub struct Matched {
 /// What changed between two frames' trees.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SubtreeDiff {
-    /// Where the pixels of the two frames can differ.
+    /// Where the static layers of the two frames can differ.
     pub damage: Vec<Rect>,
     /// The nodes whose paint the damage leaves out.
     pub matched: Vec<Matched>,
@@ -304,19 +303,48 @@ const PATCH_MERGE_TOLERANCE: f32 = 1.5;
 /// snapped out to whole pixels and merged, or `None` when re-recording all of it is cheaper.
 #[must_use]
 pub fn patch_rects(damage: &[Rect], width: f32, height: f32) -> Option<Vec<Rect>> {
+    bounded_rects(
+        damage,
+        (width, height),
+        PATCH_MERGE_TOLERANCE,
+        MAX_PATCH_RECTS,
+        PATCH_MAX_FRACTION,
+    )
+}
+
+/// The rects a frame over a kept target repaints for `changed`, snapped out to whole pixels
+/// and merged at a blit's tolerance, or `None` when they cover so much
+/// that repainting the whole target is cheaper.
+/// Each costs a scissored blit rather than a walk, so there is no limit on how many,
+/// and they give up where a replay's damage does.
+#[must_use]
+pub fn presented_rects(changed: &[Rect], width: f32, height: f32) -> Option<Vec<Rect>> {
+    bounded_rects(
+        changed,
+        (width, height),
+        crate::repaint::DAMAGE_MERGE_TOLERANCE,
+        usize::MAX,
+        crate::repaint::damage_max_fraction(),
+    )
+}
+
+/// `damage` snapped to whole pixels and merged at `tolerance`,
+/// or `None` past `max_rects` of them or `max_fraction` of the surface.
+fn bounded_rects(
+    damage: &[Rect],
+    (width, height): (f32, f32),
+    tolerance: f32,
+    max_rects: usize,
+    max_fraction: f32,
+) -> Option<Vec<Rect>> {
     let surface = Rect::new(0.0, 0.0, width, height);
     let rects = damage
         .iter()
         .filter_map(|rect| surface.intersection(snap_out(*rect)))
         .collect::<Vec<_>>()
-        .coalesce_by(|a, b| {
-            let mut union = a;
-            union.union(b);
-            let close = a.intersection(b.grow(1.0, 1.0)).is_some();
-            close && union.area() <= PATCH_MERGE_TOLERANCE * (a.area() + b.area())
-        });
+        .coalesce_near(tolerance, 1.0);
     let area: f32 = rects.iter().map(Rect::area).sum();
-    (rects.len() <= MAX_PATCH_RECTS && area <= PATCH_MAX_FRACTION * surface.area()).then_some(rects)
+    (rects.len() <= max_rects && area <= max_fraction * surface.area()).then_some(rects)
 }
 
 /// `rect` grown out to the whole-pixel grid, so a scissor and a clear cover the same pixels.

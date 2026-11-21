@@ -153,7 +153,11 @@ impl Slot {
         let intl = bmc_intl::formatter(bmc_intl::Language::default());
         let mut ctx = ProcessContext {
             frame_counter,
-            damage_rects,
+            target: if damage_rects.is_empty() {
+                crate::tree::WalkTarget::Cleared
+            } else {
+                crate::tree::WalkTarget::Kept(damage_rects)
+            },
             static_layer,
             ..self.walk.context(16, 0, &intl)
         };

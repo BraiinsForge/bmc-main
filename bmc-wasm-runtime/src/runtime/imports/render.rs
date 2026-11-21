@@ -271,6 +271,7 @@ fn submit_tree(
         }
         let mut ctx = bmc_render::ProcessContext {
             static_layer: state.layered.layer_use(&planned),
+            target: planned.walk_target(),
             layout_outlines: state.layout_outlines.is_some(),
             stroke_outlines: bmc_render::tree::debug_layout_enabled(),
             ..state
@@ -340,11 +341,11 @@ fn commit_submitted_frame(
     renderer: &mut dyn Renderer,
     state: &mut HostState,
     frame: SubmittedFrame,
-    result: bmc_render::tree::TreeResult,
+    mut result: bmc_render::tree::TreeResult,
 ) {
     let had_interaction = !result.clicks.is_empty() || !result.drags.is_empty();
-    state.tree_clicks = result.clicks;
-    state.tree_drags = result.drags;
+    state.tree_clicks = std::mem::take(&mut result.clicks);
+    state.tree_drags = std::mem::take(&mut result.drags);
     state.last_timings = frame.timings;
     state.frame_schedule.has_active_animations = frame.has_active;
     state.frame_schedule.interaction_pending = had_interaction;
@@ -357,13 +358,10 @@ fn commit_submitted_frame(
     });
     state.guest_tree = crate::host_api::GuestTree::Committed;
     let walked_assets = AssetGeneration::Ledger(state.renderer_assets.generation());
-    state.last_repaint = state.layered.finish(
-        renderer,
-        frame.planned,
-        result.static_layer,
-        &result.dynamic_rects,
-        walked_assets,
-    );
+    state.last_repaint =
+        state
+            .layered
+            .finish_walk(renderer, &frame.planned, &mut result, walked_assets);
     state.keep_outlines(result.layout_outlines);
 }
 
@@ -616,11 +614,13 @@ mod tests {
         assert!(state.walk.dragging(), "the move must register as a drag");
         let captured = plan(&mut renderer, &mut state, tree, OTHER_BYTES);
         let walked_assets = AssetGeneration::Ledger(state.renderer_assets.generation());
-        state.layered.finish(
+        let _ = state.layered.finish_walk(
             &mut renderer,
-            captured,
-            StaticLayer::Captured { empty: false },
-            &[],
+            &captured,
+            &mut TreeResult {
+                static_layer: StaticLayer::Captured { empty: false },
+                ..TreeResult::default()
+            },
             walked_assets,
         );
         matches!(

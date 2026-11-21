@@ -84,15 +84,9 @@ fn a_changed_leaf_moves_its_own_hash_and_its_ancestors_subtree_hashes_only() {
 }
 
 #[test]
-fn a_dynamic_change_moves_the_dynamic_hash_and_not_the_static_one() {
+fn a_dynamic_change_moves_no_hash() {
     let tree = |speed_ms| col(PropsData::default(), [spinner(speed_ms), label("still")]);
-    let before = hashes(&tree(1000));
-    let after = hashes(&tree(2000));
-    assert_eq!(
-        changed(&before, &after),
-        [(0, false, true), (1, false, true)]
-    );
-    assert_ne!(before.as_slice()[1].dynamic, after.as_slice()[1].dynamic);
+    assert_eq!(changed(&hashes(&tree(1000)), &hashes(&tree(2000))), []);
 }
 
 #[test]
@@ -117,9 +111,7 @@ fn a_canvas_splits_its_static_draws_from_its_dynamic_ones() {
     let static_moved = hashes(&canvas_of(2, 1000)).as_slice()[0];
     let dynamic_moved = hashes(&canvas_of(1, 2000)).as_slice()[0];
     assert_ne!(base.own, static_moved.own);
-    assert_eq!(base.dynamic, static_moved.dynamic);
-    assert_eq!(base.own, dynamic_moved.own);
-    assert_ne!(base.dynamic, dynamic_moved.dynamic);
+    assert_eq!(base, dynamic_moved);
 }
 
 #[test]

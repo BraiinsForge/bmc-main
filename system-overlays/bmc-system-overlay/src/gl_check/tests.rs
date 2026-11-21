@@ -23,12 +23,15 @@
 
 use bmc_render::tree::{Draw, Node, StaticLayer};
 use bmc_render::ui::{
-    AnimProperty, ButtonSize, ButtonStyle, Color, Easing, LoopMode, PropsData, TextStyle, canvas,
-    col, make_button, row, text,
+    AnimProperty, ButtonSize, ButtonStyle, Color, Easing, FontFamily, LoopMode, PropsData,
+    TextStyle, canvas, col, make_button, modal, row, scroll, text,
 };
 
-use super::{CAPTURED, PATCHED, REUSED, assert_layered_run_matches_full_paint, paint_node};
-use crate::{FrameKind, TreeUi};
+use super::{
+    CAPTURED, PATCHED, REUSED, assert_damage_tracked_run_matches_full_paint,
+    assert_layered_run_matches_full_paint, paint_node,
+};
+use crate::{FrameKind, TouchEvent, TreeUi};
 
 const SIZE: (u32, u32) = (480, 320);
 
@@ -326,6 +329,31 @@ fn a_change_beside_an_animation_patches_around_it() {
     );
 }
 
+/// Accents set far outside a short line box are re-recorded where they were and where they land.
+#[test]
+fn tightly_set_accented_text_patches_like_a_full_frame() {
+    let tight = |content: &str| {
+        page(vec![
+            tile(Color::from_rgb(200, 40, 40)),
+            text(
+                content,
+                TextStyle {
+                    size: 72,
+                    line_height: 0.3,
+                    color: INK,
+                    family: FontFamily::DeckSans,
+                    ..TextStyle::default()
+                },
+            ),
+            tile(Color::from_rgb(40, 120, 200)),
+        ])
+    };
+    let Some(outcomes) = fresh_frames(&[tight("ÅÝgjpq"), tight("x"), tight("ÅÝgjpqÅ")]) else {
+        return;
+    };
+    assert_eq!(outcomes[1..], [PATCHED, PATCHED], "{outcomes:?}");
+}
+
 #[test]
 fn a_page_change_captures_the_layer_whole() {
     let first = page(vec![label("Device"), slider(40)]);
@@ -341,5 +369,325 @@ fn a_page_change_captures_the_layer_whole() {
 #[test]
 fn an_unchanged_fresh_tree_reuses_the_layer() {
     let tree = page(vec![label("Device"), slider(40)]);
-    assert_fresh_frames(&[tree.clone(), tree], &[CAPTURED, REUSED]);
+    assert_fresh_frames(&[tree.clone(), tree.clone()], &[CAPTURED, REUSED]);
+    let Some(repainted) = fresh_repaints(&[tree.clone(), tree.clone(), tree]) else {
+        return;
+    };
+    assert_eq!(
+        repainted[1..],
+        [0, 0],
+        "over a kept target with nothing moved, a reuse repaints nothing"
+    );
+}
+
+/// Paint each tree fresh, then [`REPLAYS`] replays of it, repainting only what moved,
+/// and return how much of the surface each fresh frame repainted.
+fn fresh_repaints(trees: &[Node]) -> Option<Vec<usize>> {
+    let repainted = assert_damage_tracked_run_matches_full_paint(SIZE, |run| {
+        let mut tree = TreeUi::new(run.now());
+        for node in trees {
+            paint_node(run, &mut tree, node, FrameKind::Fresh);
+            for _ in 0..REPLAYS {
+                paint_node(run, &mut tree, node, FrameKind::AnimationOnly);
+            }
+        }
+    })?;
+    Some(repainted.into_iter().step_by(REPLAYS + 1).collect())
+}
+
+#[test]
+fn a_patch_over_a_kept_target_repaints_only_what_changed() {
+    let trees: Vec<Node> = [10, 30, 50, 70]
+        .into_iter()
+        .map(|value| page(vec![label("Brightness"), slider(value)]))
+        .collect();
+    let Some(repainted) = fresh_repaints(&trees) else {
+        return;
+    };
+    let surface = usize::try_from(SIZE.0 * SIZE.1).expect("BUG: a test surface fits usize");
+    assert_eq!(repainted[0], surface, "the first frame captures");
+    for (step, pixels) in repainted.iter().enumerate().skip(1) {
+        assert!(
+            *pixels * 4 < surface,
+            "step {step} repainted {pixels} of {surface} px: {repainted:?}"
+        );
+    }
+}
+
+/// A bar beside a label, starting `x` px into its canvas
+/// and sliding `reach` px along it, `period_ms` per pass.
+fn busy(period_ms: u32, x: f32, reach: f32) -> Node {
+    page(vec![row(
+        PropsData::default(),
+        [
+            canvas(
+                PropsData {
+                    width: 80.0,
+                    height: 40.0,
+                    ..PropsData::default()
+                },
+                [Draw::rect(x, 4.0, 16.0, 32.0, INK).animate(
+                    AnimProperty::TranslateX,
+                    0.0,
+                    reach,
+                    period_ms,
+                    Easing::Linear,
+                    LoopMode::Forever,
+                )],
+            ),
+            label("Busy"),
+        ],
+    )])
+}
+
+/// A new tree that only changes an animation reuses the layer over a kept target
+/// and repaints only what moved.
+#[test]
+fn a_dynamic_change_over_a_kept_target_reuses_the_layer() {
+    let trees = [
+        busy(900, 12.0, 8.0),
+        busy(300, 12.0, 8.0),
+        busy(900, 12.0, 8.0),
+    ];
+    assert_fresh_frames(&trees, &[CAPTURED, REUSED, REUSED]);
+    let Some(repainted) = fresh_repaints(&trees) else {
+        return;
+    };
+    let surface = usize::try_from(SIZE.0 * SIZE.1).expect("BUG: a test surface fits usize");
+    assert!(
+        repainted.iter().skip(1).all(|pixels| *pixels < surface),
+        "a changed animation repaints only what moved: {repainted:?}"
+    );
+}
+
+/// The damage history, not the diff, has to cover a dynamic draw that a new tree moves
+/// somewhere it was not before, as the layer is reused under it.
+#[test]
+fn a_dynamic_draw_moved_somewhere_new_repaints_like_a_full_frame() {
+    let trees = [
+        busy(900, 12.0, 8.0),
+        busy(900, 12.0, 8.0),
+        busy(900, 52.0, 8.0),
+    ];
+    assert_fresh_frames(&trees, &[CAPTURED, REUSED, REUSED]);
+    let Some(repainted) = fresh_repaints(&trees) else {
+        return;
+    };
+    let surface = usize::try_from(SIZE.0 * SIZE.1).expect("BUG: a test surface fits usize");
+    assert!(
+        repainted[2] < surface,
+        "the move paints over the kept target: {repainted:?}"
+    );
+}
+
+#[test]
+fn a_held_button_patches_its_pressed_look_in() {
+    let tree = page(vec![make_button(
+        "go",
+        "Go",
+        ButtonStyle::Primary,
+        ButtonSize::Normal,
+        None,
+        false,
+        None,
+    )]);
+    let outcomes = assert_layered_run_matches_full_paint(SIZE, |run| {
+        let mut ui = TreeUi::new(run.now());
+        paint_node(run, &mut ui, &tree, FrameKind::Fresh);
+        let (x, y) = ui
+            .element_bounds("go")
+            .expect("BUG: the page lays out its button")
+            .centre();
+        let (x, y) = (f64::from(x), f64::from(y));
+        ui.push_touch(TouchEvent::Down { id: 0, x, y });
+        paint_node(run, &mut ui, &tree, FrameKind::Fresh);
+        assert!(ui.is_pressed("go"), "the press lands on the button");
+        paint_node(run, &mut ui, &tree, FrameKind::AnimationOnly);
+        ui.push_touch(TouchEvent::Up { id: 0 });
+        paint_node(run, &mut ui, &tree, FrameKind::Fresh);
+    });
+    if let Some(outcomes) = outcomes {
+        assert_eq!(outcomes, [CAPTURED, PATCHED, REUSED, PATCHED]);
+    }
+}
+
+const LIST_ROWS: usize = 12;
+
+/// A page with a short scroll list of `rows` buttons, `relabelled` showing "Changed".
+fn scrolled_list(rows: usize, relabelled: usize) -> Node {
+    let rows = (0..rows).map(|index| {
+        let caption = if index == relabelled {
+            String::from("Changed")
+        } else {
+            format!("Row {index}")
+        };
+        make_button(
+            format!("row-{index}"),
+            caption,
+            ButtonStyle::Secondary,
+            ButtonSize::Normal,
+            None,
+            false,
+            None,
+        )
+    });
+    page(vec![
+        label("Devices"),
+        scroll(
+            "list",
+            PropsData {
+                height: 120.0,
+                gap: 8.0,
+                ..PropsData::default()
+            },
+            rows,
+        ),
+    ])
+}
+
+#[test]
+fn a_change_inside_a_scrolled_list_patches_its_visible_rows() {
+    const SCROLLED_INTO_VIEW: usize = 6;
+    let before = scrolled_list(LIST_ROWS, usize::MAX);
+    let after = scrolled_list(LIST_ROWS, SCROLLED_INTO_VIEW);
+    let script = |run: &mut super::GlRun<'_>| {
+        let mut ui = TreeUi::new(run.now());
+        paint_node(run, &mut ui, &before, FrameKind::Fresh);
+        let changed_row = format!("row-{SCROLLED_INTO_VIEW}");
+        assert_eq!(
+            ui.element_bounds(&changed_row),
+            None,
+            "the row starts out of view"
+        );
+        let first_row = ui
+            .element_bounds("row-0")
+            .expect("BUG: the list lays out its first row");
+        // Beside the rows, so the press lands on the list rather than on a button.
+        let (x, mut y) = (300.0, f64::from(first_row.centre().1));
+        ui.push_touch(TouchEvent::Down { id: 0, x, y });
+        paint_node(run, &mut ui, &before, FrameKind::Fresh);
+        for _ in 0..8 {
+            y -= 30.0;
+            ui.push_touch(TouchEvent::Motion { id: 0, x, y });
+            paint_node(run, &mut ui, &before, FrameKind::Fresh);
+        }
+        ui.push_touch(TouchEvent::Up { id: 0 });
+        paint_node(run, &mut ui, &before, FrameKind::Fresh);
+        paint_node(run, &mut ui, &before, FrameKind::AnimationOnly);
+        assert!(
+            ui.element_bounds(&changed_row).is_some(),
+            "the drag scrolls the row into view"
+        );
+        paint_node(run, &mut ui, &after, FrameKind::Fresh);
+    };
+    let Some(outcomes) = assert_layered_run_matches_full_paint(SIZE, script) else {
+        return;
+    };
+    assert_eq!(outcomes.last(), Some(&PATCHED), "{outcomes:?}");
+    let repainted = assert_damage_tracked_run_matches_full_paint(SIZE, script)
+        .expect("BUG: the layered run above had a GL context");
+    let surface = usize::try_from(SIZE.0 * SIZE.1).expect("BUG: the surface fits usize");
+    assert!(
+        repainted.last().is_some_and(|pixels| *pixels < surface),
+        "the change repaints part of a kept target: {repainted:?}"
+    );
+}
+
+#[test]
+fn a_held_scrollbar_patches_its_wide_look_in_and_out() {
+    let tree = scrolled_list(LIST_ROWS, usize::MAX);
+    let script = |run: &mut super::GlRun<'_>| {
+        let mut ui = TreeUi::new(run.now());
+        paint_node(run, &mut ui, &tree, FrameKind::Fresh);
+        let list = ui
+            .element_bounds("list")
+            .expect("BUG: the page lays out its list");
+        let (x, y) = (f64::from(list.right() - 4.0), f64::from(list.centre().1));
+        ui.push_touch(TouchEvent::Down { id: 0, x, y });
+        paint_node(run, &mut ui, &tree, FrameKind::Fresh);
+        assert!(
+            ui.is_pressed("list::sbar"),
+            "the press lands on the scrollbar"
+        );
+        paint_node(run, &mut ui, &tree, FrameKind::AnimationOnly);
+        ui.push_touch(TouchEvent::Up { id: 0 });
+        paint_node(run, &mut ui, &tree, FrameKind::Fresh);
+        for _ in 0..REPLAYS {
+            paint_node(run, &mut ui, &tree, FrameKind::AnimationOnly);
+        }
+    };
+    let Some(outcomes) = assert_layered_run_matches_full_paint(SIZE, script) else {
+        return;
+    };
+    assert_eq!(outcomes[3], PATCHED, "the release: {outcomes:?}");
+}
+
+#[test]
+fn a_list_that_shrinks_under_its_end_repaints_at_the_settled_offset() {
+    let full = scrolled_list(LIST_ROWS, usize::MAX);
+    let shorter = scrolled_list(LIST_ROWS - 1, usize::MAX);
+    let last_row = format!("row-{}", LIST_ROWS - 1);
+    let script = |run: &mut super::GlRun<'_>| {
+        let mut ui = TreeUi::new(run.now());
+        paint_node(run, &mut ui, &full, FrameKind::Fresh);
+        let list = ui
+            .element_bounds("list")
+            .expect("BUG: the page lays out its list");
+        let x = f64::from(list.right() - 4.0);
+        ui.push_touch(TouchEvent::Down {
+            id: 0,
+            x,
+            y: f64::from(list.y + 2.0),
+        });
+        paint_node(run, &mut ui, &full, FrameKind::Fresh);
+        ui.push_touch(TouchEvent::Motion {
+            id: 0,
+            x,
+            y: f64::from(list.bottom() + 200.0),
+        });
+        paint_node(run, &mut ui, &full, FrameKind::Fresh);
+        ui.push_touch(TouchEvent::Up { id: 0 });
+        paint_node(run, &mut ui, &full, FrameKind::Fresh);
+        paint_node(run, &mut ui, &full, FrameKind::AnimationOnly);
+        assert!(
+            ui.element_bounds(&last_row).is_some(),
+            "the scrollbar drag takes the list to its end"
+        );
+        paint_node(run, &mut ui, &shorter, FrameKind::Fresh);
+    };
+    let Some(outcomes) = assert_layered_run_matches_full_paint(SIZE, script) else {
+        return;
+    };
+    assert_eq!(
+        outcomes[3..5],
+        [CAPTURED, REUSED],
+        "the layer is held with its nodes when the list shrinks: {outcomes:?}"
+    );
+}
+
+#[test]
+fn a_change_inside_an_open_modal_leaves_the_layer_alone() {
+    // Past the modal's open animation, so the body change is all that moves.
+    const SETTLE: usize = 24;
+    let with_modal = |minutes: &str| {
+        col(
+            PropsData::default(),
+            [
+                page(vec![label("Brightness"), slider(40)]),
+                modal("timer", true, "Timer", vec![label(minutes)], None),
+            ],
+        )
+    };
+    let script = |run: &mut super::GlRun<'_>| {
+        let mut ui = TreeUi::new(run.now());
+        paint_node(run, &mut ui, &with_modal("3 min"), FrameKind::Fresh);
+        for _ in 0..SETTLE {
+            paint_node(run, &mut ui, &with_modal("3 min"), FrameKind::AnimationOnly);
+        }
+        paint_node(run, &mut ui, &with_modal("2 min"), FrameKind::Fresh);
+    };
+    let Some(outcomes) = assert_layered_run_matches_full_paint(SIZE, script) else {
+        return;
+    };
+    assert_eq!(outcomes.last(), Some(&REUSED), "{outcomes:?}");
 }

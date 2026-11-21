@@ -283,8 +283,8 @@ fn a_restart_hold_paints_as_a_full_paint_does() {
     );
 }
 
-/// Each step of a slow drag repaints the whole track, so the replays between steps
-/// repaint only the track, and the old thumb is always inside it.
+/// Each step of a slow drag repaints the whole track, and the replays between steps
+/// repaint only the track, so the old thumb is always inside it.
 #[test]
 fn a_slow_slider_drag_repaints_only_the_track() {
     const STEPS: u8 = 8;
@@ -311,8 +311,8 @@ fn a_slow_slider_drag_repaints_only_the_track() {
     let partial = repainted.iter().filter(|pixels| **pixels < surface).count();
     assert_eq!(
         partial,
-        usize::from(STEPS) * REPLAYS,
-        "every replay repaints only the track: {repainted:?}"
+        usize::from(STEPS) * (1 + REPLAYS),
+        "every step and every replay repaints only the track: {repainted:?}"
     );
 }
 

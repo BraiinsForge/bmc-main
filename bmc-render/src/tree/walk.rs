@@ -258,6 +258,9 @@ pub struct TreeResult {
     pub layer_nodes: Option<crate::partition::subtree::LayerNodes>,
     /// The parts of the static layer a [`StaticLayer::Patched`] frame re-rendered.
     pub patch_rects: Vec<Rect>,
+    /// The regions a frame that kept its target blitted the static layer under,
+    /// `None` when it repainted all of the target.
+    pub presented: Option<Vec<Rect>>,
 }
 
 /// A laid-out box for a host to outline over the frame,

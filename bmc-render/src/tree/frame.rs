@@ -105,13 +105,7 @@ pub struct ProcessContext<'a> {
     /// [`EmitMode::All`] reproduces a full frame.
     pub emit: EmitMode,
 
-    /// Regions to repaint, in logical pixels, when the frame can reuse what the
-    /// target already holds. Empty means repaint everything.
-    ///
-    /// These come from the *previous* frames' walks: the damage has to be known
-    /// before the layer is composited rather than after the walk that would
-    /// discover it, and layout is identical on a cached frame.
-    pub damage_rects: &'a [Rect],
+    pub target: WalkTarget<'a>,
     /// What this frame does with the cached static layer; see [`LayerUse`].
     pub static_layer: LayerUse<'a>,
     /// Report the laid-out boxes in [`TreeResult::layout_outlines`],
@@ -123,6 +117,22 @@ pub struct ProcessContext<'a> {
     /// The tree's per-node hashes, so a frame that draws the static layer
     /// reports its nodes in [`TreeResult::layer_nodes`].
     pub node_hashes: Option<&'a NodeHashes>,
+}
+
+/// What the target a walk paints holds before it starts.
+#[derive(Debug, Clone, Copy)]
+pub enum WalkTarget<'a> {
+    /// Cleared or undefined, so the walk repaints all of it.
+    Cleared,
+    /// Holds the frame these regions, in logical pixels, were worked out against:
+    /// the layer is blitted back only under them and the rects the walk patches,
+    /// even when there are none.
+    ///
+    /// They come from the *previous* frames' walks: the damage has to be known
+    /// before the layer is composited rather than after the walk that would discover it.
+    /// Everything painted outside the layer records its rect each walk,
+    /// so the rest of the target holds nothing but layer pixels.
+    Kept(&'a [Rect]),
 }
 
 impl ProcessContext<'_> {
@@ -305,7 +315,7 @@ fn layout_and_render_inner(
         ctx.interaction,
         ctx.scroll_states,
         ctx.static_layer,
-        ctx.damage_rects,
+        ctx.target,
         &mut result,
         timings,
         &mut anim_ctx,
@@ -342,10 +352,13 @@ fn layout_and_render_inner(
     let _ = anim_ctx;
     // A drag or a clamp that moved a scroll container during the walk
     // leaves the layer at an offset its nodes were not hashed at.
-    if matches!(
-        result.static_layer,
-        StaticLayer::Captured { .. } | StaticLayer::Patched
-    ) && scroll_before.is_some_and(|before| scroll_offsets(ctx.scroll_states) == before)
+    let drew_nodes = match result.static_layer {
+        StaticLayer::Captured { .. } | StaticLayer::Patched => true,
+        // A patch that found nothing to re-render still diffed the tree's nodes.
+        StaticLayer::Blitted => matches!(ctx.static_layer, LayerUse::Patch(..)),
+        StaticLayer::Unused | StaticLayer::Missed => false,
+    };
+    if drew_nodes && scroll_before.is_some_and(|before| scroll_offsets(ctx.scroll_states) == before)
     {
         result.layer_nodes = layer_walk.map(|walk| walk.nodes);
     }
@@ -484,7 +497,7 @@ fn render_tree(
     interaction: &mut InteractionState,
     scroll_states: &mut HashMap<String, ScrollState>,
     static_layer: LayerUse<'_>,
-    damage_rects: &[Rect],
+    walk_target: WalkTarget<'_>,
     result: &mut TreeResult,
     timings: &mut FrameTimings,
     anim_ctx: &mut AnimationContext<'_>,
@@ -530,7 +543,21 @@ fn render_tree(
                     if pass_timing {
                         timings.gpu_capture_us = renderer.flush_and_fence_us();
                     }
-                    if renderer.blit_static_layer(owner) {
+                    result.presented = match walk_target {
+                        WalkTarget::Kept(damage) => {
+                            let changed: Vec<Rect> = damage.iter().chain(&rects).copied().collect();
+                            subtree::presented_rects(&changed, walk.size.0, walk.size.1)
+                        }
+                        WalkTarget::Cleared => None,
+                    };
+                    let blitted = match &result.presented {
+                        Some(presented) => {
+                            presented.is_empty()
+                                || renderer.blit_static_layer_rects(owner, presented)
+                        }
+                        None => renderer.blit_static_layer(owner),
+                    };
+                    if blitted {
                         #[cfg(feature = "frame-timings")]
                         if pass_timing {
                             timings.gpu_blit_us = renderer.flush_and_fence_us();
@@ -553,12 +580,17 @@ fn render_tree(
         // Nothing static changed since the layer was captured,
         // so paint it rather than rasterising the same content again.
         (EmitMode::All, LayerUse::Reuse(owner)) => {
-            // Repaint only the damaged regions when the caller supplied them;
+            // Over a kept target, blit back only under the damage:
             // the rest of the target still holds a correct earlier frame.
-            let blitted = if damage_rects.is_empty() {
-                renderer.blit_static_layer(owner)
-            } else {
-                renderer.blit_static_layer_rects(owner, damage_rects)
+            result.presented = match walk_target {
+                WalkTarget::Kept(damage) => Some(damage.to_vec()),
+                WalkTarget::Cleared => None,
+            };
+            let blitted = match &result.presented {
+                Some(presented) => {
+                    presented.is_empty() || renderer.blit_static_layer_rects(owner, presented)
+                }
+                None => renderer.blit_static_layer(owner),
             };
             if blitted {
                 result.static_layer = StaticLayer::Blitted;
@@ -679,10 +711,13 @@ fn patch_layer(
     result: &mut TreeResult,
     anim_ctx: &mut AnimationContext<'_>,
 ) -> Option<Vec<Rect>> {
-    let nodes = &anim_ctx.layer_walk.as_ref()?.nodes;
-    let diff = subtree::diff(held, nodes);
+    let layer_walk = anim_ctx.layer_walk.as_mut()?;
+    let diff = subtree::diff(held, &layer_walk.nodes);
     let rects = subtree::patch_rects(&diff.damage, walk.size.0, walk.size.1)?;
     if rects.is_empty() {
+        // No static walk runs to band the nodes, so they keep the bands the layer was drawn with,
+        // as a reused layer does. A dynamic draw that comes or goes can still re-band a later node.
+        layer_walk.nodes.copy_bands(held, &diff);
         return Some(rects);
     }
     let (width, height) = walk.whole_size();
@@ -753,6 +788,7 @@ fn paint_in_full(
     // whatever the dynamic half painted last frame would stay where it was.
     renderer.clear_frame();
     result.static_layer = StaticLayer::Missed;
+    result.presented = None;
     anim_ctx.emit = EmitMode::All;
 }
 

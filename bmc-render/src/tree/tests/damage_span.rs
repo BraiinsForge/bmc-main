@@ -161,7 +161,7 @@ fn a_failed_layer_blit_lays_the_frame_base_before_the_walk() {
         frame_counter: 1,
         // Nothing was captured under this key, so the layer blit fails.
         static_layer: LayerUse::Reuse(&super::TEST_OWNER),
-        damage_rects: &damage,
+        target: crate::tree::WalkTarget::Kept(&damage),
         ..state.context(16, 0, &intl)
     };
     let mut timings = FrameTimings::default();
@@ -206,7 +206,11 @@ fn walk_with_layer_and_damage(
     let mut ctx = ProcessContext {
         frame_counter: 1,
         static_layer,
-        damage_rects: damage,
+        target: if damage.is_empty() {
+            crate::tree::WalkTarget::Cleared
+        } else {
+            crate::tree::WalkTarget::Kept(damage)
+        },
         ..state.context(16, 0, &intl)
     };
     let mut timings = FrameTimings::default();

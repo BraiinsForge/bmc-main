@@ -181,18 +181,24 @@ impl TreeUi {
     ///
     /// Asked before the host clears,
     /// which would wipe exactly the pixels a damage-tracked frame reuses.
-    /// Only a replay of the cached tree over its static layer,
-    /// with damage to scissor to, keeps them;
-    /// the next [`Self::render`] holds the frame to the answer.
+    /// A replay of the cached tree over its static layer keeps them when there is damage
+    /// to scissor to; a new tree does when it may patch the layer.
+    /// The tree is not built yet, so the next [`Self::render`] decides:
+    /// it clears the target when it can neither reuse nor patch the layer,
+    /// and repaints all of it when a patch has to capture after all.
     #[expect(
         clippy::cast_precision_loss,
         reason = "display sizes are well below f32 mantissa precision"
     )]
     pub fn prepare_target(&mut self, kind: FrameKind, size: (u32, u32)) -> TargetContents {
-        let replays = crate::SURFACE_LAYERING == Layering::Layered && self.replays(kind, size);
-        self.target = self
-            .layered
-            .target_for(replays, size.0 as f32, size.1 as f32);
+        let layered = crate::SURFACE_LAYERING == Layering::Layered;
+        self.target = if layered && self.replays(kind, size) {
+            self.layered.target_for(true, size.0 as f32, size.1 as f32)
+        } else if layered && self.layered.may_patch(size) {
+            TargetContents::Preserved
+        } else {
+            TargetContents::Cleared
+        };
         self.target
     }
 
@@ -270,11 +276,11 @@ impl TreeUi {
     ) -> anyhow::Result<TreeFrame> {
         let replay = self.replays(frame, size);
         let target = std::mem::replace(&mut self.target, TargetContents::Cleared);
-        if target == TargetContents::Preserved && !(replay && layering == Layering::Layered) {
+        if target == TargetContents::Preserved && layering != Layering::Layered {
             self.fail();
             anyhow::bail!(
-                "BUG: a {frame:?} {layering:?} frame at {size:?} was not the replay \
-                 its host kept the target for"
+                "BUG: a {frame:?} {layering:?} frame at {size:?} kept a target \
+                 only a layered frame paints over"
             );
         }
         let mut tree = match self.cached.take() {
@@ -391,7 +397,7 @@ impl TreeUi {
         timings: &mut FrameTimings,
     ) -> LayeredFrame {
         if layering == Layering::Unlayered {
-            return LayeredTree::begin_unlayered(fresh);
+            return LayeredTree::begin_unlayered(renderer, target, fresh);
         }
         if matches!(tree.key, TreeKey::NotKeyed) {
             tree.key = self
@@ -469,7 +475,7 @@ impl TreeUi {
         };
         let mut ctx = ProcessContext {
             static_layer: self.layered.layer_use(&frame),
-            damage_rects: frame.damage(),
+            target: frame.walk_target(),
             stroke_outlines: bmc_render::tree::debug_layout_enabled(),
             node_hashes,
             ..self.walk.next_context(delta_ms, now_unix_secs, intl)
@@ -478,7 +484,7 @@ impl TreeUi {
             layout_and_render(&tree.node, width, height, renderer, &mut timings, &mut ctx)?;
         let repaint =
             self.layered
-                .finish_walk(renderer, frame, &mut result, AssetGeneration::Unchanging);
+                .finish_walk(renderer, &frame, &mut result, AssetGeneration::Unchanging);
         Ok(TreeFrame {
             profile: TreeFrameProfile {
                 static_layer: result.static_layer,

@@ -24,7 +24,7 @@ use std::collections::HashMap;
 
 use taffy::TaffyTree;
 
-use super::{EmitMode, LayerUse, NodeContext, ProcessContext};
+use super::{EmitMode, LayerUse, NodeContext, ProcessContext, WalkTarget};
 use crate::components::RelTimeWords;
 use crate::interaction::InteractionState;
 use crate::partition::HostPaintState;
@@ -86,7 +86,7 @@ impl WalkState {
             intl,
             rel_time: &self.rel_time,
             emit: EmitMode::All,
-            damage_rects: &[],
+            target: WalkTarget::Cleared,
             static_layer: LayerUse::Ignore,
             layout_outlines: false,
             stroke_outlines: false,

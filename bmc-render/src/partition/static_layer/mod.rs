@@ -251,14 +251,11 @@ impl StaticLayerCache {
             self.state = State::Pending;
         }
         self.may_hold = true;
+        let patchable = tree.patchable && !tree.scrolling && self.nodes.is_some();
         match self.state {
             State::Held(held) if held == key && !tree.scrolling => LayerPlan::Reuse(key),
             State::Held(held)
-                if tree.patchable
-                    && !tree.scrolling
-                    && self.nodes.is_some()
-                    && held.size == key.size
-                    && held.assets == key.assets =>
+                if patchable && held.size == key.size && held.assets == key.assets =>
             {
                 LayerPlan::Patch(key)
             }
@@ -266,6 +263,13 @@ impl StaticLayerCache {
                 LayerPlan::Capture(key)
             }
         }
+    }
+
+    /// Whether a frame at `size` may patch the layer:
+    /// one is held at that size, with the nodes it was drawn from.
+    #[must_use]
+    pub fn can_patch(&self, size: (u32, u32)) -> bool {
+        matches!(self.state, State::Held(held) if held.size == size) && self.nodes.is_some()
     }
 
     /// Record what the walk left in the layer for `plan`,
@@ -302,7 +306,12 @@ impl StaticLayerCache {
                 self.state = State::Held(captured);
                 self.nodes = nodes;
             }
-            StaticLayer::Blitted => self.state = State::Held(planned),
+            StaticLayer::Blitted => {
+                self.state = State::Held(planned);
+                if nodes.is_some() {
+                    self.nodes = nodes;
+                }
+            }
             StaticLayer::Missed => {
                 self.drop_layer(renderer);
                 self.state = State::Stopped;

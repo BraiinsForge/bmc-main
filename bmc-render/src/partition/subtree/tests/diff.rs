@@ -22,6 +22,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 use super::super::{
     LayerNode, LayerNodes, MAX_PATCH_RECTS, Matched, PATCH_MAX_FRACTION, diff, patch_rects,
+    presented_rects,
 };
 use crate::interaction::Rect;
 use crate::partition::Band;
@@ -230,6 +231,18 @@ fn a_band_change_outside_the_damage_is_caught() {
 }
 
 #[test]
+fn copy_bands_takes_the_held_bands_for_every_matched_node() {
+    let mut old = table(&page(200.0, 5));
+    old.0[2].band = Some(Band::Above);
+    let mut new = table(&page(200.0, 5));
+    new.0.iter_mut().for_each(|node| node.band = None);
+    let diff = diff(&old, &new);
+    new.copy_bands(&old, &diff);
+    let bands = |nodes: &LayerNodes| nodes.0.iter().map(|node| node.band).collect::<Vec<_>>();
+    assert_eq!(bands(&new), bands(&old));
+}
+
+#[test]
 fn a_new_page_damages_more_than_a_patch_is_worth() {
     let blank = node(9, (0.0, 0.0, 400.0, 300.0), vec![]);
     let diff = diff(&table(&page(200.0, 5)), &table(&blank));
@@ -268,6 +281,25 @@ fn too_many_rects_or_too_much_area_is_not_worth_a_patch() {
     let over_half = 300.0 * PATCH_MAX_FRACTION + 1.0;
     assert_eq!(
         patch_rects(&[Rect::new(0.0, 0.0, 400.0, over_half)], 400.0, 300.0),
+        None
+    );
+}
+
+#[test]
+fn presented_rects_give_up_at_the_damage_cap_not_the_patch_limit() {
+    let past_patch_limit = [Rect::new(
+        0.0,
+        0.0,
+        400.0,
+        300.0 * PATCH_MAX_FRACTION + 30.0,
+    )];
+    assert_eq!(patch_rects(&past_patch_limit, 400.0, 300.0), None);
+    assert_eq!(
+        presented_rects(&past_patch_limit, 400.0, 300.0),
+        Some(past_patch_limit.to_vec())
+    );
+    assert_eq!(
+        presented_rects(&[Rect::new(0.0, 0.0, 400.0, 300.0)], 400.0, 300.0),
         None
     );
 }

@@ -172,7 +172,7 @@ fn a_clipped_row_keeps_its_descenders() {
             static_layer: LayerUse::Ignore,
             layout_outlines: false,
             stroke_outlines: false,
-            damage_rects: &[],
+            target: crate::tree::WalkTarget::Cleared,
             node_hashes: None,
         };
         layout_and_render(

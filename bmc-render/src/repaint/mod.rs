@@ -32,7 +32,7 @@ use crate::partition::static_layer::{
     AssetGeneration, FrameTree, LayerCommit, LayerPlan, StaticLayerCache,
 };
 use crate::renderer::{FrameBackground, FrameClear, Renderer};
-use crate::tree::{LayerUse, StaticLayer, TreeResult};
+use crate::tree::{LayerUse, StaticLayer, TreeResult, WalkTarget};
 
 /// Frames that must reach every buffer, rather than only the one they paint,
 /// repeat this many times. The hosts own the real count
@@ -93,18 +93,22 @@ pub enum FrameRepaint {
 }
 
 impl FrameRepaint {
-    /// How a walk handed `damage` repainted, from what it did with its static layer:
-    /// only a blit under the damage leaves the rest of the target alone.
-    /// Relies on `render_tree` blitting under the damage whenever there is any.
+    /// How a walk that did `static_layer` with the layer repainted its target,
+    /// `presented` when it kept the target and blitted the layer back only under those rects.
     #[must_use]
-    pub fn of_walk(static_layer: StaticLayer, damage: Vec<Rect>) -> Self {
-        match static_layer {
-            StaticLayer::Blitted if !damage.is_empty() => Self::Damage { blitted: damage },
-            StaticLayer::Unused
-            | StaticLayer::Captured { .. }
-            | StaticLayer::Blitted
-            | StaticLayer::Patched
-            | StaticLayer::Missed => Self::Full,
+    pub fn of_walk(static_layer: StaticLayer, presented: Option<Vec<Rect>>) -> Self {
+        match (static_layer, presented) {
+            (StaticLayer::Blitted | StaticLayer::Patched, Some(blitted)) => {
+                Self::Damage { blitted }
+            }
+            (
+                StaticLayer::Unused
+                | StaticLayer::Captured { .. }
+                | StaticLayer::Blitted
+                | StaticLayer::Patched
+                | StaticLayer::Missed,
+                _,
+            ) => Self::Full,
         }
     }
 
@@ -149,7 +153,7 @@ pub struct DamageHistory {
 struct DamageMemo {
     size: (u32, u32),
     recent: [Vec<Rect>; EXPORT_BUFFERS],
-    damage: Vec<Rect>,
+    damage: Option<Vec<Rect>>,
 }
 
 impl DamageHistory {
@@ -171,8 +175,16 @@ impl DamageHistory {
     /// regions leave out.
     #[must_use]
     pub fn frame_damage(&self, width: f32, height: f32) -> Vec<Rect> {
+        self.known_damage(width, height).unwrap_or_default()
+    }
+
+    /// Damage for the frame about to render, empty when nothing moved,
+    /// or `None` to repaint everything: a buffer is owed a full repaint,
+    /// or the damage covers too much of the surface to be worth tracking.
+    #[must_use]
+    pub fn known_damage(&self, width: f32, height: f32) -> Option<Vec<Rect>> {
         if self.stale_buffers > 0 {
-            return Vec::new();
+            return None;
         }
         let size = (width.to_bits(), height.to_bits());
         let mut memo = self.memo.borrow_mut();
@@ -203,32 +215,20 @@ impl DamageHistory {
         }
     }
 
-    /// The damage a frame over `target` scissors to:
-    /// none over a cleared one, which the frame repaints in full.
-    #[must_use]
-    fn damage_for(&self, target: TargetContents, width: f32, height: f32) -> Vec<Rect> {
-        match target {
-            TargetContents::Preserved => self.frame_damage(width, height),
-            TargetContents::Cleared => Vec::new(),
-        }
+    /// Whether every buffer holds what the damage describes, short enough to track,
+    /// so a frame that patches the layer may keep its target.
+    fn tracks(&self, width: f32, height: f32) -> bool {
+        self.known_damage(width, height).is_some()
     }
 
-    /// Account for a walk that painted a frame into the next buffer, handed `damage`,
-    /// and say how it repainted it.
+    /// Account for a walk that painted a frame into the next buffer.
     ///
     /// A frame whose static half may differ from what the other buffers hold
     /// owes them a full repaint: one that drew the layer anew,
     /// or a `fresh` tree painted without one.
     /// One that patched the layer owes them only the parts it patched,
     /// which [`Self::patched`] adds to its damage.
-    fn walked(
-        &mut self,
-        committed: LayerCommit,
-        fresh: bool,
-        static_layer: StaticLayer,
-        dynamic_rects: &[Rect],
-        damage: Vec<Rect>,
-    ) -> FrameRepaint {
+    fn walked(&mut self, committed: LayerCommit, fresh: bool, dynamic_rects: &[Rect]) {
         self.painted_in_full();
         self.recent.swap(0, 1);
         let newest = &mut self.recent[0];
@@ -242,7 +242,6 @@ impl DamageHistory {
         if static_changed {
             self.stale_buffers = EXPORT_BUFFERS - 1;
         }
-        FrameRepaint::of_walk(static_layer, damage)
     }
 
     /// Count `rects` of the static layer, which the last walk re-rendered, among what it moved.
@@ -297,14 +296,19 @@ pub struct LayeredTree {
 pub struct LayeredFrame {
     plan: LayerPlan,
     fresh: bool,
-    damage: Vec<Rect>,
+    /// The damage the frame scissors to when it keeps its target,
+    /// which only a reuse or a patch of the layer over a tracked history does.
+    kept: Option<Vec<Rect>>,
 }
 
 impl LayeredFrame {
-    /// The regions the walk repaints over a kept target; empty to repaint everything.
+    /// What the walk of the frame finds in its target.
     #[must_use]
-    pub fn damage(&self) -> &[Rect] {
-        &self.damage
+    pub fn walk_target(&self) -> WalkTarget<'_> {
+        match &self.kept {
+            Some(damage) => WalkTarget::Kept(damage),
+            None => WalkTarget::Cleared,
+        }
     }
 
     #[must_use]
@@ -330,7 +334,21 @@ impl LayeredTree {
             .target_for(replays && self.static_layer.is_on(), width, height)
     }
 
-    /// Plan `tree`'s frame over a target holding `target`.
+    /// Whether a frame of a new tree at `size` may keep its target:
+    /// it can patch the held layer, and every buffer holds what the damage describes.
+    /// The frame decides once its tree is planned: a plan that can neither reuse nor patch the layer
+    /// clears the target, and a patch that has to capture after all repaints all of it.
+    #[must_use]
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "display sizes are well below f32 mantissa precision"
+    )]
+    pub fn may_patch(&self, size: (u32, u32)) -> bool {
+        self.static_layer.can_patch(size) && self.damage.tracks(size.0 as f32, size.1 as f32)
+    }
+
+    /// Plan `tree`'s frame over a target holding `target`, clearing a kept target
+    /// the plan cannot draw over or the damage history no longer describes.
     pub fn begin(
         &mut self,
         renderer: &mut dyn Renderer,
@@ -340,20 +358,33 @@ impl LayeredTree {
         height: f32,
     ) -> LayeredFrame {
         let fresh = tree.fresh;
-        LayeredFrame {
-            plan: self.static_layer.plan(renderer, tree),
-            fresh,
-            damage: self.damage.damage_for(target, width, height),
+        let plan = self.static_layer.plan(renderer, tree);
+        let draws_over = matches!(plan, LayerPlan::Reuse(_) | LayerPlan::Patch(_));
+        // A buffer the history no longer describes holds pixels no damage covers.
+        let kept = match target {
+            TargetContents::Preserved if draws_over => self.damage.known_damage(width, height),
+            TargetContents::Preserved | TargetContents::Cleared => None,
+        };
+        if target == TargetContents::Preserved && kept.is_none() {
+            renderer.clear_frame();
         }
+        LayeredFrame { plan, fresh, kept }
     }
 
-    /// Plan a frame that paints the tree in full and leaves the layer alone.
-    #[must_use]
-    pub fn begin_unlayered(fresh: bool) -> LayeredFrame {
+    /// Plan a frame that paints the tree in full and leaves the layer alone,
+    /// clearing the target first if it was kept.
+    pub fn begin_unlayered(
+        renderer: &mut dyn Renderer,
+        target: TargetContents,
+        fresh: bool,
+    ) -> LayeredFrame {
+        if target == TargetContents::Preserved {
+            renderer.clear_frame();
+        }
         LayeredFrame {
             plan: LayerPlan::Ignore,
             fresh,
-            damage: Vec::new(),
+            kept: None,
         }
     }
 
@@ -363,37 +394,16 @@ impl LayeredTree {
         self.static_layer.layer_use(frame.plan)
     }
 
-    /// Account for the walk of `frame`, which did `static_layer` with the layer
-    /// and moved `dynamic_rects`, and say how it repainted its target.
+    /// Account for the walk of `frame`, which `result` describes,
+    /// and say how it repainted its target.
     ///
+    /// Keeps the nodes the walk drew the layer from, so the next frame can patch it.
     /// `walked_assets` is the asset generation after the walk,
     /// as [`StaticLayerCache::commit`] takes it.
-    pub fn finish(
-        &mut self,
-        renderer: &mut dyn Renderer,
-        frame: LayeredFrame,
-        static_layer: StaticLayer,
-        dynamic_rects: &[Rect],
-        walked_assets: AssetGeneration,
-    ) -> FrameRepaint {
-        let committed =
-            self.static_layer
-                .commit(renderer, frame.plan, static_layer, None, walked_assets);
-        self.damage.walked(
-            committed,
-            frame.fresh,
-            static_layer,
-            dynamic_rects,
-            frame.damage,
-        )
-    }
-
-    /// [`Self::finish`] for a walk that `result` describes,
-    /// keeping the nodes it drew the layer from, so the next frame can patch it.
     pub fn finish_walk(
         &mut self,
         renderer: &mut dyn Renderer,
-        frame: LayeredFrame,
+        frame: &LayeredFrame,
         result: &mut TreeResult,
         walked_assets: AssetGeneration,
     ) -> FrameRepaint {
@@ -404,15 +414,10 @@ impl LayeredTree {
             result.layer_nodes.take(),
             walked_assets,
         );
-        let repaint = self.damage.walked(
-            committed,
-            frame.fresh,
-            result.static_layer,
-            &result.dynamic_rects,
-            frame.damage,
-        );
+        self.damage
+            .walked(committed, frame.fresh, &result.dynamic_rects);
         self.damage.patched(&result.patch_rects);
-        repaint
+        FrameRepaint::of_walk(result.static_layer, result.presented.take())
     }
 
     /// Account for a frame whose walk failed partway through its target:
@@ -458,16 +463,24 @@ impl LayeredTree {
 ///
 /// The blit paints each rect separately, so merging only pays while the union
 /// covers no more than the pair does.
-const DAMAGE_MERGE_TOLERANCE: f32 = 1.0;
+pub(crate) const DAMAGE_MERGE_TOLERANCE: f32 = 1.0;
 
-/// Damage covering the last two frames, or empty to repaint everything.
+/// Damage covering the last two frames, empty when nothing moved,
+/// or `None` to repaint everything.
 ///
-/// Empty when the regions cover more of the surface than the cap from [`damage_max_fraction`]:
+/// `None` when the regions cover more of the surface than the cap from [`damage_max_fraction`]:
 /// past that the bookkeeping and extra draw calls cost more than the pixels they save.
-fn damage_rects(recent: &[Vec<Rect>; EXPORT_BUFFERS], width: f32, height: f32) -> Vec<Rect> {
+fn damage_rects(
+    recent: &[Vec<Rect>; EXPORT_BUFFERS],
+    width: f32,
+    height: f32,
+) -> Option<Vec<Rect>> {
     let surface = width * height;
-    if surface <= 0.0 || recent.iter().all(Vec::is_empty) {
-        return Vec::new();
+    if surface <= 0.0 {
+        return None;
+    }
+    if recent.iter().all(Vec::is_empty) {
+        return Some(Vec::new());
     }
     let rects = recent
         .iter()
@@ -477,17 +490,14 @@ fn damage_rects(recent: &[Vec<Rect>; EXPORT_BUFFERS], width: f32, height: f32) -
     // Rectangles that cross survive coalescing,
     // so their shared area counts twice, just as the per-rect blit paints it.
     let covered: f32 = rects.iter().map(|Rect { w, h, .. }| w * h).sum();
-    if covered / surface > damage_max_fraction() {
-        return Vec::new();
-    }
-    rects
+    (covered / surface <= damage_max_fraction()).then_some(rects)
 }
 
 /// The damage cap in percent of the surface, unless `BMC_DAMAGE_MAX_PCT` sets one.
 const DEFAULT_DAMAGE_MAX_PCT: f32 = 80.0;
 
 /// Share of the surface above which damage tracking is abandoned.
-fn damage_max_fraction() -> f32 {
+pub(crate) fn damage_max_fraction() -> f32 {
     static MAX: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
     *MAX.get_or_init(|| {
         std::env::var("BMC_DAMAGE_MAX_PCT")
