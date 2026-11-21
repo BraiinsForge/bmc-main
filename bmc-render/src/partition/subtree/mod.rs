@@ -24,12 +24,13 @@
 //! a static change is re-rendered in the layer,
 //! a dynamic one only repainted over a kept target.
 
-use std::hash::{BuildHasher, Hasher};
+use std::hash::Hasher;
 use std::ops::Range;
 
 use bmc_ui::NodeSpan;
 
-use super::{StaticBytesKey, hash_segment};
+use super::{Band, StaticBytesKey, hash_segment, seeded_hasher};
+use crate::interaction::{Coalesce as _, Rect};
 use crate::tree::Node;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,10 +77,10 @@ pub fn node_hashes(data: &[u8], spans: &[NodeSpan], dynamic_ranges: &[Range<usiz
     for index in (0..spans.len()).rev() {
         let span = &spans[index];
         let mut own = OwnHashers {
-            fixed: new_hasher(),
-            dynamic: new_hasher(),
+            fixed: seeded_hasher(),
+            dynamic: seeded_hasher(),
         };
-        let mut subtree = new_hasher();
+        let mut subtree = seeded_hasher();
         let mut start = span.bytes.start;
         let mut child_count = 0_usize;
         for child in children(spans, index, |span| span.subtree_len) {
@@ -128,10 +129,6 @@ impl<H: Hasher> OwnHashers<H> {
     }
 }
 
-fn new_hasher() -> impl Hasher {
-    foldhash::fast::FixedState::with_seed(0).build_hasher()
-}
-
 /// The indices of `index`'s children among `nodes` in preorder,
 /// each node's subtree as long as `subtree_len` says.
 fn children<T>(
@@ -168,6 +165,164 @@ pub fn host_tree_key(node: &Node) -> anyhow::Result<HostTreeKey> {
         static_bytes: super::static_bytes_key(data, &decoded.dynamic_ranges),
         nodes: node_hashes(data, &decoded.node_spans, &decoded.dynamic_ranges),
     })
+}
+
+/// One node of a tree as a frame laid it out and painted it into the static layer.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LayerNode {
+    /// [`NodeHash::own`], mixed with the host state the node paints under.
+    pub own: u64,
+    /// [`NodeHash::subtree`], mixed with the host state its nodes paint under.
+    pub subtree: u64,
+    pub subtree_len: usize,
+    /// The laid-out box, in surface coordinates.
+    pub rect: Rect,
+    /// Where the node's own paint can land, its children's left out; `None` when it paints nothing.
+    pub ink: Option<Rect>,
+    /// Where the node's subtree can paint.
+    pub subtree_ink: Option<Rect>,
+    /// A hash of the boxes and inks of the node's subtree.
+    pub geometry: u64,
+    /// Repaints whole for any change inside it, as a scroll container,
+    /// whose children move by an offset their boxes do not show.
+    pub atomic: bool,
+    /// The band the static walk painted the node in; `None` for a node it never reached.
+    pub band: Option<Band>,
+}
+
+/// A tree's [`LayerNode`]s in preorder, as [`NodeHashes`] holds its hashes.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct LayerNodes(pub Vec<LayerNode>);
+
+impl LayerNodes {
+    fn children(&self, index: usize) -> impl Iterator<Item = usize> + '_ {
+        children(&self.0, index, |node| node.subtree_len)
+    }
+
+    /// Whether every node `diff` matched paints in the band it did in `old`.
+    /// A node that changed bands keeps its old pixels in the layer, or is missing from it,
+    /// wherever it lies outside the damage.
+    #[must_use]
+    pub fn bands_match(&self, old: &Self, diff: &SubtreeDiff) -> bool {
+        diff.matched.iter().all(|run| {
+            let old = &old.0[run.old..run.old + run.len];
+            let new = &self.0[run.new..run.new + run.len];
+            old.iter().zip(new).all(|(old, new)| old.band == new.band)
+        })
+    }
+}
+
+/// Nodes of two trees that sit at the same place in each and paint alike,
+/// `len` of them from `old` and `new` in preorder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Matched {
+    pub old: usize,
+    pub new: usize,
+    pub len: usize,
+}
+
+/// What changed between two frames' trees.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SubtreeDiff {
+    /// Where the pixels of the two frames can differ.
+    pub damage: Vec<Rect>,
+    /// The nodes whose paint the damage leaves out.
+    pub matched: Vec<Matched>,
+}
+
+/// Compare two frames' trees node by node, by position among their siblings.
+///
+/// A subtree whose hashes and geometry both held is skipped.
+/// A node whose own bytes changed damages its whole subtree in both trees,
+/// and one that only moved damages its own ink in both and is descended into.
+/// A parent's own bytes carry its child count,
+/// so an inserted or removed child damages the parent's whole subtree:
+/// more damage than the change needs, never a wrong frame.
+/// A tree with no nodes against one with some damages all of the other.
+#[must_use]
+pub fn diff(old: &LayerNodes, new: &LayerNodes) -> SubtreeDiff {
+    let mut diff = SubtreeDiff::default();
+    match (old.0.first(), new.0.first()) {
+        (Some(_), Some(_)) => diff_node(old, new, 0, 0, &mut diff),
+        (old_root, new_root) => diff.damage.extend(
+            old_root
+                .and_then(|root| root.subtree_ink)
+                .into_iter()
+                .chain(new_root.and_then(|root| root.subtree_ink)),
+        ),
+    }
+    diff
+}
+
+fn diff_node(old: &LayerNodes, new: &LayerNodes, o: usize, n: usize, diff: &mut SubtreeDiff) {
+    let (a, b) = (&old.0[o], &new.0[n]);
+    if a.subtree == b.subtree && a.geometry == b.geometry && a.subtree_len == b.subtree_len {
+        diff.matched.push(Matched {
+            old: o,
+            new: n,
+            len: a.subtree_len,
+        });
+        return;
+    }
+    let (old_children, new_children) = (old.children(o), new.children(n));
+    if a.own != b.own || a.atomic || b.atomic || old_children.count() != new_children.count() {
+        diff.damage
+            .extend(a.subtree_ink.into_iter().chain(b.subtree_ink));
+        return;
+    }
+    if a.rect == b.rect && a.ink == b.ink {
+        diff.matched.push(Matched {
+            old: o,
+            new: n,
+            len: 1,
+        });
+    } else {
+        diff.damage.extend(a.ink.into_iter().chain(b.ink));
+    }
+    for (o, n) in old.children(o).zip(new.children(n)) {
+        diff_node(old, new, o, n, diff);
+    }
+}
+
+/// The share of the surface past which the layer is captured whole rather than patched.
+///
+/// A chosen limit, not a measured break-even:
+/// past it, a patch re-records most of what a capture would.
+pub const PATCH_MAX_FRACTION: f32 = 0.5;
+
+/// How many rects a patch walks the tree for before the layer is captured whole instead.
+///
+/// A chosen limit, not a measured break-even: each rect is a walk of the tree of its own.
+pub const MAX_PATCH_RECTS: usize = 4;
+
+/// How much larger than two patch rects apart their merged rect may be.
+///
+/// Each rect costs a walk of the tree, so merging is allowed to add a little area.
+const PATCH_MERGE_TOLERANCE: f32 = 1.5;
+
+/// The rects a frame re-records in the layer for `damage` on a `width`×`height` surface,
+/// snapped out to whole pixels and merged, or `None` when re-recording all of it is cheaper.
+#[must_use]
+pub fn patch_rects(damage: &[Rect], width: f32, height: f32) -> Option<Vec<Rect>> {
+    let surface = Rect::new(0.0, 0.0, width, height);
+    let rects = damage
+        .iter()
+        .filter_map(|rect| surface.intersection(snap_out(*rect)))
+        .collect::<Vec<_>>()
+        .coalesce_by(|a, b| {
+            let mut union = a;
+            union.union(b);
+            let close = a.intersection(b.grow(1.0, 1.0)).is_some();
+            close && union.area() <= PATCH_MERGE_TOLERANCE * (a.area() + b.area())
+        });
+    let area: f32 = rects.iter().map(Rect::area).sum();
+    (rects.len() <= MAX_PATCH_RECTS && area <= PATCH_MAX_FRACTION * surface.area()).then_some(rects)
+}
+
+/// `rect` grown out to the whole-pixel grid, so a scissor and a clear cover the same pixels.
+fn snap_out(rect: Rect) -> Rect {
+    let (x, y) = (rect.x.floor(), rect.y.floor());
+    Rect::new(x, y, rect.right().ceil() - x, rect.bottom().ceil() - y)
 }
 
 #[cfg(test)]

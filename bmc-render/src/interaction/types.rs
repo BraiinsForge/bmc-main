@@ -158,6 +158,12 @@ impl Rect {
         self.h = y1 - self.y;
     }
 
+    /// This rect grown by `x` on its left and right and by `y` on its top and bottom.
+    #[must_use]
+    pub fn grow(&self, x: f32, y: f32) -> Self {
+        Self::new(self.x - x, self.y - y, self.w + 2.0 * x, self.h + 2.0 * y)
+    }
+
     /// Whether the two rectangles share any area.
     #[must_use]
     pub fn overlaps(&self, other: Rect) -> bool {
@@ -285,6 +291,14 @@ mod tests {
             Rect::new(10.0, 20.0, 5.0, 6.0).to_physical(2.0),
             Rect::new(20.0, 40.0, 10.0, 12.0),
             "a unit change moves the rect as well as sizing it"
+        );
+    }
+
+    #[test]
+    fn grow_widens_each_axis_on_both_sides() {
+        assert_eq!(
+            Rect::new(10.0, 20.0, 5.0, 6.0).grow(1.0, 3.0),
+            Rect::new(9.0, 17.0, 7.0, 12.0)
         );
     }
 

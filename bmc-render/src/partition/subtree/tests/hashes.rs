@@ -23,7 +23,7 @@ use bmc_ui::{
     spacer, text,
 };
 
-use super::{NodeHash, NodeHashes, host_tree_key, node_hashes};
+use super::super::{NodeHash, NodeHashes, host_tree_key, node_hashes};
 use crate::partition::tree_static_key;
 
 fn hashes(node: &Node) -> NodeHashes {

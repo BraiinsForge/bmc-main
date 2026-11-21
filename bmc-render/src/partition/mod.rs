@@ -65,7 +65,7 @@ pub struct LayoutKey(pub u64);
 /// so static bytes moved across a dynamic range move the key.
 #[must_use]
 pub fn static_bytes_key(data: &[u8], dynamic_ranges: &[Range<usize>]) -> StaticBytesKey {
-    let mut hasher = foldhash::fast::FixedState::with_seed(0).build_hasher();
+    let mut hasher = seeded_hasher();
     let mut start = 0;
     for range in dynamic_ranges {
         hash_segment(&data[start..range.start], &mut hasher);
@@ -85,6 +85,12 @@ pub fn static_bytes_key(data: &[u8], dynamic_ranges: &[Range<usize>]) -> StaticB
 /// such as one with a negative extent.
 pub fn tree_static_key(node: &Node) -> anyhow::Result<StaticBytesKey> {
     Ok(subtree::host_tree_key(node)?.static_bytes)
+}
+
+/// The hasher behind the layer key and every node hash,
+/// seeded so a tree hashes alike on every run.
+pub(crate) fn seeded_hasher() -> impl Hasher {
+    foldhash::fast::FixedState::with_seed(0).build_hasher()
 }
 
 fn hash_segment<H: Hasher>(segment: &[u8], hasher: &mut H) {
