@@ -253,6 +253,7 @@ pub fn render_hosted_overlay(
             frame = ?frame,
             static_layer = ?tree.static_layer,
             repainted_px = tree.repainted_px,
+            patched_px = tree.patched_px,
             static_key_us = tree.timings.deserialize_us,
             layout_us = tree.timings.layout_us,
             taffy_build_us = tree.timings.taffy_build_us,

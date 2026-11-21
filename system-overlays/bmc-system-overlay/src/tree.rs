@@ -33,6 +33,7 @@
 use std::time::{Duration, Instant};
 
 use bmc_render::FrameTimings;
+use bmc_render::interaction::Rect;
 use bmc_render::partition::static_layer::{
     AssetGeneration, FrameTree, MissPolicy, StaticLayerCache,
 };
@@ -482,6 +483,7 @@ impl TreeUi {
         };
         let (mut result, has_active_animations) =
             layout_and_render(&tree.node, width, height, renderer, &mut timings, &mut ctx)?;
+        let patched: f32 = result.patch_rects.iter().map(Rect::area).sum();
         let repaint =
             self.layered
                 .finish_walk(renderer, &frame, &mut result, AssetGeneration::Unchanging);
@@ -489,6 +491,7 @@ impl TreeUi {
             profile: TreeFrameProfile {
                 static_layer: result.static_layer,
                 repainted_px: whole_pixels(repaint.area(width, height)),
+                patched_px: whole_pixels(patched),
                 timings,
             },
             next: if has_active_animations {
