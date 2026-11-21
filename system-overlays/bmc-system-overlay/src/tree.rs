@@ -33,6 +33,7 @@
 use std::time::{Duration, Instant};
 
 use bmc_render::FrameTimings;
+use bmc_render::interaction::RegionHit;
 use bmc_render::partition::static_layer::{
     AssetGeneration, FrameTree, MissPolicy, StaticLayerCache,
 };
@@ -41,7 +42,7 @@ use bmc_render::renderer::{LayerOwner, OverlayId, Renderer};
 use bmc_render::repaint::{
     FrameSource, LayeredFrame, LayeredTree, RepaintProfile, TargetContents, WalkOutcome,
 };
-use bmc_render::tree::{Node, ProcessContext, TreeResult, WalkState, layout_and_render};
+use bmc_render::tree::{Node, ProcessContext, TouchHit, TreeResult, WalkState, layout_and_render};
 
 use crate::overlay::{FrameKind, NextFrame, RenderOutcome, TreeFrameProfile};
 
@@ -135,6 +136,63 @@ impl TreeFrame {
     }
 }
 
+/// The touches [`TreeUi::resolve_input`] found, keyed by the `touch_key` they landed on.
+#[derive(Debug, Clone, Default)]
+pub struct TouchInput {
+    /// A finger lifted on the element it went down on.
+    pub click: Option<(String, TouchHit)>,
+    /// The element a finger is held on, and where the finger is.
+    pub held: Option<(String, TouchHit)>,
+    /// Whether touches arrived since the last frame, so the next one builds rather than replays.
+    pub arrived: bool,
+}
+
+impl TouchInput {
+    /// Where the finger lifted, if it clicked `key`.
+    #[must_use]
+    pub fn click(&self, key: &str) -> Option<TouchHit> {
+        hit_on(self.click.as_ref(), key)
+    }
+
+    /// Where the finger is, if it is held on `key`.
+    #[must_use]
+    pub fn held(&self, key: &str) -> Option<TouchHit> {
+        hit_on(self.held.as_ref(), key)
+    }
+}
+
+fn hit_on(entry: Option<&(String, TouchHit)>, key: &str) -> Option<TouchHit> {
+    entry
+        .filter(|(hit_key, _)| hit_key == key)
+        .map(|(_, hit)| *hit)
+}
+
+fn keyed_hit(hit: RegionHit) -> (String, TouchHit) {
+    let RegionHit { key, bounds, local } = hit;
+    (
+        key,
+        TouchHit {
+            x: local.0,
+            y: local.1,
+            width: bounds.w,
+            height: bounds.h,
+        },
+    )
+}
+
+/// Who resolves the next frame's touches.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum TouchResolution {
+    /// The frame, as its walk starts.
+    #[default]
+    Frame,
+    /// The caller, with [`TreeUi::resolve_input`], once or more.
+    Caller {
+        /// Whether any of those calls found a touch, so the frame must build.
+        touched: bool,
+    },
+}
+
 /// Holds the layout/animation/interaction context for rendering a `Node`.
 #[expect(missing_debug_implementations)]
 pub struct TreeUi {
@@ -142,6 +200,7 @@ pub struct TreeUi {
     cached: Option<CachedTree>,
     layered: LayeredTree,
     warned_unkeyed: bool,
+    touches: TouchResolution,
     /// The instant the last frame's animations advanced to;
     /// `None` starts them from the next frame.
     last_render: Option<Instant>,
@@ -168,6 +227,7 @@ impl TreeUi {
             cached: None,
             layered: LayeredTree::new(overlay_layer()),
             warned_unkeyed: false,
+            touches: TouchResolution::Frame,
             last_render: Some(now),
             #[cfg(any(test, feature = "test-support"))]
             replayed_last_frame: false,
@@ -219,11 +279,35 @@ impl TreeUi {
     /// Whether a `kind` frame at `size` replays the cached tree rather than building one.
     fn replays(&self, kind: FrameKind, size: (u32, u32)) -> bool {
         kind == FrameKind::AnimationOnly
-            && !self.walk.interaction.has_pending_events()
+            && !self.touched()
             && self
                 .cached
                 .as_ref()
                 .is_some_and(|cached| cached.size == size)
+    }
+
+    /// Whether touches arrived for the next frame, pending or already resolved.
+    fn touched(&self) -> bool {
+        self.walk.interaction.has_pending_events()
+            || self.touches == TouchResolution::Caller { touched: true }
+    }
+
+    /// Resolve the queued touches against the frame on screen,
+    /// so the caller acts on them before it builds the next tree,
+    /// and that frame already shows the result.
+    ///
+    /// The next [`Self::render`] then builds rather than replays,
+    /// and its walk reports no click the caller took here.
+    pub fn resolve_input(&mut self) -> TouchInput {
+        let arrived = self.touched();
+        let interaction = &mut self.walk.interaction;
+        interaction.resolve_events();
+        self.touches = TouchResolution::Caller { touched: arrived };
+        TouchInput {
+            click: interaction.take_click().map(keyed_hit),
+            held: interaction.held().map(keyed_hit),
+            arrived,
+        }
     }
 
     /// Lay out and draw `frame` at `size` against `renderer`,
@@ -275,6 +359,7 @@ impl TreeUi {
         build: impl FnOnce() -> Node,
     ) -> anyhow::Result<TreeFrame> {
         let replay = self.replays(frame, size);
+        let touches = std::mem::take(&mut self.touches);
         let target = self.layered.take_target();
         if target == TargetContents::Preserved && layering != Layering::Layered {
             renderer.clear_frame();
@@ -297,7 +382,7 @@ impl TreeUi {
             self.replayed_last_frame = false;
         }
         let frame = self.render_node(
-            &mut tree, layering, target, !replay, delta_ms, renderer, intl,
+            &mut tree, layering, target, !replay, touches, delta_ms, renderer, intl,
         )?;
         #[cfg(any(test, feature = "test-support"))]
         {
@@ -425,7 +510,8 @@ impl TreeUi {
 
     #[expect(
         clippy::too_many_arguments,
-        reason = "the frame's tree, how it is drawn, over what target, and in which words"
+        reason = "the frame's tree, how it is drawn, over what target, with which touches, \
+                  and in which words"
     )]
     fn render_node(
         &mut self,
@@ -433,12 +519,16 @@ impl TreeUi {
         layering: Layering,
         target: TargetContents,
         fresh: bool,
+        touches: TouchResolution,
         delta_ms: u32,
         renderer: &mut dyn Renderer,
         intl: &bmc_intl::Intl,
     ) -> anyhow::Result<TreeFrame> {
-        // Processes the queued touches, so the pressed key below is the one this frame paints.
-        self.walk.interaction.begin_frame();
+        // Resolves the queued touches, so the pressed key below is the one this frame paints.
+        if matches!(touches, TouchResolution::Frame) {
+            self.walk.interaction.resolve_events();
+        }
+        self.walk.interaction.begin_walk();
         let mut timings = FrameTimings::default();
         // Host-side and not capture-replayed, so the real wall clock
         // is correct for any RelativeTimeLive the system overlay renders.
@@ -504,8 +594,8 @@ impl TreeUi {
         })
     }
 
-    /// Feed a touch event into the interaction state so the next `render`
-    /// hit-tests it against the tree's `touch_key`s.
+    /// Feed a touch event into the interaction state so the next [`Self::resolve_input`]
+    /// or [`Self::render`] hit-tests it against the tree's `touch_key`s.
     pub fn push_touch(&mut self, event: crate::overlay::TouchEvent) {
         use bmc_render::interaction::TouchEvent as IE;
         #[expect(
@@ -532,8 +622,8 @@ impl TreeUi {
         self.walk.interaction.cancel_touch();
     }
 
-    /// Whether an element with `key` is currently pressed (one-frame latency,
-    /// matching the WASM host). Backs the hold-to-confirm buttons.
+    /// Whether an element with `key` is pressed, as of the touches the last
+    /// [`Self::resolve_input`] or [`Self::render`] resolved. Backs the hold-to-confirm buttons.
     #[must_use]
     pub fn is_pressed(&self, key: &str) -> bool {
         self.walk.interaction.is_pressed(key)

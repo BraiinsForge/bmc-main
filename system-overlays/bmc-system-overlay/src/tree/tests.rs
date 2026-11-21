@@ -203,6 +203,156 @@ fn coalesced_down_up_on_slider_reports_release_click() {
     );
 }
 
+/// Render a fresh frame of [`slider_tree`] at 100 × 20.
+fn slider_frame(ui: &mut TreeUi) -> super::TreeFrame {
+    ui.render_after(
+        FrameKind::Fresh,
+        Layering::Unlayered,
+        (100, 20),
+        16,
+        &mut TestRenderer::default(),
+        &english(),
+        slider_tree,
+    )
+    .expect("BUG: render must succeed")
+}
+
+fn tap_at_three_quarters(ui: &mut TreeUi) {
+    ui.push_touch(TouchEvent::Down {
+        id: 0,
+        x: 75.0,
+        y: 10.0,
+    });
+    ui.push_touch(TouchEvent::Up { id: 0 });
+}
+
+#[test]
+fn a_tap_resolved_before_the_build_reports_where_it_landed() {
+    let mut ui = TreeUi::default();
+    slider_frame(&mut ui);
+    tap_at_three_quarters(&mut ui);
+
+    let hit = ui
+        .resolve_input()
+        .click("brightness")
+        .expect("the tap lifted on the slider the last frame drew");
+
+    assert_eq!((hit.x, hit.width), (75.0, 100.0));
+}
+
+#[test]
+fn a_frame_after_the_resolve_does_not_report_the_click_again() {
+    let mut ui = TreeUi::default();
+    slider_frame(&mut ui);
+    tap_at_three_quarters(&mut ui);
+    let _ = ui.resolve_input();
+
+    let frame = slider_frame(&mut ui);
+
+    assert!(
+        frame.result.clicks.is_empty(),
+        "the caller already acted on the click"
+    );
+}
+
+#[test]
+fn a_finger_held_on_the_slider_is_resolved_before_the_build() {
+    let mut ui = TreeUi::default();
+    slider_frame(&mut ui);
+    ui.push_touch(TouchEvent::Down {
+        id: 0,
+        x: 25.0,
+        y: 10.0,
+    });
+
+    let input = ui.resolve_input();
+
+    assert_eq!(input.held("brightness").map(|hit| hit.x), Some(25.0));
+}
+
+#[test]
+fn a_resolved_touch_builds_a_new_tree() {
+    let mut ui = TreeUi::default();
+    let mut builds = 0;
+    frame(&mut ui, FrameKind::Fresh, (100, 20), &mut builds);
+    ui.push_touch(TouchEvent::Down {
+        id: 0,
+        x: 50.0,
+        y: 10.0,
+    });
+    let _ = ui.resolve_input();
+
+    frame(&mut ui, FrameKind::AnimationOnly, (100, 20), &mut builds);
+
+    assert_eq!(
+        builds, 2,
+        "the caller acted on the touch, so the cached tree is stale"
+    );
+}
+
+#[test]
+fn a_second_resolve_keeps_the_touch_the_first_one_found() {
+    let mut ui = TreeUi::default();
+    let mut builds = 0;
+    frame(&mut ui, FrameKind::Fresh, (100, 20), &mut builds);
+    ui.push_touch(TouchEvent::Down {
+        id: 0,
+        x: 50.0,
+        y: 10.0,
+    });
+    let _ = ui.resolve_input();
+    let _ = ui.resolve_input();
+
+    frame(&mut ui, FrameKind::AnimationOnly, (100, 20), &mut builds);
+
+    assert_eq!(builds, 2);
+}
+
+#[test]
+fn a_resolve_tells_whether_touches_arrived() {
+    let mut ui = TreeUi::default();
+    let mut builds = 0;
+    frame(&mut ui, FrameKind::Fresh, (100, 20), &mut builds);
+    assert!(!ui.resolve_input().arrived);
+
+    ui.push_touch(TouchEvent::Down {
+        id: 0,
+        x: 50.0,
+        y: 10.0,
+    });
+
+    assert!(ui.resolve_input().arrived);
+}
+
+#[test]
+fn a_resolve_without_touches_still_lets_the_frame_replay() {
+    let mut ui = TreeUi::default();
+    let mut builds = 0;
+    frame(&mut ui, FrameKind::Fresh, (100, 20), &mut builds);
+    let _ = ui.resolve_input();
+
+    frame(&mut ui, FrameKind::AnimationOnly, (100, 20), &mut builds);
+
+    assert_eq!(builds, 1);
+}
+
+#[test]
+fn a_frame_after_the_resolved_one_resolves_its_own_touches() {
+    let mut ui = TreeUi::default();
+    slider_frame(&mut ui);
+    let _ = ui.resolve_input();
+    slider_frame(&mut ui);
+    ui.push_touch(TouchEvent::Down {
+        id: 0,
+        x: 75.0,
+        y: 10.0,
+    });
+
+    let frame = slider_frame(&mut ui);
+
+    assert!(frame.result.drags.contains_key("brightness"));
+}
+
 #[test]
 fn an_animation_only_frame_replays_the_cached_tree() {
     let mut ui = TreeUi::default();

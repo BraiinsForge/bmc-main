@@ -62,8 +62,10 @@ Overlays draw with the same `bmc-render` tree pipeline the WASM widgets use — 
 out host-side with Taffy and drawn with femtovg — but build the `Node` structs directly in Rust, with no WASM
 serialization step. `TreeUi` (`src/tree.rs`) holds the persistent interaction, animation, and layout caches so an
 overlay can call `TreeUi::render(frame, size, delta_ms, renderer, build)` each frame without threading that state by
-hand. Touch is fed in with `push_touch`; the returned `TreeFrame` carries the `TreeResult`, which reports slider drags
-by `touch_key`, and `is_pressed(key)` backs the hold-to-confirm buttons (one-frame latency, matching the WASM host).
+hand. Touch is fed in with `push_touch`. An overlay that calls `resolve_input` before it builds gets the click and the
+held element, keyed by `touch_key` and hit-tested against the frame on screen, and acts on them in the frame that shows
+the result. Without it, the returned `TreeFrame` reports them in its `TreeResult` once the frame is drawn, a frame late,
+as the WASM host does. `is_pressed(key)` backs the hold-to-confirm buttons.
 
 ### Animation frames
 
