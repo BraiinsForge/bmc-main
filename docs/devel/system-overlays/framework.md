@@ -169,13 +169,22 @@ reuse. It exports `ExportFormat::Alpha` (transparent overlays composite over the
 Both drivers paint a frame through `OverlayRenderTarget::paint`, which paints straight into the current export buffer,
 bound through the same `SharedRenderScratch::bind_export_buffer` widget slots use, rather than into a scratch that is
 then copied over. Its steps are `paint_surface_frame`, which the GL checks drive too. Before it clears, it asks the
-overlay's `TreeUi` through `prepare_target` whether the frame may keep the buffer: only a replay over a static layer it
-holds or is about to capture, with the regions of the last two walks under the `BMC_DAMAGE_MAX_PCT` cap, does. Two
-walks, because the buffer a frame paints was last painted two frames before. Such a frame blits the static layer back
-and repaints only those regions. A static change owes the other buffer a full repaint, and a hide or a render error owes
-both. A frame the overlay draws no tree into owes both too, and a kept one is cleared after all. A freshly allocated
-buffer the frame keeps is seeded from its sibling. The bookkeeping is `bmc_render::repaint`'s `DamageHistory`, shared
-with the WASM runtime.
+overlay's `TreeUi` through `prepare_target` whether the frame may keep the buffer: a replay over a static layer it holds
+or is about to capture, with the regions of the last two walks under the `BMC_DAMAGE_MAX_PCT` cap, does. Two walks,
+because the buffer a frame paints was last painted two frames before. Such a frame blits the static layer back and
+repaints only those regions. A new tree keeps the buffer too while the held layer can be patched: the tree is not built
+yet, so the frame decides once it is. It clears the buffer when it can neither reuse nor patch the layer, and repaints
+all of it when a patch has to capture the layer whole after all.
+
+A patch diffs the new tree against the nodes the layer was drawn from (`bmc_render::partition::subtree`): per-node
+hashes of the static bytes, the laid-out box and the ink each node can reach. It re-renders only the changed nodes' inks
+in the layer, each rect cleared and walked on its own, scissored to it, and over a kept buffer blits only those rects
+and the damage. Past half the surface, past four rects, when a node outside the damage changed bands, or when the walk
+clamped a scroll offset to content that shrank, it captures the layer whole. The patched rects join the frame's damage,
+so the other buffer gets them on its turn. Any other static change owes the other buffer a full repaint, and a hide or a
+render error owes both. A frame the overlay draws no tree into owes both too, and a kept one is cleared after all. A
+freshly allocated buffer the frame keeps is seeded from its sibling. The bookkeeping is `bmc_render::repaint`'s
+`DamageHistory`, shared with the WASM runtime.
 
 femtovg writes a framebuffer bottom row first, so these buffers arrive upside down; the compositor row-flips every
 DMA-BUF layer buffer and leaves SHM ones, which clients write top-down, as they are.
