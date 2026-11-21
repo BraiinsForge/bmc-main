@@ -55,7 +55,8 @@ pub use animation::*;
 pub use arc::*;
 pub use assets::*;
 pub use codec::{
-    DecodeError, Decoded, EncodeError, decode, encode, encode_into, try_encode, try_encode_into,
+    DecodeError, Decoded, EncodeError, NodeSpan, decode, encode, encode_into, try_encode,
+    try_encode_into,
 };
 pub use colors::*;
 pub use components::{

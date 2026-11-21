@@ -84,9 +84,7 @@ pub fn static_bytes_key(data: &[u8], dynamic_ranges: &[Range<usize>]) -> StaticB
 /// Fails for a tree the wire format cannot carry or the decoder refuses,
 /// such as one with a negative extent.
 pub fn tree_static_key(node: &Node) -> anyhow::Result<StaticBytesKey> {
-    let bytes = bmc_ui::try_encode(node)?;
-    let (_, key) = crate::tree::deserialize_tree_keyed(&bytes)?;
-    Ok(key)
+    Ok(subtree::host_tree_key(node)?.static_bytes)
 }
 
 fn hash_segment<H: Hasher>(segment: &[u8], hasher: &mut H) {
@@ -312,6 +310,7 @@ fn hash_debug<H: Hasher>(value: &dyn fmt::Debug, hasher: &mut H) {
 }
 
 pub mod static_layer;
+pub mod subtree;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 #[cfg(test)]

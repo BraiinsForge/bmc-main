@@ -58,7 +58,8 @@
 //!
 //! The decoder validates what the renderer cannot survive — extents, discriminants, UTF-8 —
 //! and records the byte ranges of every dynamic node,
-//! for the static-half key the host builds over the raw bytes.
+//! for the static-half key the host builds over the raw bytes,
+//! and every node's span, for the per-node hashes the host diffs frames with.
 //! The encoder checks only that each count and length fits its prefix:
 //! the rest of a widget's tree is its own to get right.
 
@@ -865,8 +866,19 @@ pub struct Decoded {
     /// every [`node_self_is_dynamic`] node past its type byte, and in each canvas
     /// its draw count plus every draw from the first [`draw_is_dynamic`] one on.
     pub dynamic_ranges: Vec<Range<usize>>,
+    /// Every node's bytes, in preorder: the root first, each node before its children.
+    pub node_spans: Vec<NodeSpan>,
     /// How many bytes the tree occupied; anything after is trailing data.
     pub consumed: usize,
+}
+
+/// Where one node sits in the wire bytes, its descendants included.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NodeSpan {
+    pub bytes: Range<usize>,
+    /// How many spans the node's subtree takes, its own included,
+    /// so its next sibling's span follows that many after it.
+    pub subtree_len: usize,
 }
 
 /// Why a byte sequence is not a tree. `at` is the offset the reader rejected.
@@ -969,6 +981,7 @@ pub fn decode(data: &[u8]) -> Result<Decoded, DecodeError> {
     Ok(Decoded {
         root,
         dynamic_ranges: reader.dynamic_ranges,
+        node_spans: reader.node_spans,
         consumed: reader.pos,
     })
 }
@@ -977,6 +990,7 @@ struct Reader<'a> {
     data: &'a [u8],
     pos: usize,
     dynamic_ranges: Vec<Range<usize>>,
+    node_spans: Vec<NodeSpan>,
 }
 
 impl<'a> Reader<'a> {
@@ -985,6 +999,7 @@ impl<'a> Reader<'a> {
             data,
             pos: 0,
             dynamic_ranges: Vec::new(),
+            node_spans: Vec::new(),
         }
     }
 
@@ -1164,7 +1179,16 @@ impl<'a> Reader<'a> {
     fn node(&mut self) -> Result<Node, DecodeError> {
         let start = self.pos;
         let ranges_before = self.dynamic_ranges.len();
+        let span = self.node_spans.len();
+        self.node_spans.push(NodeSpan {
+            bytes: start..start,
+            subtree_len: 0,
+        });
         let node = self.node_body()?;
+        self.node_spans[span] = NodeSpan {
+            bytes: start..self.pos,
+            subtree_len: self.node_spans.len() - span,
+        };
         if node_self_is_dynamic(&node) {
             // A modal's body is dynamic along with it,
             // so its one range replaces any recorded inside.
@@ -2904,5 +2928,40 @@ mod tests {
         };
         let rel_time_start = bytes.len() - (1 + 8 + 1 + 1 + TextStyle::SIZE);
         assert_eq!(*range, rel_time_start + NODE_TYPE_LEN..bytes.len());
+    }
+
+    #[test]
+    fn node_spans_nest_in_preorder() {
+        let tree = col(
+            PropsData::default(),
+            [col(PropsData::default(), [spacer(1.0)]), spacer(2.0)],
+        );
+        let bytes = encode(&tree);
+        let decoded = decode(&bytes).expect("BUG: decodes");
+        let spacer_len = NODE_TYPE_LEN + 4;
+        let column_len = NODE_TYPE_LEN + PropsData::SIZE + 2;
+        let inner_start = column_len;
+        let inner_end = inner_start + column_len + spacer_len;
+        assert_eq!(
+            decoded.node_spans,
+            [
+                NodeSpan {
+                    bytes: 0..bytes.len(),
+                    subtree_len: 4,
+                },
+                NodeSpan {
+                    bytes: inner_start..inner_end,
+                    subtree_len: 2,
+                },
+                NodeSpan {
+                    bytes: inner_end - spacer_len..inner_end,
+                    subtree_len: 1,
+                },
+                NodeSpan {
+                    bytes: inner_end..bytes.len(),
+                    subtree_len: 1,
+                },
+            ]
+        );
     }
 }
