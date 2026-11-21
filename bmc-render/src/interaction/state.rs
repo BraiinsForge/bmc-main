@@ -31,6 +31,25 @@ use super::types::{ActionEvent, Rect, TouchEvent};
 /// or evict older motion events before dropping edges as a last resort.
 const MAX_PENDING_TOUCH_EVENTS: usize = 64;
 
+/// A touch on a registered region.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RegionHit {
+    pub key: String,
+    pub bounds: Rect,
+    /// Where the finger is, relative to the region's top-left corner.
+    pub local: (f32, f32),
+}
+
+impl RegionHit {
+    fn new(key: String, bounds: Rect, (x, y): (f32, f32)) -> Self {
+        Self {
+            key,
+            bounds,
+            local: (x - bounds.x, y - bounds.y),
+        }
+    }
+}
+
 /// Manages interaction state for immediate-mode UI pattern.
 #[derive(Debug)]
 pub struct InteractionState {
@@ -94,13 +113,19 @@ impl InteractionState {
         self.hit_regions.len()
     }
 
-    /// Clear hit regions for new frame.
+    /// Start a frame: resolve the queued events, then clear the hit regions for the walk.
     pub fn begin_frame(&mut self) {
-        // Reset per-frame state
+        self.resolve_events();
+        self.begin_walk();
+    }
+
+    /// Hit-test the queued events against the regions the last frame drew.
+    ///
+    /// Those regions are the frame the finger touched, so this may run before the next tree is built,
+    /// and the caller can act on a click in the frame that shows its result.
+    pub fn resolve_events(&mut self) {
         self.drag_delta_y = 0.0;
         self.scroll_pos = None;
-        self.scrolled_this_frame.clear();
-        self.action_log.clear();
 
         // A click the previous frame's build did not consume is stale: its
         // button vanished (paged away, view switched) or was disabled. Drop
@@ -108,8 +133,6 @@ impl InteractionState {
         self.pending_click = None;
         self.pending_click_pos = None;
 
-        // Process pending events BEFORE clearing hit regions
-        // (events need to hit-test against previous frame's regions)
         self.frame_events.clear();
         while let Some(event) = self.event_queue.pop_front() {
             self.frame_events.push(event);
@@ -151,9 +174,39 @@ impl InteractionState {
                 }
             }
         }
+    }
 
-        // Now clear hit regions for this frame
+    /// Clear the hit regions, so the walk registers this frame's.
+    pub fn begin_walk(&mut self) {
+        self.scrolled_this_frame.clear();
+        self.action_log.clear();
         self.hit_regions.clear();
+    }
+
+    /// Take the click [`Self::resolve_events`] found, so no button in the walk reports it again.
+    /// Call it before [`Self::begin_walk`], which clears the regions the click hit.
+    pub fn take_click(&mut self) -> Option<RegionHit> {
+        let key = self.pending_click.take()?;
+        let pos = self
+            .pending_click_pos
+            .take()
+            .expect("BUG: a pending click always carries its position");
+        let bounds = self
+            .hit_regions
+            .get(&key)
+            .copied()
+            .expect("BUG: a click is taken before the walk clears the region it hit");
+        Some(RegionHit::new(key, bounds, pos))
+    }
+
+    /// The region a finger is held on and where the finger is, as the last frame drew it.
+    /// `None` after [`Self::begin_walk`] until the walk registers the region again.
+    #[must_use]
+    pub fn held(&self) -> Option<RegionHit> {
+        let key = self.touch_down_key.as_ref()?;
+        let pos = self.last_touch_pos?;
+        let bounds = self.hit_regions.get(key).copied()?;
+        Some(RegionHit::new(key.clone(), bounds, pos))
     }
 
     /// Push a touch event to be processed.
@@ -437,7 +490,7 @@ impl InteractionState {
 
 #[cfg(test)]
 mod tests {
-    use super::{InteractionState, MAX_PENDING_TOUCH_EVENTS};
+    use super::{InteractionState, MAX_PENDING_TOUCH_EVENTS, RegionHit};
     use crate::interaction::{Rect, TouchEvent};
 
     fn assert_valid_touch_sequence(events: &std::collections::VecDeque<TouchEvent>) {
@@ -473,6 +526,63 @@ mod tests {
         let (clicked, pos) = state.button_with_pos("btn", bounds);
         assert!(clicked);
         assert_eq!(pos, Some((40.0, 20.0)));
+    }
+
+    #[test]
+    fn a_click_resolved_before_the_walk_reports_the_region_the_last_frame_drew() {
+        let bounds = Rect::new(50.0, 20.0, 100.0, 40.0);
+        let mut state = InteractionState::new();
+        assert!(!state.button("btn", bounds));
+
+        state.push_event(TouchEvent::Down { x: 80.0, y: 35.0 });
+        state.push_event(TouchEvent::Up);
+        state.resolve_events();
+
+        assert_eq!(
+            state.take_click(),
+            Some(RegionHit {
+                key: "btn".to_owned(),
+                bounds,
+                local: (30.0, 15.0),
+            })
+        );
+    }
+
+    #[test]
+    fn a_taken_click_is_not_reported_again_by_the_walk() {
+        let bounds = Rect::new(50.0, 20.0, 100.0, 40.0);
+        let mut state = InteractionState::new();
+        assert!(!state.button("btn", bounds));
+
+        state.push_event(TouchEvent::Down { x: 80.0, y: 35.0 });
+        state.push_event(TouchEvent::Up);
+        state.resolve_events();
+        let _ = state.take_click();
+        state.begin_walk();
+
+        assert!(
+            !state.button("btn", bounds),
+            "the caller already acted on this click"
+        );
+    }
+
+    #[test]
+    fn held_follows_the_finger_until_it_lifts() {
+        let bounds = Rect::new(50.0, 20.0, 100.0, 40.0);
+        let mut state = InteractionState::new();
+        assert!(!state.button("slider", bounds));
+
+        state.push_event(TouchEvent::Down { x: 80.0, y: 35.0 });
+        state.push_event(TouchEvent::Move { x: 120.0, y: 30.0 });
+        state.resolve_events();
+        assert_eq!(
+            state.held().map(|hit| (hit.key, hit.local)),
+            Some(("slider".to_owned(), (70.0, 10.0)))
+        );
+
+        state.push_event(TouchEvent::Up);
+        state.resolve_events();
+        assert_eq!(state.held(), None);
     }
 
     #[test]
