@@ -202,6 +202,7 @@ fn draw(
         intl: &bmc_intl::formatter(bmc_intl::Language::default()),
         rel_time: &crate::components::RelTimeWords::new(),
         outlines: crate::tree::Outlines::default(),
+        layer_walk: None,
     };
     renderer.begin_frame(W / frame.dpi, H / frame.dpi, dpi);
     let mut target = RenderTarget::new(&mut renderer, None);

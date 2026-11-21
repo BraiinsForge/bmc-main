@@ -184,7 +184,7 @@ pub struct LayerNode {
     /// A hash of the boxes and inks of the node's subtree.
     pub geometry: u64,
     /// Repaints whole for any change inside it, as a scroll container,
-    /// whose children move by an offset their boxes do not show.
+    /// whose children all move together when its offset does.
     pub atomic: bool,
     /// The band the static walk painted the node in; `None` for a node it never reached.
     pub band: Option<Band>,

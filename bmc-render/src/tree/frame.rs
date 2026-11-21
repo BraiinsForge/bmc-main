@@ -24,6 +24,7 @@ use super::Node;
 use super::decode::deserialize_tree;
 #[cfg(feature = "frame-timings")]
 use super::gpu_pass_timing_enabled;
+use super::layer_nodes::LayerWalk;
 use super::layout::NodeContext;
 use super::layout::build_taffy_node;
 use super::layout::compute_taffy_layout;
@@ -37,6 +38,8 @@ use super::walk::TreeResult;
 use crate::components::modal::{ModalInfo, render_modal};
 use crate::interaction::InteractionState;
 use crate::interaction::Rect;
+use crate::partition::HostPaintState;
+use crate::partition::subtree::NodeHashes;
 use crate::renderer::prelude::*;
 use crate::renderer::{LayerOwner, RenderTarget, RendererAssetResolver};
 use crate::{
@@ -45,6 +48,7 @@ use crate::{
 use anyhow::Result;
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::hash::Hasher;
 #[cfg(feature = "frame-timings")]
 use std::time::Instant;
 use taffy::prelude::*;
@@ -112,6 +116,9 @@ pub struct ProcessContext<'a> {
     /// Stroke an outline around each laid-out box into the frame itself,
     /// as [`super::debug_layout_enabled`] asks of a host whose flag cannot change.
     pub stroke_outlines: bool,
+    /// The tree's per-node hashes, so a frame that draws the static layer
+    /// reports its nodes in [`TreeResult::layer_nodes`].
+    pub node_hashes: Option<&'a NodeHashes>,
 }
 
 impl ProcessContext<'_> {
@@ -253,6 +260,10 @@ fn layout_and_render_inner(
     ctx: &mut ProcessContext<'_>,
 ) -> Result<(TreeResult, bool)> {
     let (root_id, mut result, modals) = lay_out(tree_node, width, height, renderer, timings, ctx)?;
+    let layer_walk = layer_walk(tree_node, root_id, renderer, ctx);
+    let scroll_before = layer_walk
+        .is_some()
+        .then(|| scroll_offsets(ctx.scroll_states));
 
     // Phase 3: Render
     #[cfg(feature = "frame-timings")]
@@ -276,6 +287,7 @@ fn layout_and_render_inner(
         intl: ctx.intl,
         rel_time: ctx.rel_time,
         outlines,
+        layer_walk,
     };
     let resolver = resolver.map(RefCell::new);
     let mut target = RenderTarget::new(renderer, resolver.as_ref());
@@ -322,7 +334,15 @@ fn layout_and_render_inner(
 
     // Ends `anim_ctx`'s borrows of `ctx` before the check below takes it.
     let has_active = anim_ctx.has_active;
+    let layer_walk = anim_ctx.layer_walk.take();
     let _ = anim_ctx;
+    // A drag that moved a scroll container during the walk
+    // leaves the layer at an offset its nodes were not hashed at.
+    if matches!(result.static_layer, StaticLayer::Captured { .. })
+        && scroll_before.is_some_and(|before| scroll_offsets(ctx.scroll_states) == before)
+    {
+        result.layer_nodes = layer_walk.map(|walk| walk.nodes);
+    }
 
     // Progress alone is ambiguous: 0.0 means "fully closed" only when `is_open`
     // is false, and otherwise means the modal has just started opening.
@@ -335,6 +355,36 @@ fn layout_and_render_inner(
     });
 
     Ok((result, has_active || modal_animating))
+}
+
+/// The nodes of the tree laid out from `root_id`, for a frame that draws the static layer.
+fn layer_walk(
+    tree_node: &Node,
+    root_id: NodeId,
+    renderer: &mut dyn Renderer,
+    ctx: &ProcessContext<'_>,
+) -> Option<LayerWalk> {
+    let hashes = ctx.node_hashes?;
+    match ctx.static_layer {
+        LayerUse::Capture(_) => {}
+        LayerUse::Ignore | LayerUse::Reuse(_) => return None,
+    }
+    let host = HostPaintState {
+        pressed_key: ctx.interaction.pressed_key(),
+        scroll_offsets: ctx.scroll_states,
+    };
+    LayerWalk::build(tree_node, hashes, ctx.taffy, root_id, renderer, host)
+}
+
+/// Every scroll container's offset folded into one value, to tell whether any moved.
+fn scroll_offsets(scroll_states: &HashMap<String, ScrollState>) -> u64 {
+    // `HashMap` iteration order is unspecified, so fold with XOR rather than in sequence.
+    scroll_states.iter().fold(0, |acc, (key, state)| {
+        let mut entry = crate::partition::seeded_hasher();
+        entry.write(key.as_bytes());
+        entry.write_u32(state.scroll_offset.to_bits());
+        acc ^ entry.finish()
+    })
 }
 
 /// Damage the whole surface while a modal is on screen.

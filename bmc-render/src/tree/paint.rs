@@ -54,12 +54,15 @@ const DEBUG_COLORS: [Color; 6] = [
     Color::from_hex(0xFF_80_00), // orange
 ];
 
+/// Appended to a scroll container's key for its scrollbar's hit region.
+pub(super) const SCROLLBAR_KEY_SUFFIX: &str = "::sbar";
+
 /// Whether this node paints anything inside its own box, canvas draws aside.
 ///
 /// The box decoration plus every host-rendered component.
 /// Canvas draws are left out: they band and damage one by one,
 /// which bounds them far more tightly than the node's box.
-fn paints_own_box(ctx: &NodeContext) -> bool {
+pub(super) fn paints_own_box(ctx: &NodeContext) -> bool {
     crate::partition::decoration_paints(
         ctx.bg_nine_patch.bitmap_id,
         ctx.background,
@@ -167,6 +170,11 @@ fn render_taffy_node_body(
         }
     });
     let emits = band.is_none_or(|band| anim_ctx.emit.emits_band(band));
+    if anim_ctx.emit == EmitMode::StaticOnly
+        && let Some(walk) = anim_ctx.layer_walk.as_mut()
+    {
+        walk.record_band(node_id, band);
+    }
 
     // The index this node's canvas draws key their transition state on, read
     // before the walk below advances it.
@@ -450,7 +458,7 @@ fn render_taffy_node_body(
         let sbar_margin = 2.0_f32;
         // Hit region is generous (active width) so it's easy to grab
         let sbar_hit_w = sbar_width_active + sbar_margin;
-        let sbar_key = format!("{sk}::sbar");
+        let sbar_key = format!("{sk}{SCROLLBAR_KEY_SUFFIX}");
         let sbar_pressed = if has_scrollbar {
             let sbar_hit_rect = crate::interaction::Rect::new(x + w - sbar_hit_w, y, sbar_hit_w, h);
             interaction.button(&sbar_key, sbar_hit_rect);

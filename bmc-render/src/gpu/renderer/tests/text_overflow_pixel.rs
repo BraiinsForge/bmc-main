@@ -173,6 +173,7 @@ fn a_clipped_row_keeps_its_descenders() {
             layout_outlines: false,
             stroke_outlines: false,
             damage_rects: &[],
+            node_hashes: None,
         };
         layout_and_render(
             &tree,

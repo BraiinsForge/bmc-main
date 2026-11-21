@@ -90,6 +90,7 @@ impl WalkState {
             static_layer: LayerUse::Ignore,
             layout_outlines: false,
             stroke_outlines: false,
+            node_hashes: None,
         }
     }
 

@@ -88,6 +88,7 @@ fn render(tree: &Node) -> Vec<DrawnParagraph> {
         layout_outlines: false,
         stroke_outlines: false,
         damage_rects: &[],
+        node_hashes: None,
     };
     let mut timings = FrameTimings::default();
     layout_and_render(

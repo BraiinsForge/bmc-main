@@ -165,6 +165,8 @@ pub(crate) struct AnimationContext<'a> {
     pub(crate) intl: &'a bmc_intl::Intl,
     pub(crate) rel_time: &'a crate::components::RelTimeWords,
     pub(crate) outlines: Outlines,
+    /// The tree's nodes, for a frame that draws them into the static layer.
+    pub(crate) layer_walk: Option<super::layer_nodes::LayerWalk>,
 }
 
 /// What a walk does with each laid-out box's outline.
@@ -251,6 +253,9 @@ pub struct TreeResult {
     /// Each non-empty box the walk reached, modal frames included, in paint order;
     /// empty unless [`super::ProcessContext::layout_outlines`] asked for them.
     pub layout_outlines: Vec<LayoutOutline>,
+    /// The tree's nodes as this frame laid them out and banded them into the static layer,
+    /// when it captured the layer and was handed the tree's hashes.
+    pub layer_nodes: Option<crate::partition::subtree::LayerNodes>,
 }
 
 /// A laid-out box for a host to outline over the frame,

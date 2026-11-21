@@ -64,6 +64,13 @@ mod text_overflow_pixel;
 )]
 mod static_layer_pixels;
 
+#[cfg(target_os = "linux")]
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "the dimensions of a 240×160 target"
+)]
+mod ink_pixels;
+
 mod gradient_geometry;
 
 mod arc_geometry;

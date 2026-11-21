@@ -484,6 +484,7 @@ mod title_truncation_tests {
                 intl: &bmc_intl::formatter(bmc_intl::Language::default()),
                 rel_time: &crate::components::RelTimeWords::new(),
                 outlines: crate::tree::Outlines::default(),
+                layer_walk: None,
             },
             &mut TaffyTree::new(),
         );

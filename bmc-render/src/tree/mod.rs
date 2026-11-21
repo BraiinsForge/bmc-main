@@ -64,6 +64,7 @@ pub fn take_debug_layout() -> bool {
 
 mod decode;
 mod frame;
+mod layer_nodes;
 mod layout;
 mod paint;
 mod walk;

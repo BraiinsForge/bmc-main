@@ -483,6 +483,7 @@ fn animation_context<'a>(
         // Returned with the context, which leaves nothing in this frame to own it.
         rel_time: Box::leak(Box::default()),
         outlines: crate::tree::Outlines::default(),
+        layer_walk: None,
     }
 }
 
