@@ -593,6 +593,7 @@ impl EglCompositor {
                     if let Err(e) = loop_handle.insert_source(
                         Generic::new(drm_fd, Interest::READ, Mode::Level),
                         |_, _, state| {
+                            let mut flipped = false;
                             if let Some(r) = &mut state.scene_renderer
                                 && let Ok(events) = r.output().drm().receive_events()
                             {
@@ -603,10 +604,14 @@ impl EglCompositor {
                                         }
                                         DrmEvent::PageFlip(p) => {
                                             r.output_mut().on_page_flip(p.duration);
+                                            flipped = true;
                                         }
                                         DrmEvent::Unknown(_) => {}
                                     }
                                 }
+                            }
+                            if flipped {
+                                state.on_page_flip();
                             }
                             Ok(PostAction::Continue)
                         },
@@ -1097,6 +1102,21 @@ impl AppState {
             )
     }
 
+    /// A transition draws its next frame as soon as the last one is on the panel,
+    /// rather than waiting for the cycling tick, which drifts against vblank.
+    fn on_page_flip(&mut self) {
+        self.redraw_if_in_transition();
+    }
+
+    fn redraw_if_in_transition(&mut self) {
+        if matches!(
+            self.automatic_cycling.phase(),
+            AutomaticCyclingPhase::Transition { .. }
+        ) {
+            self.compositor.mark_output_damage();
+        }
+    }
+
     fn active_scene_cycle_duration(&self) -> Duration {
         self.compositor
             .widgets
@@ -1349,12 +1369,7 @@ impl AppState {
             .on_timer(now, self.active_scene_cycle_duration());
         match action {
             AutomaticCyclingAction::None => {
-                if matches!(
-                    self.automatic_cycling.phase(),
-                    AutomaticCyclingPhase::Transition { .. }
-                ) {
-                    self.compositor.mark_output_damage();
-                }
+                self.redraw_if_in_transition();
                 self.schedule_scene_cycling_timer(now);
             }
             AutomaticCyclingAction::BeginPreTransition => {
@@ -4620,6 +4635,41 @@ mod tests {
             .on_vblank(false),
             RedrawState::Idle
         );
+    }
+
+    fn transition_in_progress() -> AppState {
+        let mut state = make_app_state();
+        state
+            .compositor
+            .widgets
+            .set_scene_cycling(vec![test_scene("a"), test_scene("b")]);
+        state
+            .compositor
+            .widgets
+            .begin_automatic_transition_to_next()
+            .expect("BUG: two scenes should have an automatic transition target");
+        state.automatic_cycling.enter_transition(Instant::now());
+        state
+    }
+
+    #[test]
+    fn a_flip_during_a_transition_draws_the_next_frame() {
+        let mut state = transition_in_progress();
+        state.compositor.clear_output_damage();
+
+        state.on_page_flip();
+
+        assert!(state.compositor.needs_redraw());
+    }
+
+    #[test]
+    fn a_flip_outside_motion_draws_nothing() {
+        let mut state = make_app_state();
+        state.compositor.clear_output_damage();
+
+        state.on_page_flip();
+
+        assert!(!state.compositor.needs_redraw());
     }
 
     #[test]
