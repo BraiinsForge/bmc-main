@@ -85,9 +85,11 @@ pub mod client {
     wayland_scanner::generate_client_code!("./protocol/deck-widget.xml");
 }
 
+mod frame_pacing;
 mod json_fd;
 mod types;
 
+pub use frame_pacing::{BMC_FRAME_PACING_ENV, FramePacing};
 pub use json_fd::read_json_fd;
 
 // Re-export common types for convenience

@@ -25,6 +25,7 @@ mod commands;
 mod device_access;
 mod device_info;
 mod egl_compositor;
+mod frame_pacing;
 mod layer_surface;
 mod lifecycle_emitter;
 pub mod linear_pe;

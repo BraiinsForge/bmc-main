@@ -85,28 +85,6 @@ use smithay::{
 use std::num::NonZeroU64;
 use std::time::{Duration, Instant};
 
-/// Minimum interval between consecutive frame callbacks for a single widget.
-/// Compositor-side pacing: caps each widget's submission rate regardless of
-/// how fast the display page-flips or how the widget behaves client-side.
-///
-/// 32 ms ≈ every second vblank on a 63 Hz display → ~31 Hz effective cap.
-///
-/// Rationale for ~30 Hz as the ceiling (not the display refresh rate):
-/// - It's a hard ceiling, not a target. Widgets render in response to their
-///   own content rate (e.g. flip-clock peaks at ~12 Hz during a digit flip),
-///   and the cap only kicks in when something would otherwise submit every
-///   vblank — which for embedded UI content is pure waste.
-/// - 30 Hz is the accepted "smooth enough" threshold for UI animation across
-///   Android/iOS/browser conventions; no widget we expect to run here needs
-///   to animate faster.
-/// - Halving the display rate (rather than thirding/quartering) leaves
-///   enough headroom for a widget that genuinely wants 30 Hz motion; any
-///   more aggressive cap would visibly stutter such content.
-/// - Picking 32 ms rather than exactly 1/30 s makes the cap phase-lock to
-///   every other vblank on the 63 Hz panel, so submissions land on a
-///   page-flip boundary instead of drifting across frames.
-const FRAME_CALLBACK_MIN_INTERVAL: Duration = Duration::from_millis(32);
-
 /// Send `wl_buffer.release` for every buffer the compositor still holds for
 /// `instance_id` and queue its textures for eviction. Returns the clients
 /// that received a release so the caller can flush them. A free function
@@ -239,9 +217,10 @@ pub struct PendingFrameCallback {
 ///   so a callback deferred by the rate cap stays eligible on the
 ///   next tick rather than being dropped from eligibility. `None` means
 ///   no callback has ever fired for this widget.
-/// - `last_callback_fired_at` drives the 32 ms per-widget rate cap.
+/// - `last_callback_fired_at` drives the per-widget rate cap.
 ///   `None` means "never fired yet" — the first callback fires without
 ///   waiting.
+/// - `rendered_generation` is `latest_generation` as of the last render.
 ///
 /// `NonZeroU64` rather than `u64` makes the "never happened" state a
 /// type-level property (`None`) rather than an opaque `0` sentinel, and
@@ -251,6 +230,16 @@ struct WidgetFrameClockState {
     latest_generation: Option<NonZeroU64>,
     last_presented_generation: Option<NonZeroU64>,
     last_callback_fired_at: Option<Instant>,
+    rendered_generation: Option<NonZeroU64>,
+}
+
+/// Which of a widget's commits a frame callback may answer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CallbacksUpTo {
+    LatestCommit,
+    /// Only commits made before the last render: one made while a flip was pending
+    /// reaches the panel one flip later, and is called back then.
+    LastRender,
 }
 
 fn should_complete_frame_callback(
@@ -576,7 +565,10 @@ impl CompositorState {
             .any(|(_buffer, existing_id)| existing_id == instance_id)
     }
 
-    fn eligible_callback_generations(&self) -> std::collections::HashMap<InstanceId, NonZeroU64> {
+    fn eligible_callback_generations(
+        &self,
+        up_to: CallbacksUpTo,
+    ) -> std::collections::HashMap<InstanceId, NonZeroU64> {
         let visible_widgets = self.widgets.presented_widget_ids();
         let mut eligible = std::collections::HashMap::new();
 
@@ -589,10 +581,14 @@ impl CompositorState {
                 continue;
             };
 
-            if let Some(latest) = state.latest_generation
-                && state.last_presented_generation < Some(latest)
+            let answerable = match up_to {
+                CallbacksUpTo::LatestCommit => state.latest_generation,
+                CallbacksUpTo::LastRender => state.rendered_generation,
+            };
+            if let Some(answerable) = answerable
+                && state.last_presented_generation < Some(answerable)
             {
-                eligible.insert(instance_id.clone(), latest);
+                eligible.insert(instance_id.clone(), answerable);
             }
         }
 
@@ -614,8 +610,14 @@ impl CompositorState {
         eligible
     }
 
-    pub fn send_frame_callbacks_for_presented_widgets(&mut self, time: u32) {
-        let eligible_generations = self.eligible_callback_generations();
+    /// `min_interval` defers a widget's callback until that long after its previous one.
+    pub fn send_frame_callbacks_for_presented_widgets(
+        &mut self,
+        time: u32,
+        min_interval: Option<Duration>,
+        up_to: CallbacksUpTo,
+    ) {
+        let eligible_generations = self.eligible_callback_generations(up_to);
         let pending_callbacks = std::mem::take(&mut self.pending_frame_callbacks);
         let mut deferred = Vec::with_capacity(pending_callbacks.len());
         let now = Instant::now();
@@ -630,13 +632,11 @@ impl CompositorState {
                 continue;
             }
 
-            // Per-widget minimum-interval pacing. Callbacks for widgets whose
-            // previous callback fired within the interval are deferred and
-            // re-evaluated on the next render pass.
-            if let Some(id) = pending.instance_id.as_ref()
+            if let Some(min_interval) = min_interval
+                && let Some(id) = pending.instance_id.as_ref()
                 && let Some(state) = self.widget_frame_clocks.get(id)
                 && let Some(last) = state.last_callback_fired_at
-                && now.duration_since(last) < FRAME_CALLBACK_MIN_INTERVAL
+                && now.saturating_duration_since(last) < min_interval
             {
                 deferred.push(pending);
                 continue;
@@ -692,6 +692,12 @@ impl CompositorState {
 
     pub fn clear_output_damage(&mut self) {
         self.output_damage.clear();
+    }
+
+    pub fn mark_widgets_rendered(&mut self) {
+        for state in self.widget_frame_clocks.values_mut() {
+            state.rendered_generation = state.latest_generation;
+        }
     }
 
     /// Send the initial `lifecycle` event for a widget that has just
@@ -1496,7 +1502,7 @@ mod tests {
 }
 
 #[cfg(test)]
-mod compositor_protocol_test {
+pub(super) mod compositor_protocol_test {
     use std::os::unix::net::UnixStream;
     use std::sync::Arc;
 
@@ -1517,7 +1523,7 @@ mod compositor_protocol_test {
     };
     use wayland_client::{Connection, Dispatch, EventQueue, Proxy as _, QueueHandle};
 
-    use super::{ClientState, CompositorState};
+    use super::{CallbacksUpTo, ClientState, CompositorState};
     use crate::compositor::screen_edge::{EdgeFlags, ScreenEdgeSession, ScreenEdgeUserData};
     use deck_screen_edge_v1::server::{
         deck_auto_hide_screen_edge_v1::DeckAutoHideScreenEdgeV1,
@@ -1525,7 +1531,7 @@ mod compositor_protocol_test {
     };
 
     #[derive(Default)]
-    struct TestClient {
+    pub(in crate::compositor) struct TestClient {
         /// The manager version to bind at; 1 unless a test asks for a later one.
         manager_version: Option<u32>,
         compositor: Option<wl_compositor::WlCompositor>,
@@ -2077,7 +2083,7 @@ mod compositor_protocol_test {
         (conn, queue, client, surface)
     }
 
-    fn dispatch_server(
+    pub(in crate::compositor) fn dispatch_server(
         display: &mut Display<CompositorState>,
         compositor: &mut CompositorState,
         conn: &Connection,
@@ -2133,6 +2139,97 @@ mod compositor_protocol_test {
         dispatch_server(&mut display, &mut compositor, &conn);
 
         assert!(compositor.output_damage().is_full());
+    }
+
+    /// Shows the widget alone in the active scene, commits a frame with a callback
+    /// and fires that first callback, so the next one falls within any floor.
+    pub(in crate::compositor) fn widget_after_its_first_callback(
+        display: &mut Display<CompositorState>,
+        compositor: &mut CompositorState,
+    ) -> (
+        Connection,
+        EventQueue<TestClient>,
+        wl_surface::WlSurface,
+        wl_buffer::WlBuffer,
+    ) {
+        let key = WidgetInstanceKey::from(bmc::scene::WidgetId::generate());
+        let (conn, queue, client, surface) = connected_widget_surface(display, compositor, key);
+        compositor.widgets.set_active_scene(SceneLayout {
+            widgets: vec![WidgetPlacement {
+                instance_id: key.to_string(),
+                position: Position { x: 0, y: 0 },
+                size: Size {
+                    width: 480,
+                    height: 1_280,
+                },
+                visible: true,
+            }],
+            ..SceneLayout::default()
+        });
+        let shm = client
+            .shm
+            .as_ref()
+            .expect("BUG: wl_shm global should be advertised");
+        let buffer = super::create_test_shm_buffer(shm, &queue.handle(), 100, 100);
+        commit_frame(&surface, &buffer, &queue);
+        dispatch_server(display, compositor, &conn);
+        compositor.send_frame_callbacks_for_presented_widgets(0, None, CallbacksUpTo::LatestCommit);
+        assert!(
+            compositor.pending_frame_callbacks.is_empty(),
+            "BUG: a widget's first callback fires without waiting"
+        );
+        (conn, queue, surface, buffer)
+    }
+
+    /// Dates every widget's last callback `at`, so a test does not depend on how long it takes.
+    pub(in crate::compositor) fn date_last_callbacks(
+        compositor: &mut CompositorState,
+        at: std::time::Instant,
+    ) {
+        for clock in compositor.widget_frame_clocks.values_mut() {
+            clock.last_callback_fired_at = Some(at);
+        }
+    }
+
+    pub(in crate::compositor) fn commit_frame(
+        surface: &wl_surface::WlSurface,
+        buffer: &wl_buffer::WlBuffer,
+        queue: &EventQueue<TestClient>,
+    ) {
+        surface.attach(Some(buffer), 0, 0);
+        surface.damage_buffer(0, 0, 100, 100);
+        surface.frame(&queue.handle(), ());
+        surface.commit();
+    }
+
+    #[test]
+    fn a_callback_floor_defers_a_widgets_next_callback() {
+        let (mut display, mut compositor) = new_server();
+        let (conn, queue, surface, buffer) =
+            widget_after_its_first_callback(&mut display, &mut compositor);
+
+        commit_frame(&surface, &buffer, &queue);
+        dispatch_server(&mut display, &mut compositor, &conn);
+        compositor.send_frame_callbacks_for_presented_widgets(
+            0,
+            Some(std::time::Duration::from_secs(3_600)),
+            CallbacksUpTo::LatestCommit,
+        );
+
+        assert_eq!(compositor.pending_frame_callbacks.len(), 1);
+    }
+
+    #[test]
+    fn without_a_callback_floor_every_new_frame_gets_its_callback() {
+        let (mut display, mut compositor) = new_server();
+        let (conn, queue, surface, buffer) =
+            widget_after_its_first_callback(&mut display, &mut compositor);
+
+        commit_frame(&surface, &buffer, &queue);
+        dispatch_server(&mut display, &mut compositor, &conn);
+        compositor.send_frame_callbacks_for_presented_widgets(0, None, CallbacksUpTo::LatestCommit);
+
+        assert!(compositor.pending_frame_callbacks.is_empty());
     }
 
     #[test]

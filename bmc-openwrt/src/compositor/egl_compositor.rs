@@ -24,6 +24,7 @@ use super::scene_renderer::{Branding, touch_to_logical};
 use super::{
     commands::CompositorCommand,
     device_access::{DeviceAccessConfig, RootLibinputInterface, set_libinput_debug_priority},
+    frame_pacing::{FramePacing, callback_min_interval, pacing_from_env},
     lifecycle_emitter::Emission,
     protocol::DeckWidgetProtocolState,
     render::{DrmOutput, EglContext},
@@ -31,7 +32,7 @@ use super::{
         AutomaticCycling, AutomaticCyclingAction, AutomaticCyclingPhase, SceneCyclingRuntimeConfig,
     },
     scene_renderer::SceneRenderer,
-    state::{ClientState, CompositorState, release_widget_buffers},
+    state::{CallbacksUpTo, ClientState, CompositorState, release_widget_buffers},
     touch_gesture::{GestureBorder, GestureConfig, GestureState, MotionActivation, TouchGesture},
     widget_tracker::{LifecycleState, SceneTransitionTarget},
 };
@@ -96,9 +97,10 @@ const HEADLESS_REFRESH_MHZ: i32 = 60_000;
 
 /// Cadence at which the compositor evaluates pending frame callbacks.
 ///
-/// The widget rate cap in `CompositorState::send_frame_callbacks_for_presented_widgets`
-/// decides which callbacks are eligible to fire based on the per-widget
-/// minimum interval; this timer just gives the evaluator regular turns.
+/// At half rate, the per-widget minimum interval
+/// in `CompositorState::send_frame_callbacks_for_presented_widgets`
+/// decides which callbacks are eligible to fire;
+/// this timer just gives the evaluator regular turns.
 /// 16 ms ≈ one vblank on a 63 Hz panel — callbacks land within at most
 /// one vblank of the moment the rate cap would allow them.
 ///
@@ -142,13 +144,17 @@ const COMPOSITOR_READY_TIMEOUT: Duration = Duration::from_secs(10);
 enum RedrawState {
     Idle,
     Queued,
-    WaitingForVblank { redraw_queued: bool },
+    WaitingForVblank {
+        redraw_queued: bool,
+    },
+    /// Retried on the next pass; no flip is coming meanwhile.
+    RenderFailed,
 }
 
 impl RedrawState {
     fn queue(self) -> Self {
         match self {
-            Self::Idle | Self::Queued => Self::Queued,
+            Self::Idle | Self::Queued | Self::RenderFailed => Self::Queued,
             Self::WaitingForVblank { .. } => Self::WaitingForVblank {
                 redraw_queued: true,
             },
@@ -164,7 +170,8 @@ impl RedrawState {
             Self::WaitingForVblank {
                 redraw_queued: true,
             }
-            | Self::Queued => Self::Queued,
+            | Self::Queued
+            | Self::RenderFailed => Self::Queued,
             Self::WaitingForVblank {
                 redraw_queued: false,
             }
@@ -172,9 +179,35 @@ impl RedrawState {
         }
     }
 
+    /// Whether a flip is pending, or a render will start once it lands.
+    /// Damage a commit marked since the last refresh counts too, except after a failed render,
+    /// which keeps its damage and would otherwise count as coming for as long as it fails.
+    fn frame_coming(self, flip_pending: bool, damage_pending: bool) -> bool {
+        flip_pending
+            || match self {
+                Self::Queued
+                | Self::WaitingForVblank {
+                    redraw_queued: true,
+                } => true,
+                Self::Idle
+                | Self::WaitingForVblank {
+                    redraw_queued: false,
+                } => damage_pending,
+                Self::RenderFailed => false,
+            }
+    }
+
     fn on_frame_submitted() -> Self {
         Self::WaitingForVblank {
             redraw_queued: false,
+        }
+    }
+
+    fn after_render(rendered: bool) -> Self {
+        if rendered {
+            Self::on_frame_submitted()
+        } else {
+            Self::RenderFailed
         }
     }
 }
@@ -182,7 +215,9 @@ impl RedrawState {
 fn dispatch_timeout(redraw_state: RedrawState) -> Option<Duration> {
     match redraw_state {
         RedrawState::Queued => Some(Duration::ZERO),
-        RedrawState::Idle | RedrawState::WaitingForVblank { .. } => None,
+        RedrawState::Idle | RedrawState::WaitingForVblank { .. } | RedrawState::RenderFailed => {
+            None
+        }
     }
 }
 
@@ -374,6 +409,9 @@ impl EglCompositor {
             };
         }
 
+        let frame_pacing = pacing_from_env();
+        tracing::info!("Frame pacing: {frame_pacing}");
+
         let display_profile = &profile.display;
         let (
             scene_renderer,
@@ -534,6 +572,7 @@ impl EglCompositor {
             touch_transform: display_profile.touch_transform,
             should_exit: false,
             redraw_state: RedrawState::Idle,
+            frame_pacing,
             pending_lifecycle_emission: false,
             loop_handle: loop_handle.clone(),
             retry_libinput: None,
@@ -625,13 +664,12 @@ impl EglCompositor {
 
         // Always-on tick that evaluates pending widget frame callbacks and,
         // in headless mode, also drives the redraw state machine in place
-        // of real DRM vblank events. Keeping a single chokepoint here for
-        // the widget callback path — rather than one timer per mode plus
-        // post-render firing — avoids compounding call sites competing to
-        // fire the same callbacks. Layer-shell callbacks fire from the
-        // render path instead (see the `if rendered` block and the headless
-        // branch below), so they mean "consumed by a repaint", not "a timer
-        // tick elapsed".
+        // of real DRM vblank events. At panel rate the page flip sends them
+        // too, so the tick stands aside while a frame is in flight,
+        // or it would call a widget back before its frame reaches the panel.
+        // Layer-shell callbacks fire from the render path instead
+        // (see the `if rendered` block and the headless branch below),
+        // so they mean "consumed by a repaint", not "a timer tick elapsed".
         let callback_tick = Timer::from_duration(FRAME_CALLBACK_TICK);
         if let Err(e) = loop_handle.insert_source(callback_tick, |_, (), state| {
             if state.scene_renderer.is_none() {
@@ -643,17 +681,7 @@ impl EglCompositor {
                 }
             }
 
-            let time = frame_callback_time_ms(
-                state
-                    .scene_renderer
-                    .as_ref()
-                    .and_then(|r| r.output().last_vblank_ms()),
-            );
-            if !state.widget_frame_callbacks_suppressed() {
-                state
-                    .compositor
-                    .send_frame_callbacks_for_presented_widgets(time);
-            }
+            state.on_callback_tick();
 
             TimeoutAction::ToDuration(FRAME_CALLBACK_TICK)
         }) {
@@ -738,7 +766,11 @@ impl EglCompositor {
         //   2. If `needs_redraw()` (damage non-empty) — attempt render:
         //      a. `is_flip_pending()` → skip, damage stays for next wake
         //      b. render succeeds → `clear_output_damage()` clears the derived
-        //         `needs_redraw()`, send frame callbacks
+        //         `needs_redraw()`, send layer frame callbacks
+        //      c. render fails → `RenderFailed`, retried on the next wake
+        //   Widget frame callbacks come from the tick, and at panel rate
+        //   also from the page flip, which the tick leaves them to
+        //   while a frame is coming.
         //   3. Fulfill any pending capture frames from pixel cache
         //   4. `dispatch(timeout)` — sleep until the next event:
         //      - `needs_redraw() && !flip_pending` → ZERO (render ASAP)
@@ -864,7 +896,7 @@ impl EglCompositor {
                         let time = frame_callback_time_ms(renderer.output().last_vblank_ms());
                         app_state.compositor.send_layer_frame_callbacks(time);
                         app_state.compositor.clear_output_damage();
-                        app_state.redraw_state = RedrawState::on_frame_submitted();
+                        app_state.compositor.mark_widgets_rendered();
                     } else {
                         // import_textures runs before any bubbled render error
                         // today, so the cache is up to date even when we land
@@ -874,10 +906,8 @@ impl EglCompositor {
                         // manifests as silent rendering glitches that are a
                         // pain to bisect.
                         app_state.compositor.dirty_buffers.extend(dirty);
-                        app_state.redraw_state = RedrawState::WaitingForVblank {
-                            redraw_queued: true,
-                        };
                     }
+                    app_state.redraw_state = RedrawState::after_render(rendered);
                 }
 
                 // Fulfill pending capture frames from the pixel cache (no re-render).
@@ -957,6 +987,31 @@ impl EglCompositor {
     }
 }
 
+/// The page flip as the callback tick sees it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FlipState {
+    /// Headless: nothing renders, so damage is never cleared and must not count as a frame coming.
+    NoOutput,
+    Pending,
+    Landed,
+}
+
+/// At panel rate, whether a flip is coming that will send the widgets their callbacks.
+fn frame_in_flight(
+    pacing: FramePacing,
+    redraw_state: RedrawState,
+    flip: FlipState,
+    damage_pending: bool,
+) -> bool {
+    pacing == FramePacing::Panel
+        && match flip {
+            FlipState::NoOutput => false,
+            FlipState::Pending | FlipState::Landed => {
+                redraw_state.frame_coming(flip == FlipState::Pending, damage_pending)
+            }
+        }
+}
+
 #[expect(
     clippy::struct_excessive_bools,
     reason = "discrete latches on independent subsystems (touch sequence, redraw, retry); a state-machine refactor would tangle unrelated lifecycles"
@@ -1023,6 +1078,7 @@ struct AppState {
     touch_transform: TouchTransform,
     should_exit: bool,
     redraw_state: RedrawState,
+    frame_pacing: FramePacing,
     /// Set by `after_scene_change` when a scene mutation needs its lifecycle
     /// transitions sent to widgets. The emission is deferred until the
     /// compositor has rendered one frame of the committed scene, so the host
@@ -1102,10 +1158,50 @@ impl AppState {
             )
     }
 
+    fn on_callback_tick(&mut self) {
+        let flip = match &self.scene_renderer {
+            None => FlipState::NoOutput,
+            Some(renderer) if renderer.output().is_flip_pending() => FlipState::Pending,
+            Some(_) => FlipState::Landed,
+        };
+        self.send_widget_frame_callbacks_unless_in_flight(flip);
+    }
+
+    fn send_widget_frame_callbacks_unless_in_flight(&mut self, flip: FlipState) {
+        if !frame_in_flight(
+            self.frame_pacing,
+            self.redraw_state,
+            flip,
+            self.compositor.needs_redraw(),
+        ) {
+            self.send_widget_frame_callbacks(CallbacksUpTo::LatestCommit);
+        }
+    }
+
+    fn send_widget_frame_callbacks(&mut self, up_to: CallbacksUpTo) {
+        if self.widget_frame_callbacks_suppressed() {
+            return;
+        }
+        let time = frame_callback_time_ms(
+            self.scene_renderer
+                .as_ref()
+                .and_then(|r| r.output().last_vblank_ms()),
+        );
+        self.compositor.send_frame_callbacks_for_presented_widgets(
+            time,
+            callback_min_interval(self.frame_pacing),
+            up_to,
+        );
+    }
+
     /// A transition draws its next frame as soon as the last one is on the panel,
     /// rather than waiting for the cycling tick, which drifts against vblank.
+    /// At panel rate the flip also sends the widgets their frame callbacks.
     fn on_page_flip(&mut self) {
         self.redraw_if_in_transition();
+        if self.frame_pacing == FramePacing::Panel {
+            self.send_widget_frame_callbacks(CallbacksUpTo::LastRender);
+        }
     }
 
     fn redraw_if_in_transition(&mut self) {
@@ -3013,16 +3109,21 @@ impl Compositor for EglCompositor {
 #[cfg(test)]
 mod tests {
     use super::{
-        ALARM_FALLBACK_GRACE, AppState, CompositorState, EglCompositor, Emission, GestureConfig,
-        GestureState, LifecycleSink, LifecycleState, RedrawState, TRANSITION_WARM_UP_TIMEOUT,
-        TouchSlot, TransitionWarmUp, clamp_initial_lifecycle, dispatch_timeout,
-        emit_lifecycle_batches, emit_lifecycle_transitions, emit_pending_lifecycle,
-        emit_transition_incoming_batch, handle_command, process_protocol_events,
-        scene_buffers_committed, transition_incoming_widget_ids, transition_warm_up_ready,
+        ALARM_FALLBACK_GRACE, AppState, CompositorState, EglCompositor, Emission, FlipState,
+        FramePacing, GestureConfig, GestureState, LifecycleSink, LifecycleState, RedrawState,
+        TRANSITION_WARM_UP_TIMEOUT, TouchSlot, TransitionWarmUp, clamp_initial_lifecycle,
+        dispatch_timeout, emit_lifecycle_batches, emit_lifecycle_transitions,
+        emit_pending_lifecycle, emit_transition_incoming_batch, frame_in_flight, handle_command,
+        process_protocol_events, scene_buffers_committed, transition_incoming_widget_ids,
+        transition_warm_up_ready,
     };
     use crate::compositor::scene_cycling::{
         AUTOMATIC_TRANSITION_DURATION, AutomaticCycling, AutomaticCyclingPhase,
         PRE_TRANSITION_DURATION, SceneCyclingRuntimeConfig,
+    };
+    use crate::compositor::state::compositor_protocol_test::{
+        TestClient, commit_frame, date_last_callbacks, dispatch_server,
+        widget_after_its_first_callback,
     };
     use crate::compositor::{
         CompositorCommand, protocol::WidgetSurfaceUserData, state::ClientState,
@@ -3185,6 +3286,7 @@ mod tests {
             touch_transform: bmc_platform::TouchTransform::Deg0,
             should_exit: false,
             redraw_state: RedrawState::Idle,
+            frame_pacing: FramePacing::Half,
             pending_lifecycle_emission: false,
             loop_handle: event_loop.handle(),
             retry_libinput: None,
@@ -4635,6 +4737,248 @@ mod tests {
             .on_vblank(false),
             RedrawState::Idle
         );
+    }
+
+    #[test]
+    fn no_frame_is_coming_once_a_flip_lands_with_nothing_queued() {
+        assert!(!RedrawState::on_frame_submitted().frame_coming(false, false));
+    }
+
+    #[test]
+    fn at_half_rate_no_frame_is_in_flight() {
+        assert!(!frame_in_flight(
+            FramePacing::Half,
+            RedrawState::on_frame_submitted(),
+            FlipState::Pending,
+            false
+        ));
+    }
+
+    #[test]
+    fn at_panel_rate_no_frame_is_in_flight_once_the_flip_landed() {
+        assert!(!frame_in_flight(
+            FramePacing::Panel,
+            RedrawState::Idle,
+            FlipState::Landed,
+            false
+        ));
+    }
+
+    #[test]
+    fn at_panel_rate_a_redraw_queued_behind_a_landed_flip_is_a_frame_in_flight() {
+        assert!(frame_in_flight(
+            FramePacing::Panel,
+            RedrawState::WaitingForVblank {
+                redraw_queued: true
+            },
+            FlipState::Landed,
+            false
+        ));
+    }
+
+    #[test]
+    fn at_panel_rate_a_rendered_frame_is_in_flight_until_its_flip_lands() {
+        assert!(frame_in_flight(
+            FramePacing::Panel,
+            RedrawState::after_render(true),
+            FlipState::Pending,
+            false
+        ));
+    }
+
+    #[test]
+    fn at_panel_rate_a_commit_after_a_landed_flip_is_a_frame_in_flight() {
+        assert!(frame_in_flight(
+            FramePacing::Panel,
+            RedrawState::after_render(true),
+            FlipState::Landed,
+            true
+        ));
+    }
+
+    #[test]
+    fn at_panel_rate_renders_that_keep_failing_leave_the_callbacks_to_the_tick() {
+        assert!(!frame_in_flight(
+            FramePacing::Panel,
+            RedrawState::after_render(false),
+            FlipState::Landed,
+            true
+        ));
+    }
+
+    #[test]
+    fn at_panel_rate_a_queued_render_is_a_frame_in_flight() {
+        assert!(frame_in_flight(
+            FramePacing::Panel,
+            RedrawState::Queued,
+            FlipState::Landed,
+            false
+        ));
+    }
+
+    #[test]
+    fn a_failed_render_is_retried_on_the_next_pass() {
+        assert_eq!(
+            RedrawState::RenderFailed.on_vblank(false),
+            RedrawState::Queued
+        );
+    }
+
+    #[test]
+    fn without_a_renderer_uncleared_damage_is_no_frame_in_flight() {
+        assert!(!frame_in_flight(
+            FramePacing::Panel,
+            RedrawState::Idle,
+            FlipState::NoOutput,
+            true
+        ));
+    }
+
+    /// When a widget's last callback was long enough ago for its next to pass any floor.
+    fn past_any_floor() -> Instant {
+        Instant::now()
+            .checked_sub(Duration::from_secs(1))
+            .expect("BUG: the monotonic clock has run for over a second")
+    }
+
+    /// When a widget's last callback was recent enough for any floor to hold its next back.
+    fn within_any_floor() -> Instant {
+        Instant::now() + Duration::from_secs(3_600)
+    }
+
+    /// A widget that had its first callback and has committed another frame since.
+    fn widget_owed_a_callback(
+        state: &mut AppState,
+    ) -> (
+        wayland_client::Connection,
+        wayland_client::EventQueue<TestClient>,
+    ) {
+        let (conn, queue, surface, buffer) =
+            widget_after_its_first_callback(&mut state.display, &mut state.compositor);
+        commit_frame(&surface, &buffer, &queue);
+        dispatch_server(&mut state.display, &mut state.compositor, &conn);
+        (conn, queue)
+    }
+
+    #[test]
+    fn a_flip_at_panel_rate_sends_a_widget_its_callback() {
+        let mut state = make_app_state();
+        state.frame_pacing = FramePacing::Panel;
+        let _client = widget_owed_a_callback(&mut state);
+        date_last_callbacks(&mut state.compositor, within_any_floor());
+        state.compositor.mark_widgets_rendered();
+
+        state.on_page_flip();
+
+        assert!(state.compositor.pending_frame_callbacks.is_empty());
+    }
+
+    #[test]
+    fn a_flip_at_panel_rate_leaves_a_commit_not_yet_rendered_to_the_next_flip() {
+        let mut state = make_app_state();
+        state.frame_pacing = FramePacing::Panel;
+        let (conn, queue, surface, buffer) =
+            widget_after_its_first_callback(&mut state.display, &mut state.compositor);
+        commit_frame(&surface, &buffer, &queue);
+        dispatch_server(&mut state.display, &mut state.compositor, &conn);
+        state.compositor.mark_widgets_rendered();
+        commit_frame(&surface, &buffer, &queue);
+        dispatch_server(&mut state.display, &mut state.compositor, &conn);
+
+        state.on_page_flip();
+        assert_eq!(
+            state.compositor.pending_frame_callbacks.len(),
+            1,
+            "the flip answers the rendered commit and holds the newer one"
+        );
+
+        state.compositor.mark_widgets_rendered();
+        state.on_page_flip();
+        assert!(state.compositor.pending_frame_callbacks.is_empty());
+    }
+
+    #[test]
+    fn a_flip_at_panel_rate_holds_callbacks_back_during_a_transition() {
+        let mut state = make_app_state();
+        state.frame_pacing = FramePacing::Panel;
+        let _client = widget_owed_a_callback(&mut state);
+        state.compositor.mark_widgets_rendered();
+        state.automatic_cycling.enter_transition(Instant::now());
+
+        state.on_page_flip();
+
+        assert_eq!(state.compositor.pending_frame_callbacks.len(), 1);
+    }
+
+    #[test]
+    fn a_flip_at_half_rate_leaves_the_callback_to_the_tick() {
+        let mut state = make_app_state();
+        let _client = widget_owed_a_callback(&mut state);
+        date_last_callbacks(&mut state.compositor, past_any_floor());
+        state.compositor.mark_widgets_rendered();
+
+        state.on_page_flip();
+
+        assert_eq!(state.compositor.pending_frame_callbacks.len(), 1);
+    }
+
+    #[test]
+    fn at_half_rate_the_tick_holds_a_widgets_next_callback_back() {
+        let mut state = make_app_state();
+        let _client = widget_owed_a_callback(&mut state);
+        date_last_callbacks(&mut state.compositor, within_any_floor());
+
+        state.send_widget_frame_callbacks_unless_in_flight(FlipState::NoOutput);
+
+        assert_eq!(state.compositor.pending_frame_callbacks.len(), 1);
+    }
+
+    #[test]
+    fn at_half_rate_the_tick_sends_a_callback_once_the_floor_has_passed() {
+        let mut state = make_app_state();
+        let _client = widget_owed_a_callback(&mut state);
+        date_last_callbacks(&mut state.compositor, past_any_floor());
+
+        state.send_widget_frame_callbacks_unless_in_flight(FlipState::NoOutput);
+
+        assert!(state.compositor.pending_frame_callbacks.is_empty());
+    }
+
+    #[test]
+    fn at_panel_rate_the_tick_leaves_the_callback_to_a_pending_flip() {
+        let mut state = make_app_state();
+        state.frame_pacing = FramePacing::Panel;
+        state.redraw_state = RedrawState::on_frame_submitted();
+        let _client = widget_owed_a_callback(&mut state);
+        state.compositor.clear_output_damage();
+
+        state.send_widget_frame_callbacks_unless_in_flight(FlipState::Pending);
+
+        assert_eq!(state.compositor.pending_frame_callbacks.len(), 1);
+    }
+
+    #[test]
+    fn at_panel_rate_the_tick_sends_the_callback_with_no_frame_coming() {
+        let mut state = make_app_state();
+        state.frame_pacing = FramePacing::Panel;
+        let _client = widget_owed_a_callback(&mut state);
+        date_last_callbacks(&mut state.compositor, within_any_floor());
+        state.compositor.clear_output_damage();
+
+        state.send_widget_frame_callbacks_unless_in_flight(FlipState::Landed);
+
+        assert!(state.compositor.pending_frame_callbacks.is_empty());
+    }
+
+    #[test]
+    fn at_panel_rate_the_tick_leaves_a_commit_not_yet_rendered_to_its_flip() {
+        let mut state = make_app_state();
+        state.frame_pacing = FramePacing::Panel;
+        let _client = widget_owed_a_callback(&mut state);
+
+        state.send_widget_frame_callbacks_unless_in_flight(FlipState::Landed);
+
+        assert_eq!(state.compositor.pending_frame_callbacks.len(), 1);
     }
 
     fn transition_in_progress() -> AppState {
