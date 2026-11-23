@@ -244,11 +244,23 @@ impl DrmOutput {
         self.damage_clips_supported
     }
 
-    /// Marks the start of a frame that will end in [`Self::page_flip`],
+    /// Marks the start of a frame,
     /// and whether the compositor animates it itself (a transition or a drag).
     #[cfg(feature = "profiling")]
     pub fn render_started(&mut self, motion: bool) {
         self.flip_stats.render_started(motion);
+    }
+
+    /// Marks a rendered frame that will never flip.
+    #[cfg(feature = "profiling")]
+    pub fn render_skipped(&mut self) {
+        self.flip_stats.render_skipped();
+    }
+
+    /// A touch event at libinput's timestamp, which shares `CLOCK_MONOTONIC` with the flips.
+    #[cfg(feature = "profiling")]
+    pub fn touched(&mut self, at: Duration) {
+        self.flip_stats.touched(at);
     }
 
     /// The kernel finished a flip this output committed.

@@ -1521,14 +1521,29 @@ impl AppState {
                 // `path_add_device` is idempotent and the timer drops itself.
                 self.schedule_touch_discovery_retry();
             }
-            InputEvent::TouchDown { event } => self.on_touch_down(&event),
-            InputEvent::TouchMotion { event } => self.on_touch_motion(&event),
+            InputEvent::TouchDown { event } => {
+                #[cfg(feature = "profiling")]
+                self.record_touch_time(smithay::backend::input::Event::time(&event));
+                self.on_touch_down(&event);
+            }
+            InputEvent::TouchMotion { event } => {
+                #[cfg(feature = "profiling")]
+                self.record_touch_time(smithay::backend::input::Event::time(&event));
+                self.on_touch_motion(&event);
+            }
             InputEvent::TouchUp { event } => self.on_touch_up(&event),
             InputEvent::TouchCancel { .. } => self.on_touch_cancel(),
             InputEvent::TouchFrame { .. } => self.on_touch_frame(),
             _ => {}
         }
         self.report_touch_sequence_change();
+    }
+
+    #[cfg(feature = "profiling")]
+    fn record_touch_time(&mut self, micros: u64) {
+        if let Some(renderer) = &mut self.scene_renderer {
+            renderer.output_mut().touched(Duration::from_micros(micros));
+        }
     }
 
     /// Tell bmc when the panel goes from untouched to touched or back.

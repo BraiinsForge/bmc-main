@@ -1052,6 +1052,8 @@ impl SceneRenderer {
                 &mut self.capture_cache,
             );
             if capture_failed {
+                #[cfg(feature = "profiling")]
+                self.output.render_skipped();
                 return Ok((true, capture_frames, true));
             }
         }
@@ -1112,6 +1114,7 @@ impl SceneRenderer {
         #[cfg(feature = "profiling")]
         if skipped {
             self.unchanged_frames += 1;
+            self.output.render_skipped();
         }
         if let Flip::ClipsRefused(e) = flip {
             tracing::error!(

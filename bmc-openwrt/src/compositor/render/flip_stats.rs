@@ -23,6 +23,10 @@
 //! Only *motion* frames say anything about pacing: a scene transition or a drag, which the compositor animates itself.
 //! Every other frame waits for a widget to commit, so its gap is the widget's cadence.
 //! A motion frame shown `n` vblanks after the motion frame before it missed `n - 1`.
+//!
+//! Touch-to-flip runs from a touch event to the flip of the first frame rendered after it,
+//! whatever caused that frame: for a drag it is the touch's own frame,
+//! for a tap usually an unrelated one, since a widget's answer takes a round trip.
 
 use std::{fmt, time::Duration};
 
@@ -40,6 +44,11 @@ pub struct FlipStats {
     flips: usize,
     motion_gaps: Samples,
     motion_missed: usize,
+    /// The earliest touch no render has started since.
+    pending_touch: Option<Duration>,
+    /// The earliest touch the frame in flight answers.
+    rendering_touch: Option<Duration>,
+    touch_to_flip: Samples,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -53,6 +62,7 @@ pub struct FlipReport {
     pub flips: usize,
     pub motion_gaps: Option<SamplesSummary>,
     pub motion_missed: usize,
+    pub touch_to_flip: Option<SamplesSummary>,
     pub window: Duration,
 }
 
@@ -71,11 +81,27 @@ impl FlipStats {
             flips: 0,
             motion_gaps: Samples::default(),
             motion_missed: 0,
+            pending_touch: None,
+            rendering_touch: None,
+            touch_to_flip: Samples::default(),
         }
     }
 
     pub fn render_started(&mut self, motion: bool) {
         self.pending_motion = Some(motion);
+        // The frame answers every touch so far; a retried render keeps the earliest.
+        let touched = self.pending_touch.take();
+        self.rendering_touch = self.rendering_touch.or(touched);
+    }
+
+    /// A rendered frame will never flip, so no flip answers the touch it took.
+    pub fn render_skipped(&mut self) {
+        self.rendering_touch = None;
+    }
+
+    /// A touch event, timed on the same clock as the flips.
+    pub fn touched(&mut self, at: Duration) {
+        self.pending_touch.get_or_insert(at);
     }
 
     /// Records a flip at the kernel's timestamp and returns the window's report once it is due.
@@ -92,6 +118,9 @@ impl FlipStats {
             self.motion_missed += self.vblanks_in(gap).saturating_sub(1);
         }
         self.last_flip = Some(Flipped { at, motion });
+        if let Some(touched) = self.rendering_touch.take() {
+            self.touch_to_flip.add(at.saturating_sub(touched));
+        }
 
         let window = at.saturating_sub(window_start);
         (window >= FLIP_REPORT_INTERVAL).then(|| {
@@ -100,6 +129,7 @@ impl FlipStats {
                 flips: std::mem::take(&mut self.flips),
                 motion_gaps: self.motion_gaps.take_summary(),
                 motion_missed: std::mem::take(&mut self.motion_missed),
+                touch_to_flip: self.touch_to_flip.take_summary(),
                 window,
             }
         })
@@ -135,6 +165,9 @@ impl fmt::Display for FlipReport {
                 per_mille.div_euclid(10),
                 per_mille.rem_euclid(10)
             )?;
+        }
+        if let Some(touch_to_flip) = self.touch_to_flip {
+            write!(f, " touch_to_flip={touch_to_flip}")?;
         }
         write!(f, " window={:.1?}", self.window)
     }
@@ -263,6 +296,79 @@ mod tests {
             second.motion_missed, 0,
             "misses must not leak into the next window"
         );
+    }
+
+    fn touch_to_flip_of(stats: &mut FlipStats) -> Option<Duration> {
+        stats
+            .flipped(at(1000))
+            .expect("BUG: the window has run past its interval")
+            .touch_to_flip
+            .map(|summary| summary.max)
+    }
+
+    #[test]
+    fn touch_to_flip_runs_to_the_flip_of_the_next_render() {
+        let mut stats = FlipStats::new(PERIOD);
+        stats.touched(at(1) + Duration::from_millis(2));
+        stats.render_started(true);
+        stats.flipped(at(2));
+
+        assert_eq!(
+            touch_to_flip_of(&mut stats),
+            Some(Duration::from_micros(14_011))
+        );
+    }
+
+    #[test]
+    fn a_touch_during_a_render_waits_for_the_frame_after() {
+        let mut stats = FlipStats::new(PERIOD);
+        stats.render_started(true);
+        stats.touched(at(1) + Duration::from_millis(2));
+        stats.flipped(at(2));
+        stats.render_started(true);
+        stats.flipped(at(3));
+
+        assert_eq!(
+            touch_to_flip_of(&mut stats),
+            Some(Duration::from_micros(30_022))
+        );
+    }
+
+    #[test]
+    fn a_touch_whose_frame_is_skipped_is_not_charged_to_a_later_flip() {
+        let mut stats = FlipStats::new(PERIOD);
+        stats.touched(at(1));
+        stats.render_started(false);
+        stats.render_skipped();
+        stats.render_started(false);
+        stats.flipped(at(60));
+
+        assert_eq!(touch_to_flip_of(&mut stats), None);
+    }
+
+    #[test]
+    fn a_failed_render_leaves_its_touch_to_the_retry() {
+        let mut stats = FlipStats::new(PERIOD);
+        stats.touched(at(1));
+        stats.render_started(true);
+        stats.touched(at(1) + Duration::from_millis(8));
+        stats.render_started(true);
+        stats.flipped(at(2));
+        stats.render_started(true);
+        stats.flipped(at(3));
+
+        assert_eq!(touch_to_flip_of(&mut stats), Some(PERIOD));
+    }
+
+    #[test]
+    fn touch_to_flip_counts_from_the_earliest_unanswered_touch() {
+        let mut stats = FlipStats::new(PERIOD);
+        stats.touched(at(1));
+        stats.touched(at(1) + Duration::from_millis(8));
+        stats.render_started(true);
+        stats.flipped(at(2));
+
+        assert_eq!(touch_to_flip_of(&mut stats), Some(PERIOD));
     }
 
     #[test]
