@@ -29,8 +29,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BaseSelector {
     /// Use the manifest of the `current` symlink; fall back to
-    /// `latest` when `current` is missing (applied by
-    /// `apply_profile_change`, not by parsing).
+    /// `latest` when `current` is missing
+    /// (applied by [`crate::manifest::read_base_manifest`], not by parsing).
     Current,
     /// Use the manifest of the highest-numbered generation.
     Latest,

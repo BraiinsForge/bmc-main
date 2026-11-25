@@ -57,15 +57,12 @@ pub(super) fn same_version(installed: &str, uploaded: &str) -> bool {
         })
 }
 
-/// The profile plan keeps an installed package when an explicit add would
-/// downgrade it, silently from the uploader's point of view; refuse up front
-/// so they learn why nothing changed.
+/// An upload never replaces a newer installed widget.
+/// The plan would install the older store path it is given,
+/// so refuse up front with an error the uploader sees.
 fn refuse_downgrade(profile_dir: &Path, package: &WidgetPackage) -> Result<(), WidgetInstallError> {
-    let installed = match bmc_nix::manifest::read_current_manifest(profile_dir) {
-        Ok(manifest) => manifest,
-        Err(bmc_nix::manifest::ReadManifestError::CurrentNotFound { .. }) => return Ok(()),
-        Err(error) => return Err(WidgetInstallError::ReadProfile(error)),
-    };
+    let installed = bmc_nix::manifest::read_base_manifest(profile_dir)
+        .map_err(WidgetInstallError::ReadProfile)?;
     let package_name = package.package_name();
     let Some(current) = installed.packages.get(&package_name) else {
         return Ok(());

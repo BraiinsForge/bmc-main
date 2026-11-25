@@ -514,27 +514,30 @@ impl<N: bmc_nix::store::StoreOperations> PackageBackend for PackageUpgrader<N> {
             Err(err) => return PackageProbe::Failed(err),
         };
 
-        let plan =
-            match bmc_nix::manifest::compute_upgrade_plan(&base, Some(&merged), &installs, &[]) {
-                Ok(plan) => plan,
-                Err(bmc_nix::manifest::ComputeUpgradePlanError::MissingSystemPackages {
-                    names,
-                }) => {
-                    warn!(
-                        ?names,
-                        "Package plan failed: missing required system packages"
-                    );
-                    return PackageProbe::Failed(PackageProbeError::PlanFailed(
-                        PackagePlanFailure::MissingSystemPackages { names },
-                    ));
-                }
-                Err(err) => {
-                    warn!(error = %err, "Failed to plan the package upgrade");
-                    return PackageProbe::Failed(PackageProbeError::PlanFailed(
-                        PackagePlanFailure::Other(err.to_string()),
-                    ));
-                }
-            };
+        let plan = match bmc_nix::manifest::compute_upgrade_plan(
+            &base,
+            Some(&merged),
+            &installs,
+            bmc_nix::manifest::DowngradePolicy::KeepInstalled,
+            &[],
+        ) {
+            Ok(plan) => plan,
+            Err(bmc_nix::manifest::ComputeUpgradePlanError::MissingSystemPackages { names }) => {
+                warn!(
+                    ?names,
+                    "Package plan failed: missing required system packages"
+                );
+                return PackageProbe::Failed(PackageProbeError::PlanFailed(
+                    PackagePlanFailure::MissingSystemPackages { names },
+                ));
+            }
+            Err(err) => {
+                warn!(error = %err, "Failed to plan the package upgrade");
+                return PackageProbe::Failed(PackageProbeError::PlanFailed(
+                    PackagePlanFailure::Other(err.to_string()),
+                ));
+            }
+        };
 
         if plan.changed.is_empty() && plan.added.is_empty() && plan.removed.is_empty() {
             info!("Packages are up to date");
@@ -595,6 +598,7 @@ impl<N: bmc_nix::store::StoreOperations> PackageBackend for PackageUpgrader<N> {
             None, // base manifest is re-read under the profile lock
             Some(&merged),
             &installs,
+            bmc_nix::manifest::DowngradePolicy::KeepInstalled,
             &[],
             bmc_nix::upgrade::ActivationMode::Activate,
             None, // GC is disabled on the packages path
@@ -655,6 +659,7 @@ impl<N: bmc_nix::store::StoreOperations> PackageBackend for PackageUpgrader<N> {
             None,
             None,
             &[package.resolved(store_path.clone())],
+            bmc_nix::manifest::DowngradePolicy::Allow,
             &[],
             bmc_nix::upgrade::ActivationMode::Activate,
             None,

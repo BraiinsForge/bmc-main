@@ -23,6 +23,7 @@
 use std::io;
 use std::path::Path;
 
+use crate::manifest::DowngradePolicy;
 use crate::types::{InstallResult, ResolvedPackage};
 use crate::upgrade::{self, ActivationMode, InstallError, UpgradeProgress};
 use crate::{activation, profile, store};
@@ -96,6 +97,7 @@ pub async fn add_missing_packages(
         None,
         None,
         &missing,
+        DowngradePolicy::Allow,
         &[],
         ActivationMode::Activate,
         None,

@@ -20,13 +20,13 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::manifest::ComputeUpgradePlanError;
+use crate::manifest::{ComputeUpgradePlanError, DowngradePolicy};
 use crate::types::{
     GcConfig, InstallResult, Manifest, MergedIndex, ProfileGeneration, ResolvedPackage,
     StrategySummary, UpgradePlan,
 };
 use crate::{activation, gc, manifest, profile, store};
-use tracing::{debug, warn};
+use tracing::debug;
 
 /// Errors that can occur during an install/upgrade operation.
 #[derive(Debug, thiserror::Error)]
@@ -177,11 +177,10 @@ impl gc::CollectGarbageProgress for UpgradeCollectGarbageProgress<'_> {
 /// garbage-collects older generations.
 ///
 /// `base_manifest`:
-/// - `None` — default path: read the current manifest under the
-///   lock via [`manifest::read_current_manifest`]. If the `current`
-///   symlink is missing ([`manifest::ReadManifestError::CurrentNotFound`]),
-///   log a warning and fall back to [`manifest::read_latest_manifest`]
-///   so a broken-symlink profile is not silently treated as empty.
+/// - `None` — default path: read the base under the lock via
+///   [`manifest::read_base_manifest`], which falls back to the latest
+///   generation when `current` is missing, so a broken-symlink profile
+///   is not silently treated as empty.
 /// - `Some(m)` — use `m` directly (resolved by the caller, possibly
 ///   before taking the lock). This is the path used by explicit
 ///   `--base` selections and by `reset-profile` (which passes an
@@ -195,6 +194,9 @@ impl gc::CollectGarbageProgress for UpgradeCollectGarbageProgress<'_> {
 ///   merged index, so a newer version satisfying the package's pin
 ///   strategy becomes a `changed` entry; a package missing from the
 ///   index is reported as `stale` and carried at its current version.
+///
+/// `downgrade`: what happens to an added package older than the installed one;
+/// see [`DowngradePolicy`].
 ///
 /// The no-op short-circuit (empty plan → skip rebuild, return the
 /// resolved current generation) applies ONLY when `base_manifest`
@@ -210,6 +212,7 @@ pub async fn apply_profile_change(
     base_manifest: Option<Manifest>,
     merged: Option<&MergedIndex>,
     add_packages: &[ResolvedPackage],
+    downgrade: DowngradePolicy,
     remove_packages: &[String],
     activation: ActivationMode,
     gc_config: Option<&GcConfig>,
@@ -227,6 +230,7 @@ pub async fn apply_profile_change(
         base_manifest,
         merged,
         add_packages,
+        downgrade,
         remove_packages,
         activation,
         gc_config,
@@ -250,6 +254,7 @@ pub async fn apply_locked_profile_change(
     base_manifest: Option<Manifest>,
     merged: Option<&MergedIndex>,
     add_packages: &[ResolvedPackage],
+    downgrade: DowngradePolicy,
     remove_packages: &[String],
     activation: ActivationMode,
     gc_config: Option<&GcConfig>,
@@ -264,7 +269,8 @@ pub async fn apply_locked_profile_change(
     // restart planning, rollback) can read its manifest.
     let previous_generation = current_generation_number(profile_dir)?;
 
-    let plan = manifest::compute_upgrade_plan(&base, merged, add_packages, remove_packages)?;
+    let plan =
+        manifest::compute_upgrade_plan(&base, merged, add_packages, downgrade, remove_packages)?;
 
     // 3. No-op short-circuit — only applies on the default (None) base
     //    path. Explicit bases always build a new generation.
@@ -320,17 +326,7 @@ pub(crate) fn resolve_base_manifest(
     let explicit_base = base_manifest.is_some();
     let base = match base_manifest {
         Some(m) => m,
-        None => match manifest::read_current_manifest(profile_dir) {
-            Ok(m) => m,
-            Err(manifest::ReadManifestError::CurrentNotFound { path }) => {
-                warn!(
-                    %path,
-                    "`current` symlink missing; falling back to latest generation"
-                );
-                manifest::read_latest_manifest(profile_dir)?
-            }
-            Err(other) => return Err(other.into()),
-        },
+        None => manifest::read_base_manifest(profile_dir)?,
     };
     Ok((base, explicit_base))
 }
@@ -853,6 +849,7 @@ mod tests {
             Some(Manifest::default()),
             None,
             &[],
+            DowngradePolicy::Allow,
             &[],
             ActivationMode::NextBoot {
                 bos_version: "1.0".to_owned(),
@@ -905,6 +902,7 @@ mod tests {
             Some(Manifest::default()),
             None,
             &[package],
+            DowngradePolicy::Allow,
             &[],
             ActivationMode::Skip,
             None,
@@ -1101,6 +1099,7 @@ mod tests {
             Some(Manifest::default()),
             None,
             &[package],
+            DowngradePolicy::Allow,
             &[],
             ActivationMode::Skip,
             None,
@@ -1138,6 +1137,7 @@ mod tests {
             None,
             None,
             &[],
+            DowngradePolicy::Allow,
             &[],
             ActivationMode::Skip,
             None,
@@ -1177,6 +1177,7 @@ mod tests {
             Some(Manifest::default()),
             None,
             &[],
+            DowngradePolicy::Allow,
             &[],
             ActivationMode::Skip,
             None,
@@ -1221,6 +1222,7 @@ mod tests {
             Some(Manifest::default()),
             None,
             &[],
+            DowngradePolicy::Allow,
             &[],
             ActivationMode::Skip,
             Some(&GcConfig::default()),

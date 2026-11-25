@@ -827,6 +827,7 @@ async fn cmd_build_profile(
         Some(Manifest::default()),
         None,
         &packages,
+        manifest::DowngradePolicy::Allow,
         &[],
         activation_mode_from_no_activate(no_activate),
         None,
@@ -871,6 +872,7 @@ async fn cmd_add_packages(
         base_manifest,
         None,
         &add_packages,
+        manifest::DowngradePolicy::Allow,
         &[],
         activation_mode_from_no_activate(no_activate),
         None,
@@ -942,6 +944,7 @@ async fn cmd_remove_packages(
         base_manifest,
         None,
         &[],
+        manifest::DowngradePolicy::Allow,
         &names,
         activation_mode_from_no_activate(no_activate),
         None,
@@ -980,6 +983,7 @@ async fn cmd_reset_profile(
         Some(Manifest::default()),
         None,
         &packages,
+        manifest::DowngradePolicy::Allow,
         &[],
         activation_mode_from_no_activate(no_activate),
         None,
@@ -1082,6 +1086,7 @@ async fn cmd_upgrade(
         base_manifest,
         Some(&merged),
         &install_packages,
+        manifest::DowngradePolicy::KeepInstalled,
         &[],
         activation_mode,
         None,
@@ -2682,8 +2687,14 @@ mod tests {
         );
         let base = Manifest { packages };
 
-        let plan = bmc_nix::manifest::compute_upgrade_plan(&base, Some(&merged), &[], &[])
-            .expect("BUG: plan should compute");
+        let plan = bmc_nix::manifest::compute_upgrade_plan(
+            &base,
+            Some(&merged),
+            &[],
+            manifest::DowngradePolicy::KeepInstalled,
+            &[],
+        )
+        .expect("BUG: plan should compute");
 
         assert_eq!(plan.changed.len(), 1, "clock should change within its pin");
         assert_eq!(plan.changed[0].name, "clock");

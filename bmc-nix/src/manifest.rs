@@ -54,9 +54,8 @@ pub enum ReadManifestError {
     #[error("manifest parse failed: {0}")]
     Parse(#[source] serde_json::Error),
     /// The `current` symlink is missing, dangling, or otherwise
-    /// unreadable. Emitted by `read_current_manifest`; callers that
-    /// want graceful degradation (e.g. `apply_profile_change`) catch
-    /// this variant and fall back to `read_latest_manifest`.
+    /// unreadable. Emitted by `read_current_manifest`;
+    /// [`read_base_manifest`] catches it and falls back to `read_latest_manifest`.
     #[error("current generation not found at `{path}`")]
     CurrentNotFound { path: String },
     /// Requested generation `N` has no `<N>-link` directory.
@@ -109,6 +108,16 @@ pub enum ComputeUpgradePlanError {
         #[source]
         source: ResolvePackageError,
     },
+}
+
+/// What a plan does with an added package older than the installed one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DowngradePolicy {
+    /// Install the added package anyway, as for an exact store path the caller chose.
+    Allow,
+    /// Keep the installed package and record no change,
+    /// as for a name resolved against a feed, where an older result means the feed rolled back.
+    KeepInstalled,
 }
 
 /// Build a [`Manifest`] from a slice of resolved packages.
@@ -212,10 +221,23 @@ pub fn read_latest_manifest(profile_dir: &Path) -> Result<Manifest, ReadManifest
     }
 }
 
+/// Read the manifest a profile change builds on:
+/// the `current` generation's, or the latest generation's when `current` is missing.
+pub fn read_base_manifest(profile_dir: &Path) -> Result<Manifest, ReadManifestError> {
+    match read_current_manifest(profile_dir) {
+        Ok(manifest) => Ok(manifest),
+        Err(ReadManifestError::CurrentNotFound { path }) => {
+            tracing::warn!(%path, "`current` symlink missing; falling back to latest generation");
+            read_latest_manifest(profile_dir)
+        }
+        Err(other) => Err(other),
+    }
+}
+
 /// Dispatch by selector. `BaseSelector::Current` uses
 /// [`read_current_manifest`] (surfaces `CurrentNotFound`); the CLI
 /// wrapper does NOT fall back — the fallback lives in
-/// `apply_profile_change` where it runs under the profile lock.
+/// [`read_base_manifest`], which profile changes call under the profile lock.
 pub fn read_manifest_by_selector(
     profile_dir: &Path,
     selector: &crate::types::BaseSelector,
@@ -262,6 +284,8 @@ pub fn manifest_package_to_resolved(name: &str, mp: &ManifestPackage) -> Resolve
 ///   packages. A package with no satisfying version is reported as `stale`
 ///   for both kinds and carried at its current version.
 /// - `add_packages` are new packages to install (or replace existing ones).
+///   `downgrade` decides what happens when one is older
+///   than the installed package of the same name.
 /// - `remove_packages` are package names to remove from the profile.
 ///
 /// Returns [`ComputeUpgradePlanError::Conflict`] when the request is
@@ -281,6 +305,7 @@ pub fn compute_upgrade_plan(
     current: &Manifest,
     merged: Option<&MergedIndex>,
     add_packages: &[ResolvedPackage],
+    downgrade: DowngradePolicy,
     remove_packages: &[String],
 ) -> Result<UpgradePlan, ComputeUpgradePlanError> {
     // 1. Reject names that appear in both add and remove lists.
@@ -349,13 +374,7 @@ pub fn compute_upgrade_plan(
         }
 
         if let Some(&new_pkg) = add_by_name.get(name.as_str()) {
-            // An explicit install always requests "latest" (version: None),
-            // so a resolved version strictly older than the installed one can
-            // only be an accidental rollback (e.g. the origin server rolled
-            // back). Keep the installed package rather than silently
-            // downgrading it. A newer or sideways move (different server,
-            // same-or-higher version) still applies. A malformed version on
-            // either side disables the guard rather than blocking the move.
+            // A malformed version on either side counts as no downgrade, never blocking the move.
             let is_downgrade = matches!(
                 (
                     index::parse_package_version(&pkg.version),
@@ -363,12 +382,16 @@ pub fn compute_upgrade_plan(
                 ),
                 (Some(installed), Some(resolved)) if resolved < installed
             );
-            if is_downgrade {
+            let keep_installed = match downgrade {
+                DowngradePolicy::KeepInstalled => is_downgrade,
+                DowngradePolicy::Allow => false,
+            };
+            if keep_installed {
                 tracing::warn!(
                     package = name,
                     installed = pkg.version,
                     resolved = new_pkg.version,
-                    "refusing to downgrade an explicitly installed package; keeping installed version"
+                    "keeping the installed package, newer than the resolved one"
                 );
                 packages.push(manifest_package_to_resolved(name, pkg));
                 continue;
@@ -606,14 +629,26 @@ mod tests {
         let manifest = build_manifest(&factory_packages);
 
         let without_widget = merged_index_with(vec![merged_entry("core", "2.0.0", 10)]);
-        let plan = compute_upgrade_plan(&manifest, Some(&without_widget), &[], &[])
-            .expect("a vanished factory widget must not abort the upgrade");
+        let plan = compute_upgrade_plan(
+            &manifest,
+            Some(&without_widget),
+            &[],
+            DowngradePolicy::KeepInstalled,
+            &[],
+        )
+        .expect("a vanished factory widget must not abort the upgrade");
         assert_eq!(plan.stale.len(), 1);
         assert_eq!(plan.stale[0].name, "widget-clock");
 
         let without_core = merged_index_with(vec![merged_entry("widget-clock", "2.0.0", 10)]);
-        let err = compute_upgrade_plan(&manifest, Some(&without_core), &[], &[])
-            .expect_err("a vanished core must abort the upgrade");
+        let err = compute_upgrade_plan(
+            &manifest,
+            Some(&without_core),
+            &[],
+            DowngradePolicy::KeepInstalled,
+            &[],
+        )
+        .expect_err("a vanished core must abort the upgrade");
         assert!(matches!(
             err,
             ComputeUpgradePlanError::MissingSystemPackages { names } if names == ["core"]
@@ -841,8 +876,14 @@ mod tests {
             packages: BTreeMap::new(),
         };
         let new_pkg = test_package("new-widget", "/nix/store/new");
-        let plan = compute_upgrade_plan(&current, None, &[new_pkg], &[])
-            .expect("BUG: plan should succeed");
+        let plan = compute_upgrade_plan(
+            &current,
+            None,
+            &[new_pkg],
+            DowngradePolicy::KeepInstalled,
+            &[],
+        )
+        .expect("BUG: plan should succeed");
         assert_eq!(plan.added.len(), 1);
         assert_eq!(plan.added[0].name, "new-widget");
     }
@@ -862,8 +903,14 @@ mod tests {
             ]),
         };
         let new_pkg = test_package("add-pkg", "/nix/store/add");
-        let plan = compute_upgrade_plan(&current, None, &[new_pkg], &["remove-pkg".into()])
-            .expect("BUG: plan should succeed");
+        let plan = compute_upgrade_plan(
+            &current,
+            None,
+            &[new_pkg],
+            DowngradePolicy::KeepInstalled,
+            &["remove-pkg".into()],
+        )
+        .expect("BUG: plan should succeed");
         assert_eq!(plan.added.len(), 1);
         assert_eq!(plan.removed.len(), 1);
         // keep-pkg + add-pkg
@@ -880,8 +927,14 @@ mod tests {
         };
         let mut new_pkg = test_package("widget", "/nix/store/widget-2");
         new_pkg.version = "2.0.0".into();
-        let plan = compute_upgrade_plan(&current, None, &[new_pkg], &[])
-            .expect("BUG: plan should succeed");
+        let plan = compute_upgrade_plan(
+            &current,
+            None,
+            &[new_pkg],
+            DowngradePolicy::KeepInstalled,
+            &[],
+        )
+        .expect("BUG: plan should succeed");
         // Should count as a change, not an add
         assert_eq!(plan.changed.len(), 1);
         assert!(plan.added.is_empty());
@@ -903,8 +956,14 @@ mod tests {
         older.version = "1.0.0".into();
         older.installed_by = InstalledBy::User;
 
-        let plan =
-            compute_upgrade_plan(&current, None, &[older], &[]).expect("BUG: plan should succeed");
+        let plan = compute_upgrade_plan(
+            &current,
+            None,
+            &[older],
+            DowngradePolicy::KeepInstalled,
+            &[],
+        )
+        .expect("BUG: plan should succeed");
 
         assert!(
             plan.changed.is_empty(),
@@ -930,8 +989,14 @@ mod tests {
         let mut sideways = test_package("widget", "/nix/store/widget-from-server-b");
         sideways.version = "1.0.0".into();
 
-        let plan = compute_upgrade_plan(&current, None, &[sideways], &[])
-            .expect("BUG: plan should succeed");
+        let plan = compute_upgrade_plan(
+            &current,
+            None,
+            &[sideways],
+            DowngradePolicy::KeepInstalled,
+            &[],
+        )
+        .expect("BUG: plan should succeed");
 
         assert_eq!(plan.changed.len(), 1, "store-path move is a change");
         assert_eq!(
@@ -956,8 +1021,14 @@ mod tests {
         user_install.installed_by = InstalledBy::User;
         user_install.category = Some("widget".into());
 
-        let plan = compute_upgrade_plan(&current, None, &[user_install], &[])
-            .expect("BUG: plan should succeed");
+        let plan = compute_upgrade_plan(
+            &current,
+            None,
+            &[user_install],
+            DowngradePolicy::KeepInstalled,
+            &[],
+        )
+        .expect("BUG: plan should succeed");
 
         assert_eq!(plan.packages.len(), 1);
         let replaced = &plan.packages[0];
@@ -973,8 +1044,14 @@ mod tests {
         // an index that no longer lists it: it must fail loud as a missing
         // system package, proving ownership survived the install.
         let after = build_manifest(&plan.packages);
-        let err = compute_upgrade_plan(&after, Some(&empty_merged_index()), &[], &[])
-            .expect_err("BUG: missing system package must error");
+        let err = compute_upgrade_plan(
+            &after,
+            Some(&empty_merged_index()),
+            &[],
+            DowngradePolicy::KeepInstalled,
+            &[],
+        )
+        .expect_err("BUG: missing system package must error");
         assert!(matches!(
             err,
             ComputeUpgradePlanError::MissingSystemPackages { names } if names == vec!["core".to_owned()]
@@ -995,8 +1072,8 @@ mod tests {
                 ),
             ]),
         };
-        let plan =
-            compute_upgrade_plan(&current, None, &[], &[]).expect("BUG: plan should succeed");
+        let plan = compute_upgrade_plan(&current, None, &[], DowngradePolicy::KeepInstalled, &[])
+            .expect("BUG: plan should succeed");
         assert!(plan.changed.is_empty());
         assert!(plan.added.is_empty());
         assert!(plan.removed.is_empty());
@@ -1012,8 +1089,8 @@ mod tests {
             test_package("app-a", "/nix/store/a"),
             test_package("app-b", "/nix/store/b"),
         ];
-        let plan =
-            compute_upgrade_plan(&current, None, &pkgs, &[]).expect("BUG: plan should succeed");
+        let plan = compute_upgrade_plan(&current, None, &pkgs, DowngradePolicy::KeepInstalled, &[])
+            .expect("BUG: plan should succeed");
         assert_eq!(plan.added.len(), 2);
         assert_eq!(plan.packages.len(), 2);
         assert!(plan.changed.is_empty());
@@ -1042,8 +1119,14 @@ mod tests {
         let mut new_pkg = test_package("widget", "/nix/store/bbb-widget-1.0.0");
         new_pkg.version = "1.0.0".into();
 
-        let plan = compute_upgrade_plan(&current, None, &[new_pkg], &[])
-            .expect("BUG: plan should succeed");
+        let plan = compute_upgrade_plan(
+            &current,
+            None,
+            &[new_pkg],
+            DowngradePolicy::KeepInstalled,
+            &[],
+        )
+        .expect("BUG: plan should succeed");
 
         assert_eq!(
             plan.changed.len(),
@@ -1071,8 +1154,14 @@ mod tests {
         let add = vec![test_package("widget", "/nix/store/widget-2")];
         let remove = vec!["widget".to_owned()];
 
-        let err = compute_upgrade_plan(&current, None, &add, &remove)
-            .expect_err("expected AddAndRemove conflict");
+        let err = compute_upgrade_plan(
+            &current,
+            None,
+            &add,
+            DowngradePolicy::KeepInstalled,
+            &remove,
+        )
+        .expect_err("expected AddAndRemove conflict");
         assert!(
             matches!(
                 err,
@@ -1091,8 +1180,14 @@ mod tests {
         let mut p2 = test_package("foo", "/nix/store/foo-b");
         p2.version = "2.0.0".into();
 
-        let err = compute_upgrade_plan(&current, None, &[p1, p2], &[])
-            .expect_err("expected DuplicateAddMismatch");
+        let err = compute_upgrade_plan(
+            &current,
+            None,
+            &[p1, p2],
+            DowngradePolicy::KeepInstalled,
+            &[],
+        )
+        .expect_err("expected DuplicateAddMismatch");
         assert!(
             matches!(
                 err,
@@ -1111,8 +1206,14 @@ mod tests {
         let p1 = test_package("foo", "/nix/store/foo-a");
         let p2 = p1.clone();
 
-        let plan = compute_upgrade_plan(&current, None, &[p1, p2], &[])
-            .expect("BUG: exact duplicate adds should be deduped silently");
+        let plan = compute_upgrade_plan(
+            &current,
+            None,
+            &[p1, p2],
+            DowngradePolicy::KeepInstalled,
+            &[],
+        )
+        .expect("BUG: exact duplicate adds should be deduped silently");
         assert_eq!(plan.packages.len(), 1);
         assert_eq!(plan.added.len(), 1);
         assert_eq!(plan.added[0].name, "foo");
@@ -1126,8 +1227,14 @@ mod tests {
                 test_manifest_package("1.0.0", "server_a", None),
             )]),
         };
-        let err = compute_upgrade_plan(&current, None, &[], &["widget".into(), "widget".into()])
-            .expect_err("expected DuplicateRemove");
+        let err = compute_upgrade_plan(
+            &current,
+            None,
+            &[],
+            DowngradePolicy::KeepInstalled,
+            &["widget".into(), "widget".into()],
+        )
+        .expect_err("expected DuplicateRemove");
         assert!(
             matches!(
                 err,
@@ -1160,8 +1267,14 @@ mod tests {
                 test_manifest_package("1.0.0", "server_a", None),
             )]),
         };
-        let err = compute_upgrade_plan(&current, None, &[], &["ghost".into()])
-            .expect_err("expected RemoveNotInstalled");
+        let err = compute_upgrade_plan(
+            &current,
+            None,
+            &[],
+            DowngradePolicy::KeepInstalled,
+            &["ghost".into()],
+        )
+        .expect_err("expected RemoveNotInstalled");
         assert!(
             matches!(
                 err,
@@ -1181,7 +1294,7 @@ mod tests {
             )]),
         };
 
-        let plan = compute_upgrade_plan(&current, None, &[], &[])
+        let plan = compute_upgrade_plan(&current, None, &[], DowngradePolicy::KeepInstalled, &[])
             .expect("BUG: unchanged manifest should plan");
 
         assert_eq!(plan.packages.len(), 1);
@@ -1201,8 +1314,14 @@ mod tests {
         };
         let merged = empty_merged_index();
 
-        let plan = compute_upgrade_plan(&current, Some(&merged), &[], &[])
-            .expect("BUG: stale package should be carried");
+        let plan = compute_upgrade_plan(
+            &current,
+            Some(&merged),
+            &[],
+            DowngradePolicy::KeepInstalled,
+            &[],
+        )
+        .expect("BUG: stale package should be carried");
 
         assert_eq!(plan.packages[0].name, "clock");
         assert_eq!(plan.stale.len(), 1);
@@ -1219,8 +1338,14 @@ mod tests {
         };
         let merged = empty_merged_index();
 
-        let err = compute_upgrade_plan(&current, Some(&merged), &[], &[])
-            .expect_err("missing system package must fail");
+        let err = compute_upgrade_plan(
+            &current,
+            Some(&merged),
+            &[],
+            DowngradePolicy::KeepInstalled,
+            &[],
+        )
+        .expect_err("missing system package must fail");
 
         assert!(
             matches!(
@@ -1248,8 +1373,14 @@ mod tests {
         };
         let merged = empty_merged_index();
 
-        let err = compute_upgrade_plan(&current, Some(&merged), &[], &[])
-            .expect_err("missing system packages must fail");
+        let err = compute_upgrade_plan(
+            &current,
+            Some(&merged),
+            &[],
+            DowngradePolicy::KeepInstalled,
+            &[],
+        )
+        .expect_err("missing system packages must fail");
 
         let ComputeUpgradePlanError::MissingSystemPackages { names } = err else {
             panic!("expected MissingSystemPackages, got: {err:?}");
@@ -1267,8 +1398,14 @@ mod tests {
         };
         let merged = empty_merged_index();
 
-        let plan = compute_upgrade_plan(&current, Some(&merged), &[], &[])
-            .expect("BUG: missing user package must stay stale");
+        let plan = compute_upgrade_plan(
+            &current,
+            Some(&merged),
+            &[],
+            DowngradePolicy::KeepInstalled,
+            &[],
+        )
+        .expect("BUG: missing user package must stay stale");
 
         assert_eq!(plan.stale.len(), 1);
         assert_eq!(plan.stale[0].name, "widget");
@@ -1284,8 +1421,14 @@ mod tests {
         };
         let merged = merged_index_with(vec![merged_entry("core-pkg", "1.0.0", 0)]);
 
-        let plan = compute_upgrade_plan(&current, Some(&merged), &[], &[])
-            .expect("BUG: filtered-out system package must stay stale");
+        let plan = compute_upgrade_plan(
+            &current,
+            Some(&merged),
+            &[],
+            DowngradePolicy::KeepInstalled,
+            &[],
+        )
+        .expect("BUG: filtered-out system package must stay stale");
 
         assert_eq!(plan.stale.len(), 1);
         assert_eq!(plan.stale[0].name, "core-pkg");
@@ -1301,8 +1444,14 @@ mod tests {
         };
         let merged = merged_index_with(vec![merged_entry("clock", "1.1.0", 0)]);
 
-        let plan = compute_upgrade_plan(&current, Some(&merged), &[], &[])
-            .expect("BUG: newer version should plan as a change");
+        let plan = compute_upgrade_plan(
+            &current,
+            Some(&merged),
+            &[],
+            DowngradePolicy::KeepInstalled,
+            &[],
+        )
+        .expect("BUG: newer version should plan as a change");
 
         assert_eq!(plan.changed.len(), 1);
         assert_eq!(plan.changed[0].name, "clock");
@@ -1326,8 +1475,14 @@ mod tests {
         other.store_path = "/nix/store/other-clock-1.1.0".to_owned();
         let merged = merged_index_with(vec![merged_entry("clock", "1.1.0", 0), other]);
 
-        let err = compute_upgrade_plan(&current, Some(&merged), &[], &[])
-            .expect_err("expected ambiguous resolution");
+        let err = compute_upgrade_plan(
+            &current,
+            Some(&merged),
+            &[],
+            DowngradePolicy::KeepInstalled,
+            &[],
+        )
+        .expect_err("expected ambiguous resolution");
         assert!(
             matches!(
                 err,
@@ -1360,8 +1515,14 @@ mod tests {
             serde_json::from_str(manifest_json).expect("BUG: legacy manifest should deserialize");
         let merged = merged_index_with(vec![merged_entry("clock", "1.1.0", 0)]);
 
-        let plan = compute_upgrade_plan(&current, Some(&merged), &[], &[])
-            .expect("BUG: legacy none-pin package must plan, not error");
+        let plan = compute_upgrade_plan(
+            &current,
+            Some(&merged),
+            &[],
+            DowngradePolicy::KeepInstalled,
+            &[],
+        )
+        .expect("BUG: legacy none-pin package must plan, not error");
 
         assert!(plan.stale.is_empty(), "legacy none-pin must not be stale");
         assert_eq!(plan.changed.len(), 1);
@@ -1382,8 +1543,14 @@ mod tests {
         };
         let merged = merged_index_with(vec![merged_entry("clock", "1.4.0", 0)]);
 
-        let plan = compute_upgrade_plan(&current, Some(&merged), &[], &[])
-            .expect("BUG: older-only index should keep installed, not error");
+        let plan = compute_upgrade_plan(
+            &current,
+            Some(&merged),
+            &[],
+            DowngradePolicy::KeepInstalled,
+            &[],
+        )
+        .expect("BUG: older-only index should keep installed, not error");
 
         assert!(plan.changed.is_empty(), "must not record a downgrade");
         assert_eq!(plan.stale.len(), 1);
@@ -1403,8 +1570,14 @@ mod tests {
         };
         let merged = merged_index_with(vec![merged_entry("clock", "1.0.0", 0)]);
 
-        let err = compute_upgrade_plan(&current, Some(&merged), &[], &[])
-            .expect_err("expected resolve error for invalid pin constraint");
+        let err = compute_upgrade_plan(
+            &current,
+            Some(&merged),
+            &[],
+            DowngradePolicy::KeepInstalled,
+            &[],
+        )
+        .expect_err("expected resolve error for invalid pin constraint");
         assert!(
             matches!(
                 err,
@@ -1434,8 +1607,14 @@ mod tests {
         };
         let merged = merged_index_with(vec![merged_entry("widget", "1.1.0", 0)]);
 
-        let plan = compute_upgrade_plan(&current, Some(&merged), &[], &[])
-            .expect("BUG: a user package's broken pin must not abort the plan");
+        let plan = compute_upgrade_plan(
+            &current,
+            Some(&merged),
+            &[],
+            DowngradePolicy::KeepInstalled,
+            &[],
+        )
+        .expect("BUG: a user package's broken pin must not abort the plan");
 
         assert_eq!(plan.stale.len(), 1);
         assert_eq!(plan.stale[0].name, "widget");
@@ -1455,8 +1634,14 @@ mod tests {
         };
         let merged = merged_index_with(vec![entry]);
 
-        let plan = compute_upgrade_plan(&current, Some(&merged), &[], &[])
-            .expect("BUG: plan should succeed");
+        let plan = compute_upgrade_plan(
+            &current,
+            Some(&merged),
+            &[],
+            DowngradePolicy::KeepInstalled,
+            &[],
+        )
+        .expect("BUG: plan should succeed");
 
         assert!(
             plan.changed.is_empty(),
