@@ -22,6 +22,7 @@ use super::*;
 use std::error::Error as _;
 use std::path::Path;
 
+mod downgrade;
 mod gc;
 
 #[test]

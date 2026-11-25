@@ -458,7 +458,7 @@ async fn a_rejected_archive_changes_nothing() {
 }
 
 #[tokio::test]
-async fn an_older_upload_is_refused_instead_of_silently_kept() {
+async fn an_older_upload_is_refused_instead_of_replacing_the_newer_one() {
     let rig = Rig::new();
     rig.install(valid_nar("example", "1.2.3"))
         .await
@@ -484,6 +484,29 @@ async fn an_older_upload_is_refused_instead_of_silently_kept() {
     assert!(
         rig.deleted().is_empty() && rig.widget_store_paths().len() == 1,
         "a downgrade is refused before its archive is imported, not imported and discarded"
+    );
+}
+
+#[tokio::test]
+async fn an_older_upload_is_refused_while_current_is_missing() {
+    let rig = Rig::new();
+    rig.install(valid_nar("example", "1.2.3"))
+        .await
+        .expect("BUG: first install");
+    std::fs::remove_file(rig.profile_dir.join("current")).expect("BUG: current");
+
+    let error = rig
+        .install(valid_nar("example", "1.0.0"))
+        .await
+        .expect_err("BUG: the plan builds on the latest generation, which holds 1.2.3");
+
+    assert!(
+        matches!(
+            &error,
+            WidgetInstallError::Downgrade { installed, uploaded, .. }
+                if installed == "1.2.3" && uploaded == "1.0.0"
+        ),
+        "{error}"
     );
 }
 

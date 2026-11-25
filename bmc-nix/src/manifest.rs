@@ -976,6 +976,33 @@ mod tests {
     }
 
     #[test]
+    fn exact_add_replaces_a_newer_installed_package_but_keeps_its_ownership() {
+        let mut installed = test_manifest_package("2.0.0", "server_a", None);
+        installed.category = Some("system".into());
+        let base = Manifest {
+            packages: BTreeMap::from([("core".into(), installed)]),
+        };
+        let mut dev_build = test_package("core", "/nix/store/core-dev");
+        dev_build.version = "1.0.0".into();
+        dev_build.installed_by = InstalledBy::User;
+
+        let plan = compute_upgrade_plan(&base, None, &[dev_build], DowngradePolicy::Allow, &[])
+            .expect("BUG: plan should succeed");
+
+        let replaced = &plan.packages[0];
+        assert_eq!(
+            (
+                replaced.store_path.as_str(),
+                replaced.installed_by.clone(),
+                replaced.category.as_deref()
+            ),
+            ("/nix/store/core-dev", InstalledBy::System, Some("system")),
+            "the dev build replaces core, but a system package demoted to user \
+             would turn a later missing index entry into a silent stale carry"
+        );
+    }
+
+    #[test]
     fn install_applies_sideways_move_at_same_version() {
         // Installing a name already present at the same version but a
         // different store path (e.g. a rebuild or a different server) is not a

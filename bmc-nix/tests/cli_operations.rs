@@ -37,7 +37,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use bmc_nix::manifest::read_manifest;
+use bmc_nix::manifest::{read_current_manifest, read_manifest};
 use common::{create_activation_entrypoint, create_fake_store};
 use serial_test::serial;
 use tempfile::TempDir;
@@ -275,6 +275,28 @@ fn add_packages_replaces_existing() {
     assert!(
         gen_path.join("bin/app-a").exists(),
         "bin/app-a should resolve through the v2 bin symlink"
+    );
+}
+
+#[test]
+#[serial]
+fn add_packages_installs_an_older_version_than_the_installed_one() {
+    let env = setup();
+    let store_feed = env.make_store("store-core-2.0.0", &["bin/core"]);
+    create_activation_entrypoint(&store_feed);
+    env.add_packages(&[("core", "2.0.0", &store_feed)], &[])
+        .ok("seed gen 1 with the feed's core 2.0.0");
+
+    let store_dev = env.make_store("store-core-1.0.0-dev", &["bin/core"]);
+    create_activation_entrypoint(&store_dev);
+    env.add_packages(&[("core", "1.0.0", &store_dev)], &[])
+        .ok("add the older dev build");
+
+    let manifest = read_current_manifest(&env.profile_dir).expect("BUG: read current manifest");
+    assert_eq!(
+        manifest.packages["core"].store_path,
+        store_dev.display().to_string(),
+        "a deploy of an older dev build must make it the active package"
     );
 }
 
@@ -782,6 +804,43 @@ fn upgrade_custom_index_wins_precedence_then_next_boot_stages() {
         staged.packages["clock"].store_path,
         store_custom_next.display().to_string(),
         "staged clock should resolve to the custom 1.1.0 store path"
+    );
+}
+
+#[test]
+#[serial]
+fn upgrade_install_keeps_an_installed_package_newer_than_the_feed() {
+    let env = setup();
+    let store_installed = env.make_store("store-clock-2.0.0", &["bin/clock"]);
+    create_activation_entrypoint(&store_installed);
+    env.add_packages(&[("clock", "2.0.0", &store_installed)], &[])
+        .ok("seed gen 1 with clock 2.0.0");
+
+    let store_rolled_back = env.make_store("store-clock-1.0.0", &["bin/clock"]);
+    create_activation_entrypoint(&store_rolled_back);
+    let index = write_index(
+        &env,
+        "index.json",
+        &[("clock", "1.0.0", &store_rolled_back)],
+    );
+    let servers = write_servers_config(&env, "servers.json", &index);
+
+    env.run(&[
+        "upgrade",
+        "--servers-config",
+        &servers.display().to_string(),
+        "--install",
+        "clock",
+        "--profile-dir",
+        &env.profile_dir_arg(),
+    ])
+    .ok("upgrade --install against a rolled-back feed");
+
+    let manifest = read_current_manifest(&env.profile_dir).expect("BUG: read current manifest");
+    assert_eq!(
+        manifest.packages["clock"].store_path,
+        store_installed.display().to_string(),
+        "a feed that rolled back must not downgrade an installed package"
     );
 }
 
