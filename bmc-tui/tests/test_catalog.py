@@ -776,6 +776,113 @@ def test_register_packages_builds_cli_command() -> None:
     assert "--name core --version 1.0 --store-path /nix/store/core" in cmd
 
 
+_CORE_DEV = Built("core", "1.0", Attr(".#x.pkg^out"), StorePath("/nix/store/core-dev"))
+
+
+def _built_for(attrs: list[str]) -> catalog.Deployment:
+    nix = _Nix()
+    plan = catalog.Deployment(attrs=[Attr(a) for a in attrs])
+    catalog.resolve_packages(nix, plan)
+    catalog.build_packages(nix, plan)
+    return plan
+
+
+def test_build_packages_builds_the_cli_a_deploy_leaves_out() -> None:
+    plan = _built_for(["core"])
+    assert plan.cli is not None, "an older device CLI would keep a newer installed core"
+    assert plan.cli.name == "bmc-nix-cli"
+
+
+def test_build_packages_builds_the_cli_a_deploy_leaves_out_for_its_profile() -> None:
+    nix = _Nix()
+    plan = catalog.Deployment(attrs=[Attr("core")], prefix=catalog.package_prefix("debug"))
+    catalog.resolve_packages(nix, plan)
+    catalog.build_packages(nix, plan)
+    assert plan.cli is not None
+    assert plan.cli.installable.startswith(".#deck-packages-debug.bmc-nix-cli"), (
+        "a debug deploy must not cross-build a second, release CLI"
+    )
+
+
+def test_build_packages_keeps_the_cli_out_of_a_deploy_that_leaves_it_out() -> None:
+    plan = _built_for(["core"])
+    assert [b.name for b in plan.built] == ["core"], "--packages core must not replace the CLI"
+
+
+def test_build_packages_registers_through_the_cli_a_deploy_carries() -> None:
+    plan = _built_for(["bmc-nix-cli", "core"])
+    assert plan.cli is plan.built[0], "the CLI the deploy installs is the one that registers"
+
+
+def test_copy_closures_sends_the_cli_a_deploy_leaves_out() -> None:
+    nix = _Nix()
+    plan = catalog.Deployment(attrs=[], built=[_CORE_DEV], cli=_CLI_DEV)
+    catalog.copy_closures(nix, Device("h", backend=_Exec(_routes({}))), plan)
+    [(paths, _, _)] = nix.copied
+    assert paths == ["/nix/store/core-dev", "/nix/store/cli-dev"], (
+        "the registering CLI runs from the device's store"
+    )
+
+
+def _add_packages_cmd(built: list[Built]) -> str:
+    active = _manifest(**{b.name: b.store_path for b in built})
+    backend = _Exec(_routes({"current/manifest": active}))
+    catalog.register_packages(
+        Device("h", backend=backend), catalog.Deployment(attrs=[], built=built, cli=_CLI_DEV)
+    )
+    [cmd] = [argv[-1] for argv in backend.runs if "add-packages" in argv[-1]]
+    return cmd
+
+
+def test_register_packages_runs_the_built_cli_when_the_deploy_leaves_it_out() -> None:
+    cmd = _add_packages_cmd([_CORE_DEV])
+    assert "/nix/store/cli-dev/bin/bmc-nix-cli add-packages" in cmd, (
+        "an older active CLI would keep a newer installed core"
+    )
+
+
+def test_register_packages_leaves_the_active_cli_installed_when_the_deploy_leaves_it_out() -> None:
+    cmd = _add_packages_cmd([_CORE_DEV])
+    assert "--name bmc-nix-cli" not in cmd
+
+
+def _register(manifest: str, built: list[Built] | None = None) -> None:
+    dev = Device("h", backend=_Exec(_routes({"current/manifest": manifest})))
+    plan = catalog.Deployment(attrs=[], built=built or [_CORE_DEV], cli=_CLI_DEV)
+    catalog.register_packages(dev, plan)
+
+
+def test_register_packages_aborts_when_the_profile_keeps_another_store_path() -> None:
+    with pytest.raises(
+        Abort, match=r"core 1\.0 \(want /nix/store/core-dev, got 1\.0 at /nix/store/core-feed\)"
+    ):
+        _register(_manifest(core="/nix/store/core-feed"))
+
+
+def test_register_packages_aborts_when_the_profile_lacks_the_package() -> None:
+    with pytest.raises(Abort, match=r"core 1\.0 \(want /nix/store/core-dev, got absent\)"):
+        _register(_manifest())
+
+
+def test_register_packages_passes_when_the_built_store_path_is_active() -> None:
+    _register(_manifest(core="/nix/store/core-dev"))
+
+
+def test_register_packages_aborts_when_a_later_built_package_is_kept() -> None:
+    weather = Built("weather", "1.0", Attr(".#y.pkg^out"), StorePath("/nix/store/weather-dev"))
+    manifest = _manifest(core="/nix/store/core-dev", weather="/nix/store/weather-feed")
+    with pytest.raises(Abort, match=r"weather 1\.0 \(want /nix/store/weather-dev"):
+        _register(manifest, [_CORE_DEV, weather])
+
+
+def test_register_packages_under_dry_run_skips_the_check_of_a_profile_it_left_alone() -> None:
+    token = dry_run.set(True)
+    try:
+        _register(_manifest(core="/nix/store/core-feed"))
+    finally:
+        dry_run.reset(token)
+
+
 _DEFAULT_REGISTRY = json.dumps(
     {
         "factory": {
