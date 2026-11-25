@@ -18,6 +18,9 @@
 # under any terms, and such a grant shall be considered distinct from
 # the grant above.
 
+import subprocess
+import sys
+import time
 from collections.abc import Iterator, Sequence
 from dataclasses import replace
 from pathlib import Path
@@ -25,19 +28,38 @@ from typing import final
 
 import pytest
 
+from bmc_tui.device import Device
 from bmc_tui.procedures import widget_host_e2e as e2e
 from bmc_tui.stage import Abort
 
 
+def _store_wasm(widget: str, store: str) -> str:
+    return f"/nix/store/{store}-bmc-widget-{widget}/lib/bmc-widgets/{widget}/lib/wasm/{widget}.wasm"
+
+
+def _thin_row(pid: int, starttime: int, wasm: str, target: str) -> str:
+    exe = "/nix/store/thin"
+    fields = ("bmc-wasm-thin", str(pid), str(starttime), exe, target, f"{exe} --wasm {wasm}")
+    return "\t".join(fields)
+
+
 def _thin(pid: int, starttime: int, widget: str, store: str) -> str:
-    wasm = f"/nix/store/{store}-bmc-widget-{widget}/lib/bmc-widgets/{widget}/lib/wasm/{widget}.wasm"
-    return f"bmc-wasm-thin\t{pid}\t{starttime}\t/nix/store/thin\t/nix/store/thin --wasm {wasm}"
+    wasm = _store_wasm(widget, store)
+    return _thin_row(pid, starttime, wasm, wasm)
 
 
+def _profile_thin(pid: int, widget: str, store: str) -> str:
+    wasm = f"/run/current-profile/lib/bmc-widgets/{widget}/bin/../lib/wasm/{widget}.wasm"
+    return _thin_row(pid, 1, wasm, _store_wasm(widget, store))
+
+
+_PROCESSES = (
+    "bmc-openwrt\t10\t100\t/nix/store/compositor\t-\t/nix/store/compositor",
+    "bmc-wasm-host\t20\t110\t/nix/store/host\t-\t/nix/store/host",
+)
 _HEALTHY = "\n".join(
     (
-        "bmc-openwrt\t10\t100\t/nix/store/compositor\t/nix/store/compositor",
-        "bmc-wasm-host\t20\t110\t/nix/store/host\t/nix/store/host",
+        *_PROCESSES,
         _thin(30, 120, "blockheight", "aaa"),
         _thin(31, 121, "clock", "bbb"),
         "",
@@ -61,10 +83,207 @@ def test_snapshot_parses_typed_processes_and_selects_blockheight() -> None:
     )
 
 
+def test_snapshot_names_a_thin_launched_from_the_profile() -> None:
+    snapshot = e2e.parse_snapshot("\n".join((*_PROCESSES, _profile_thin(30, "blockheight", "aaa"))))
+    assert [thin.pid for thin in snapshot.blockheight] == [30]
+
+
+def test_snapshot_command_resolves_a_profile_thin_to_its_widget_build(tmp_path: Path) -> None:
+    widget_dir = tmp_path / "store/aaa-bmc-widget-blockheight/lib/bmc-widgets/blockheight"
+    (widget_dir / "bin").mkdir(parents=True)
+    (widget_dir / "lib/wasm").mkdir(parents=True)
+    (widget_dir / "lib/wasm/blockheight.wasm").touch()
+    (tmp_path / "profile/lib/bmc-widgets").mkdir(parents=True)
+    (tmp_path / "profile/lib/bmc-widgets/blockheight").symlink_to(widget_dir)
+    (tmp_path / "current-profile").symlink_to(tmp_path / "profile")
+    wasm = tmp_path / "current-profile/lib/bmc-widgets/blockheight/bin/../lib/wasm/blockheight.wasm"
+    sleeper = subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            "import time; time.sleep(60)",
+            "--wasm",
+            str(wasm),
+            "--asset-root",
+            "x",
+        ]
+    )
+    try:
+        pidof = '$(pidof "$name" 2>/dev/null)'
+        assert pidof in e2e.SNAPSHOT_COMMAND, (
+            "the substitution must replace the device's pid lookup"
+        )
+        command = e2e.SNAPSHOT_COMMAND.replace(
+            pidof, f'$([ "$name" = bmc-wasm-thin ] && echo {sleeper.pid})'
+        )
+        rows = subprocess.run(
+            ["sh", "-c", command], check=True, capture_output=True, text=True
+        ).stdout
+    finally:
+        sleeper.kill()
+        _ = sleeper.wait()
+    snapshot = e2e.parse_snapshot("\n".join((*_PROCESSES, rows)))
+    built = str((widget_dir / "lib/wasm/blockheight.wasm").resolve())
+    assert [(thin.widget, thin.wasm_store_path) for thin in snapshot.thins] == [
+        ("blockheight", built)
+    ]
+
+
+def test_profile_thin_named_like_a_store_path_is_not_taken_for_blockheight() -> None:
+    thin = _profile_thin(30, "foo-bmc-widget-blockheight", "aaa")
+    snapshot = e2e.parse_snapshot("\n".join((*_PROCESSES, thin)))
+    assert [thin.widget for thin in snapshot.thins] == ["foo-bmc-widget-blockheight"]
+
+
+def test_maintainer_widget_is_told_apart_from_a_flat_widget_of_its_name() -> None:
+    wasm = "/run/current-profile/lib/bmc-widgets/acme/blockheight/bin/../lib/wasm/blockheight.wasm"
+    thins = (_profile_thin(30, "blockheight", "aaa"), _thin_row(31, 1, wasm, "-"))
+    snapshot = e2e.parse_snapshot("\n".join((*_PROCESSES, *thins)))
+    assert [thin.widget for thin in snapshot.thins] == ["blockheight", "acme_blockheight"]
+
+
+def test_widget_folders_named_like_the_widgets_root_keep_their_name() -> None:
+    folder = "/run/current-profile/lib/bmc-widgets/lib/bmc-widgets"
+    wasm = f"{folder}/bin/../lib/wasm/bmc-widgets.wasm"
+    snapshot = e2e.parse_snapshot("\n".join((*_PROCESSES, _thin_row(30, 1, wasm, "-"))))
+    assert [thin.widget for thin in snapshot.thins] == ["lib_bmc-widgets"]
+
+
+def test_blockheight_builds_tell_profile_thins_apart_by_their_resolved_target() -> None:
+    old = e2e.parse_snapshot("\n".join((*_PROCESSES, _profile_thin(30, "blockheight", "aaa"))))
+    new = e2e.parse_snapshot("\n".join((*_PROCESSES, _profile_thin(31, "blockheight", "bbb"))))
+    assert old.blockheight[0].wasm == new.blockheight[0].wasm
+    assert e2e._blockheight_builds(old) == {_store_wasm("blockheight", "aaa")}
+    assert e2e._blockheight_builds(new) == {_store_wasm("blockheight", "bbb")}
+
+
+def test_blockheight_builds_refuse_a_thin_whose_target_did_not_resolve() -> None:
+    wasm = _store_wasm("blockheight", "aaa")
+    snapshot = e2e.parse_snapshot("\n".join((*_PROCESSES, _thin_row(30, 1, wasm, "-"))))
+    with pytest.raises(Abort, match="did not resolve"):
+        _ = e2e._blockheight_builds(snapshot)
+
+
+def _restarted(compositor_pid: int, host_pid: int) -> tuple[str, str]:
+    return (
+        f"bmc-openwrt\t{compositor_pid}\t{compositor_pid}\t/nix/store/compositor\t-\t/nix/store/compositor",
+        f"bmc-wasm-host\t{host_pid}\t{host_pid}\t/nix/store/host\t-\t/nix/store/host",
+    )
+
+
+def _profile_snapshot(processes: Sequence[str], pid: int, store: str) -> e2e.Snapshot:
+    return e2e.parse_snapshot("\n".join((*processes, _profile_thin(pid, "blockheight", store))))
+
+
+def _stub_deploy(
+    monkeypatch: pytest.MonkeyPatch, after: e2e.Snapshot, trace: tuple[frozenset[int], ...]
+) -> None:
+    def deploy_traced(
+        _procedure: e2e.WidgetHostE2e, _dev: Device, _cwd: Path, _packages: Sequence[str]
+    ) -> tuple[e2e.Snapshot, tuple[frozenset[int], ...]]:
+        return after, trace
+
+    def settled(_dev: Device, _expected_thins: int | None = None) -> e2e.Snapshot:
+        return after
+
+    def no_sleep(_seconds: float) -> None:
+        pass
+
+    monkeypatch.setattr(e2e.WidgetHostE2e, "_deploy_traced", deploy_traced)
+    monkeypatch.setattr(e2e.WidgetHostE2e, "_snapshot", staticmethod(settled))
+    monkeypatch.setattr(time, "sleep", no_sleep)
+
+
+def test_widget_only_accepts_a_deploy_that_moved_the_profile_blockheight_build(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    baseline = _profile_snapshot(_PROCESSES, 30, "aaa")
+    widget = _profile_snapshot(_PROCESSES, 31, "bbb")
+    _stub_deploy(monkeypatch, widget, (frozenset({10}),))
+    result = e2e.WidgetHostE2e(device="deck")._widget_only(
+        Device("deck"), tmp_path, e2e.Evidence(tmp_path), baseline
+    )
+    assert result is widget
+
+
+def test_widget_only_refuses_a_blockheight_thin_left_running_over_the_new_profile(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    baseline = _profile_snapshot(_PROCESSES, 30, "aaa")
+    kept = _profile_snapshot(_PROCESSES, 30, "bbb")
+    _stub_deploy(monkeypatch, kept, (frozenset({10}),))
+    with pytest.raises(Abort, match="did not replace every Blockheight thin"):
+        _ = e2e.WidgetHostE2e(device="deck")._widget_only(
+            Device("deck"), tmp_path, e2e.Evidence(tmp_path), baseline
+        )
+
+
+def test_widget_only_refuses_a_deploy_that_kept_the_profile_blockheight_build(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    baseline = _profile_snapshot(_PROCESSES, 30, "aaa")
+    _stub_deploy(monkeypatch, _profile_snapshot(_PROCESSES, 31, "aaa"), (frozenset({10}),))
+    with pytest.raises(Abort, match="did not change the Blockheight store target"):
+        _ = e2e.WidgetHostE2e(device="deck")._widget_only(
+            Device("deck"), tmp_path, e2e.Evidence(tmp_path), baseline
+        )
+
+
+def test_host_only_accepts_a_deploy_that_kept_the_widget_stage_build(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    baseline = _profile_snapshot(_PROCESSES, 30, "aaa")
+    widget = _profile_snapshot(_PROCESSES, 31, "bbb")
+    host = _profile_snapshot(_restarted(11, 21), 32, "bbb")
+    _stub_deploy(monkeypatch, host, (frozenset({10}), frozenset({11})))
+    result = e2e.WidgetHostE2e(device="deck")._host_only(
+        Device("deck"), tmp_path, e2e.Evidence(tmp_path), baseline, widget
+    )
+    assert result is host
+
+
+def test_host_only_refuses_a_deploy_that_moved_the_profile_blockheight_build(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    widget = _profile_snapshot(_PROCESSES, 30, "aaa")
+    host = _profile_snapshot(_restarted(11, 21), 31, "bbb")
+    _stub_deploy(monkeypatch, host, (frozenset({10}), frozenset({11})))
+    with pytest.raises(Abort, match="host-only deploy changed the Blockheight store target"):
+        _ = e2e.WidgetHostE2e(device="deck")._host_only(
+            Device("deck"), tmp_path, e2e.Evidence(tmp_path), widget, widget
+        )
+
+
+def test_combined_accepts_a_deploy_that_moved_the_profile_blockheight_build(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    widget = _profile_snapshot(_PROCESSES, 30, "aaa")
+    host = _profile_snapshot(_restarted(11, 21), 31, "aaa")
+    combined = _profile_snapshot(_restarted(12, 22), 32, "bbb")
+    _stub_deploy(monkeypatch, combined, (frozenset({11}), frozenset({12})))
+    result, _ = e2e.WidgetHostE2e(device="deck")._combined(Device("deck"), tmp_path, widget, host)
+    assert result is combined
+
+
+def test_combined_refuses_a_deploy_that_kept_the_profile_blockheight_build(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    widget = _profile_snapshot(_PROCESSES, 30, "aaa")
+    host = _profile_snapshot(_restarted(11, 21), 31, "aaa")
+    combined = _profile_snapshot(_restarted(12, 22), 32, "aaa")
+    _stub_deploy(monkeypatch, combined, (frozenset({11}), frozenset({12})))
+    with pytest.raises(Abort, match="combined deploy did not install its Blockheight target"):
+        _ = e2e.WidgetHostE2e(device="deck")._combined(Device("deck"), tmp_path, widget, host)
+
+
+def test_snapshot_reads_an_unresolved_target_as_none() -> None:
+    assert e2e.parse_snapshot(_HEALTHY).host.wasm_store_path is None
+
+
 @pytest.mark.parametrize(
     "raw, message",
     [
-        ("bmc-openwrt\tbad\t1\t/x\t/x", "malformed process row"),
+        ("bmc-openwrt\tbad\t1\t/x\t-\t/x", "malformed process row"),
         (_HEALTHY.replace("bmc-wasm-host", "bmc-openwrt"), "expected one compositor"),
         (_HEALTHY.replace("bmc-wasm-thin", "unknown", 1), "malformed process row"),
     ],

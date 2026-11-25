@@ -69,9 +69,9 @@ class _Device(Device):
 
 def _thin(pid: int, starttime: int, widget: str) -> host_e2e.Process:
     raw = (
-        "bmc-openwrt\t10\t100\t/nix/store/compositor\t/nix/store/compositor\n"
-        "bmc-wasm-host\t20\t110\t/nix/store/host\t/nix/store/host\n"
-        f"bmc-wasm-thin\t{pid}\t{starttime}\t/nix/store/thin\t"
+        "bmc-openwrt\t10\t100\t/nix/store/compositor\t-\t/nix/store/compositor\n"
+        "bmc-wasm-host\t20\t110\t/nix/store/host\t-\t/nix/store/host\n"
+        f"bmc-wasm-thin\t{pid}\t{starttime}\t/nix/store/thin\t-\t"
         f"/nix/store/thin --wasm /nix/store/aaa-bmc-widget-{widget}/lib/bmc-widgets/"
         f"{widget}/lib/wasm/{widget}.wasm\n"
     )
@@ -80,10 +80,10 @@ def _thin(pid: int, starttime: int, widget: str) -> host_e2e.Process:
 
 def _snapshot(thins: tuple[host_e2e.Process, ...]) -> host_e2e.Snapshot:
     raw = (
-        "bmc-openwrt\t10\t100\t/nix/store/compositor\t/nix/store/compositor\n"
-        "bmc-wasm-host\t20\t110\t/nix/store/host\t/nix/store/host\n"
+        "bmc-openwrt\t10\t100\t/nix/store/compositor\t-\t/nix/store/compositor\n"
+        "bmc-wasm-host\t20\t110\t/nix/store/host\t-\t/nix/store/host\n"
     )
-    base = host_e2e.parse_snapshot(raw + "bmc-wasm-thin\t1\t1\t/x\t/x --wasm /x\n")
+    base = host_e2e.parse_snapshot(raw + "bmc-wasm-thin\t1\t1\t/x\t-\t/x --wasm /x\n")
     return replace(base, thins=thins)
 
 
@@ -95,6 +95,7 @@ def _raw(snapshot: host_e2e.Snapshot) -> str:
                 str(process.pid),
                 str(process.starttime),
                 process.executable,
+                process.wasm_store_path or "-",
                 " ".join(process.cmdline),
             )
         )
@@ -141,7 +142,7 @@ def test_thin_recovery_rejects_a_changed_wasm_target() -> None:
         clock,
         pid=31,
         starttime=130,
-        cmdline=tuple(part.replace("/clock/", "/other/") for part in clock.cmdline),
+        cmdline=tuple(part.replace("/aaa-", "/bbb-") for part in clock.cmdline),
     )
     with pytest.raises(Abort, match="thin crash changed wasm targets"):
         e2e._require_thin_recovered(_snapshot((clock,)), clock, _snapshot((changed,)))

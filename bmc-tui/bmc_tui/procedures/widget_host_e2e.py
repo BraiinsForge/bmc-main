@@ -21,6 +21,7 @@
 """Validate widget reload and wasm-host lifecycle behavior on a real Deck."""
 
 import json
+import posixpath
 import shlex
 import subprocess
 import tempfile
@@ -45,7 +46,7 @@ _WIDGET_SOURCE = Path("widgets-wasm/blockheight/src/lib.rs")
 _HOST_SOURCE = Path("bmc-wasm-host/src/main.rs")
 _BLOCKHEIGHT = "blockheight"
 _SAMPLE_INTERVAL_SECONDS = 1
-_PROCESS_FIELDS = 5
+_PROCESS_FIELDS = 6
 _ONE_RESTART_PID_COUNT = 2
 _TRACKED_STATUS = ("status", "--porcelain", "--untracked-files=no")
 _COMPOSITOR_PID_FILE = "/var/run/bmc-compositor.pid"
@@ -56,7 +57,9 @@ for name in bmc-openwrt bmc-wasm-host bmc-wasm-thin; do
     start=$(sed 's/.*) //' /proc/$pid/stat | awk '{{print ${PROCESS_STARTTIME_FIELD_AFTER_COMM}}}')
     exe=$(readlink /proc/$pid/exe)
     cmd=$(tr '\000' ' ' < /proc/$pid/cmdline)
-    printf '%s\t%s\t%s\t%s\t%s\n' "$name" "$pid" "$start" "$exe" "$cmd"
+    wasm=$(tr '\000' '\n' < /proc/$pid/cmdline | awk 'f {{print; exit}} $0 == "--wasm" {{f = 1}}')
+    target=$([ -n "$wasm" ] && readlink -f "$wasm" 2>/dev/null || echo -)
+    printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$name" "$pid" "$start" "$exe" "$target" "$cmd"
   done
 done
 """
@@ -79,6 +82,7 @@ class Process:
     pid: int
     starttime: int
     executable: str
+    wasm_store_path: str | None
     cmdline: tuple[str, ...]
 
     @property
@@ -95,10 +99,14 @@ class Process:
 
     @property
     def widget(self) -> str | None:
+        """The widget folder under `lib/bmc-widgets/` with `_` for `/`:
+        `acme/blockheight` is `acme_blockheight`."""
         wasm = self.wasm
-        if wasm is None or "-bmc-widget-" not in wasm:
+        if wasm is None or "/lib/bmc-widgets/" not in wasm:
             return None
-        return wasm.split("-bmc-widget-", 1)[1].split("/", 1)[0]
+        in_widgets = wasm.partition("/lib/bmc-widgets/")[2]
+        folder, wasm_dir, _ = posixpath.normpath(in_widgets).partition("/lib/wasm/")
+        return folder.replace("/", "_") if wasm_dir else None
 
 
 @dataclass(frozen=True)
@@ -119,10 +127,10 @@ class Snapshot:
 def parse_snapshot(raw: str) -> Snapshot:
     found: dict[_Role, list[Process]] = {role: [] for role in _Role}
     for line in raw.splitlines():
-        fields = line.split("\t", 4)
+        fields = line.split("\t", _PROCESS_FIELDS - 1)
         if len(fields) != _PROCESS_FIELDS:
             raise ValueError(f"malformed process row: {line!r}")
-        role_text, pid, starttime, executable, cmdline = fields
+        role_text, pid, starttime, executable, wasm_store_path, cmdline = fields
         try:
             role = _Role(role_text)
             process = Process(
@@ -130,6 +138,7 @@ def parse_snapshot(raw: str) -> Snapshot:
                 pid=int(pid),
                 starttime=int(starttime),
                 executable=executable,
+                wasm_store_path=None if wasm_store_path == "-" else wasm_store_path,
                 cmdline=tuple(shlex.split(cmdline)),
             )
         except (ValueError, TypeError) as error:
@@ -276,6 +285,17 @@ def _profile_generation(read: Callable[[str], str]) -> _ProfileGeneration:
         _ProfileGeneration.CURRENT
         if catalog.widget_reload_available(read)
         else _ProfileGeneration.LEGACY
+    )
+
+
+def _blockheight_builds(snapshot: Snapshot) -> frozenset[str]:
+    """What the Blockheight thins' `--wasm` resolves to when sampled.
+    A profile path resolves to the build the profile holds then,
+    which a thin runs only if it started after the switch."""
+    unresolved = [thin.pid for thin in snapshot.blockheight if thin.wasm_store_path is None]
+    require(not unresolved, f"--wasm of Blockheight thin(s) {unresolved} did not resolve")
+    return frozenset(
+        thin.wasm_store_path for thin in snapshot.blockheight if thin.wasm_store_path is not None
     )
 
 
@@ -507,8 +527,7 @@ class WidgetHostE2e:
             "widget-only deploy did not replace every Blockheight thin",
         )
         require(
-            {thin.wasm for thin in widget.blockheight}
-            != {thin.wasm for thin in baseline.blockheight},
+            _blockheight_builds(widget) != _blockheight_builds(baseline),
             "widget-only deploy did not change the Blockheight store target",
         )
         require(
@@ -547,7 +566,7 @@ class WidgetHostE2e:
             "host-only wasm host predates its compositor",
         )
         require(
-            {thin.wasm for thin in host.blockheight} == {thin.wasm for thin in widget.blockheight},
+            _blockheight_builds(host) == _blockheight_builds(widget),
             "host-only deploy changed the Blockheight store target",
         )
         evidence.snapshot("host-only", host)
@@ -577,8 +596,7 @@ class WidgetHostE2e:
             "combined wasm host predates its compositor",
         )
         require(
-            {thin.wasm for thin in combined.blockheight}
-            != {thin.wasm for thin in widget.blockheight},
+            _blockheight_builds(combined) != _blockheight_builds(widget),
             "combined deploy did not install its Blockheight target",
         )
         time.sleep(2)
