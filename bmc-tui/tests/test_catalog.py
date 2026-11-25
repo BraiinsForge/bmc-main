@@ -701,15 +701,20 @@ def test_build_realises_each_resolved() -> None:
     assert [b.store_path for b in plan.built] == ["/nix/store/core"]
 
 
+_CLI_DEV = Built("bmc-nix-cli", "1.0", Attr(".#x.cli^out"), StorePath("/nix/store/cli-dev"))
+
+
 def test_copy_closures_sends_built_paths() -> None:
     nix = _Nix()
     dev = Device("h", backend=_Exec(_routes({})))
     plan = catalog.Deployment(
-        attrs=[], built=[Built("core", "1.0", Attr(".#x.pkg^out"), StorePath("/nix/store/core"))]
+        attrs=[],
+        built=[Built("core", "1.0", Attr(".#x.pkg^out"), StorePath("/nix/store/core")), _CLI_DEV],
+        cli=_CLI_DEV,
     )
     catalog.copy_closures(nix, dev, plan)
     [(paths, dest, _)] = nix.copied
-    assert (paths, dest) == (["/nix/store/core"], dev.copy_dest)
+    assert (paths, dest) == (["/nix/store/core", "/nix/store/cli-dev"], dev.copy_dest)
 
 
 def _bootstrap_cli(nix: _Nix, dev: Device) -> None:
@@ -717,8 +722,12 @@ def _bootstrap_cli(nix: _Nix, dev: Device) -> None:
 
 
 def _copy_built(nix: _Nix, dev: Device) -> None:
-    built = [Built("core", "1.0", Attr(".#x.pkg^out"), StorePath("/nix/store/core"))]
-    _ = catalog.copy_closures(nix, dev, catalog.Deployment(attrs=[], built=built))
+    plan = catalog.Deployment(
+        attrs=[],
+        built=[Built("core", "1.0", Attr(".#x.pkg^out"), StorePath("/nix/store/core"))],
+        cli=_CLI_DEV,
+    )
+    _ = catalog.copy_closures(nix, dev, plan)
 
 
 @pytest.mark.parametrize(
@@ -754,13 +763,15 @@ def test_a_copy_goes_through_the_connection_the_device_opened(
 
 
 def test_register_packages_builds_cli_command() -> None:
-    backend = _Exec(_routes({}))
+    backend = _Exec(_routes({"current/manifest": _manifest(core="/nix/store/core")}))
     dev = Device("h", backend=backend)
     plan = catalog.Deployment(
-        attrs=[], built=[Built("core", "1.0", Attr(".#x.pkg^out"), StorePath("/nix/store/core"))]
+        attrs=[],
+        built=[Built("core", "1.0", Attr(".#x.pkg^out"), StorePath("/nix/store/core"))],
+        cli=_CLI_DEV,
     )
     catalog.register_packages(dev, plan)
-    cmd = backend.runs[-1][-1]
+    [cmd] = [argv[-1] for argv in backend.runs if "add-packages" in argv[-1]]
     assert "bmc-nix-cli add-packages" in cmd
     assert "--name core --version 1.0 --store-path /nix/store/core" in cmd
 

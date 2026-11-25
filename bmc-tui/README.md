@@ -43,7 +43,8 @@ The injected seams (`Exec`, `Nix`) let the stages run under unit tests with no r
   sequential — the verbs read as prose and carry the verdict, so a stage body stays a flat list of intentions.
 - **Dry-run lives at the seam, not the call site.** A `dry_run` contextvar flips mutating commands to log-and-skip while
   read-only probes still execute, so `--dry-run` reflects real device state. `nix build` is the exception — building the
-  closure *is* the verification — so only `copy` and `register` skip.
+  closure *is* the verification — so only `copy` and `register` skip, along with the check that the registered store
+  paths are active.
 - **The deploy set is discovered from nix-owned metadata.** The default set is `core` plus every `category == "widget"`
   deck package, read straight from the flake, so new widgets are picked up without touching the harness and all widgets
   ship together.

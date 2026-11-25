@@ -41,7 +41,9 @@ deployment always builds Nix packages, though. So for faster iteration on a sing
 compositor, you might prefer `nix-cargo-deploy.sh`.
 
 It builds Nix flake packages and copies their entire closures to the device's `/nix/store` using `nix copy`, then
-installs them into the bmc profile via one `bmc-nix-cli` call. The device must already be initialized with `deck init`.
+installs them into the bmc profile via one `bmc-nix-cli` call. That call runs the `bmc-nix-cli` built from the same
+tree, copied along even when `--packages` leaves it out, since an older CLI keeps an installed package newer than the
+build. The device must already be initialized with `deck init`.
 
 With no `--packages`, it deploys `core`, `bmc-nix-cli` and every widget (discovered from the nix-owned `category`
 metadata). Pass `--packages` with bare names (e.g. `core widget-image`) that expand to `.#deck-packages.*`, or

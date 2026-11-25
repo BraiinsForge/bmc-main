@@ -86,7 +86,8 @@ def parse_package_version(raw: str) -> PackageVersion | None:
 
 
 def planner_keeps_installed(installed: str, served: str) -> bool:
-    """Whether the planner refuses to move from `installed` to the lower `served`.
+    """Whether the planner keeps `installed` over the lower `served`
+    when it refuses downgrades.
 
     An unparsable version on either side disables that guard.
     """

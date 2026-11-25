@@ -341,6 +341,9 @@ class Deployment:
     prefix: str = _DECK_PACKAGES  # attr root for the build profile (see package_prefix)
     resolved: list[Pkg] = field(default_factory=list)
     built: list[Built] = field(default_factory=list)
+    # registers `built`; built from this tree even when `attrs` leaves it out,
+    # as an older CLI's planner keeps an installed package newer than the build
+    cli: Built | None = None
     auto_upgrade_disabled: bool = False
 
 
@@ -434,33 +437,53 @@ def resolve_packages(nix: Nix, plan: Deployment) -> str:
         names = ["core", "bmc-nix-cli", *nix.discover_widgets()]
         plan.attrs = [Attr(f"{plan.prefix}.{name}") for name in names]
     plan.attrs = [_qualify(a, plan.prefix) for a in plan.attrs]
-    resolved: list[Pkg] = []
-    for attr in plan.attrs:
-        try:
-            resolved.append(nix.resolve(attr))
-        except subprocess.CalledProcessError as e:
-            stderr = cast("str | None", e.stderr)
-            raise Abort(_resolve_failure(attr, stderr or "", nix, plan.prefix)) from None
-    plan.resolved = resolved
+    plan.resolved = [_resolve(nix, attr, plan.prefix) for attr in plan.attrs]
     # nix's own notice is switched off on the build calls, so say it here, once.
     if nix.dirty_tree():
         console.warn("worktree has uncommitted changes — this build is not in git")
     return ", ".join(console.lit(pkg.name) for pkg in plan.resolved)
 
 
+def _resolve(nix: Nix, attr: Attr, prefix: str) -> Pkg:
+    try:
+        return nix.resolve(attr)
+    except subprocess.CalledProcessError as e:
+        stderr = cast("str | None", e.stderr)
+        raise Abort(_resolve_failure(attr, stderr or "", nix, prefix)) from None
+
+
 @stage("Build packages")
 def build_packages(nix: Nix, plan: Deployment) -> str:
+    requested = len(plan.resolved)
+    cli_at = next((i for i, p in enumerate(plan.resolved) if p.name == "bmc-nix-cli"), None)
+    pkgs = plan.resolved
+    if cli_at is None:
+        cli_at = requested
+        pkgs = [*pkgs, _resolve(nix, Attr(f"{plan.prefix}.bmc-nix-cli"), plan.prefix)]
     try:
-        plan.built = nix.build(plan.resolved)
+        built = nix.build(pkgs)
     except subprocess.CalledProcessError as e:
         raise Abort(f"nix build failed (exit {e.returncode}); see the nix output above") from None
-    return f"built {console.lit(len(plan.built))} package(s)"
+    plan.built = built[:requested]
+    plan.cli = built[cli_at]
+    return f"built {console.lit(len(built))} package(s)"
+
+
+def _registering_cli(plan: Deployment) -> Built:
+    if plan.cli is None:
+        msg = "BUG: build_packages builds the registering bmc-nix-cli"
+        raise RuntimeError(msg)
+    return plan.cli
 
 
 @stage("Copy closures")
 def copy_closures(nix: Nix, dev: Device, plan: Deployment) -> str:
-    _copy_to(nix, dev, [b.store_path for b in plan.built])
-    return f"{console.lit(len(plan.built))} closure(s) → {console.lit(dev.host)}"
+    cli = _registering_cli(plan)
+    paths = [b.store_path for b in plan.built]
+    if cli not in plan.built:
+        paths.append(cli.store_path)
+    _copy_to(nix, dev, paths)
+    return f"{console.lit(len(paths))} closure(s) → {console.lit(dev.host)}"
 
 
 # Packages to drop, keyed on the arrivals that supersede them.
@@ -533,7 +556,10 @@ def remove_superseded_packages(dev: Device, plan: Deployment) -> str:
 
 @stage("Register in bmc profile")
 def register_packages(dev: Device, plan: Deployment) -> str:
-    out = dev.run(_register_cmd(plan.built))
+    cli = _registering_cli(plan)
+    out = dev.run(_register_cmd(plan.built, cli=f"{cli.store_path}/bin/bmc-nix-cli"))
+    if not dry_run.get():
+        _require_active(dev, plan.built)
     names = ", ".join(f"{console.lit(b.name)} {b.version}" for b in plan.built)
     generation = _generation_number(out)
     return f"{names} → generation {console.lit(generation)}" if generation else names
@@ -899,6 +925,27 @@ def await_package_activation(
     raise Abort("active core cannot reload widgets; deploy a current core package first")
 
 
+def _inactive_reason(entries: Mapping[str, "ManifestPackage"], b: Built) -> str | None:
+    """What the profile holds in place of `b`; None when `b`'s store path is active."""
+
+    entry = entries.get(b.name)
+    if entry is None:
+        return f"{b.name} {b.version} (want {b.store_path}, got absent)"
+    if entry["store_path"] == b.store_path:
+        return None
+    got = f"{entry['version']} at {entry['store_path']}"
+    return f"{b.name} {b.version} (want {b.store_path}, got {got})"
+
+
+def _require_active(dev: Device, built: list[Built]) -> None:
+    """add-packages exits 0 whatever its planner kept,
+    so only the active manifest shows whether the built store paths took."""
+
+    entries = read_manifest_packages(dev)
+    inactive = [m for b in built if (m := _inactive_reason(entries, b)) is not None]
+    require(not inactive, f"not active after add-packages: {'; '.join(inactive)}")
+
+
 def _generation_number(register_stdout: str | None) -> str | None:
     """Generation number from `add-packages` stdout's last line; None if absent."""
 
@@ -908,7 +955,7 @@ def _generation_number(register_stdout: str | None) -> str | None:
     return leaf.removesuffix("-link") if leaf.endswith("-link") else None
 
 
-def _register_cmd(built: list[Built], *, cli: str = _NIX_CLI) -> str:
+def _register_cmd(built: list[Built], *, cli: str) -> str:
     args = [cli, "add-packages", "--profile-dir", _PROFILE_DIR]
     for b in built:
         args += ["--name", b.name, "--version", b.version, "--store-path", b.store_path]
@@ -3317,10 +3364,8 @@ def verify_profile_advanced(dev: Device, plan: Deployment, cycle: UpgradeCycle) 
             continue
         if planner_keeps_installed(installed[b.name], b.version):
             continue
-        entry = entries.get(b.name)
-        got = entry["store_path"] if entry is not None else None
-        if got != b.store_path:
-            mismatched.append(f"{b.name} (want {b.store_path}, got {got or 'absent'})")
+        if (mismatch := _inactive_reason(entries, b)) is not None:
+            mismatched.append(mismatch)
     require(
         not mismatched,
         f"installed packages not replaced by their served store paths: {'; '.join(mismatched)}",
