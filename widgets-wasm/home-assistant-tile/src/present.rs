@@ -23,6 +23,7 @@
 //!
 //! The crate README describes a group module's shape.
 
+pub mod level;
 pub mod light;
 pub mod momentary;
 pub mod reading;
@@ -35,7 +36,7 @@ use home_assistant::{CallFailure, Entity, Presence, Reply, RequestError, Status,
 use crate::interaction::gesture::{Availability, Gesture};
 use crate::interaction::pending::{Pending, Request};
 use crate::view::blocks::badge::{Disc, Mark};
-use crate::view::card::{Card, Line, Reading, StateDisplay};
+use crate::view::card::{self as card_view, Card, Line, Reading, StateDisplay};
 use crate::view::style::{Accent, Icon};
 use crate::view::touches::Touches;
 
@@ -43,6 +44,8 @@ const RECONNECTING: &str = "Reconnecting…";
 /// Neither the tap nor the hold setting fires the card action.
 const NO_ACTION: &str = "No action set";
 const UNAVAILABLE_LINE: &str = "Unavailable";
+/// The line of an entity Home Assistant knows no state for.
+const UNKNOWN_LINE: &str = "Unknown";
 const LOADING: &str = "Loading…";
 /// The tile's name with neither a name nor an entity ID set.
 pub const UNNAMED: &str = "Home Assistant";
@@ -284,7 +287,7 @@ impl Position {
         match self {
             Self::On => "On",
             Self::Off => "Off",
-            Self::Unknown => "Unknown",
+            Self::Unknown => UNKNOWN_LINE,
         }
     }
 }
@@ -294,6 +297,21 @@ pub struct Room {
     pub width: f32,
     pub height: f32,
     pub size: SizeVariant,
+}
+
+impl Room {
+    /// Those of a group's `rows`, in the order the card drops them from the end, that the entity shows
+    /// and the card has room for, with the width each takes.
+    #[must_use]
+    pub fn fit<R>(self, rows: impl IntoIterator<Item = (R, bool)>) -> (Vec<R>, f32) {
+        let fits = card_view::rows((self.width, self.height), self.size);
+        let shown = rows
+            .into_iter()
+            .filter_map(|(row, shown)| shown.then_some(row))
+            .take(fits.count)
+            .collect();
+        (shown, fits.width)
+    }
 }
 
 /// What a frame builds a tile from besides the entity.
@@ -345,6 +363,17 @@ pub fn card_action(context: &Context, ready: bool, request: Request) -> CardActi
         CardAction::Ready(request)
     } else {
         CardAction::Blocked
+    }
+}
+
+/// [`card_action`] for a tile that tells a status when neither a tap nor a hold is set:
+/// unlike a button's, such a tile is a status on purpose, not a mistake, so its icon is not dimmed.
+#[must_use]
+pub fn status_card_action(context: &Context, ready: bool, request: Request) -> CardAction {
+    if context.gesture.can_fire() {
+        card_action(context, ready, request)
+    } else {
+        CardAction::None
     }
 }
 

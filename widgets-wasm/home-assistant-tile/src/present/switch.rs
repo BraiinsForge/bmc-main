@@ -27,7 +27,7 @@ use home_assistant::domain::switch::DeviceClass;
 use home_assistant::domain::{automation, input_boolean, on_off, remote, siren, switch};
 use home_assistant::{Entity, ServiceCall};
 
-use super::{CardAction, Context, Position, Presenter, card, card_action};
+use super::{CardAction, Context, Position, Presenter, card, status_card_action};
 use crate::interaction::pending::{Request, Slot};
 use crate::view::blocks::badge::{Disc, Mark};
 use crate::view::card::{Card, Line, StateDisplay};
@@ -165,12 +165,7 @@ impl Tile {
             disc: if on { Disc::Tinted } else { Disc::Bare },
             mark: (shown == Position::Unknown).then_some(Mark::Unknown),
         };
-        // Unlike a button's, a switch's tile set to neither tap nor hold is a status on purpose, not a mistake.
-        let card_action = if context.gesture.can_fire() {
-            card_action(context, true, kind.request(shown))
-        } else {
-            CardAction::None
-        };
+        let card_action = status_card_action(context, true, kind.request(shown));
         Self {
             card: card(context, display, &card_action),
             card_action,

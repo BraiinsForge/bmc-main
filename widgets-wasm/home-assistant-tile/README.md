@@ -5,13 +5,14 @@ card. It talks to Home Assistant through the [`home-assistant`](../lib/home-assi
 
 ## Layout
 
-| Module        | What it is                                                                                                  |
-| ------------- | ----------------------------------------------------------------------------------------------------------- |
-| `fixtures`    | Sizes, settings and contexts to stage a tile at, shared by the gallery scenes and the tests.                |
-| `interaction` | What lasts between frames: requests Home Assistant has yet to confirm, the card's tap and hold, the notice. |
-| `present`     | One module per group of domains, each a tile built from the entity; `Group` maps the library's `Domain`s.   |
-| `view`        | The card and the blocks, drawn from plain values, with no Home Assistant types.                             |
-| `lib.rs` glue | Follows the entity, sends requests, settles them on answers and reports. It names no domain.                |
+| Module           | What it is                                                                                                  |
+| ---------------- | ----------------------------------------------------------------------------------------------------------- |
+| `fixtures`       | Sizes, settings and contexts to stage a tile at, shared by the gallery scenes and the tests.                |
+| `interaction`    | What lasts between frames: requests Home Assistant has yet to confirm, the card's tap and hold, the notice. |
+| `present`        | One module per group of domains, each a tile built from the entity; `Group` maps the library's `Domain`s.   |
+| `present::level` | What the groups with − and + around a bar share: the steps, the percentages, the value shown.               |
+| `view`           | The card and the blocks, drawn from plain values, with no Home Assistant types.                             |
+| `lib.rs` glue    | Follows the entity, sends requests, settles them on answers and reports. It names no domain.                |
 
 ## Words
 
@@ -31,18 +32,19 @@ Each group module splits its tile into up to three types:
   group that has one; a group that shows a number at the entity's display precision says so in `Group::reads_precision`,
   and its `State::read` takes the `Precision` the glue looks up;
 - `Tile`, its `Presenter` for one frame, built with `Tile::new` from the state and the `Context`, and the kind where a
-  block calls a service.
+  block calls a service and the state does not tell it.
 
 A `Tile` gets a `Context`: what is pending, the gesture, the name, any notice, the `Reach` and the room. It builds its
-blocks with `enabled: context.can_act()`, its card action with `present::card_action` (or `CardAction::None` when it is
-a status on purpose, as a switch set to neither tap nor hold is), and its card with `present::card`. The card says
-"Reconnecting…" or "Unavailable" in place of the state and drops its colour, so a tile handles neither itself.
-`present::showing` decides whether a frame shows the tile at all: until the entity's first state arrives, the glue draws
-the card `present::loading` makes with `Group::skeleton`, in the layout the group's tile takes, and any problem with
-`present::problem` on the `Card::centred` layout. A time on the line, such as a button's last press, is a `Line::Since`,
-which the host words in the device language and keeps current.
+blocks with `enabled: context.can_act()`, its card action with `present::card_action`, with
+`present::status_card_action` where it stays a status with neither a tap nor a hold set, as a switch's does, or
+`CardAction::None` where it has none, and its card with `present::card`. The card says "Reconnecting…" or "Unavailable"
+in place of the state and drops its colour, so a tile handles neither itself. `present::showing` decides whether a frame
+shows the tile at all: until the entity's first state arrives, the glue draws the card `present::loading` makes with
+`Group::skeleton`, in the layout the group's tile takes, and any problem with `present::problem` on the `Card::centred`
+layout. A time on the line, such as a button's last press, is a `Line::Since`, which the host words in the device
+language and keeps current.
 
-A group with blocks lays them out with `Card::with_rows`, as many rows as `card::rows` says the card has room for, each
+A group with blocks lays them out with `Card::with_rows`, as many rows as `Room::fit` finds the card has room for, each
 one control high: beside the centred block on a wide card, under it on a tall one, and none on a narrow card one row
 high.
 

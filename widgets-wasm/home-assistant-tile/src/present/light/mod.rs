@@ -27,15 +27,17 @@ use home_assistant::domain::light::{
     self, Brightness, ColorTemperature, Dimming, KelvinRange, Look,
 };
 use home_assistant::domain::on_off;
-use home_assistant::format::with_unit;
 
-use super::{CardAction, Context, Position, Presenter, card, card_action};
+use super::level::{
+    STEP, Shown, UNREPORTED, percent_of, percent_text, step_down, step_up, whole_percent,
+};
+use super::{CardAction, Context, Position, Presenter, card, status_card_action};
 use crate::interaction::pending::{Pending, Request, Slot, Timing};
 use crate::view::blocks::badge::{Disc, Mark};
 use crate::view::blocks::chips::{Chip, Chips, Role};
 use crate::view::blocks::gradient;
 use crate::view::blocks::stepper::{Ends, Gradient, Level, Stepper, Touched, Track};
-use crate::view::card::{self as card_view, Card, Line, StateDisplay};
+use crate::view::card::{Card, Line, StateDisplay};
 use crate::view::style::{Accent, Icon};
 use crate::view::touches::Touches;
 
@@ -45,8 +47,6 @@ pub const WARMTH: Slot = Slot::new("warmth");
 pub const HUE: Slot = Slot::new("hue");
 const PRESETS: &str = "presets";
 
-/// − and + move to the next multiple of this, and − from it or below turns the light off.
-const STEP: u8 = 10;
 const PERCENTS: [Brightness; 4] = [
     Brightness::from_percent(25),
     Brightness::from_percent(50),
@@ -59,8 +59,6 @@ const HUE_STEP: f32 = 30.0;
 const FULL_CIRCLE: f32 = 360.0;
 /// The saturation a hue picked on the tile is sent at: the tile picks no saturation.
 const SATURATION: f64 = 100.0;
-/// A brightness a light that is on does not report.
-const UNKNOWN: &str = "\u{2013}";
 /// The strip's colour for a light that tells neither a colour temperature nor a colour: a warm white bulb.
 const PLAIN_KELVIN: ColorTemperature = ColorTemperature::from_kelvin(2700.0);
 /// The dimmest share of full the strip previews a light at; dimmer reads as off.
@@ -107,32 +105,6 @@ impl State {
 )]
 fn narrow(number: f64) -> f32 {
     number as f32
-}
-
-/// What is shown: what the user asked for while Home Assistant has yet to confirm it,
-/// else what Home Assistant reports.
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct Shown<T> {
-    /// None while Home Assistant reports none, such as for a light that is off.
-    value: Option<T>,
-    /// Drawn faint: a value from a run of − and + taps until Home Assistant confirms it.
-    /// One the finger picked outright is not, so a tap on the track or a preset does not flicker.
-    faint: bool,
-}
-
-impl<T> Shown<T> {
-    fn over(reported: Option<T>, wanted: Option<T>, by_taps: bool) -> Self {
-        match wanted {
-            Some(value) => Self {
-                value: Some(value),
-                faint: by_taps,
-            },
-            None => Self {
-                value: reported,
-                faint: false,
-            },
-        }
-    }
 }
 
 /// The values on the rows of a light that dims.
@@ -222,9 +194,7 @@ impl Tile {
             .and_then(|dimmer| dimmer.brightness.value)
             .filter(|_| on);
 
-        let room = context.room;
-        let fits = card_view::rows((room.width, room.height), room.size);
-        let candidates = [
+        let (rows, width) = context.room.fit([
             (Row::Brightness, dimmer.is_some()),
             (
                 Row::Warmth,
@@ -232,21 +202,11 @@ impl Tile {
             ),
             (Row::Hue, dimmer.is_some_and(|dimmer| dimmer.hue.is_some())),
             (Row::Presets, dimmer.is_some()),
-        ];
-        let rows: Vec<Row> = candidates
-            .into_iter()
-            .filter_map(|(row, shown)| shown.then_some(row))
-            .take(fits.count)
-            .collect();
+        ]);
 
         let color = light_color(state, pending);
         let request = turn(!on);
-        // Unlike a button's, a light's tile set to neither tap nor hold is a status on purpose, not a mistake.
-        let card_action = if context.gesture.can_fire() {
-            card_action(context, true, request)
-        } else {
-            CardAction::None
-        };
+        let card_action = status_card_action(context, true, request);
         let display = StateDisplay {
             line: Some(Line::State(line(
                 position,
@@ -262,7 +222,7 @@ impl Tile {
             card: card(context, display, &card_action),
             card_action,
             rows,
-            width: fits.width,
+            width,
             can_act: context.can_act(),
             position,
             dimmer,
@@ -303,8 +263,8 @@ impl Tile {
             track: Track::Level {
                 value: match (on, brightness) {
                     (false, _) => self.position.text().to_owned(),
-                    (true, Some(brightness)) => percent_text(brightness),
-                    (true, None) => UNKNOWN.to_owned(),
+                    (true, Some(brightness)) => brightness_text(brightness),
+                    (true, None) => UNREPORTED.to_owned(),
                 },
                 level: Level {
                     share: brightness.map_or(0.0, Brightness::share),
@@ -324,7 +284,7 @@ impl Tile {
             key: PRESETS.to_owned(),
             chips: PERCENTS
                 .map(|preset| Chip {
-                    label: percent_text(preset),
+                    label: brightness_text(preset),
                     icon: None,
                     accent: Some(Accent::Amber.color()),
                     enabled: self.can_act,
@@ -383,11 +343,11 @@ impl Tile {
             )),
             (Touched::Up, false, _) => Some(turn(true)),
             (Touched::Up, true, Some(brightness)) => Some(set_brightness(
-                Brightness::from_percent((brightness.as_percent() / STEP + 1) * STEP),
+                Brightness::from_percent(step_up(brightness.as_percent())),
                 Timing::AfterTaps,
             )),
             (Touched::Down, true, Some(brightness)) => {
-                let next = brightness.as_percent().saturating_sub(1) / STEP * STEP;
+                let next = step_down(brightness.as_percent());
                 Some(if next >= STEP {
                     set_brightness(Brightness::from_percent(next), Timing::AfterTaps)
                 } else {
@@ -553,7 +513,7 @@ fn hue_color(hue: f32, saturation: f32) -> Color {
 /// unless its bar already shows it.
 fn line(position: Position, brightness: Option<Brightness>) -> String {
     match (position, brightness) {
-        (Position::On, Some(brightness)) => percent_text(brightness),
+        (Position::On, Some(brightness)) => brightness_text(brightness),
         (position, _) => position.text().to_owned(),
     }
 }
@@ -578,25 +538,13 @@ fn turn(on: bool) -> Request {
     }
 }
 
-/// `share` of the way from 0 to 100 %, in whole percent.
-fn percent_of(share: f32) -> u8 {
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "clamped to 0..=100 first"
-    )]
-    let percent = (share * 100.0).round().clamp(0.0, 100.0) as u8;
-    percent
-}
-
 /// A brightness asked for, as the pending request holds it.
 fn brightness_of(number: f32) -> Brightness {
-    Brightness::from_percent(percent_of(number / 100.0))
+    Brightness::from_percent(whole_percent(number))
 }
 
-fn percent_text(brightness: Brightness) -> String {
-    let percent = brightness.as_percent();
-    with_unit(fmt!("{percent}"), Some("%"))
+fn brightness_text(brightness: Brightness) -> String {
+    percent_text(brightness.as_percent())
 }
 
 #[cfg(test)]
