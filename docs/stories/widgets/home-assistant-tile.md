@@ -3,7 +3,7 @@
 The Home Assistant Tile shows one entity from the user's Home Assistant and lets them operate it from the Deck, the way
 the Tile card does on a Home Assistant dashboard. The current version covers the entities that are pressed: buttons,
 scenes and scripts; those that are switched on and off: switches, input booleans, automations, sirens and remotes;
-lights; and those that are read: sensors and binary sensors.
+lights; covers and valves, which open and close; and those that are read: sensors and binary sensors.
 
 ## User stories
 
@@ -99,6 +99,39 @@ lights; and those that are read: sensors and binary sensors.
   nor for one coming on from off until Home Assistant reports how bright it is and, for a light that takes a colour
   temperature or a colour, which one it shows.
 
+### Open, close and move a cover or a valve
+
+> As a user, I want to see whether a blind, a gate or a valve is open and open, stop or close it from the tile, so that
+> I can let the light in or close the garage from where I stand.
+
+- The card toggles a cover or a valve that both opens and closes, as Home Assistant's own toggle does: it stops one that
+  moves where it can stop, else turns it round; it opens a closed one and closes a fully open one; one stopped part way
+  goes back the way it came. A second tap waits until Home Assistant answers the first, as two toggles would cancel each
+  other out.
+- The line reads _Open_, _Closed_, _Opening_, _Closing_ or _Unknown_, with the position, such as _Open · 42%_, unless it
+  is 0 or a position bar already shows it.
+- While open, opening or closing, the icon sits on its tinted disc, purple for a cover and blue for a valve; closed or
+  in no known state, the disc is gone and the icon grey. The icon is Home Assistant's own for the device class and the
+  state, such as an open or a closed garage, with arrows while it moves; a gas valve wears a gas meter. One in no known
+  state wears a _?_ at the corner of its icon.
+- Where the tile has room, rows sit beside or under the name: open, stop and close buttons, then the position, − and +
+  around a bar. Each shows only for one that supports it; 1x1 shows none, and every larger size shows both.
+- The buttons wear Home Assistant's icons: arrows up and down, outward and inward for a curtain, a door's and a gate's
+  own pictures, and the arrows turned round for an awning, whose cloth comes down as it opens. A valve wears its own,
+  close first, as Home Assistant orders a valve's buttons.
+- A button with nothing to do is dimmed, as in Home Assistant: open on one fully open or opening, close on one closed or
+  closing. One whose state Home Assistant only assumes keeps all three. A cover reporting no position never counts as
+  fully open; a valve does while it reads _Open_.
+- A button goes to Home Assistant at once, and one on its way never holds back the next, so _Stop_ always goes.
+- − and + step the position to the next ten percent, and a tap on the bar moves it there at once; until it reports a
+  position, neither acts. A run of − and + taps goes once the taps stop, drawn faint until Home Assistant confirms it.
+  The bar then holds the position asked for until Home Assistant answers and reports, and follows the cover as it moves,
+  as Home Assistant's own does; − and + step from what the bar shows, so a tap from then on counts from where the cover
+  is, not from where it is heading. A button or a toggle cancels a position still waiting for the taps to stop, so it
+  cannot start the cover again after a stop; the bar then shows what Home Assistant reports, even for a position already
+  sent.
+- A change that fails reads as a failed press does, and the tile returns to what Home Assistant reports.
+
 ### Read a sensor
 
 > As a user, I want to read a sensor's value from across the room, so that I know the temperature outside or whether the
@@ -133,16 +166,16 @@ lights; and those that are read: sensors and binary sensors.
 
 - The _Tap action_ setting chooses whether a tap fires the action (_Toggle_) or does nothing (_Nothing_). _Toggle_ is
   Home Assistant's name for it, and does what Home Assistant's own toggle does: it presses a button, activates a scene,
-  starts or stops a script, and switches a switch or a light.
+  starts or stops a script, switches a switch or a light, and opens, closes or stops a cover or a valve.
 - The _Hold to toggle_ setting fires the action once the tile is held for 1, 2, 3 or 5 s. A ring fills around the icon
   while the finger is down, and the action fires once per hold, even if the finger stays down.
 - The two settings are independent, as in Home Assistant: with both set, a tap fires the action as well. To guard an
   action, set a hold and set _Tap action_ to _Nothing_.
 - Where only a hold fires the action, the tile says so after the state, such as _5 minutes ago · Hold 2 s_, and letting
   go early reads _Released too early_. On a tile one row high, a state too long for both is cut short, never the hint.
-- Where neither a tap nor a hold is set, the tile reads _No action set_ and touches do nothing. A switch's or light's
-  tile instead keeps showing its position, as a status that touches on the card do not change; a light's rows still act.
-  A sensor's tile has no action to set, and neither setting changes it.
+- Where neither a tap nor a hold is set, the tile reads _No action set_ and touches do nothing. A switch's, light's,
+  cover's or valve's tile instead keeps showing its state, as a status that touches on the card do not change; any rows
+  it has still act. A sensor's tile has no action to set, and neither setting changes it.
 
 ### Know when the tile cannot act
 
@@ -159,8 +192,8 @@ lights; and those that are read: sensors and binary sensors.
   _Invalid entity ID_, _Type not supported yet_, _No account set_, _Token refused_, _Use an http:// address_, _Home
   Assistant too old_, _Can't connect, retrying…_, _Communication error_ or _Entity not found_.
 - Orange text needs the user's attention: something to fix, or a touch that did not do what it should. A tile that
-  cannot act for now drops its colour and dims its icon; a switch's or light's tile set to neither tap nor hold, a
-  status that takes no touch on the card anyway, keeps its icon undimmed.
+  cannot act for now drops its colour and dims its icon; a switch's, light's, cover's or valve's tile set to neither tap
+  nor hold, a status that takes no touch on the card anyway, keeps its icon undimmed.
 
 ### Fit any tile size
 
@@ -210,6 +243,12 @@ To verify the tile, a test Home Assistant instance needs:
   lights: one that only switches; one that dims, whose `turn_on`, `turn_off` and `set_level` call a script that does not
   exist, so Home Assistant refuses them; and one that dims, reporting an `input_boolean` and an `input_number` it sets
   after a 3 s delay, for a slow device;
+- the `demo` integration's covers and valves: among them the Garage Door, which has no position, the Pergola Roof, which
+  only tilts, and the Front Garden valve, which reads open without a position; and three template covers: one whose
+  `open_cover`, `close_cover` and `stop_cover` call a script that does not exist, so Home Assistant refuses them; a
+  garage without a stop or a position template, reporting an `input_select` that two scripts move through _opening_ or
+  _closing_ for 10 s, for a cover that moves slowly; and one with neither a state nor a position template, whose state
+  Home Assistant only assumes;
 - template sensors: a temperature in °C with a `unique_id` and a display precision of 1, a second temperature without a
   `unique_id`, a battery in % that reports an `input_number`, a `timestamp` fixed a few minutes ahead with
   `today_at('HH:MM')`, an `uptime`, and one whose state is a sentence;
@@ -249,6 +288,16 @@ In the Deck web app, save two Home Assistant accounts: one with that token and o
   The gallery's light capture shows the _Unknown_ state.
 - **Slow and refused lights:** on the slow light, + shows the new brightness faint until Home Assistant reports it; on
   the one Home Assistant refuses, a preset springs back reading _Home Assistant refused_.
+- **Covers and valves:** open, stop and close each demo cover and valve, the buttons dimming at its ends; a run of taps
+  on the position's − and + buttons sends one position, as the `call_service` events in Home Assistant's developer tools
+  show, and _Stop_ during the run cancels it; a + once the bar follows the moving cover sends the next ten percent above
+  where the bar shows it, and the cover stops at that; a tap on the bar moves the cover, the bar following it as it
+  moves; the card toggles, and a tap stops the moving Living Room Window and turns the slow garage round while it
+  closes. While the slow garage opens, Home Assistant reports its position as 0 and so counts it closed: both buttons
+  are dimmed and a tap opens it again, as Home Assistant's own toggle does. The Garage Door shows no position bar, the
+  Pergola Roof is a status only, and the Front Garden valve's _Open_ button is dimmed while the valve is open; the cover
+  whose state is only assumed keeps open, stop and close lit, whichever it last did; a button on the refused cover reads
+  _Home Assistant refused_. A change made in Home Assistant shows on the Deck.
 - **Sizes:** the tile at every size, with a long name, a colour light with the rows each size fits, and a sensor's tile
   while it loads.
 - **Problems:** each message above, by unbinding the account, entering a malformed ID, an unsupported type and a missing
@@ -260,12 +309,15 @@ In the Deck web app, save two Home Assistant accounts: one with that token and o
 ## Constraints
 
 - BMC100 only, at every widget size: 1x1, 2x1, 2x2 and fullscreen.
-- Buttons, input buttons, scenes, scripts, switches, input booleans, automations, sirens, remotes, lights, sensors and
-  binary sensors only; other entity types read _Type not supported yet_ until the tile supports them.
+- Buttons, input buttons, scenes, scripts, switches, input booleans, automations, sirens, remotes, lights, covers,
+  valves, sensors and binary sensors only; other entity types read _Type not supported yet_ until the tile supports
+  them.
 - A switch whose state Home Assistant only assumes (`assumed_state`), such as a radio outlet, is flipped like any other:
   the tile cannot send _on_ to one it shows on.
 - A light's colour is set by its hue alone, at full saturation; its saturation, effects and favourite colours cannot be
   set from the tile yet.
+- A cover's tilt cannot be set from the tile yet, and a valve shows open, stop and close buttons where Home Assistant's
+  own tile shows a switch.
 - A sensor's value from a list of options reads as Home Assistant stores it, such as `partly_cloudy`, not as its
   dashboard translates it.
 - An uptime reads _4 days ago_ where Home Assistant shows _4 days_, and a time is not shrunk to fit as other words are:

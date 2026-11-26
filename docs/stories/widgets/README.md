@@ -59,11 +59,11 @@ weight. Renders at all four widget sizes, in BMM101's own frame, and on the roun
 
 One Home Assistant entity on the Deck, operated as the Tile card does on a Home Assistant dashboard. This first release
 presses buttons, activates scenes, starts and stops scripts, turns switches, input booleans, automations, sirens and
-remotes on and off, and switches and dims lights, setting their colour temperature and hue and previewing them on the
-LED strip, with an optional hold to guard an action. It shows a sensor's or a binary sensor's value large enough to read
-across the room, and tells when the entity was last used or changed, whether a script is still running or a switch or
-light is on, and why the tile cannot act. Bound to a saved Home Assistant account. Renders at all four widget sizes on
-BMC100.
+remotes on and off, switches and dims lights, setting their colour temperature and hue and previewing them on the LED
+strip, and opens, stops, closes and positions covers and valves. An optional hold guards any of these actions. It shows
+a sensor's or a binary sensor's value large enough to read across the room, and tells when the entity was last used or
+changed, whether a script is still running, a switch or light is on or a cover is open, and why the tile cannot act.
+Bound to a saved Home Assistant account. Renders at all four widget sizes on BMC100.
 
 ### [ISS Position Widget](iss-position.md)
 
