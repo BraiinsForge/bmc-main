@@ -23,6 +23,7 @@
 //!
 //! The crate README describes a group module's shape.
 
+pub mod cover;
 pub mod level;
 pub mod light;
 pub mod momentary;
@@ -461,6 +462,7 @@ pub trait Presenter {
 /// The groups of domains the tile shows, each with a tile of its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Group {
+    Cover(cover::Kind),
     Momentary(momentary::Kind),
     Switch(switch::Kind),
     Light,
@@ -484,6 +486,8 @@ impl Group {
             Domain::Light => Some(Self::Light),
             Domain::Sensor => Some(Self::Reading(reading::Kind::Sensor)),
             Domain::BinarySensor => Some(Self::Reading(reading::Kind::BinarySensor)),
+            Domain::Cover => Some(Self::Cover(cover::Kind::Cover)),
+            Domain::Valve => Some(Self::Cover(cover::Kind::Valve)),
         }
     }
 
@@ -491,6 +495,7 @@ impl Group {
     #[must_use]
     pub fn icon(self) -> Icon {
         match self {
+            Self::Cover(kind) => kind.icon(),
             Self::Momentary(kind) => kind.icon(),
             Self::Switch(kind) => kind.icon(),
             Self::Light => light::icon(),
@@ -502,7 +507,9 @@ impl Group {
     #[must_use]
     pub fn skeleton(self, card: &Card, touches: &Touches) -> Node {
         match self {
-            Self::Momentary(_) | Self::Switch(_) | Self::Light => card.centred(touches),
+            Self::Momentary(_) | Self::Switch(_) | Self::Light | Self::Cover(_) => {
+                card.centred(touches)
+            }
             Self::Reading(_) => card.over_reading(&Reading::none(), touches),
         }
     }
@@ -512,7 +519,7 @@ impl Group {
     pub fn reads_precision(self) -> bool {
         match self {
             Self::Reading(kind) => kind.reads_precision(),
-            Self::Momentary(_) | Self::Switch(_) | Self::Light => false,
+            Self::Momentary(_) | Self::Switch(_) | Self::Light | Self::Cover(_) => false,
         }
     }
 
@@ -525,6 +532,9 @@ impl Group {
         precision: Precision,
     ) -> Box<dyn Presenter> {
         match self {
+            Self::Cover(kind) => {
+                Box::new(cover::Tile::new(&cover::State::read(kind, entity), context))
+            }
             Self::Momentary(kind) => Box::new(momentary::Tile::new(
                 kind,
                 &momentary::State::read(kind, entity),
@@ -753,6 +763,14 @@ mod tests {
             group_of(Some("binary_sensor.front_door")),
             Ok(Group::Reading(reading::Kind::BinarySensor))
         );
+        assert_eq!(
+            group_of(Some("cover.garage")),
+            Ok(Group::Cover(cover::Kind::Cover))
+        );
+        assert_eq!(
+            group_of(Some("valve.water_main")),
+            Ok(Group::Cover(cover::Kind::Valve))
+        );
     }
 
     #[wasm_test]
@@ -761,6 +779,7 @@ mod tests {
         assert!(!Group::Reading(reading::Kind::BinarySensor).reads_precision());
         assert!(!Group::Momentary(momentary::Kind::Button).reads_precision());
         assert!(!Group::Switch(switch::Kind::Switch).reads_precision());
+        assert!(!Group::Cover(cover::Kind::Cover).reads_precision());
     }
 
     #[wasm_test]

@@ -80,6 +80,12 @@ pub fn percent_of(share: f32) -> u8 {
     percent
 }
 
+/// The share of the way from 0 to 100 % that `percent` is.
+#[must_use]
+pub fn share_of(percent: u8) -> f32 {
+    f32::from(percent) / f32::from(FULL)
+}
+
 /// A percentage as a pending request holds it, in whole percent.
 #[must_use]
 pub fn whole_percent(number: f32) -> u8 {
@@ -95,6 +101,14 @@ pub fn percent_text(percent: u8) -> String {
 mod tests {
     use super::*;
     use bmc_wasm_sdk::wasm_test;
+
+    #[wasm_test]
+    fn a_percentage_reads_back_from_its_share() {
+        for percent in [0, 1, 42, 99, 100] {
+            assert_eq!(percent_of(share_of(percent)), percent);
+        }
+        assert!((share_of(50) - 0.5).abs() < f32::EPSILON);
+    }
 
     #[wasm_test]
     fn a_step_lands_on_the_next_ten_and_stops_at_the_ends() {

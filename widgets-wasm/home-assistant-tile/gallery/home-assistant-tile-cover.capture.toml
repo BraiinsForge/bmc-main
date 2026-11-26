@@ -1,0 +1,176 @@
+# A cover's or a valve's tile: open at 42 % at each size, its states, device classes and features.
+
+size = "1400x600"
+sheet = "sheet.png"
+report = "capture.json"
+settle = true
+
+[[shot]]
+name = "cover-open"
+scene = "bmc_gallery::home_assistant_tile_cover::Cover"
+frames = 4
+
+[[shot]]
+name = "cover-closed"
+scene = "bmc_gallery::home_assistant_tile_cover::Cover"
+frames = 4
+
+[shot.knobs]
+State = "Closed"
+Position = "0%"
+
+[[shot]]
+name = "cover-opening"
+scene = "bmc_gallery::home_assistant_tile_cover::Cover"
+frames = 4
+
+[shot.knobs]
+State = "Opening"
+
+[[shot]]
+name = "cover-unknown"
+scene = "bmc_gallery::home_assistant_tile_cover::Cover"
+frames = 4
+
+[shot.knobs]
+State = "Unknown"
+Position = "None"
+
+[[shot]]
+name = "cover-1x1"
+scene = "bmc_gallery::home_assistant_tile_cover::Cover"
+frames = 4
+
+[shot.knobs]
+Size = "1x1"
+
+[[shot]]
+name = "cover-2x2"
+scene = "bmc_gallery::home_assistant_tile_cover::Cover"
+frames = 4
+
+[shot.knobs]
+Size = "2x2"
+
+[[shot]]
+name = "cover-full"
+scene = "bmc_gallery::home_assistant_tile_cover::Cover"
+frames = 4
+
+[shot.knobs]
+Size = "Full"
+
+[[shot]]
+name = "cover-fully-open"
+scene = "bmc_gallery::home_assistant_tile_cover::Cover"
+frames = 4
+
+[shot.knobs]
+Position = "100%"
+
+[[shot]]
+name = "cover-no-position"
+scene = "bmc_gallery::home_assistant_tile_cover::Cover"
+frames = 4
+
+[shot.knobs]
+Features = "Open, close, stop"
+Position = "None"
+
+[[shot]]
+name = "cover-position-only"
+scene = "bmc_gallery::home_assistant_tile_cover::Cover"
+frames = 4
+
+[shot.knobs]
+Features = "Position only"
+
+[[shot]]
+name = "cover-door"
+scene = "bmc_gallery::home_assistant_tile_cover::Cover"
+frames = 4
+
+[shot.knobs]
+"Device class" = "Door"
+Features = "Open, close"
+Position = "None"
+
+[[shot]]
+name = "cover-curtain"
+scene = "bmc_gallery::home_assistant_tile_cover::Cover"
+frames = 4
+
+[shot.knobs]
+"Device class" = "Curtain"
+
+[[shot]]
+name = "cover-awning"
+scene = "bmc_gallery::home_assistant_tile_cover::Cover"
+frames = 4
+
+[shot.knobs]
+"Device class" = "Awning"
+
+[[shot]]
+name = "cover-assumed"
+scene = "bmc_gallery::home_assistant_tile_cover::Cover"
+frames = 4
+
+[shot.knobs]
+Position = "100%"
+"Assumed state" = true
+
+[[shot]]
+name = "cover-stepping"
+scene = "bmc_gallery::home_assistant_tile_cover::Cover"
+frames = 4
+
+[shot.knobs]
+"Position from taps on its way" = true
+
+[[shot]]
+name = "cover-unavailable"
+scene = "bmc_gallery::home_assistant_tile_cover::Cover"
+frames = 4
+
+[shot.knobs]
+Readiness = "Unavailable"
+
+[[shot]]
+name = "cover-neither"
+scene = "bmc_gallery::home_assistant_tile_cover::Cover"
+frames = 4
+
+[shot.knobs]
+Settings = "Neither"
+
+[[shot]]
+name = "valve-open"
+scene = "bmc_gallery::home_assistant_tile_cover::Cover"
+frames = 4
+
+[shot.knobs]
+Kind = "Valve"
+"Device class" = "Water"
+
+[[shot]]
+name = "valve-closed"
+scene = "bmc_gallery::home_assistant_tile_cover::Cover"
+frames = 4
+
+[shot.knobs]
+Kind = "Valve"
+"Device class" = "Water"
+State = "Closed"
+Position = "0%"
+
+[[shot]]
+name = "valve-gas"
+scene = "bmc_gallery::home_assistant_tile_cover::Cover"
+frames = 4
+
+[shot.knobs]
+Kind = "Valve"
+"Device class" = "Gas"
+Features = "Open, close"
+Position = "None"

@@ -59,6 +59,7 @@ pub enum Domain {
     Automation,
     BinarySensor,
     Button,
+    Cover,
     InputBoolean,
     InputButton,
     Light,
@@ -68,6 +69,7 @@ pub enum Domain {
     Sensor,
     Siren,
     Switch,
+    Valve,
 }
 
 impl Domain {
@@ -83,6 +85,7 @@ impl Domain {
             automation::DOMAIN => Some(Self::Automation),
             binary_sensor::DOMAIN => Some(Self::BinarySensor),
             button::DOMAIN => Some(Self::Button),
+            cover::DOMAIN => Some(Self::Cover),
             input_boolean::DOMAIN => Some(Self::InputBoolean),
             input_button::DOMAIN => Some(Self::InputButton),
             light::DOMAIN => Some(Self::Light),
@@ -92,6 +95,7 @@ impl Domain {
             sensor::DOMAIN => Some(Self::Sensor),
             siren::DOMAIN => Some(Self::Siren),
             switch::DOMAIN => Some(Self::Switch),
+            valve::DOMAIN => Some(Self::Valve),
             _ => None,
         }
     }
@@ -103,6 +107,7 @@ impl Domain {
             Self::Automation => automation::ATTRIBUTES,
             Self::BinarySensor => binary_sensor::ATTRIBUTES,
             Self::Button => button::ATTRIBUTES,
+            Self::Cover => cover::ATTRIBUTES,
             Self::InputBoolean => input_boolean::ATTRIBUTES,
             Self::InputButton => input_button::ATTRIBUTES,
             Self::Light => light::ATTRIBUTES,
@@ -112,6 +117,7 @@ impl Domain {
             Self::Sensor => sensor::ATTRIBUTES,
             Self::Siren => siren::ATTRIBUTES,
             Self::Switch => switch::ATTRIBUTES,
+            Self::Valve => valve::ATTRIBUTES,
         }
     }
 }
@@ -171,6 +177,7 @@ mod tests {
             Some(Domain::BinarySensor)
         );
         assert_eq!(Domain::of("button.gate"), Some(Domain::Button));
+        assert_eq!(Domain::of("cover.garage"), Some(Domain::Cover));
         assert_eq!(
             Domain::of("input_boolean.guests"),
             Some(Domain::InputBoolean)
@@ -183,6 +190,7 @@ mod tests {
         assert_eq!(Domain::of("sensor.outdoor"), Some(Domain::Sensor));
         assert_eq!(Domain::of("siren.hallway"), Some(Domain::Siren));
         assert_eq!(Domain::of("switch.kettle"), Some(Domain::Switch));
+        assert_eq!(Domain::of("valve.water_main"), Some(Domain::Valve));
         for other in [
             "climate.living_room",
             "scene",
@@ -200,6 +208,14 @@ mod tests {
     fn a_subscription_keeps_what_the_domains_readers_read() {
         assert_eq!(Domain::Script.attributes(), ["last_triggered"]);
         assert_eq!(Domain::Switch.attributes(), ["device_class"]);
+        let moving = [
+            "current_position",
+            "supported_features",
+            "device_class",
+            "assumed_state",
+        ];
+        assert_eq!(Domain::Cover.attributes(), moving);
+        assert_eq!(Domain::Valve.attributes(), moving);
         for bare in [
             Domain::Automation,
             Domain::Button,
