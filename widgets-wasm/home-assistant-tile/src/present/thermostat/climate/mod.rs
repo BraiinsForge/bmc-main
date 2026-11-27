@@ -1,0 +1,315 @@
+// Copyright (C) 2026  Braiins Forge s.r.o.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+//
+// Braiins Systems s.r.o. and Braiins Forge s.r.o. each reserve the right
+// to grant any party a license to this program, or any part thereof,
+// under any terms, and such a grant shall be considered distinct from
+// the grant above.
+
+//! Thermostats: the card turns one off and on again; its rows step the target and pick the mode,
+//! as far as the card has room, and a fullscreen card shows the current temperature large.
+
+use bmc_wasm_sdk::typography::{EMDASH, unbroken};
+use bmc_wasm_sdk::*;
+use home_assistant::Entity;
+use home_assistant::domain::climate::{self, Features, HvacAction, HvacMode, TargetRange};
+use home_assistant::domain::{Bounds, temperature};
+
+use super::modes::{Look, Modes};
+use super::target::{Steps, Target};
+use super::temperatures::Temperatures;
+use super::{MODE, Rows, TARGET, TOGGLE};
+use crate::interaction::pending::{Pending, Request, Timing};
+use crate::present::{CardAction, Context, Presenter, TemperatureUnit, card, card_action};
+use crate::view::blocks::badge::{Disc, Mark};
+use crate::view::card::{Card, Line, Reading, StateDisplay};
+use crate::view::icons::{FIRE, SNOWFLAKE, WATER_PERCENT};
+use crate::view::style::{Accent, Icon};
+use crate::view::touches::Touches;
+
+/// The frontend's tile lists the modes in this order, off first.
+const MODE_ORDER: [HvacMode; 7] = [
+    HvacMode::Off,
+    HvacMode::FanOnly,
+    HvacMode::Dry,
+    HvacMode::Cool,
+    HvacMode::Heat,
+    HvacMode::HeatCool,
+    HvacMode::Auto,
+];
+
+const THERMOSTAT: Svg = include_svg!("assets/mdi/thermostat.svg");
+/// The frontend's icon for a climate entity, whatever its state.
+pub(super) const ICON: Icon = Icon(&THERMOSTAT);
+const POWER: Svg = include_svg!("assets/mdi/power.svg");
+const SUN_SNOWFLAKE: Svg = include_svg!("assets/mdi/sun-snowflake-variant.svg");
+const THERMOSTAT_AUTO: Svg = include_svg!("assets/mdi/thermostat-auto.svg");
+const FAN: Svg = include_svg!("assets/mdi/fan.svg");
+
+/// What the tile reads of a thermostat.
+#[derive(Debug, Clone, PartialEq)]
+pub struct State {
+    /// None in `unknown`, or in a mode Home Assistant does not define.
+    pub mode: Option<HvacMode>,
+    pub modes: Vec<HvacMode>,
+    pub action: Option<HvacAction>,
+    pub current: Option<f64>,
+    pub target: Option<f64>,
+    pub range: Option<TargetRange>,
+    pub bounds: Bounds,
+    pub features: Features,
+    /// None while the unit is on its way: no temperature shows, and nothing steps.
+    pub temperatures: Option<Temperatures>,
+}
+
+impl State {
+    #[must_use]
+    pub fn read(entity: &Entity, unit: &TemperatureUnit) -> Self {
+        Self {
+            mode: climate::hvac_mode(entity),
+            modes: climate::hvac_modes(entity),
+            action: climate::hvac_action(entity),
+            current: temperature::current_temperature(entity),
+            target: temperature::target_temperature(entity),
+            range: climate::target_range(entity),
+            bounds: temperature::bounds(entity),
+            features: Features::of(entity),
+            temperatures: Temperatures::of(entity, unit),
+        }
+    }
+}
+
+/// One frame of a thermostat's tile.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Tile {
+    card: Card,
+    card_action: CardAction,
+    reading: Reading,
+    rows: Rows,
+    target: Option<Target>,
+    modes: Option<Modes<HvacMode>>,
+}
+
+impl Tile {
+    /// `state` with what the user asked for laid over it.
+    #[must_use]
+    pub fn new(state: &State, context: &Context) -> Self {
+        let pending = context.pending;
+        let mode = pending.choice(MODE).and_then(HvacMode::of).or(state.mode);
+        let target = target(state, mode, pending);
+        let offered = MODE_ORDER
+            .into_iter()
+            .filter(|known| state.modes.contains(known))
+            .map(|known| (known, look(known)))
+            .collect();
+        let modes = Modes::new(offered, mode.as_ref(), pending.asked_by_taps(MODE));
+
+        let room = context.room;
+        let rows = Rows::new(context, target.is_some(), modes.is_some());
+
+        let full = room.size == SizeVariant::Full;
+        let current = state
+            .current
+            .zip(state.temperatures.as_ref())
+            .map(|(current, temperatures)| temperatures.current(current));
+        let toggles = state.features.turns_on() && state.features.turns_off();
+        // Like a light's, a thermostat's tile set to neither tap nor hold is a status on purpose.
+        let card_action = if toggles && context.gesture.can_fire() {
+            card_action(
+                context,
+                !pending.asked(TOGGLE),
+                Request::no_value(TOGGLE, climate::toggle()).superseding(&[TARGET, MODE]),
+            )
+        } else {
+            CardAction::None
+        };
+        let display = StateDisplay {
+            line: Some(Line::State(line(
+                state.action,
+                mode,
+                current.as_deref().filter(|_| !full),
+            ))),
+            color: mode.and_then(mode_accent),
+            icon: ICON,
+            disc: match mode {
+                Some(HvacMode::Off) => Disc::Bare,
+                Some(_) | None => Disc::Tinted,
+            },
+            mark: mode.is_none().then_some(Mark::Unknown),
+        };
+        Self {
+            card: card(context, display, &card_action),
+            card_action,
+            reading: current
+                .map_or_else(Reading::none, |current| Reading::Words(unbroken(current))),
+            rows,
+            target,
+            modes,
+        }
+    }
+
+    /// What a finger lifted from the target or the mode row asks of Home Assistant.
+    fn asked(&self, touches: &Touches) -> Option<Request> {
+        self.rows
+            .target_asked(self.target.as_ref(), touches, climate::set_temperature)
+            .or_else(|| {
+                let (mode, timing) = self.rows.mode_asked(self.modes.as_ref(), touches)?;
+                Some(set_mode(mode, timing))
+            })
+    }
+}
+
+impl Presenter for Tile {
+    fn view(&self, touches: &Touches) -> Node {
+        let target = || {
+            self.rows
+                .target(self.target.as_ref())
+                .map(|stepper| stepper.view(touches))
+        };
+        let rows = self.rows.view(target, self.modes.as_ref(), touches);
+        self.card.reading_over_rows(&self.reading, rows, touches)
+    }
+
+    fn touched(&self, touches: &Touches) -> Option<Request> {
+        self.asked(touches)
+    }
+
+    fn card_action(&self) -> CardAction {
+        self.card_action.clone()
+    }
+}
+
+/// The target row, or none for a thermostat with no target to show.
+/// One that is off shows _Off_, as the frontend's does.
+fn target(state: &State, mode: Option<HvacMode>, pending: &Pending) -> Option<Target> {
+    if !state.features.target() && !state.features.range() {
+        return None;
+    }
+    let shows = |text: String| Some(Target::Shows(text));
+    if mode == Some(HvacMode::Off) {
+        return shows(mode_label(HvacMode::Off).to_owned());
+    }
+    let Some(temperatures) = &state.temperatures else {
+        return shows(EMDASH.to_owned());
+    };
+    let decimals = temperatures.decimals();
+    // The frontend steps the one target whenever the entity reports it, and shows a range only without one.
+    if state.features.target()
+        && let Some(steps) = Steps::shown(
+            pending,
+            state.target,
+            (temperatures.step, decimals),
+            state.bounds,
+            |value| temperatures.text(value, decimals),
+        )
+    {
+        return Some(Target::Steps(steps));
+    }
+    match state.range {
+        Some(TargetRange { low, high }) => shows(fmt!(
+            "{}\u{2013}{}",
+            format_number!(low, decimals),
+            temperatures.text(high, decimals)
+        )),
+        None => shows(EMDASH.to_owned()),
+    }
+}
+
+fn set_mode(mode: HvacMode, timing: Timing) -> Request {
+    Request::choice(
+        MODE,
+        mode.name().to_owned(),
+        climate::set_hvac_mode(mode),
+        timing,
+    )
+}
+
+/// The line under the name: what the device reports it is doing, whatever that is, else its mode;
+/// then the current temperature, where the card does not show it large.
+fn line(action: Option<HvacAction>, mode: Option<HvacMode>, current: Option<&str>) -> String {
+    let doing = match (action, mode) {
+        (Some(action), _) => action_label(action),
+        (None, Some(mode)) => mode_label(mode),
+        (None, None) => "Unknown",
+    };
+    match current {
+        Some(current) => fmt!("{doing} \u{b7} {current}"),
+        None => doing.to_owned(),
+    }
+}
+
+fn look(mode: HvacMode) -> Look {
+    Look {
+        label: mode_label(mode).to_owned(),
+        icon: mode_icon(mode),
+        accent: mode_accent(mode),
+    }
+}
+
+/// As Home Assistant's climate strings name each mode.
+fn mode_label(mode: HvacMode) -> &'static str {
+    match mode {
+        HvacMode::Off => "Off",
+        HvacMode::Heat => "Heat",
+        HvacMode::Cool => "Cool",
+        HvacMode::HeatCool => "Heat/Cool",
+        HvacMode::Auto => "Auto",
+        HvacMode::Dry => "Dry",
+        HvacMode::FanOnly => "Fan only",
+    }
+}
+
+fn action_label(action: HvacAction) -> &'static str {
+    match action {
+        HvacAction::Off => "Off",
+        HvacAction::Preheating => "Preheating",
+        HvacAction::Heating => "Heating",
+        HvacAction::Defrosting => "Defrosting",
+        HvacAction::Cooling => "Cooling",
+        HvacAction::Drying => "Drying",
+        HvacAction::Fan => "Fan",
+        HvacAction::Idle => "Idle",
+    }
+}
+
+/// The frontend's icon for a mode.
+fn mode_icon(mode: HvacMode) -> Icon {
+    Icon(match mode {
+        HvacMode::Off => &POWER,
+        HvacMode::Heat => &FIRE,
+        HvacMode::Cool => &SNOWFLAKE,
+        HvacMode::HeatCool => &SUN_SNOWFLAKE,
+        HvacMode::Auto => &THERMOSTAT_AUTO,
+        HvacMode::Dry => &WATER_PERCENT,
+        HvacMode::FanOnly => &FAN,
+    })
+}
+
+/// The frontend's colour for a mode; none for off, which is drawn inactive.
+/// Heat/cool is amber by the frontend's fallback: its own colour's name is misspelt there.
+fn mode_accent(mode: HvacMode) -> Option<Accent> {
+    match mode {
+        HvacMode::Off => None,
+        HvacMode::Heat => Some(Accent::DeepOrange),
+        HvacMode::Cool => Some(Accent::Blue),
+        HvacMode::HeatCool => Some(Accent::Amber),
+        HvacMode::Auto => Some(Accent::Green),
+        HvacMode::Dry => Some(Accent::Orange),
+        HvacMode::FanOnly => Some(Accent::Cyan),
+    }
+}
+
+#[cfg(test)]
+mod tests;

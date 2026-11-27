@@ -30,7 +30,8 @@ Each group module splits its tile into up to three types:
   one domain has none;
 - `State`, what Home Assistant reports of an entity now, read with `State::read` from the entity, and the kind in a
   group that has one; a group that shows a number at the entity's display precision says so in `Group::reads_precision`,
-  and its `State::read` takes the `Precision` the glue looks up;
+  and its `State::read` takes the `Precision` the glue looks up, as a group that shows temperatures does the
+  `TemperatureUnit` with `Group::reads_temperature_unit`;
 - `Tile`, its `Presenter` for one frame, built with `Tile::new` from the state and the `Context`, and the kind where a
   block calls a service and the state does not tell it.
 
@@ -44,9 +45,9 @@ shows the tile at all: until the entity's first state arrives, the glue draws th
 layout. A time on the line, such as a button's last press, is a `Line::Since`, which the host words in the device
 language and keeps current.
 
-A group with blocks lays them out with `Card::with_rows`, as many rows as `Room::fit` finds the card has room for, each
-one control high: beside the centred block on a wide card, under it on a tall one, and none on a narrow card one row
-high.
+A group with blocks lays them out with `Card::with_rows`, or with `Card::reading_over_rows` where a fullscreen card
+shows a reading large over them, as many rows as `Room::fit` finds the card has room for, each one control high: beside
+the centred block on a wide card, under it on a tall one, and none on a narrow card one row high.
 
 ```rust
 pub trait Presenter {
@@ -73,7 +74,8 @@ answer for the rest.
    `present/<group>/mod.rs` and `tests.rs` once its tests outgrow the file, a `Kind` once it covers two domains, its
    slots as `Slot` consts and its icons from `assets/mdi/`.
 4. Tile: its arm in `Group::of`, and for a new group a `Group` variant and its arms in `Group::icon`,
-   `Group::reads_precision`, `Group::skeleton` and `Group::tile`. The compiler points at each.
+   `Group::reads_precision`, `Group::reads_temperature_unit`, `Group::skeleton` and `Group::tile`. The compiler points
+   at each.
 5. Gallery: `gallery/home_assistant_tile_<group>.scene.rs` on the shared `fixtures`, its
    `home-assistant-tile-<group>.capture.toml`, and one more scene in `EXPECTED_SCENE_COUNT` in
    `scripts/check_gallery_lints.py`.

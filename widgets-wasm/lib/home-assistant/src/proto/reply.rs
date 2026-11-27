@@ -101,6 +101,18 @@ pub enum Reply {
 pub struct Values(BTreeMap<String, AttributeValue>);
 
 impl Values {
+    /// `values` at their pointers, for tests of code that reads a command's result.
+    #[cfg(any(test, feature = "testing"))]
+    #[must_use]
+    pub fn reporting(values: Vec<(&str, AttributeValue)>) -> Self {
+        Self(
+            values
+                .into_iter()
+                .map(|(pointer, value)| (pointer.to_owned(), value))
+                .collect(),
+        )
+    }
+
     /// The value at `pointer`, one of those the command asked for.
     ///
     /// `None` when the reply has nothing there, or holds a value the client does not keep:

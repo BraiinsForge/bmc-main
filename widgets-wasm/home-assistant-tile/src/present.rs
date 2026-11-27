@@ -29,6 +29,7 @@ pub mod light;
 pub mod momentary;
 pub mod reading;
 pub mod switch;
+pub mod thermostat;
 
 use bmc_wasm_sdk::*;
 use home_assistant::domain::{Domain, UNAVAILABLE};
@@ -415,28 +416,63 @@ pub fn card(context: &Context, display: StateDisplay, action: &CardAction) -> Ca
     }
 }
 
-/// A sensor's display precision from the entity registry, apart from its state.
+/// A value the tile asks Home Assistant for apart from the entity's state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Precision {
-    /// Asked for and not answered: a number shown now could jump to other decimals a moment later.
+pub enum Lookup<T> {
+    /// Asked for and not answered.
     Awaiting,
-    /// None where the user and the integration set none, the entity is not in the registry, or the lookup failed.
-    Known(Option<u32>),
+    /// None where Home Assistant has none to give, or the lookup failed.
+    Known(Option<T>),
 }
 
-impl Precision {
-    /// The precision once its lookup ended with `result`.
+impl<T: Clone> Lookup<T> {
+    /// The lookup once it ended with `result`, `read` taking the value from the reply it expects.
     /// A dropped connection leaves it as it was, for the lookup the next login sends;
-    /// any other failure stops a number waiting, showing it as written until a refresh answers.
-    #[must_use]
-    pub fn answered(self, result: Result<&Reply, &CallFailure>) -> Self {
-        match (result, self) {
-            (Ok(Reply::Precision(precision)), _) => Self::Known(*precision),
-            (Err(CallFailure::Disconnected), _) | (_, Self::Known(_)) => self,
-            (Ok(_) | Err(CallFailure::Rejected(_) | CallFailure::TimedOut), Self::Awaiting) => {
+    /// any other failure stops the waiting, with no value until an answer comes.
+    fn settled(
+        &self,
+        result: Result<&Reply, &CallFailure>,
+        read: impl FnOnce(&Reply) -> Option<Option<T>>,
+    ) -> Self {
+        match (result.map(read), self) {
+            (Ok(Some(value)), _) => Self::Known(value),
+            (Err(CallFailure::Disconnected), _) | (_, Self::Known(_)) => self.clone(),
+            (Ok(None) | Err(CallFailure::Rejected(_) | CallFailure::TimedOut), Self::Awaiting) => {
                 Self::Known(None)
             }
         }
+    }
+}
+
+/// A sensor's display precision from the entity registry.
+/// While awaited, a number shown now could jump to other decimals a moment later; without one, it shows as written.
+pub type Precision = Lookup<u32>;
+
+impl Precision {
+    #[must_use]
+    pub fn answered(self, result: Result<&Reply, &CallFailure>) -> Self {
+        self.settled(result, |reply| match reply {
+            Reply::Precision(precision) => Some(*precision),
+            Reply::Done | Reply::Values(_) | Reply::History(_) | Reply::Statistics(_) => None,
+        })
+    }
+}
+
+/// The command and the place in its result that tell Home Assistant's temperature unit.
+pub const CONFIG_COMMAND: &str = "get_config";
+pub const TEMPERATURE_UNIT: &str = "/unit_system/temperature";
+
+/// The unit Home Assistant shows temperatures in, such as "°C", which a thermostat reports them in too.
+/// While awaited, a temperature shown now could carry the wrong unit and step; without one, it shows bare.
+pub type TemperatureUnit = Lookup<String>;
+
+impl TemperatureUnit {
+    #[must_use]
+    pub fn answered(&self, result: Result<&Reply, &CallFailure>) -> Self {
+        self.settled(result, |reply| match reply {
+            Reply::Values(values) => Some(values.text(TEMPERATURE_UNIT).map(str::to_owned)),
+            Reply::Done | Reply::Precision(_) | Reply::History(_) | Reply::Statistics(_) => None,
+        })
     }
 }
 
@@ -467,6 +503,7 @@ pub enum Group {
     Switch(switch::Kind),
     Light,
     Reading(reading::Kind),
+    Thermostat(thermostat::Kind),
 }
 
 impl Group {
@@ -488,6 +525,7 @@ impl Group {
             Domain::BinarySensor => Some(Self::Reading(reading::Kind::BinarySensor)),
             Domain::Cover => Some(Self::Cover(cover::Kind::Cover)),
             Domain::Valve => Some(Self::Cover(cover::Kind::Valve)),
+            Domain::Climate => Some(Self::Thermostat(thermostat::Kind::Climate)),
         }
     }
 
@@ -500,6 +538,7 @@ impl Group {
             Self::Switch(kind) => kind.icon(),
             Self::Light => light::icon(),
             Self::Reading(kind) => kind.icon(),
+            Self::Thermostat(kind) => kind.icon(),
         }
     }
 
@@ -511,6 +550,7 @@ impl Group {
                 card.centred(touches)
             }
             Self::Reading(_) => card.over_reading(&Reading::none(), touches),
+            Self::Thermostat(_) => card.reading_over_rows(&Reading::none(), Vec::new(), touches),
         }
     }
 
@@ -519,17 +559,36 @@ impl Group {
     pub fn reads_precision(self) -> bool {
         match self {
             Self::Reading(kind) => kind.reads_precision(),
-            Self::Momentary(_) | Self::Switch(_) | Self::Light | Self::Cover(_) => false,
+            Self::Momentary(_)
+            | Self::Switch(_)
+            | Self::Light
+            | Self::Cover(_)
+            | Self::Thermostat(_) => false,
         }
     }
 
-    /// `precision` is what the glue has looked up, where the group [reads it](Self::reads_precision).
+    /// Whether its tile shows temperatures, in the [`TemperatureUnit`] the glue looks up.
+    #[must_use]
+    pub fn reads_temperature_unit(self) -> bool {
+        match self {
+            Self::Thermostat(_) => true,
+            Self::Momentary(_)
+            | Self::Switch(_)
+            | Self::Light
+            | Self::Reading(_)
+            | Self::Cover(_) => false,
+        }
+    }
+
+    /// `precision` and `unit` are what the glue has looked up, where the group reads them:
+    /// [`Self::reads_precision`], [`Self::reads_temperature_unit`].
     #[must_use]
     pub fn tile(
         self,
         entity: &Entity,
         context: &Context,
         precision: Precision,
+        unit: &TemperatureUnit,
     ) -> Box<dyn Presenter> {
         match self {
             Self::Cover(kind) => {
@@ -550,6 +609,7 @@ impl Group {
                 &reading::State::read(kind, entity, precision),
                 context,
             )),
+            Self::Thermostat(kind) => kind.tile(entity, context, unit),
         }
     }
 }
@@ -564,7 +624,7 @@ mod tests {
     use crate::view::style::{Accent, Icon};
     use bmc_wasm_sdk::wasm_test;
     use home_assistant::domain::UNKNOWN;
-    use home_assistant::{HaError, ServiceCall};
+    use home_assistant::{AttributeValue, HaError, ServiceCall, Values};
 
     fn request() -> Request {
         Request::no_value(Slot::new("press"), ServiceCall::new("button", "press"))
@@ -733,8 +793,12 @@ mod tests {
         assert_eq!(group_of(Some("gate")), Err(Problem::InvalidEntityId));
         assert_eq!(group_of(Some("Button.Gate")), Err(Problem::InvalidEntityId));
         assert_eq!(
-            group_of(Some("climate.living_room")),
+            group_of(Some("fan.living_room")),
             Err(Problem::UnsupportedDomain)
+        );
+        assert_eq!(
+            group_of(Some("climate.living_room")),
+            Ok(Group::Thermostat(thermostat::Kind::Climate))
         );
         assert_eq!(
             group_of(Some("button.gate")),
@@ -811,6 +875,30 @@ mod tests {
             Precision::Known(Some(2)).answered(Err(&CallFailure::TimedOut)),
             Precision::Known(Some(2)),
             "a failed refresh keeps the precision already known"
+        );
+    }
+
+    #[wasm_test]
+    fn the_temperature_unit_is_read_from_the_configuration_or_left_out_when_it_does_not_come() {
+        let config = |unit: &str| {
+            Reply::Values(Values::reporting(vec![(
+                TEMPERATURE_UNIT,
+                AttributeValue::Text(unit.to_owned()),
+            )]))
+        };
+        assert_eq!(
+            TemperatureUnit::Awaiting.answered(Ok(&config("°F"))),
+            TemperatureUnit::Known(Some("°F".to_owned()))
+        );
+        assert_eq!(
+            TemperatureUnit::Awaiting.answered(Err(&CallFailure::TimedOut)),
+            TemperatureUnit::Known(None),
+            "temperatures show without a unit rather than wait"
+        );
+        assert_eq!(
+            TemperatureUnit::Awaiting.answered(Err(&CallFailure::Disconnected)),
+            TemperatureUnit::Awaiting,
+            "the next login asks again"
         );
     }
 

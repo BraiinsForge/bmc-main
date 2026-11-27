@@ -489,6 +489,56 @@ impl Card {
         }
     }
 
+    /// On a fullscreen card, the centred block in the left column, and `reading` set large over the first of `rows`
+    /// in the right one; on a smaller card, [`Self::with_rows`], which has no room for the reading too.
+    #[must_use]
+    pub fn reading_over_rows(
+        &self,
+        reading: &Reading,
+        mut rows: Vec<Node>,
+        touches: &Touches,
+    ) -> Node {
+        if self.size != SizeVariant::Full {
+            return self.with_rows(rows, touches);
+        }
+        let OverReading {
+            reading: reading_size,
+            reading_gap,
+            ..
+        } = OverReading::TALL;
+        #[expect(clippy::cast_precision_loss, reason = "a font size, exact in f32")]
+        let reading_height = reading_size as f32 * READING_LINE;
+        rows.truncate(rows_fitting(
+            self.height - 2.0 * PADDING - reading_height - reading_gap,
+        ));
+        let right = self.shape().beside_width();
+        let left = self.width - PADDING - right;
+        self.surface(
+            props!(),
+            vec![row(
+                props!(width: self.width, height: self.height),
+                [
+                    col(
+                        props!(width: left, cross_align: CrossAlign::Center),
+                        self.centred_block(left, touches),
+                    ),
+                    col(
+                        props!(
+                            width: right,
+                            justify_content: Justify::Center,
+                            gap: reading_gap
+                        ),
+                        [
+                            Self::reading(reading, reading_size, (right, reading_height)),
+                            col(props!(width: right, gap: ROW_GAP), rows),
+                        ],
+                    ),
+                ],
+            )],
+            touches,
+        )
+    }
+
     fn shape(&self) -> Shape {
         Shape {
             width: self.width,

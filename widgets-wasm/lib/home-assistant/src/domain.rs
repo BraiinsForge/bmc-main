@@ -61,6 +61,7 @@ pub enum Domain {
     Automation,
     BinarySensor,
     Button,
+    Climate,
     Cover,
     InputBoolean,
     InputButton,
@@ -87,6 +88,7 @@ impl Domain {
             automation::DOMAIN => Some(Self::Automation),
             binary_sensor::DOMAIN => Some(Self::BinarySensor),
             button::DOMAIN => Some(Self::Button),
+            climate::DOMAIN => Some(Self::Climate),
             cover::DOMAIN => Some(Self::Cover),
             input_boolean::DOMAIN => Some(Self::InputBoolean),
             input_button::DOMAIN => Some(Self::InputButton),
@@ -109,6 +111,7 @@ impl Domain {
             Self::Automation => automation::ATTRIBUTES,
             Self::BinarySensor => binary_sensor::ATTRIBUTES,
             Self::Button => button::ATTRIBUTES,
+            Self::Climate => climate::ATTRIBUTES,
             Self::Cover => cover::ATTRIBUTES,
             Self::InputBoolean => input_boolean::ATTRIBUTES,
             Self::InputButton => input_button::ATTRIBUTES,
@@ -206,6 +209,7 @@ mod tests {
             Some(Domain::BinarySensor)
         );
         assert_eq!(Domain::of("button.gate"), Some(Domain::Button));
+        assert_eq!(Domain::of("climate.living_room"), Some(Domain::Climate));
         assert_eq!(Domain::of("cover.garage"), Some(Domain::Cover));
         assert_eq!(
             Domain::of("input_boolean.guests"),
@@ -221,7 +225,7 @@ mod tests {
         assert_eq!(Domain::of("switch.kettle"), Some(Domain::Switch));
         assert_eq!(Domain::of("valve.water_main"), Some(Domain::Valve));
         for other in [
-            "climate.living_room",
+            "fan.living_room",
             "scene",
             "scene.",
             ".evening",

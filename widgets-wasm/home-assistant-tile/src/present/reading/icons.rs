@@ -25,8 +25,9 @@ use bmc_wasm_sdk::{Svg, include_svg};
 use home_assistant::domain::binary_sensor::DeviceClass;
 
 use crate::view::icons::{
-    ARROW_DOWN, ARROW_LEFT, ARROW_RIGHT, ARROW_UP, DOOR_CLOSED, DOOR_OPEN, GARAGE, GARAGE_OPEN,
-    METER_GAS, POWER_PLUG, POWER_PLUG_OFF, STOP, WINDOW_CLOSED_VARIANT, WINDOW_OPEN_VARIANT,
+    ARROW_DOWN, ARROW_LEFT, ARROW_RIGHT, ARROW_UP, DOOR_CLOSED, DOOR_OPEN, FIRE, GARAGE,
+    GARAGE_OPEN, METER_GAS, POWER_PLUG, POWER_PLUG_OFF, SNOWFLAKE, STOP, WATER_PERCENT,
+    WINDOW_CLOSED_VARIANT, WINDOW_OPEN_VARIANT,
 };
 use crate::view::style::Icon;
 
@@ -70,7 +71,6 @@ const CURRENT_AC: Svg = include_svg!("assets/mdi/current-ac.svg");
 const DATABASE: Svg = include_svg!("assets/mdi/database.svg");
 const EAR_HEARING: Svg = include_svg!("assets/mdi/ear-hearing.svg");
 const EYE: Svg = include_svg!("assets/mdi/eye.svg");
-const FIRE: Svg = include_svg!("assets/mdi/fire.svg");
 const FLASH: Svg = include_svg!("assets/mdi/flash.svg");
 const GAUGE: Svg = include_svg!("assets/mdi/gauge.svg");
 const GLASS_FRAGILE: Svg = include_svg!("assets/mdi/glass-fragile.svg");
@@ -101,7 +101,6 @@ const SMOKE_DETECTOR_ALERT: Svg = include_svg!("assets/mdi/smoke-detector-alert.
 const SMOKE_DETECTOR_VARIANT: Svg = include_svg!("assets/mdi/smoke-detector-variant.svg");
 const SMOKE_DETECTOR_VARIANT_ALERT: Svg =
     include_svg!("assets/mdi/smoke-detector-variant-alert.svg");
-const SNOWFLAKE: Svg = include_svg!("assets/mdi/snowflake.svg");
 const SPEEDOMETER: Svg = include_svg!("assets/mdi/speedometer.svg");
 const SPOON_SUGAR: Svg = include_svg!("assets/mdi/spoon-sugar.svg");
 const SPROUT_OUTLINE: Svg = include_svg!("assets/mdi/sprout-outline.svg");
@@ -117,7 +116,6 @@ const VIBRATE: Svg = include_svg!("assets/mdi/vibrate.svg");
 const WATER: Svg = include_svg!("assets/mdi/water.svg");
 const WATER_OFF: Svg = include_svg!("assets/mdi/water-off.svg");
 const WATER_OPACITY: Svg = include_svg!("assets/mdi/water-opacity.svg");
-const WATER_PERCENT: Svg = include_svg!("assets/mdi/water-percent.svg");
 const WEATHER_POURING: Svg = include_svg!("assets/mdi/weather-pouring.svg");
 const WEATHER_RAINY: Svg = include_svg!("assets/mdi/weather-rainy.svg");
 const WEATHER_WINDY: Svg = include_svg!("assets/mdi/weather-windy.svg");

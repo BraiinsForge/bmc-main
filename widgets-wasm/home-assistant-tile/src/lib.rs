@@ -36,7 +36,8 @@ mod wasm_glue {
     use bmc_wasm_sdk::*;
     use home_assistant::domain::{Domain, FRIENDLY_NAME};
     use home_assistant::{
-        CallFailure, CallId, Client, Event, Reply, RequestError, ServiceCall, Status, Subscription,
+        CallFailure, CallId, Client, Event, Reply, RequestError, ServiceCall, ServiceData, Status,
+        Subscription,
     };
 
     use crate::interaction::gesture::{Availability, Gesture, NextFrame, OnTap, Step, Touch};
@@ -44,8 +45,8 @@ mod wasm_glue {
     use crate::interaction::pending::{Answered, Pending, Request, Slot, Submitted};
     use crate::manifest_params::{Params, TapAction};
     use crate::present::{
-        self, CardAction, Context, Following, Group, Precision, Presenter, Problem, Reach, Room,
-        Showing, UNNAMED,
+        self, CONFIG_COMMAND, CardAction, Context, Following, Group, Precision, Presenter, Problem,
+        Reach, Room, Showing, TEMPERATURE_UNIT, TemperatureUnit, UNNAMED,
     };
     use crate::view::card::{self, Card};
     use crate::view::touches::Touches;
@@ -64,6 +65,9 @@ mod wasm_glue {
     /// Home Assistant cannot tell the tile that one entity's display precision changed
     /// without sending it every registry change in the installation, so the tile asks again this often.
     const PRECISION_REFRESH_MS: u32 = 5 * 60 * 1_000;
+    /// What the log calls each lookup.
+    const PRECISION_LOOKUP: &str = "display precision";
+    const UNIT_LOOKUP: &str = "temperature unit";
 
     struct Followed {
         entity_id: String,
@@ -71,6 +75,23 @@ mod wasm_glue {
         subscribed: Subscribed,
         /// None for an entity shown without a display precision.
         precision: Option<PrecisionWatch>,
+        /// None for an entity shown without temperatures.
+        temperature_unit: Option<UnitWatch>,
+    }
+
+    /// Home Assistant's temperature unit, which changes only when someone sets it, so it is not refreshed.
+    struct UnitWatch {
+        shown: TemperatureUnit,
+        lookup: Option<CallId>,
+    }
+
+    impl UnitWatch {
+        fn start() -> Self {
+            Self {
+                shown: TemperatureUnit::Awaiting,
+                lookup: None,
+            }
+        }
     }
 
     struct PrecisionWatch {
@@ -183,15 +204,17 @@ mod wasm_glue {
         if followed.as_deref() == entity_id(&params) {
             let (tap, hold_ms) = settings(&params);
             STATE.with_borrow_mut(|state| state.gesture.set(tap, hold_ms));
-            // Saving the settings shows a precision changed in Home Assistant without the 5-minute wait.
+            // Saving the settings shows a precision or a unit changed in Home Assistant
+            // without the 5-minute wait or a reconnection.
             look_up_precision();
+            look_up_unit();
         } else {
             follow();
         }
         resume();
     }
 
-    /// The account may be another Home Assistant, whose precision the last one's must not stand in for.
+    /// The account may be another Home Assistant, whose precision and unit the last one's must not stand in for.
     #[unsafe(no_mangle)]
     pub extern "C" fn on_credentials_update() {
         STATE.with_borrow_mut(|state| {
@@ -199,8 +222,12 @@ mod wasm_glue {
                 watch.shown = Precision::Awaiting;
                 watch.lookup = None;
             }
+            if let Some(watch) = unit_watch(state) {
+                *watch = UnitWatch::start();
+            }
         });
         look_up_precision();
+        look_up_unit();
         resume();
     }
 
@@ -231,6 +258,7 @@ mod wasm_glue {
                 subscription: subscribed?,
                 subscribed: Subscribed::Open,
                 precision: group.reads_precision().then(PrecisionWatch::start),
+                temperature_unit: group.reads_temperature_unit().then(UnitWatch::start),
             })
         });
         let (tap, hold_ms) = settings(&params);
@@ -246,6 +274,7 @@ mod wasm_glue {
             ..State::default()
         });
         look_up_precision();
+        look_up_unit();
     }
 
     fn precision_watch(state: &mut State) -> Option<&mut PrecisionWatch> {
@@ -256,8 +285,45 @@ mod wasm_glue {
         look_up_precision();
     }
 
+    /// The call `send` made for the `what` lookup; none while there is no connection, as logging in asks again.
+    fn send_lookup(
+        what: &str,
+        send: impl FnOnce(&Client) -> Result<CallId, RequestError>,
+    ) -> Option<CallId> {
+        let lookup = CLIENT.with_borrow(|client| {
+            client
+                .as_ref()
+                .ok_or(RequestError::NotConnected)
+                .and_then(send)
+        });
+        match lookup {
+            Ok(call) => Some(call),
+            Err(RequestError::NotConnected) => None,
+            Err(error) => {
+                log_warn!(
+                    "home-assistant-tile: the {what} lookup could not be sent: {}",
+                    error.name()
+                );
+                None
+            }
+        }
+    }
+
+    fn log_unanswered(what: &str, result: Result<&Reply, &CallFailure>) {
+        match result {
+            Err(CallFailure::Rejected(error)) => log_warn!(
+                "home-assistant-tile: the {what} lookup was refused ({}): {}",
+                error.code.as_str(),
+                error.message.as_str()
+            ),
+            Err(CallFailure::TimedOut) => {
+                log_warn!("home-assistant-tile: the {what} lookup got no answer");
+            }
+            Ok(_) | Err(CallFailure::Disconnected) => {}
+        }
+    }
+
     /// Ask for the followed entity's display precision, keeping the last one shown meanwhile.
-    /// A client that cannot send now asks again once it has logged in.
     fn look_up_precision() {
         let Some(entity_id) = STATE.with_borrow(|state| {
             state
@@ -268,23 +334,9 @@ mod wasm_glue {
         }) else {
             return;
         };
-        let lookup = CLIENT.with_borrow(|client| {
-            client
-                .as_ref()
-                .ok_or(RequestError::NotConnected)
-                .and_then(|client| client.display_precision(&entity_id))
+        let lookup = send_lookup(PRECISION_LOOKUP, |client| {
+            client.display_precision(&entity_id)
         });
-        let lookup = match lookup {
-            Ok(call) => Some(call),
-            Err(RequestError::NotConnected) => None,
-            Err(error) => {
-                log_warn!(
-                    "home-assistant-tile: the display precision lookup could not be sent: {}",
-                    error.name()
-                );
-                None
-            }
-        };
         STATE.with_borrow_mut(|state| {
             if let Some(watch) = precision_watch(state) {
                 watch.lookup = lookup;
@@ -300,17 +352,40 @@ mod wasm_glue {
                 return false;
             };
             watch.lookup = None;
-            match result {
-                Err(CallFailure::Rejected(error)) => log_warn!(
-                    "home-assistant-tile: the display precision lookup was refused ({}): {}",
-                    error.code.as_str(),
-                    error.message.as_str()
-                ),
-                Err(CallFailure::TimedOut) => {
-                    log_warn!("home-assistant-tile: the display precision lookup got no answer");
-                }
-                Ok(_) | Err(CallFailure::Disconnected) => {}
+            log_unanswered(PRECISION_LOOKUP, result);
+            watch.shown = watch.shown.answered(result);
+            true
+        })
+    }
+
+    fn unit_watch(state: &mut State) -> Option<&mut UnitWatch> {
+        state.followed.as_mut()?.temperature_unit.as_mut()
+    }
+
+    /// Ask for Home Assistant's temperature unit, for an entity shown with temperatures.
+    fn look_up_unit() {
+        let wanted = STATE.with_borrow_mut(|state| unit_watch(state).is_some());
+        if !wanted {
+            return;
+        }
+        let lookup = send_lookup(UNIT_LOOKUP, |client| {
+            client.command(CONFIG_COMMAND, &ServiceData::new(), &[TEMPERATURE_UNIT])
+        });
+        STATE.with_borrow_mut(|state| {
+            if let Some(watch) = unit_watch(state) {
+                watch.lookup = lookup;
             }
+        });
+    }
+
+    /// Whether `call` was the unit lookup, which takes its answer.
+    fn unit_answered(call: CallId, result: Result<&Reply, &CallFailure>) -> bool {
+        STATE.with_borrow_mut(|state| {
+            let Some(watch) = unit_watch(state).filter(|watch| watch.lookup == Some(call)) else {
+                return false;
+            };
+            watch.lookup = None;
+            log_unanswered(UNIT_LOOKUP, result);
             watch.shown = watch.shown.answered(result);
             true
         })
@@ -341,7 +416,9 @@ mod wasm_glue {
                 }
             }
             Event::CallFinished { call, result } => {
-                if !precision_answered(*call, result.as_ref()) {
+                if !precision_answered(*call, result.as_ref())
+                    && !unit_answered(*call, result.as_ref())
+                {
                     answered(*call, result.as_ref().map(|_| ()));
                 }
                 request_frame();
@@ -354,6 +431,7 @@ mod wasm_glue {
                         }
                     });
                     look_up_precision();
+                    look_up_unit();
                 }
                 request_frame();
             }
@@ -659,6 +737,11 @@ mod wasm_glue {
                         .as_ref()
                         .and_then(|followed| followed.precision.as_ref())
                         .map_or(Precision::Known(None), |watch| watch.shown);
+                    let unit = state
+                        .followed
+                        .as_ref()
+                        .and_then(|followed| followed.temperature_unit.as_ref())
+                        .map_or(TemperatureUnit::Known(None), |watch| watch.shown.clone());
                     let context = Context {
                         pending: &state.pending,
                         gesture: &state.gesture,
@@ -670,7 +753,7 @@ mod wasm_glue {
                         room,
                     };
                     Screen::Tile {
-                        presenter: group.tile(entity, &context, precision),
+                        presenter: group.tile(entity, &context, precision, &unit),
                         reach: context.reach,
                     }
                 }

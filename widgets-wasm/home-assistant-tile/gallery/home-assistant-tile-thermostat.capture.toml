@@ -1,0 +1,127 @@
+# A thermostat's tile at each size, in each mode, with more modes than a row fits, and before its unit is known.
+
+size = "1400x600"
+sheet = "sheet.png"
+report = "capture.json"
+settle = true
+
+[[shot]]
+name = "thermostat-heating-1x1"
+scene = "bmc_gallery::home_assistant_tile_thermostat::Thermostat"
+frames = 4
+
+[shot.knobs]
+Size = "1x1"
+
+[[shot]]
+name = "thermostat-heating-2x1"
+scene = "bmc_gallery::home_assistant_tile_thermostat::Thermostat"
+frames = 4
+
+[shot.knobs]
+Size = "2x1"
+
+[[shot]]
+name = "thermostat-heating-2x2"
+scene = "bmc_gallery::home_assistant_tile_thermostat::Thermostat"
+frames = 4
+
+[shot.knobs]
+Size = "2x2"
+
+[[shot]]
+name = "thermostat-heating-Full"
+scene = "bmc_gallery::home_assistant_tile_thermostat::Thermostat"
+frames = 4
+
+[shot.knobs]
+Size = "Full"
+
+[[shot]]
+name = "thermostat-idle-2x1"
+scene = "bmc_gallery::home_assistant_tile_thermostat::Thermostat"
+frames = 4
+
+[shot.knobs]
+Action = "Idle"
+
+[[shot]]
+name = "thermostat-off-2x1"
+scene = "bmc_gallery::home_assistant_tile_thermostat::Thermostat"
+frames = 4
+
+[shot.knobs]
+Mode = "Off"
+Action = "None"
+
+[[shot]]
+name = "thermostat-heat-cool-2x2"
+scene = "bmc_gallery::home_assistant_tile_thermostat::Thermostat"
+frames = 4
+
+[shot.knobs]
+Mode = "Heat/Cool"
+Action = "Cooling"
+"Modes offered" = "Four"
+Size = "2x2"
+
+[[shot]]
+name = "thermostat-seven-modes-2x1"
+scene = "bmc_gallery::home_assistant_tile_thermostat::Thermostat"
+frames = 4
+
+[shot.knobs]
+"Modes offered" = "All seven"
+
+[[shot]]
+name = "thermostat-seven-modes-Full"
+scene = "bmc_gallery::home_assistant_tile_thermostat::Thermostat"
+frames = 4
+
+[shot.knobs]
+"Modes offered" = "All seven"
+Size = "Full"
+
+[[shot]]
+name = "thermostat-fahrenheit-2x2"
+scene = "bmc_gallery::home_assistant_tile_thermostat::Thermostat"
+frames = 4
+
+[shot.knobs]
+Unit = "Fahrenheit"
+Size = "2x2"
+
+[[shot]]
+name = "thermostat-unit-on-its-way-2x1"
+scene = "bmc_gallery::home_assistant_tile_thermostat::Thermostat"
+frames = 4
+
+[shot.knobs]
+Unit = "On its way"
+
+[[shot]]
+name = "thermostat-unknown-2x1"
+scene = "bmc_gallery::home_assistant_tile_thermostat::Thermostat"
+frames = 4
+
+[shot.knobs]
+Mode = "Unknown"
+Action = "None"
+
+[[shot]]
+name = "thermostat-unavailable-2x1"
+scene = "bmc_gallery::home_assistant_tile_thermostat::Thermostat"
+frames = 4
+
+[shot.knobs]
+Mode = "Unavailable"
+Action = "None"
+
+[[shot]]
+name = "thermostat-reconnecting-2x2"
+scene = "bmc_gallery::home_assistant_tile_thermostat::Thermostat"
+frames = 4
+
+[shot.knobs]
+Readiness = "Reconnecting"
+Size = "2x2"

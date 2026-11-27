@@ -18,7 +18,7 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
-//! The icons the view draws itself, whatever entity the tile shows, and those more than one group draws.
+//! The icons the view draws itself, whatever entity the tile shows, and those more than one presenter draws.
 
 use bmc_wasm_sdk::{Svg, include_svg};
 
@@ -31,11 +31,14 @@ pub const CHECK: Svg = include_svg!("assets/mdi/check.svg");
 pub const CLOSE: Svg = include_svg!("assets/mdi/close.svg");
 pub const DOOR_CLOSED: Svg = include_svg!("assets/mdi/door-closed.svg");
 pub const DOOR_OPEN: Svg = include_svg!("assets/mdi/door-open.svg");
+pub const FIRE: Svg = include_svg!("assets/mdi/fire.svg");
 pub const GARAGE: Svg = include_svg!("assets/mdi/garage.svg");
 pub const GARAGE_OPEN: Svg = include_svg!("assets/mdi/garage-open.svg");
 pub const METER_GAS: Svg = include_svg!("assets/mdi/meter-gas.svg");
 pub const POWER_PLUG: Svg = include_svg!("assets/mdi/power-plug.svg");
 pub const POWER_PLUG_OFF: Svg = include_svg!("assets/mdi/power-plug-off.svg");
+pub const SNOWFLAKE: Svg = include_svg!("assets/mdi/snowflake.svg");
 pub const STOP: Svg = include_svg!("assets/mdi/stop.svg");
+pub const WATER_PERCENT: Svg = include_svg!("assets/mdi/water-percent.svg");
 pub const WINDOW_CLOSED_VARIANT: Svg = include_svg!("assets/mdi/window-closed-variant.svg");
 pub const WINDOW_OPEN_VARIANT: Svg = include_svg!("assets/mdi/window-open-variant.svg");
