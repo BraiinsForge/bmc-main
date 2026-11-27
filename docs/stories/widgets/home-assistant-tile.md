@@ -201,8 +201,8 @@ lights; covers and valves, which open and close; and those that are read: sensor
 
 - On 1x1 and 2x1 tiles the icon is 80 px; on 2x2 and fullscreen tiles it is 128 px, with larger type. A tile without
   controls puts _Hold N s_ on a row of its own there.
-- Controls sit beside the name on a 2x1 or fullscreen tile and under it on a 2x2 tile, which keeps the large icon only
-  while the controls fit under it.
+- Controls sit beside the name on a 2x1 or fullscreen tile. On a 2x2 tile they sit at its foot, so the last rows of
+  tiles side by side line up, and the name above them keeps the large icon over two rows and a 96 px one over three.
 - A name or line too long for its row ends in an ellipsis, so neighbouring tiles keep one type size and their icons stay
   level.
 - A sensor's tile sets its value large: on a 1x1 tile a 64 px icon over the name and the value; on a 2x1 tile the same

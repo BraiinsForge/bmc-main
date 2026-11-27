@@ -87,6 +87,13 @@ impl TextSizes {
         line: 22,
         line_height: 28.0,
     };
+    /// A step up from the regular, for a heading over three rows of blocks.
+    const MIDDLE: Self = Self {
+        title: 32,
+        title_height: 42.0,
+        line: 25,
+        line_height: 32.0,
+    };
     /// Half as large again, for a layout with room to spare.
     pub const LARGE: Self = Self {
         title: 42,
@@ -120,6 +127,13 @@ impl Centred {
     const SHORT: Self = Self {
         icon: 80.0,
         text: TextSizes::REGULAR,
+        ring_clearance: 20.0,
+        hint: HintRow::AfterLine,
+    };
+    /// Over three rows of blocks on a card two rows high: the icon a reading's heading has there.
+    const MIDDLE: Self = Self {
+        icon: 96.0,
+        text: TextSizes::MIDDLE,
         ring_clearance: 20.0,
         hint: HintRow::AfterLine,
     };
@@ -222,15 +236,17 @@ impl Shape {
     }
 }
 
-/// The card's own centred block where rows `rows_height` high fit under it in `body`, else the short card's:
-/// a larger icon reads better, and the short one lines up with nothing either way.
-fn heading_over(size: SizeVariant, body: f32, rows_height: f32) -> Centred {
-    let own = Centred::of(size);
-    if heading_height(own) + HEADING_GAP + rows_height <= body {
-        own
-    } else {
-        Centred::SHORT
-    }
+/// The room a card `height` high leaves its heading above rows `rows_height` high on its foot.
+fn room_above_rows(height: f32, rows_height: f32) -> f32 {
+    (height - 2.0 * PADDING - rows_height - HEADING_GAP).max(0.0)
+}
+
+/// The largest heading that fits `room` high, the short one where none does.
+fn heading_in(room: f32) -> Centred {
+    [Centred::TALL, Centred::MIDDLE]
+        .into_iter()
+        .find(|centred| heading_height(*centred) <= room)
+        .unwrap_or(Centred::SHORT)
 }
 
 /// The icon over the name and the line, set by `centred`, from the top of the badge to the foot of the line.
@@ -447,18 +463,25 @@ impl Card {
                     touches,
                 )
             }
+            // The rows sit on the card's foot, so the last rows of tiles side by side line up
+            // however many rows each has.
             (Arrangement::Under, false) => {
-                let centred = heading_over(self.size, self.height - 2.0 * PADDING, rows_height);
-                let content = heading_height(centred) + HEADING_GAP + rows_height;
-                let top = ((self.height - content) / 2.0).max(PADDING);
+                let above = room_above_rows(self.height, rows_height);
+                let centred = heading_in(above);
                 self.surface(
                     props!(cross_align: CrossAlign::Center),
                     vec![
-                        col(props!(height: top), Vec::<Node>::new()),
+                        col(props!(height: PADDING), Vec::<Node>::new()),
                         col(
-                            props!(width: body_width(self.width), gap: HEADING_GAP),
-                            [self.heading(centred, touches), rows],
+                            props!(
+                                height: above,
+                                justify_content: Justify::Center,
+                                cross_align: CrossAlign::Center
+                            ),
+                            [self.heading(centred, touches)],
                         ),
+                        col(props!(height: HEADING_GAP), Vec::<Node>::new()),
+                        col(props!(width: body_width(self.width)), [rows]),
                     ],
                     touches,
                 )
@@ -1032,22 +1055,26 @@ mod tests {
         assert_eq!(count(1280.0, 480.0, SizeVariant::Full), 5, "fullscreen");
     }
 
+    fn rows_height(count: usize) -> f32 {
+        #[expect(clippy::cast_precision_loss, reason = "a handful of rows")]
+        let count = count as f32;
+        count * (CONTROL_HEIGHT + ROW_GAP) - ROW_GAP
+    }
+
     #[wasm_test]
-    fn rows_under_the_heading_keep_the_cards_own_icon_while_they_fit_under_it() {
+    fn rows_on_a_tall_cards_foot_leave_the_largest_heading_that_fits_above_them() {
         assert_eq!(
             rows((638.0, 480.0), SizeVariant::Large).count,
             3,
             "the short heading leaves room for three rows"
         );
-        let body = 480.0 - 2.0 * PADDING;
-        let height = |count: f32| count * (CONTROL_HEIGHT + ROW_GAP) - ROW_GAP;
+        let heading = |count| heading_in(room_above_rows(480.0, rows_height(count)));
+        assert_eq!(heading(1), Centred::TALL);
+        assert_eq!(heading(2), Centred::TALL);
         assert_eq!(
-            heading_over(SizeVariant::Large, body, height(2.0)),
-            Centred::TALL
-        );
-        assert_eq!(
-            heading_over(SizeVariant::Large, body, height(3.0)),
-            Centred::SHORT
+            heading(3),
+            Centred::MIDDLE,
+            "three rows leave room for more than the short heading"
         );
     }
 
