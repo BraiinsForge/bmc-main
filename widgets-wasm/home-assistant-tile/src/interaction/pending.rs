@@ -112,13 +112,15 @@ impl Request {
         )
     }
 
+    /// One of a list of options. Stepped through one at a time, it goes [`Timing::AfterTaps`],
+    /// so the options passed on the way never reach the device.
     #[must_use]
-    pub fn choice(slot: Slot, choice: String, call: ServiceCall) -> Self {
+    pub fn choice(slot: Slot, choice: String, call: ServiceCall, timing: Timing) -> Self {
         Self::new(
             slot,
             Wanted::Choice(choice),
             call,
-            Timing::Now,
+            timing,
             Settles::OnAnswerAndReport,
         )
     }
@@ -421,6 +423,10 @@ mod tests {
         Request::flip(POWER, on, call())
     }
 
+    fn mode(name: &str, timing: Timing) -> Request {
+        Request::choice(MODE, name.to_owned(), call(), timing)
+    }
+
     /// Sends as call `id`.
     fn as_call(id: usize) -> impl FnMut(Slot, &ServiceCall) -> Result<CallId, RequestError> {
         move |_, _| Ok(CallId::from_raw(id))
@@ -633,7 +639,7 @@ mod tests {
     #[wasm_test]
     fn a_choice_lasts_until_its_answer_and_a_report_after_it() {
         let mut pending = Pending::default();
-        pending.submit(Request::choice(MODE, "heat".to_owned(), call()), as_call(1));
+        pending.submit(mode("heat", Timing::Now), as_call(1));
         assert_eq!(
             pending.answered(id(1), SUCCEEDED),
             Some(Answered::AwaitingReport)
@@ -641,6 +647,21 @@ mod tests {
         assert_eq!(pending.choice(MODE), Some("heat"));
         pending.reported();
         assert_eq!(pending.choice(MODE), None);
+    }
+
+    #[wasm_test]
+    fn options_stepped_through_send_only_the_last() {
+        let mut pending = Pending::default();
+        pending.submit(mode("heat_cool", Timing::AfterTaps), unsendable);
+        pending.submit(mode("auto", Timing::AfterTaps), unsendable);
+        assert_eq!(pending.choice(MODE), Some("auto"));
+        let mut sent = 0;
+        pending.send_waiting(|_, _| {
+            sent += 1;
+            Ok(id(1))
+        });
+        assert_eq!(sent, 1, "heat_cool, passed on the way, never goes");
+        assert!(pending.asked_by_taps(MODE));
     }
 
     #[wasm_test]
