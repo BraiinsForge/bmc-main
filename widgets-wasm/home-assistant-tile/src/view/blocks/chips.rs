@@ -68,13 +68,8 @@ impl Chips {
     #[must_use]
     pub fn view(&self, touches: &Touches) -> Node {
         let (_, gap) = row_spacing(self.width);
-        let icons: Option<Vec<Icon>> = self.chips.iter().map(|chip| chip.icon).collect();
-        let min = if icons.is_some() {
-            ICON_CHIP_MIN
-        } else {
-            LABEL_CHIP_MIN
-        };
-        let shown = fitting(self.chips.len(), self.selected, self.width, gap, min);
+        let icons = self.icons();
+        let shown = fitting(self.chips.len(), self.selected, self.room());
         #[expect(
             clippy::cast_precision_loss,
             reason = "a handful of chips across a widget"
@@ -105,6 +100,26 @@ impl Chips {
                 .view(touches)
             }),
         )
+    }
+
+    /// Whether the row has room for every chip; [`Self::view`] leaves out those it has none for.
+    #[must_use]
+    pub fn all_fit(&self) -> bool {
+        self.chips.len() <= self.room()
+    }
+
+    fn icons(&self) -> Option<Vec<Icon>> {
+        self.chips.iter().map(|chip| chip.icon).collect()
+    }
+
+    fn room(&self) -> usize {
+        let (_, gap) = row_spacing(self.width);
+        let min = if self.icons().is_some() {
+            ICON_CHIP_MIN
+        } else {
+            LABEL_CHIP_MIN
+        };
+        room(self.width, gap, min)
     }
 
     /// The chip a finger was lifted from.
@@ -146,15 +161,19 @@ impl Chips {
     }
 }
 
-/// The chips that fit `width` at least `min` wide each: all of them,
-/// or the selected one and the first others.
-fn fitting(count: usize, selected: Option<usize>, width: f32, gap: f32, min: f32) -> Vec<usize> {
+/// How many chips at least `min` wide fit `width`, `gap` apart; one at the least.
+fn room(width: f32, gap: f32, min: f32) -> usize {
     #[expect(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
         reason = "a positive count of chips a few hundred px wide"
     )]
     let room = (((width + gap) / (min + gap)).floor().max(1.0)) as usize;
+    room
+}
+
+/// The chips that fit a row with `room` for some: all of them, or the selected one and the first others.
+fn fitting(count: usize, selected: Option<usize>, room: usize) -> Vec<usize> {
     if count <= room {
         return (0..count).collect();
     }
@@ -174,6 +193,7 @@ fn fitting(count: usize, selected: Option<usize>, width: f32, gap: f32, min: f32
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::view::icons::CHECK;
     use bmc_wasm_sdk::wasm_test;
 
     fn chips() -> Chips {
@@ -207,15 +227,41 @@ mod tests {
 
     #[wasm_test]
     fn chips_that_do_not_fit_leave_room_for_the_selected_one() {
+        assert_eq!(room(200.0, 8.0, ICON_CHIP_MIN), 3);
+        assert_eq!(fitting(3, Some(2), 5), vec![0, 1, 2]);
         assert_eq!(
-            fitting(3, Some(2), 600.0, 12.0, ICON_CHIP_MIN),
-            vec![0, 1, 2]
-        );
-        assert_eq!(
-            fitting(7, Some(6), 200.0, 8.0, ICON_CHIP_MIN),
+            fitting(7, Some(6), 3),
             vec![0, 1, 6],
             "three fit, the selected one among them"
         );
-        assert_eq!(fitting(7, None, 200.0, 8.0, ICON_CHIP_MIN), vec![0, 1, 2]);
+        assert_eq!(fitting(7, None, 3), vec![0, 1, 2]);
+    }
+
+    #[wasm_test]
+    fn a_row_tells_whether_every_chip_has_room() {
+        let with_icons = |count, width| Chips {
+            chips: (0..count)
+                .map(|_| Chip {
+                    icon: Some(Icon(&CHECK)),
+                    ..chips().chips[0].clone()
+                })
+                .collect(),
+            width,
+            ..chips()
+        };
+        assert!(with_icons(4, 345.0).all_fit());
+        assert!(
+            !with_icons(7, 345.0).all_fit(),
+            "seven icons do not fit a 2x1 tile's row"
+        );
+        assert!(
+            with_icons(4, 300.0).all_fit()
+                && !Chips {
+                    width: 300.0,
+                    ..chips()
+                }
+                .all_fit(),
+            "four icons fit where four labels need more room"
+        );
     }
 }
