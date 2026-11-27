@@ -28,6 +28,7 @@
 pub mod automation;
 pub mod binary_sensor;
 pub mod button;
+pub mod climate;
 pub mod cover;
 pub mod input_boolean;
 pub mod input_button;
@@ -38,6 +39,7 @@ pub mod script;
 pub mod sensor;
 pub mod siren;
 pub mod switch;
+pub mod temperature;
 pub mod valve;
 
 use crate::{Entity, is_entity_id};
@@ -153,6 +155,33 @@ fn feature_bits(entity: &Entity) -> u32 {
             let bits = bits as u32;
             bits
         })
+}
+
+/// The lowest and the highest target an entity reports; Home Assistant refuses a climate target outside them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Bounds {
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+}
+
+/// The names `attribute` lists that `of` reads, in the entity's order without repeats.
+fn listed<T: PartialEq>(
+    entity: &Entity,
+    attribute: &str,
+    of: impl Fn(&str) -> Option<T>,
+) -> Vec<T> {
+    let mut listed = Vec::new();
+    for item in entity
+        .list(attribute)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|name| of(name))
+    {
+        if !listed.contains(&item) {
+            listed.push(item);
+        }
+    }
+    listed
 }
 
 /// The entity's state; none before the first one, or while the entity cannot be reached.
