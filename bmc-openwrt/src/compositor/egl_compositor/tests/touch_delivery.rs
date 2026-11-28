@@ -20,7 +20,8 @@
 
 use super::{
     AnimatedTransition, AppState, FakeBackend, FakeTouchEvent, FakeTouchscreen, Landing,
-    TouchOwner, expired_ceiling, make_cycling_app_state, move_automatic_transition,
+    TouchOwner, after_the_settle, expired_ceiling, make_cycling_app_state,
+    move_automatic_transition,
 };
 use crate::compositor::screen_edge::{EdgeFlags, ScreenEdgeSession, ScreenEdgeUserData};
 use crate::compositor::state::create_test_shm_buffer;
@@ -538,6 +539,7 @@ fn a_touch_that_landed_the_slide_swipes_on_without_a_widget_cancel() {
     batch(&mut state, [motion(80, 100.0, 600.0)]);
     assert_eq!(state.touch_owner, TouchOwner::SceneStrip);
     batch(&mut state, [up(100)]);
+    state.on_settle_tick(after_the_settle());
 
     assert_eq!(widget.received(&mut state), []);
     assert_eq!(
@@ -589,14 +591,18 @@ fn the_next_touch_reaches_the_widget_again() {
     );
 }
 
-/// Commit a swipe from scene `b` to `a`, then connect `a`'s widget.
-/// The settle still runs.
+/// Swipe from scene `b` toward `a` past the commit distance, then connect `a`'s widget while the settle runs.
 fn settling_onto_a_connected_widget(state: &mut AppState) -> Connected {
     batch(state, [down(1, 400.0, 600.0)]);
     batch(state, [motion(20, 100.0, 600.0)]);
     batch(state, [up(40)]);
     assert!(state.compositor.widgets.settling());
-    connect_widget(state)
+    let widget = connect(state);
+    state
+        .compositor
+        .render_surfaces
+        .insert("a".to_owned(), widget.surface.clone());
+    widget
 }
 
 #[test]
@@ -628,12 +634,13 @@ fn a_touch_during_the_settle_lands_it_and_reaches_no_widget() {
 fn a_touch_that_landed_the_settle_swipes_on_without_a_widget_cancel() {
     let mut state = make_cycling_app_state();
     let mut widget = settling_onto_a_connected_widget(&mut state);
-    state.destinations_emptied_at = Some(expired_ceiling());
 
     batch(&mut state, [down(60, 400.0, 600.0)]);
+    state.destinations_emptied_at = Some(expired_ceiling());
     batch(&mut state, [motion(80, 100.0, 600.0)]);
     assert_eq!(state.touch_owner, TouchOwner::SceneStrip);
     batch(&mut state, [up(100)]);
+    state.on_settle_tick(after_the_settle());
 
     assert_eq!(widget.received(&mut state), []);
     assert_eq!(

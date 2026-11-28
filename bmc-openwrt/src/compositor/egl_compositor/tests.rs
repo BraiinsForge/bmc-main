@@ -2232,7 +2232,7 @@ fn after_the_settle() -> Instant {
 }
 
 #[test]
-fn a_committing_swipe_changes_the_scene_and_notifies_at_the_lift() {
+fn a_committing_swipe_changes_the_scene_and_notifies_when_the_settle_lands() {
     let mut state = make_cycling_app_state();
     let active_scene = state.active_scene_tx.subscribe();
 
@@ -2241,13 +2241,24 @@ fn a_committing_swipe_changes_the_scene_and_notifies_at_the_lift() {
     assert!(state.compositor.widgets.settling());
     assert_eq!(
         state.compositor.widgets.active_visible_widget_ids(),
+        vec!["b".to_owned()]
+    );
+    assert!(
+        !active_scene
+            .has_changed()
+            .expect("BUG: the sender lives in the state")
+    );
+
+    assert!(!state.on_settle_tick(after_the_settle()));
+
+    assert_eq!(
+        state.compositor.widgets.active_visible_widget_ids(),
         vec!["a".to_owned()]
     );
     assert!(
         active_scene
             .has_changed()
-            .expect("BUG: the sender lives in the state"),
-        "the active-scene notification goes out at the lift"
+            .expect("BUG: the sender lives in the state")
     );
     assert!(state.pending_lifecycle_emission);
 }
@@ -2299,14 +2310,17 @@ fn a_touch_cancel_mid_drag_settles_back_without_a_scene_change() {
 }
 
 #[test]
-fn the_lifecycle_flush_is_held_until_the_settle_lands() {
+fn a_settle_keeps_the_drag_lifecycle_until_it_lands() {
     let mut state = make_cycling_app_state();
     committing_swipe(&mut state, 1);
 
     let mid_slide = emit_pending_lifecycle(&mut state);
 
     assert!(mid_slide.is_empty(), "{mid_slide:?}");
-    assert!(state.pending_lifecycle_emission);
+    assert_eq!(
+        state.compositor.lifecycle.last_state(&"a".to_owned()),
+        Some(LifecycleState::Entering)
+    );
 
     assert!(!state.on_settle_tick(after_the_settle()));
     let landed = emit_pending_lifecycle(&mut state);
@@ -2320,7 +2334,7 @@ fn the_lifecycle_flush_is_held_until_the_settle_lands() {
 }
 
 #[test]
-fn the_drag_ceiling_restarts_when_the_held_flush_goes_out() {
+fn the_drag_ceiling_restarts_when_the_settle_lands() {
     let mut state = make_cycling_app_state();
     committing_swipe(&mut state, 1);
     let long_ago = expired_ceiling();
@@ -2330,13 +2344,12 @@ fn the_drag_ceiling_restarts_when_the_held_flush_goes_out() {
     assert_eq!(state.destinations_emptied_at, Some(long_ago));
 
     state.on_settle_tick(after_the_settle());
-    emit_pending_lifecycle(&mut state);
 
     assert!(
         state
             .destinations_emptied_at
             .is_some_and(|at| at > long_ago),
-        "the destinations only start waking once the flush goes out"
+        "the landing changes the scene and empties the destinations"
     );
 }
 
@@ -2404,7 +2417,7 @@ fn a_settle_tick_after_a_landing_drops_itself_without_damage() {
 }
 
 #[test]
-fn a_reset_to_the_first_scene_mid_settle_releases_the_flush() {
+fn a_reset_to_the_first_scene_mid_settle_ends_it() {
     let mut state = make_cycling_app_state();
     committing_swipe(&mut state, 1);
 
@@ -2417,7 +2430,7 @@ fn a_reset_to_the_first_scene_mid_settle_releases_the_flush() {
 }
 
 #[test]
-fn a_new_active_scene_mid_settle_releases_the_flush() {
+fn a_new_active_scene_mid_settle_ends_it() {
     let mut state = make_cycling_app_state();
     committing_swipe(&mut state, 1);
 
@@ -2435,7 +2448,7 @@ fn a_new_active_scene_mid_settle_releases_the_flush() {
 }
 
 #[test]
-fn a_new_cycling_list_mid_settle_releases_the_flush() {
+fn a_new_cycling_list_mid_settle_ends_it() {
     let mut state = make_cycling_app_state();
     committing_swipe(&mut state, 1);
 
@@ -2452,22 +2465,23 @@ fn a_new_cycling_list_mid_settle_releases_the_flush() {
     assert!(!state.pending_lifecycle_emission);
 }
 
-/// An overlay mapping or unmapping mid-glide changes which neighbours stay awake.
-/// Sent at once, it would wake or put to sleep the scenes the glide is drawing.
+/// An overlay mapping or unmapping mid-glide changes which neighbours stay awake,
+/// which never includes the two scenes the glide draws.
 #[test]
-fn a_neighbour_suppression_flip_mid_settle_waits_for_the_held_flush() {
+fn a_neighbour_suppression_flip_mid_settle_keeps_the_scenes_on_show() {
     let mut state = make_cycling_app_state();
     committing_swipe(&mut state, 1);
 
     state.apply_neighbors_suppressed(true, Instant::now());
 
-    assert!(!state.on_settle_tick(after_the_settle()));
-    let landed = emit_pending_lifecycle(&mut state);
-    assert!(
-        landed
-            .acquires
-            .contains(&("a".to_owned(), LifecycleState::Visible)),
-        "the at-rest states must not go out before the settle lands: {landed:?}"
+    assert!(!state.pending_lifecycle_emission);
+    assert_eq!(
+        state.compositor.lifecycle.last_state(&"a".to_owned()),
+        Some(LifecycleState::Entering)
+    );
+    assert_eq!(
+        state.compositor.lifecycle.last_state(&"b".to_owned()),
+        Some(LifecycleState::Leaving)
     );
 }
 
@@ -2483,11 +2497,18 @@ fn no_automatic_transition_starts_during_a_settle() {
 }
 
 #[test]
-fn a_touch_on_the_settle_lets_the_held_flush_out() {
+fn a_touch_on_the_settle_lands_the_new_scene() {
     let mut state = make_cycling_app_state();
     committing_swipe(&mut state, 1);
+    let active_scene = state.active_scene_tx.subscribe();
 
     state.on_touch_down(&FakeTouchEvent::at_x(0, 60, 240.0));
+
+    assert!(
+        active_scene
+            .has_changed()
+            .expect("BUG: the sender lives in the state")
+    );
     let emission = emit_pending_lifecycle(&mut state);
 
     assert!(
@@ -2502,10 +2523,13 @@ fn a_touch_on_the_settle_lets_the_held_flush_out() {
 fn a_second_flick_moves_on_when_the_scene_beyond_is_ready() {
     let mut state = make_cycling_app_state();
     committing_swipe(&mut state, 1);
+
+    state.on_touch_down(&FakeTouchEvent::at_x(0, 60, 400.0));
     // On hardware the scene beyond still holds the buffers it drew before.
     state.destinations_emptied_at = Some(expired_ceiling());
-
-    committing_swipe(&mut state, 60);
+    state.on_touch_motion(&FakeTouchEvent::at_x(0, 80, 100.0));
+    state.on_touch_up(&FakeTouchEvent::at_x(0, 100, 100.0));
+    state.on_settle_tick(after_the_settle());
 
     assert_eq!(
         state.compositor.widgets.active_visible_widget_ids(),
@@ -2529,9 +2553,9 @@ fn a_second_flick_is_held_back_while_the_scene_beyond_has_no_buffer() {
     assert!(!state.compositor.widgets.strip_moving());
 }
 
-/// A swipe back that starts before the committed swipe's lifecycle flushed.
-/// The first drag emits inline (`a` Entering, `b` Leaving),
-/// the commit defers its emission to the next handled frame,
+/// A swipe back that starts before the landed swipe's lifecycle flushed.
+/// The first drag emits inline (`a` Entering, `b` Leaving), and its settle keeps those states.
+/// The touch that lands the settle defers the landing's emission to the next handled frame,
 /// and the second drag reverses both widgets while that emission is pending.
 #[test]
 fn a_swipe_back_before_the_frame_emits_only_legal_transitions() {
@@ -2545,15 +2569,16 @@ fn a_swipe_back_before_the_frame_emits_only_legal_transitions() {
         "a drag with nothing pending emits inline"
     );
     state.on_touch_up(&FakeTouchEvent::at_x(0, 40, 100.0));
+    assert!(!state.pending_lifecycle_emission);
+
+    state.on_touch_down(&FakeTouchEvent::at_x(0, 60, 100.0));
     assert!(
         state.pending_lifecycle_emission,
-        "the commit must defer its emission to the next handled frame"
+        "the landing must defer its emission to the next handled frame"
     );
-
     // On hardware the destination still holds the buffers it drew before the swipe,
     // so the warm-up ceiling does not hold the drag back.
     state.destinations_emptied_at = Some(expired_ceiling());
-    state.on_touch_down(&FakeTouchEvent::at_x(0, 60, 100.0));
     state.on_touch_motion(&FakeTouchEvent::at_x(0, 80, 400.0));
     assert_eq!(
         state.touch_owner,

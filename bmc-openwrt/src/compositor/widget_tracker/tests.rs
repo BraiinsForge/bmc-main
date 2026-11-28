@@ -26,7 +26,7 @@ use bmc::scene::SceneId;
 
 use super::{
     LifecycleState, Motion, Release, SETTLE_OMEGA, SceneCommitConfig, SceneTransitionTarget,
-    SettleSpring, TransitionFrame, WidgetTracker,
+    SettleSpring, SettleTarget, TransitionFrame, WidgetTracker,
 };
 use crate::compositor::lifecycle_emitter::LifecycleEmitter;
 
@@ -81,7 +81,7 @@ fn short_slow_drag_snaps_back() {
     let mut t = three_scene_tracker();
     assert_eq!(
         release(&mut t, -100, -50.0),
-        Release::SnapsBack,
+        Release::Settles(SettleTarget::SnapBack),
         "10% of the width with a slow release should not commit"
     );
 }
@@ -91,16 +91,21 @@ fn long_drag_left_advances_to_next_scene() {
     let mut t = three_scene_tracker();
     assert_eq!(
         release(&mut t, -400, -200.0),
-        Release::Commits,
+        Release::Settles(SettleTarget::Commit),
         "drag past distance threshold commits regardless of velocity"
     );
+    t.land_settle();
     assert_eq!(t.current_index(), 1);
 }
 
 #[test]
 fn long_drag_right_advances_to_previous_scene() {
     let mut t = three_scene_tracker();
-    assert_eq!(release(&mut t, 400, 200.0), Release::Commits);
+    assert_eq!(
+        release(&mut t, 400, 200.0),
+        Release::Settles(SettleTarget::Commit)
+    );
+    t.land_settle();
     assert_eq!(t.current_index(), 2);
 }
 
@@ -109,7 +114,7 @@ fn fast_flick_beats_short_distance() {
     let mut t = three_scene_tracker();
     assert_eq!(
         release(&mut t, -50, -900.0),
-        Release::Commits,
+        Release::Settles(SettleTarget::Commit),
         "velocity above threshold commits with matching sign"
     );
 }
@@ -121,7 +126,7 @@ fn fast_opposite_flick_does_not_commit() {
     // sign mismatch means we refuse to commit the leftward swipe.
     assert_eq!(
         release(&mut t, -50, 900.0),
-        Release::SnapsBack,
+        Release::Settles(SettleTarget::SnapBack),
         "velocity sign must agree with drag direction"
     );
 }
@@ -158,7 +163,7 @@ fn custom_config_lowers_velocity_threshold() {
     t.set_scene_cycling(vec![SceneLayout::default(), SceneLayout::default()]);
     assert_eq!(
         release(&mut t, -20, -150.0),
-        Release::Commits,
+        Release::Settles(SettleTarget::Commit),
         "velocity=150 exceeds custom threshold 100"
     );
 }
@@ -203,8 +208,8 @@ fn a_swipe_settles_400_px_from_rest_in_about_210_ms() {
 #[test]
 fn a_release_carries_the_finger_speed_into_the_settle() {
     for (offset, toward_rest, scene, release) in [
-        (-200, 2000.0, "a", Release::SnapsBack),
-        (-500, -2000.0, "b", Release::Commits),
+        (-200, 2000.0, "a", Release::Settles(SettleTarget::SnapBack)),
+        (-500, -2000.0, "b", Release::Settles(SettleTarget::Commit)),
     ] {
         let now = Instant::now();
         let mut still = three_scene_tracker();
@@ -228,7 +233,10 @@ fn a_snap_back_settles_from_the_release_offset_to_rest() {
     let mut t = three_scene_tracker();
     let now = Instant::now();
 
-    assert_eq!(release_at(&mut t, -100, 0.0, now), Release::SnapsBack);
+    assert_eq!(
+        release_at(&mut t, -100, 0.0, now),
+        Release::Settles(SettleTarget::SnapBack)
+    );
 
     assert_eq!(strip(&t, now), vec![(id("a"), -100), (id("b"), 900)]);
     assert_eq!(
@@ -242,7 +250,10 @@ fn a_commit_left_settles_the_next_scene_into_place() {
     let mut t = three_scene_tracker();
     let now = Instant::now();
 
-    assert_eq!(release_at(&mut t, -400, 0.0, now), Release::Commits);
+    assert_eq!(
+        release_at(&mut t, -400, 0.0, now),
+        Release::Settles(SettleTarget::Commit)
+    );
 
     assert_eq!(strip(&t, now), vec![(id("a"), -400), (id("b"), 600)]);
     assert_eq!(
@@ -256,7 +267,10 @@ fn a_commit_right_settles_the_previous_scene_into_place() {
     let mut t = three_scene_tracker();
     let now = Instant::now();
 
-    assert_eq!(release_at(&mut t, 400, 0.0, now), Release::Commits);
+    assert_eq!(
+        release_at(&mut t, 400, 0.0, now),
+        Release::Settles(SettleTarget::Commit)
+    );
 
     assert_eq!(strip(&t, now), vec![(id("a"), 400), (id("c"), -600)]);
     assert_eq!(
@@ -275,7 +289,10 @@ fn a_commit_draws_the_last_drag_frame() {
         let last_drag_frame = strip(&t, now);
         let flick = if offset < 0 { -2000.0 } else { 2000.0 };
 
-        assert_eq!(t.end_drag(flick, now), Release::Commits);
+        assert_eq!(
+            t.end_drag(flick, now),
+            Release::Settles(SettleTarget::Commit)
+        );
 
         assert_eq!(
             strip(&t, now),
@@ -321,7 +338,10 @@ fn a_commit_of_almost_a_full_width_starts_at_rest() {
     let mut t = three_scene_tracker().with_seam_overlap(4);
     let now = Instant::now();
 
-    assert_eq!(release_at(&mut t, -998, 0.0, now), Release::Commits);
+    assert_eq!(
+        release_at(&mut t, -998, 0.0, now),
+        Release::Settles(SettleTarget::Commit)
+    );
 
     assert_eq!(offset_of(&t, now, "b"), 0);
 }
@@ -338,12 +358,16 @@ fn a_commit_starting_at_rest_still_shows_the_scene_it_left() {
 }
 
 #[test]
-fn the_scene_changes_at_the_lift_before_the_settle_ends() {
+fn a_commit_keeps_the_scene_until_the_settle_lands() {
     let mut t = three_scene_tracker();
-    release(&mut t, -400, 0.0);
+    let now = Instant::now();
+    release_at(&mut t, -400, 0.0, now);
 
-    assert!(t.settling());
-    assert_eq!(t.current_index(), 1);
+    assert_eq!(t.active_scene().widgets[0].instance_id, "a");
+    assert_eq!(
+        t.finish_landed_settle(now + landing(&t)),
+        Some(SettleTarget::Commit)
+    );
     assert_eq!(t.active_scene().widgets[0].instance_id, "b");
 }
 
@@ -352,7 +376,7 @@ fn a_snap_back_keeps_the_scene() {
     let mut t = three_scene_tracker();
     release(&mut t, -100, 0.0);
 
-    assert!(t.settling());
+    assert_eq!(t.land_settle(), Some(SettleTarget::SnapBack));
     assert_eq!(t.current_index(), 0);
 }
 
@@ -361,7 +385,10 @@ fn a_release_close_to_the_target_still_animates() {
     let mut t = three_scene_tracker();
     let now = Instant::now();
 
-    assert_eq!(release_at(&mut t, -950, 0.0, now), Release::Commits);
+    assert_eq!(
+        release_at(&mut t, -950, 0.0, now),
+        Release::Settles(SettleTarget::Commit)
+    );
 
     assert!(t.settling());
     assert_eq!(offset_of(&t, now, "b"), 50);
@@ -405,7 +432,7 @@ fn landing_puts_the_strip_at_its_target() {
     let mut t = three_scene_tracker();
     release(&mut t, -400, 0.0);
 
-    assert!(t.land_settle());
+    assert_eq!(t.land_settle(), Some(SettleTarget::Commit));
 
     assert!(!t.strip_moving());
     assert_eq!(strip(&t, Instant::now()), vec![(id("b"), 0)]);
@@ -417,7 +444,7 @@ fn landing_leaves_a_drag_alone() {
     t.start_drag();
     t.update_drag(-100);
 
-    assert!(!t.land_settle());
+    assert_eq!(t.land_settle(), None);
 
     assert_eq!(offset_of(&t, Instant::now(), "a"), -100);
 }
@@ -428,7 +455,11 @@ fn a_swipe_after_landing_moves_on_from_the_new_scene() {
     release(&mut t, -400, 0.0);
     t.land_settle();
 
-    assert_eq!(release(&mut t, -400, 0.0), Release::Commits);
+    assert_eq!(
+        release(&mut t, -400, 0.0),
+        Release::Settles(SettleTarget::Commit)
+    );
+    t.land_settle();
 
     assert_eq!(t.active_scene().widgets[0].instance_id, "c");
 }
@@ -440,8 +471,8 @@ fn a_settle_ends_once_its_spring_lands() {
     release_at(&mut t, -100, 0.0, now);
     let landed = now + landing(&t);
 
-    assert!(!t.finish_landed_settle(now));
-    assert!(t.finish_landed_settle(landed));
+    assert_eq!(t.finish_landed_settle(now), None);
+    assert_eq!(t.finish_landed_settle(landed), Some(SettleTarget::SnapBack));
 
     assert!(!t.strip_moving());
 }
@@ -453,7 +484,7 @@ fn cancel_snaps_back_past_the_commit_distance() {
     t.update_drag(-600);
     let now = Instant::now();
 
-    assert_eq!(t.cancel_drag(now), Release::SnapsBack);
+    assert_eq!(t.cancel_drag(now), Release::Settles(SettleTarget::SnapBack));
 
     assert_eq!(t.current_index(), 0);
     assert_eq!(offset_of(&t, now, "a"), -600);
@@ -468,14 +499,16 @@ fn no_automatic_transition_starts_during_a_settle() {
 }
 
 #[test]
-fn lifecycle_during_a_settle_is_the_at_rest_one() {
-    let mut t = three_scene_tracker();
-    release(&mut t, -400, 0.0);
+fn lifecycle_during_a_settle_is_the_drag_one() {
+    for offset in [-400, -100] {
+        let mut t = three_scene_tracker();
+        release(&mut t, offset, 0.0);
 
-    let states = t.lifecycle_states();
-    assert_eq!(states.get("b"), Some(&LifecycleState::Visible));
-    assert_eq!(states.get("a"), Some(&LifecycleState::Prepared));
-    assert_eq!(states.get("c"), Some(&LifecycleState::Prepared));
+        let states = t.lifecycle_states();
+        assert_eq!(states.get("a"), Some(&LifecycleState::Leaving));
+        assert_eq!(states.get("b"), Some(&LifecycleState::Entering));
+        assert_eq!(states.get("c"), Some(&LifecycleState::Prepared));
+    }
 }
 
 #[test]

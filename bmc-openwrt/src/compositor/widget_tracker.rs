@@ -95,13 +95,6 @@ impl Direction {
         }
     }
 
-    fn opposite(self) -> Self {
-        match self {
-            Self::Next => Self::Previous,
-            Self::Previous => Self::Next,
-        }
-    }
-
     /// The sign of the x axis toward that neighbour.
     fn sign(self) -> i32 {
         match self {
@@ -116,10 +109,8 @@ impl Direction {
 pub enum Release {
     /// Nothing moves: the strip was at rest or the tracker no longer follows the drag.
     AtRest,
-    /// The strip settles back onto the scene it left.
-    SnapsBack,
-    /// The neighbour became the active scene and settles into place.
-    Commits,
+    /// The strip settles toward the target.
+    Settles(SettleTarget),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -129,48 +120,40 @@ enum Motion {
     Settle(Settle),
 }
 
-/// How the moving strip lies: one scene drawn underneath, the other pulled over its edge.
+/// Where a settle takes the strip, applied when it lands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Arrangement {
-    /// The side of the scene underneath that the other one is pulled over from.
-    over_side: Direction,
-    on_top: OnTop,
+pub enum SettleTarget {
+    /// Back onto the active scene.
+    SnapBack,
+    /// Onto the neighbour on show, which then becomes the active scene.
+    Commit,
 }
 
-/// Which scene of the moving strip is pulled over the other.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum OnTop {
-    /// The neighbour, while dragging and settling back.
-    Neighbor,
-    /// The active scene, while a commit settles it over the scene it left.
-    Active,
-}
-
-impl Arrangement {
-    /// The side of the active scene that the neighbour on show is on.
-    fn neighbor_side(self) -> Direction {
-        match self.on_top {
-            OnTop::Neighbor => self.over_side,
-            OnTop::Active => self.over_side.opposite(),
+impl SettleTarget {
+    /// Where the active scene comes to rest, with the neighbour on `side`.
+    fn rest_offset(self, side: Direction, width: i32) -> i32 {
+        match self {
+            Self::SnapBack => 0,
+            Self::Commit => -side.sign() * width,
         }
     }
 }
 
-/// A settle keeps the arrangement of the drag it ends, so the frame after the lift is the last drag frame.
+/// A settle draws the strip as the drag it ends did, so the frame after the lift is the last drag frame:
+/// the active scene underneath, the neighbour pulled over its edge.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Settle {
-    /// Carries the scene underneath to `rest_offset`.
+    /// Carries the active scene to its rest offset.
     spring: SettleSpring,
     started_at: Instant,
-    /// 0 on a snap-back; a full width off screen for the scene a commit left.
-    rest_offset: i32,
-    /// Pinned at the lift, as the sign of an offset that rounds to 0 can no longer tell its side.
-    arrangement: Arrangement,
+    /// The neighbour on show, pinned at the lift, as the sign of an offset that rounds to 0 no longer tells it.
+    side: Direction,
+    target: SettleTarget,
 }
 
 impl Settle {
-    fn under_offset_at(&self, now: Instant) -> i32 {
-        self.rest_offset
+    fn under_offset_at(&self, now: Instant, width: i32) -> i32 {
+        self.target.rest_offset(self.side, width)
             + self
                 .spring
                 .offset_at(now.saturating_duration_since(self.started_at))
@@ -355,21 +338,15 @@ impl WidgetTracker {
 
     /// The neighbour shown beside the active scene while the strip moves.
     fn moving_neighbor_scene(&self) -> Option<&SceneLayout> {
-        self.neighbor_scene(self.moving_neighbor_direction()?)
+        self.neighbor_scene(self.moving_side()?)
     }
 
-    fn moving_neighbor_direction(&self) -> Option<Direction> {
-        Some(self.arrangement()?.neighbor_side())
-    }
-
-    fn arrangement(&self) -> Option<Arrangement> {
+    /// The side of the active scene that the moving strip shows its neighbour on.
+    fn moving_side(&self) -> Option<Direction> {
         match self.motion {
             Motion::Rest => None,
-            Motion::Drag { offset } => Some(Arrangement {
-                over_side: Direction::revealed_at(offset),
-                on_top: OnTop::Neighbor,
-            }),
-            Motion::Settle(settle) => Some(settle.arrangement),
+            Motion::Drag { offset } => Some(Direction::revealed_at(offset)),
+            Motion::Settle(settle) => Some(settle.side),
         }
     }
 
@@ -406,8 +383,7 @@ impl WidgetTracker {
 
     /// End the drag on a lift, and settle the strip from where it was last drawn.
     ///
-    /// A commit changes the scene here, at the lift,
-    /// so a quick second flick moves on from the new scene rather than only finishing this one.
+    /// A commit changes the scene once the settle lands, or once a touch lands it.
     ///
     /// A drag the tracker no longer follows ends at rest:
     /// a screen-off reset, night mode or a new cycling list may stop it mid-touch.
@@ -422,15 +398,13 @@ impl WidgetTracker {
         let commit_by_distance = distance > width * self.commit.distance_fraction;
         let commit_by_velocity = velocity_x.abs() > self.commit.velocity
             && velocity_x.signum() == (offset as f32).signum();
-        if !(commit_by_distance || commit_by_velocity) {
-            self.snap_back(offset, velocity_x, now);
-            return Release::SnapsBack;
-        }
-
-        let over_side = Direction::revealed_at(offset);
-        self.advance(over_side);
-        self.settle_commit(offset, over_side, velocity_x, now);
-        Release::Commits
+        let target = if commit_by_distance || commit_by_velocity {
+            SettleTarget::Commit
+        } else {
+            SettleTarget::SnapBack
+        };
+        self.settle(offset, target, velocity_x, now);
+        Release::Settles(target)
     }
 
     /// End the drag without a commit, however far it went, and settle back from a standstill.
@@ -438,30 +412,33 @@ impl WidgetTracker {
         let Some(offset) = self.take_drag() else {
             return Release::AtRest;
         };
-        self.snap_back(offset, 0.0, now);
-        Release::SnapsBack
+        self.settle(offset, SettleTarget::SnapBack, 0.0, now);
+        Release::Settles(SettleTarget::SnapBack)
     }
 
-    /// Stop a running settle at its target. Returns whether one was running.
-    pub fn land_settle(&mut self) -> bool {
-        if !self.settling() {
-            return false;
-        }
-        self.motion = Motion::Rest;
-        true
-    }
-
-    /// End the settle once its spring has landed. Returns whether it ended now.
-    pub fn finish_landed_settle(&mut self, now: Instant) -> bool {
+    /// Stop a running settle at its target. Returns the target if one was running.
+    pub fn land_settle(&mut self) -> Option<SettleTarget> {
         let Motion::Settle(settle) = self.motion else {
-            return false;
+            return None;
+        };
+        Some(self.land(settle))
+    }
+
+    /// End the settle once its spring has landed. Returns the target if it ended now.
+    pub fn finish_landed_settle(&mut self, now: Instant) -> Option<SettleTarget> {
+        let Motion::Settle(settle) = self.motion else {
+            return None;
         };
         let elapsed = now.saturating_duration_since(settle.started_at);
-        if !settle.spring.landed(elapsed) {
-            return false;
-        }
+        settle.spring.landed(elapsed).then(|| self.land(settle))
+    }
+
+    fn land(&mut self, settle: Settle) -> SettleTarget {
         self.motion = Motion::Rest;
-        true
+        if settle.target == SettleTarget::Commit {
+            self.advance(settle.side);
+        }
+        settle.target
     }
 
     #[must_use]
@@ -484,37 +461,20 @@ impl WidgetTracker {
         (offset != 0 && self.scenes.len() > 1 && self.screen_width > 0).then_some(offset)
     }
 
-    fn snap_back(&mut self, offset: i32, velocity_x: f32, now: Instant) {
-        self.motion = Motion::Settle(Settle {
-            spring: SettleSpring::new(f64::from(offset), f64::from(velocity_x), SETTLE_OMEGA),
-            started_at: now,
-            rest_offset: 0,
-            arrangement: Arrangement {
-                over_side: Direction::revealed_at(offset),
-                on_top: OnTop::Neighbor,
-            },
-        });
-    }
-
-    /// The scene the commit left stays underneath and settles a full width off screen,
-    /// carrying the new scene pulled over its edge into place.
-    fn settle_commit(&mut self, offset: i32, over_side: Direction, velocity_x: f32, now: Instant) {
+    fn settle(&mut self, offset: i32, target: SettleTarget, velocity_x: f32, now: Instant) {
         let width = self.logical_width();
-        // Clamped so a drag past a full width cannot set off away from rest.
-        let offset = offset.clamp(-width, width);
-        let rest_offset = -over_side.sign() * width;
+        let offset = match target {
+            SettleTarget::SnapBack => offset,
+            // Clamped so a drag past a full width cannot set off away from rest.
+            SettleTarget::Commit => offset.clamp(-width, width),
+        };
+        let side = Direction::revealed_at(offset);
+        let to_rest = offset - target.rest_offset(side, width);
         self.motion = Motion::Settle(Settle {
-            spring: SettleSpring::new(
-                f64::from(offset - rest_offset),
-                f64::from(velocity_x),
-                SETTLE_OMEGA,
-            ),
+            spring: SettleSpring::new(f64::from(to_rest), f64::from(velocity_x), SETTLE_OMEGA),
             started_at: now,
-            rest_offset,
-            arrangement: Arrangement {
-                over_side,
-                on_top: OnTop::Active,
-            },
+            side,
+            target,
         });
     }
 
@@ -522,7 +482,7 @@ impl WidgetTracker {
         match self.motion {
             Motion::Rest => None,
             Motion::Drag { offset } => Some(offset),
-            Motion::Settle(settle) => Some(settle.under_offset_at(now)),
+            Motion::Settle(settle) => Some(settle.under_offset_at(now, self.logical_width())),
         }
     }
 
@@ -619,8 +579,7 @@ impl WidgetTracker {
         }
 
         let active = self.active_scene();
-        let (Some(arrangement), Some(under_offset)) =
-            (self.arrangement(), self.under_offset_at(now))
+        let (Some(side), Some(under_offset)) = (self.moving_side(), self.under_offset_at(now))
         else {
             return vec![RenderedScene {
                 scene: active,
@@ -628,14 +587,12 @@ impl WidgetTracker {
                 alpha: 1.0,
             }];
         };
-        let neighbor = self.neighbor_scene(arrangement.neighbor_side());
-        let (under, over) = match arrangement.on_top {
-            OnTop::Neighbor => (Some(active), neighbor),
-            OnTop::Active => (neighbor, Some(active)),
-        };
         [
-            (under, under_offset),
-            (over, self.over_offset(under_offset, arrangement.over_side)),
+            (Some(active), under_offset),
+            (
+                self.neighbor_scene(side),
+                self.over_offset(under_offset, side),
+            ),
         ]
         .into_iter()
         .filter_map(|(scene, x_offset)| {
@@ -667,13 +624,13 @@ impl WidgetTracker {
     /// Derive the lifecycle state of every widget reachable from the
     /// scene-cycling list.
     ///
-    /// - The widget in the active scene is `Visible` (idle, a settle
-    ///   included) or `Leaving` (during a drag).
+    /// - The widget in the active scene is `Visible` (idle) or `Leaving`
+    ///   (during a drag and the settle that ends it).
     /// - The widgets in the immediate cycle neighbours (in both directions)
     ///   are `Prepared` regardless of drag state. In a 2-scene cycle the
     ///   two neighbour indices wrap to the same scene, so the single
     ///   neighbouring widget is simply marked `Prepared` once.
-    /// - During a drag, the widget in the drag-direction neighbour scene
+    /// - During a drag and its settle, the widget in the neighbour on show
     ///   is promoted from `Prepared` to `Entering`.
     /// - During an automatic transition, the outgoing scene is `Leaving`,
     ///   the incoming scene is `Entering`, and the outgoing scene's idle
@@ -703,7 +660,11 @@ impl WidgetTracker {
         // touched but not yet moved). Treat it as idle so the active
         // widget stays Visible and the "next" scene is not erroneously
         // flagged as Entering until motion picks a direction.
-        let dragging = matches!(self.motion, Motion::Drag { offset } if offset != 0);
+        let dragging = match self.motion {
+            Motion::Rest => false,
+            Motion::Drag { offset } => offset != 0,
+            Motion::Settle(_) => true,
+        };
         let active = self.active_scene();
 
         let active_state = if dragging {

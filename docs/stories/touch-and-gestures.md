@@ -16,7 +16,8 @@ widgets.
   glides back, and a committed swipe glides the new scene into place.
 - The glide carries on at the finger's speed and slows to a stop exactly at the resting place, without overshooting it.
   A slow release is pulled along; a fast flick lands quickly.
-- A committed swipe changes the scene at release: the new scene's LED effect starts while it is still gliding in.
+- A committed swipe changes the scene once the new scene has glided into place, as an automatic slide does: its LED
+  effect starts then.
 
 ### Touching a gliding scene
 
