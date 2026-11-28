@@ -20,7 +20,7 @@
 
 use super::{
     ALARM_FALLBACK_GRACE, AppState, CompositorState, EglCompositor, Emission, FlipState,
-    FramePacing, GestureConfig, GestureState, LifecycleSink, LifecycleState, RedrawState,
+    FramePacing, GestureConfig, GestureState, Landing, LifecycleSink, LifecycleState, RedrawState,
     TRANSITION_WARM_UP_TIMEOUT, TouchOwner, TouchSlot, TransitionWarmUp, clamp_initial_lifecycle,
     dispatch_timeout, emit_lifecycle_batches, emit_lifecycle_transitions, emit_pending_lifecycle,
     emit_transition_incoming_batch, frame_in_flight, handle_command, process_protocol_events,
@@ -181,7 +181,7 @@ fn make_app_state() -> AppState {
         active_touch_slots: HashSet::new(),
         touch_sequence_reported: false,
         screen_visibility: None,
-        touch_owner: TouchOwner::Surface,
+        touch_owner: TouchOwner::default(),
         touch_frame_dirty: false,
         widget_touch_position: None,
         logical_width: 480,
@@ -753,12 +753,12 @@ fn touch_cancel_clears_slots_and_resets_waiting_deadline() {
 #[test]
 fn edge_reveal_touch_cancel_clears_the_touch_state() {
     let mut state = make_app_state();
-    state.touch_owner = TouchOwner::EdgeReveal;
+    state.touch_owner = TouchOwner::ScreenEdge;
     state.active_touch_slots.insert(TouchSlot::from(Some(1)));
 
     state.on_touch_cancel();
 
-    assert_eq!(state.touch_owner, TouchOwner::Surface);
+    assert_eq!(state.touch_owner, TouchOwner::default());
     assert!(state.active_touch_slots.is_empty());
 }
 
@@ -2204,7 +2204,7 @@ fn reset_landing_mid_drag_survives_the_lift() {
     state.on_touch_motion(&FakeTouchEvent::at_x(0, 20, 100.0));
     assert_eq!(
         state.touch_owner,
-        TouchOwner::SceneDrag,
+        TouchOwner::SceneStrip,
         "a 300 px swipe on a lit panel must activate the scene drag"
     );
 
@@ -2557,7 +2557,7 @@ fn a_swipe_back_before_the_frame_emits_only_legal_transitions() {
     state.on_touch_motion(&FakeTouchEvent::at_x(0, 80, 400.0));
     assert_eq!(
         state.touch_owner,
-        TouchOwner::SceneDrag,
+        TouchOwner::SceneStrip,
         "the swipe back must activate a scene drag"
     );
 

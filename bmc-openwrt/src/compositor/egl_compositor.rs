@@ -564,7 +564,7 @@ impl EglCompositor {
             active_touch_slots: HashSet::new(),
             touch_sequence_reported: false,
             screen_visibility,
-            touch_owner: TouchOwner::Surface,
+            touch_owner: TouchOwner::default(),
             touch_frame_dirty: false,
             widget_touch_position: None,
             logical_width,
@@ -1013,28 +1013,41 @@ fn frame_in_flight(
 }
 
 /// Who the primary touch sequence goes to.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TouchOwner {
-    /// The surface under the finger, through `wl_touch`.
-    #[default]
-    Surface,
-    /// An overlay, such as a ringing alarm, that took a touch landing moving scenes.
-    OverlayOverLandedMotion,
-    /// No surface: the touch landed moving scenes, which may have carried a widget under the finger.
-    Withheld,
-    SceneDrag,
+    /// The surface under the finger, through `wl_touch`; after a landing only an overlay qualifies.
+    Surface(Landing),
+    /// No surface: none under the finger, or a widget the landed motion may have carried there.
+    Nobody(Landing),
+    /// The scene strip, following the finger until the lift.
+    SceneStrip,
     /// The screen edge the touch revealed, until the lift.
-    EdgeReveal,
+    ScreenEdge,
+}
+
+impl Default for TouchOwner {
+    fn default() -> Self {
+        Self::Nobody(Landing::Plain)
+    }
+}
+
+/// Whether the touch-down landed moving scenes, which rules out an edge reveal for the sequence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Landing {
+    Plain,
+    LandedMotion,
 }
 
 impl TouchOwner {
-    /// A touch that landed moving scenes reveals no edge.
     fn may_reveal_edge(self) -> bool {
-        matches!(self, Self::Surface)
+        matches!(
+            self,
+            Self::Surface(Landing::Plain) | Self::Nobody(Landing::Plain)
+        )
     }
 
     fn reaches_surface(self) -> bool {
-        matches!(self, Self::Surface | Self::OverlayOverLandedMotion)
+        matches!(self, Self::Surface(_))
     }
 }
 
@@ -1875,11 +1888,12 @@ impl AppState {
         let touch_handle = self.compositor.touch_handle.clone();
         let focus = self.compositor.touch_focus_at(location.x, location.y);
         self.touch_owner = match (landed_motion, &focus) {
-            (false, _) => TouchOwner::Surface,
+            (false, Some(_)) => TouchOwner::Surface(Landing::Plain),
+            (false, None) => TouchOwner::Nobody(Landing::Plain),
             (true, Some((surface, _))) if self.compositor.surface_has_layer_role(surface) => {
-                TouchOwner::OverlayOverLandedMotion
+                TouchOwner::Surface(Landing::LandedMotion)
             }
-            (true, _) => TouchOwner::Withheld,
+            (true, _) => TouchOwner::Nobody(Landing::LandedMotion),
         };
         if !self.touch_owner.reaches_surface() {
             return;
@@ -1933,7 +1947,7 @@ impl AppState {
 
         let activation = self.gesture.on_motion(location, time);
 
-        if self.touch_owner != TouchOwner::EdgeReveal
+        if self.touch_owner != TouchOwner::ScreenEdge
             && let MotionActivation::RevealEdge(gesture_border) = activation
         {
             use deck_screen_edge_v1::server::deck_screen_edge_manager_v1::Border;
@@ -1952,7 +1966,7 @@ impl AppState {
                     "screen-edge swipe consumed"
                 );
                 self.gesture.confirm_edge_reveal();
-                self.touch_owner = TouchOwner::EdgeReveal;
+                self.touch_owner = TouchOwner::ScreenEdge;
                 self.cancel_widget_touch();
                 return;
             }
@@ -1963,14 +1977,14 @@ impl AppState {
                 "reveal gesture activated, but no edge consumed it"
             );
         }
-        if self.touch_owner == TouchOwner::EdgeReveal {
+        if self.touch_owner == TouchOwner::ScreenEdge {
             return;
         }
 
         let drag_activated = matches!(activation, MotionActivation::SceneDrag);
 
         if drag_activated
-            && self.touch_owner != TouchOwner::SceneDrag
+            && self.touch_owner != TouchOwner::SceneStrip
             && self.compositor.widgets.can_drag()
             && !self.compositor.neighbors_suppressed()
             && self.scene_settled(Instant::now())
@@ -1979,12 +1993,12 @@ impl AppState {
             // wl_touch sequence the widget is currently seeing. Skipped when
             // the layout has only one scene — there is nothing to swipe to,
             // so the widget keeps owning the touch sequence.
-            self.touch_owner = TouchOwner::SceneDrag;
+            self.touch_owner = TouchOwner::SceneStrip;
             self.cancel_widget_touch();
             self.compositor.widgets.start_drag();
         }
 
-        if self.touch_owner == TouchOwner::SceneDrag {
+        if self.touch_owner == TouchOwner::SceneStrip {
             if let Some(info) = self.gesture.drag_info() {
                 self.compositor.widgets.update_drag(info.offset_px());
                 after_drag_scene_update(self);
@@ -2036,8 +2050,8 @@ impl AppState {
         let gesture_result = self.gesture.on_up(time);
 
         match owner {
-            TouchOwner::EdgeReveal | TouchOwner::Withheld => {}
-            TouchOwner::SceneDrag => match gesture_result {
+            TouchOwner::ScreenEdge | TouchOwner::Nobody(_) => {}
+            TouchOwner::SceneStrip => match gesture_result {
                 Some(TouchGesture::DragEnd { velocity_x }) => self.end_scene_drag(velocity_x),
                 other => {
                     debug_assert!(
@@ -2047,7 +2061,7 @@ impl AppState {
                     self.cancel_scene_drag();
                 }
             },
-            TouchOwner::Surface | TouchOwner::OverlayOverLandedMotion => {
+            TouchOwner::Surface(_) => {
                 let touch_handle = self.compositor.touch_handle.clone();
                 touch_handle.up(
                     &mut self.compositor,
@@ -2097,9 +2111,9 @@ impl AppState {
         self.active_touch_slots.clear();
 
         match std::mem::take(&mut self.touch_owner) {
-            TouchOwner::EdgeReveal | TouchOwner::Withheld => {}
-            TouchOwner::SceneDrag => self.cancel_scene_drag(),
-            TouchOwner::Surface | TouchOwner::OverlayOverLandedMotion => self.cancel_widget_touch(),
+            TouchOwner::ScreenEdge | TouchOwner::Nobody(_) => {}
+            TouchOwner::SceneStrip => self.cancel_scene_drag(),
+            TouchOwner::Surface(_) => self.cancel_widget_touch(),
         }
         self.reset_automatic_waiting(Instant::now());
     }

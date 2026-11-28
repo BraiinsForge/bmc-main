@@ -19,8 +19,8 @@
 // the grant above.
 
 use super::{
-    AnimatedTransition, AppState, FakeBackend, FakeTouchEvent, FakeTouchscreen, TouchOwner,
-    expired_ceiling, make_cycling_app_state, move_automatic_transition,
+    AnimatedTransition, AppState, FakeBackend, FakeTouchEvent, FakeTouchscreen, Landing,
+    TouchOwner, expired_ceiling, make_cycling_app_state, move_automatic_transition,
 };
 use crate::compositor::screen_edge::{EdgeFlags, ScreenEdgeSession, ScreenEdgeUserData};
 use crate::compositor::state::create_test_shm_buffer;
@@ -479,7 +479,7 @@ fn a_scene_swipe_cancels_the_widget_touch() {
     batch(&mut state, [motion(20, 100.0, 600.0)]);
     assert_eq!(
         state.touch_owner,
-        TouchOwner::SceneDrag,
+        TouchOwner::SceneStrip,
         "a 300 px swipe must start a scene drag"
     );
     assert_eq!(
@@ -536,7 +536,7 @@ fn a_touch_that_landed_the_slide_swipes_on_without_a_widget_cancel() {
     batch(&mut state, [down(60, 400.0, 600.0)]);
     state.destinations_emptied_at = Some(expired_ceiling());
     batch(&mut state, [motion(80, 100.0, 600.0)]);
-    assert_eq!(state.touch_owner, TouchOwner::SceneDrag);
+    assert_eq!(state.touch_owner, TouchOwner::SceneStrip);
     batch(&mut state, [up(100)]);
 
     assert_eq!(widget.received(&mut state), []);
@@ -555,7 +555,7 @@ fn a_touch_that_landed_the_slide_cannot_reveal_an_edge() {
     batch(&mut state, [down(60, 240.0, 100.0)]);
     batch(&mut state, [motion(80, 240.0, 200.0)]);
 
-    assert_eq!(state.touch_owner, TouchOwner::Withheld);
+    assert_eq!(state.touch_owner, TouchOwner::Nobody(Landing::LandedMotion));
 }
 
 #[test]
@@ -632,7 +632,7 @@ fn a_touch_that_landed_the_settle_swipes_on_without_a_widget_cancel() {
 
     batch(&mut state, [down(60, 400.0, 600.0)]);
     batch(&mut state, [motion(80, 100.0, 600.0)]);
-    assert_eq!(state.touch_owner, TouchOwner::SceneDrag);
+    assert_eq!(state.touch_owner, TouchOwner::SceneStrip);
     batch(&mut state, [up(100)]);
 
     assert_eq!(widget.received(&mut state), []);
@@ -651,7 +651,7 @@ fn a_libinput_cancel_after_a_scene_swipe_does_not_cancel_the_widget_again() {
     batch(&mut state, [motion(10, 100.0, 600.0)]);
     assert_eq!(
         state.touch_owner,
-        TouchOwner::SceneDrag,
+        TouchOwner::SceneStrip,
         "a 300 px swipe must start a scene drag"
     );
     assert_eq!(
@@ -695,7 +695,7 @@ fn a_top_edge_reveal_cancels_the_widget_touch() {
     batch(&mut state, [motion(20, 240.0, 200.0)]);
     assert_eq!(
         state.touch_owner,
-        TouchOwner::EdgeReveal,
+        TouchOwner::ScreenEdge,
         "a 100 px pull from the top must reveal it"
     );
     assert_eq!(
