@@ -61,9 +61,10 @@ One Home Assistant entity on the Deck, operated as the Tile card does on a Home 
 presses buttons, activates scenes, starts and stops scripts, turns switches, input booleans, automations, sirens and
 remotes on and off, switches and dims lights, setting their colour temperature and hue and previewing them on the LED
 strip, and opens, stops, closes and positions covers and valves. An optional hold guards any of these actions. It shows
-a sensor's or a binary sensor's value large enough to read across the room, and tells when the entity was last used or
-changed, whether a script is still running, a switch or light is on or a cover is open, and why the tile cannot act.
-Bound to a saved Home Assistant account. Renders at all four widget sizes on BMC100.
+a sensor's or a binary sensor's value large enough to read across the room, steps a thermostat's target and picks its
+mode, and tells when the entity was last used or changed, whether a script is still running, a switch or light is on or
+a cover is open, and why the tile cannot act. Bound to a saved Home Assistant account. Renders at all four widget sizes
+on BMC100.
 
 ### [ISS Position Widget](iss-position.md)
 

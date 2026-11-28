@@ -3,7 +3,8 @@
 The Home Assistant Tile shows one entity from the user's Home Assistant and lets them operate it from the Deck, the way
 the Tile card does on a Home Assistant dashboard. The current version covers the entities that are pressed: buttons,
 scenes and scripts; those that are switched on and off: switches, input booleans, automations, sirens and remotes;
-lights; covers and valves, which open and close; and those that are read: sensors and binary sensors.
+lights; covers and valves, which open and close; those that are read: sensors and binary sensors; and those that keep a
+temperature: thermostats.
 
 ## User stories
 
@@ -160,6 +161,31 @@ lights; covers and valves, which open and close; and those that are read: sensor
 - A sensor without a value reads _—_, with its icon grey.
 - A sensor has no action: the tile takes no tap and no hold.
 
+### Control a thermostat
+
+> As a user, I want to see how warm a room is and set its thermostat from the tile, so that I can turn the heating up
+> without finding my phone.
+
+- The line tells what the thermostat is doing, such as _Heating_, _Idle_ or _Cooling_, or its mode, such as _Heat_ or
+  _Off_, for one that does not say. The room's temperature follows it, such as _Heating · 20,8 °C_; on a fullscreen tile
+  it is set large instead, beside the name.
+- The tile wears Home Assistant's colour for the mode: deep orange for heat, blue for cool, green for auto, amber for
+  heat/cool, orange for dry, cyan for fan only, and none while off.
+- The first row steps the target with − and +, by the thermostat's own step, or by 0.5 °C or 1 °F for one without, and
+  never past its lowest or highest target: where one falls between steps, such as 44.6 °F with a step of 1 °F, the
+  target stops at the last step inside it. A run of taps goes to Home Assistant once the taps stop, drawn faint until
+  Home Assistant confirms it. A thermostat that is off reads _Off_ there and does not step.
+- A thermostat in heat/cool reads its low and high targets, such as _18,0–24,0 °C_, without stepping them.
+- The second row picks the mode, in Home Assistant's order, off first, each drawn with its icon and the selected one in
+  its colour. A tap sets a mode at once. Where the row has no room for all the modes, it shows the selected one between
+  ← and →, and only the mode the taps stop on goes to Home Assistant, so the thermostat never runs in a mode passed on
+  the way.
+- A tap on the card turns off a thermostat that Home Assistant can turn both off and on, and turns it back on in the
+  mode Home Assistant picks, which is not always the one it had: heat for a thermostat that only heats. Any other
+  thermostat takes no tap on the card.
+- Temperatures are in the unit Home Assistant is set to. Until it has said which, the target reads _—_, the line and a
+  fullscreen tile leave out the room's temperature, and nothing steps.
+
 ### Guard an action with a hold
 
 > As a user, I want an action that runs only when I hold the tile, so that a stray touch never opens the gate.
@@ -253,6 +279,8 @@ To verify the tile, a test Home Assistant instance needs:
   `unique_id`, a battery in % that reports an `input_number`, a `timestamp` fixed a few minutes ahead with
   `today_at('HH:MM')`, an `uptime`, and one whose state is a sentence;
 - template binary sensors of the `door` and `smoke` classes;
+- the `demo` integration's climate entities, among them one in heat/cool, and a `generic_thermostat` that heats an
+  `input_boolean` from a template sensor reporting an `input_number`, for a heat-only thermostat;
 - a non-administrator user with a long-lived access token.
 
 In the Deck web app, save two Home Assistant accounts: one with that token and one with a wrong token.
@@ -286,6 +314,13 @@ In the Deck web app, save two Home Assistant accounts: one with that token and o
   colour temperature and hue bars set the light, the icon follows its colour, and the LED strip shows it for 3 s after
   each change on the rows, and stays as it was when the card is tapped. The light that only switches shows no controls.
   The gallery's light capture shows the _Unknown_ state.
+- **Thermostats:** − and + step the generic thermostat's target by 0.5 °C within its bounds, and a run of taps sends one
+  `climate.set_temperature`, as Home Assistant's logbook shows. A mode chip switches it at once; the demo climate with
+  all its modes shows the picker on a 2x1 tile, and stepping across two modes sends only the last. The card turns it
+  off, and on again in heat. The heat/cool entity reads its range without stepping it. With Home Assistant set to US
+  customary units, the tile reads °F once its settings are saved again, and the target steps by 1 °F. Raising the
+  `input_number` changes the temperature on the line, and turning the heater's `input_boolean` on and off turns
+  _Heating_ into _Idle_.
 - **Slow and refused lights:** on the slow light, + shows the new brightness faint until Home Assistant reports it; on
   the one Home Assistant refuses, a preset springs back reading _Home Assistant refused_.
 - **Covers and valves:** open, stop and close each demo cover and valve, the buttons dimming at its ends; a run of taps
@@ -310,8 +345,9 @@ In the Deck web app, save two Home Assistant accounts: one with that token and o
 
 - BMC100 only, at every widget size: 1x1, 2x1, 2x2 and fullscreen.
 - Buttons, input buttons, scenes, scripts, switches, input booleans, automations, sirens, remotes, lights, covers,
-  valves, sensors and binary sensors only; other entity types read _Type not supported yet_ until the tile supports
-  them.
+  valves, sensors, binary sensors and thermostats only; other entity types read _Type not supported yet_ until the tile
+  supports them.
+- A thermostat's heat/cool range, presets, fan and swing modes and target humidity cannot be set from the tile yet.
 - A switch whose state Home Assistant only assumes (`assumed_state`), such as a radio outlet, is flipped like any other:
   the tile cannot send _on_ to one it shows on.
 - A light's colour is set by its hue alone, at full saturation; its saturation, effects and favourite colours cannot be
