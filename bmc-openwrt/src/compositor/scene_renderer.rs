@@ -478,7 +478,6 @@ pub struct SceneRenderer {
     capture_cache: CaptureCache,
     gpu_render_lock: GpuRenderLock,
     scanout_transform: DisplayTransform,
-    seam_overlap_px: i32,
     #[cfg(feature = "profiling")]
     bind_w: ii_stopwatch::StopWatch,
     #[cfg(feature = "profiling")]
@@ -534,7 +533,6 @@ impl SceneRenderer {
     ) -> Result<Self> {
         let DisplayProfile {
             scanout_transform,
-            seam_overlap_px,
             pixel_format,
             color_adjustment,
             panel_transfer,
@@ -602,7 +600,6 @@ impl SceneRenderer {
             capture_cache: CaptureCache::empty(),
             gpu_render_lock,
             scanout_transform,
-            seam_overlap_px,
             #[cfg(feature = "profiling")]
             bind_w: ii_stopwatch::StopWatch::default(),
             #[cfg(feature = "profiling")]
@@ -789,7 +786,7 @@ impl SceneRenderer {
         let mut combined_scene_grids: Vec<CombinedSceneGrid> = Vec::new();
         let mut logo_scenes: Vec<LogoScene> = Vec::new();
 
-        for rendered in widgets.rendered_scenes(transition_frame, self.seam_overlap_px) {
+        for rendered in widgets.rendered_scenes(transition_frame) {
             collect_scene_widgets(
                 rendered.scene,
                 buffers,

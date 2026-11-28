@@ -399,7 +399,8 @@ impl CompositorState {
             widget_buffers: Vec::new(),
             pending_frame_callbacks: Vec::new(),
             pending_layer_frame_callbacks: Vec::new(),
-            widgets: WidgetTracker::with_screen_width(width),
+            widgets: WidgetTracker::with_screen_width(width)
+                .with_seam_overlap(profile.display.seam_overlap_px),
             lifecycle: LifecycleEmitter::new(),
             widget_frame_clocks: std::collections::HashMap::new(),
             touch_handle,

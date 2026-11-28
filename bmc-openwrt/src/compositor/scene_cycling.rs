@@ -59,7 +59,7 @@ impl From<bmc::compositor::SceneCycling> for SceneCyclingRuntimeConfig {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum TransitionFrame {
     /// How far the incoming scene still is from its resting place, `logical_width` down to `0`;
-    /// the outgoing scene leads it by one screen width.
+    /// the outgoing scene leads it by a screen width, less the seam overlap.
     Slide { to_rest: i32 },
     /// Cross-fade progress, `0.0` to `1.0`: the incoming scene's opacity,
     /// with the outgoing scene at the complement.

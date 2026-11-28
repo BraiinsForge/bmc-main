@@ -89,6 +89,14 @@ impl Direction {
             Self::Previous
         }
     }
+
+    /// The sign of the x axis toward that neighbour.
+    fn sign(self) -> i32 {
+        match self {
+            Self::Next => 1,
+            Self::Previous => -1,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -113,6 +121,9 @@ pub struct WidgetTracker {
     screen_width: u32,
     /// Commit thresholds for `end_drag`.
     commit: SceneCommitConfig,
+    /// How far a neighbour is pulled over the scene it borders,
+    /// hiding the GC400 edge-sampling seam at the moving boundary.
+    seam_overlap_px: i32,
 }
 
 impl Default for WidgetTracker {
@@ -124,6 +135,7 @@ impl Default for WidgetTracker {
             automatic_transition: None,
             screen_width: 0,
             commit: SceneCommitConfig::default(),
+            seam_overlap_px: 0,
         }
     }
 }
@@ -139,6 +151,14 @@ impl WidgetTracker {
         Self {
             screen_width: width,
             ..Self::default()
+        }
+    }
+
+    #[must_use]
+    pub fn with_seam_overlap(self, seam_overlap_px: i32) -> Self {
+        Self {
+            seam_overlap_px,
+            ..self
         }
     }
 
@@ -375,7 +395,6 @@ impl WidgetTracker {
     pub fn rendered_scenes(
         &self,
         transition_frame: Option<TransitionFrame>,
-        seam_overlap_px: i32,
     ) -> Vec<RenderedScene<'_>> {
         if let Some(transition) = self.automatic_transition {
             let outgoing = &self.scenes[transition.target.from_index];
@@ -397,17 +416,13 @@ impl WidgetTracker {
                     },
                 ];
             }
-            // Mid-slide the incoming scene trails the outgoing one overlapped
-            // by `seam_overlap_px` (GC400 edge-sampling at the moving boundary);
-            // the pre-transition warm-up frames of every effect (`transition_frame`
-            // is `None` there) park it fully off screen instead — the outgoing
-            // scene covers the whole panel, so there is no seam to compensate.
-            let width = i32::try_from(self.screen_width).unwrap_or(i32::MAX);
+            // Pre-transition warm-up frames (`transition_frame` is `None`) park the incoming scene off screen.
             let (outgoing_offset, incoming_offset) = match transition_frame {
                 Some(TransitionFrame::Slide { to_rest }) => {
-                    (to_rest - width, to_rest - seam_overlap_px)
+                    let outgoing = to_rest - self.logical_width();
+                    (outgoing, self.over_offset(outgoing, Direction::Next))
                 }
-                Some(TransitionFrame::Fade { .. }) | None => (0, width),
+                Some(TransitionFrame::Fade { .. }) | None => (0, self.logical_width()),
             };
             return vec![
                 RenderedScene {
@@ -429,22 +444,36 @@ impl WidgetTracker {
             x_offset: drag_offset,
             alpha: 1.0,
         }];
-        if let Some(dx) = self.drag_offset {
-            let logical_width = i32::try_from(self.screen_width).unwrap_or(i32::MAX);
-            let neighbor_offset = if dx <= 0 {
-                dx + logical_width - seam_overlap_px
-            } else {
-                dx - logical_width + seam_overlap_px
-            };
-            if let Some(neighbor) = self.drag_neighbor_scene() {
-                rendered.push(RenderedScene {
-                    scene: neighbor,
-                    x_offset: neighbor_offset,
-                    alpha: 1.0,
-                });
-            }
+        if let Some(dx) = self.drag_offset
+            && let Some(neighbor) = self.drag_neighbor_scene()
+        {
+            rendered.push(RenderedScene {
+                scene: neighbor,
+                x_offset: self.over_offset(dx, Direction::revealed_at(dx)),
+                alpha: 1.0,
+            });
         }
         rendered
+    }
+
+    /// Where the scene pulled over the `over_side` edge of the one at `under_offset` is drawn.
+    fn over_offset(&self, under_offset: i32, over_side: Direction) -> i32 {
+        under_offset + over_side.sign() * (self.logical_width() - self.seam_overlap(under_offset))
+    }
+
+    /// The overlap at the seam of a scene `offset` px from rest.
+    /// It closes toward either end of the travel,
+    /// so neither a sliver of the other scene nor a gap stays on screen.
+    fn seam_overlap(&self, offset: i32) -> i32 {
+        let travelled = offset.abs();
+        self.seam_overlap_px
+            .min(travelled)
+            .min(self.logical_width() - travelled)
+            .max(0)
+    }
+
+    fn logical_width(&self) -> i32 {
+        i32::try_from(self.screen_width).unwrap_or(i32::MAX)
     }
 
     /// Derive the lifecycle state of every widget reachable from the

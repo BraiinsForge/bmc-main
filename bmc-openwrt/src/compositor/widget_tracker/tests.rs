@@ -313,11 +313,11 @@ fn finish_automatic_transition_commits_target_scene() {
 
 #[test]
 fn rendered_scenes_include_offsets_during_automatic_transition() {
-    let mut t = WidgetTracker::with_screen_width(1000);
+    let mut t = WidgetTracker::with_screen_width(1000).with_seam_overlap(3);
     t.set_scene_cycling(vec![scene_with_widget("a"), scene_with_widget("b")]);
     t.begin_automatic_transition_to_next();
 
-    let rendered = t.rendered_scenes(Some(TransitionFrame::Slide { to_rest: 880 }), 3);
+    let rendered = t.rendered_scenes(Some(TransitionFrame::Slide { to_rest: 880 }));
 
     assert_eq!(rendered.len(), 2);
     assert_eq!(rendered[0].scene.widgets[0].instance_id, "a");
@@ -329,12 +329,36 @@ fn rendered_scenes_include_offsets_during_automatic_transition() {
 }
 
 #[test]
+fn the_slide_closes_the_seam_overlap_as_the_incoming_scene_lands() {
+    let mut t = WidgetTracker::with_screen_width(1000).with_seam_overlap(3);
+    t.set_scene_cycling(vec![scene_with_widget("a"), scene_with_widget("b")]);
+    t.begin_automatic_transition_to_next();
+
+    let rendered = t.rendered_scenes(Some(TransitionFrame::Slide { to_rest: 1 }));
+
+    assert_eq!(rendered[1].x_offset, 0, "no gap at the right edge");
+}
+
+#[test]
+fn a_drag_of_almost_a_full_width_leaves_no_gap_at_the_edge() {
+    let mut t = WidgetTracker::with_screen_width(1000).with_seam_overlap(4);
+    t.set_scene_cycling(vec![scene_with_widget("a"), scene_with_widget("b")]);
+    t.start_drag();
+    t.update_drag(-998);
+
+    let rendered = t.rendered_scenes(None);
+
+    assert_eq!(rendered[0].x_offset, -998);
+    assert_eq!(rendered[1].x_offset, 0, "no gap at the right edge");
+}
+
+#[test]
 fn rendered_scenes_cross_fade_overlays_scenes_with_complementary_alpha() {
     let mut t = WidgetTracker::with_screen_width(1000);
     t.set_scene_cycling(vec![scene_with_widget("a"), scene_with_widget("b")]);
     t.begin_automatic_transition_to_next();
 
-    let rendered = t.rendered_scenes(Some(TransitionFrame::Fade { progress: 0.25 }), 3);
+    let rendered = t.rendered_scenes(Some(TransitionFrame::Fade { progress: 0.25 }));
 
     assert_eq!(rendered.len(), 2);
     assert_eq!(rendered[0].scene.widgets[0].instance_id, "a");
@@ -352,7 +376,7 @@ fn rendered_scenes_pre_transition_parks_incoming_scene_offscreen() {
     t.set_scene_cycling(vec![scene_with_widget("a"), scene_with_widget("b")]);
     t.begin_automatic_transition_to_next();
 
-    let rendered = t.rendered_scenes(None, 3);
+    let rendered = t.rendered_scenes(None);
 
     assert_eq!(rendered.len(), 2);
     assert_eq!(rendered[0].x_offset, 0);
@@ -370,7 +394,7 @@ fn cancel_automatic_transition_keeps_current_scene() {
     assert!(!t.automatic_transition_active());
     assert_eq!(t.current_index(), 0);
     assert_eq!(t.scene_count(), 2);
-    assert_eq!(t.rendered_scenes(None, 3).len(), 1);
+    assert_eq!(t.rendered_scenes(None).len(), 1);
 }
 
 fn scene_with_id(id: SceneId) -> SceneLayout {
