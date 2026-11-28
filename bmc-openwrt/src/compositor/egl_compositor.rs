@@ -2037,7 +2037,16 @@ impl AppState {
 
         match owner {
             TouchOwner::EdgeReveal | TouchOwner::Withheld => {}
-            TouchOwner::SceneDrag => self.end_scene_drag(gesture_result),
+            TouchOwner::SceneDrag => match gesture_result {
+                Some(TouchGesture::DragEnd { velocity_x }) => self.end_scene_drag(velocity_x),
+                other => {
+                    debug_assert!(
+                        false,
+                        "BUG: an active scene drag always lifts as DragEnd, got {other:?}"
+                    );
+                    self.cancel_scene_drag();
+                }
+            },
             TouchOwner::Surface | TouchOwner::OverlayOverLandedMotion => {
                 let touch_handle = self.compositor.touch_handle.clone();
                 touch_handle.up(
@@ -2059,13 +2068,7 @@ impl AppState {
         }
     }
 
-    fn end_scene_drag(&mut self, gesture_result: Option<TouchGesture>) {
-        // A lift the gesture machine did not classify as a drag end
-        // still settles from where the strip was drawn, under the same commit rule.
-        let velocity_x = match gesture_result {
-            Some(TouchGesture::DragEnd { velocity_x }) => velocity_x,
-            Some(TouchGesture::Tap) | None => 0.0,
-        };
+    fn end_scene_drag(&mut self, velocity_x: f32) {
         let active_scene_before = (
             self.compositor.widgets.active_scene_id(),
             self.compositor.widgets.active_visible_widget_ids(),
@@ -2081,6 +2084,13 @@ impl AppState {
         }
     }
 
+    fn cancel_scene_drag(&mut self) {
+        if self.compositor.widgets.cancel_drag(Instant::now()) != Release::AtRest {
+            self.arm_settle_tick();
+        }
+        after_scene_change(self);
+    }
+
     fn on_touch_cancel(&mut self) {
         self.gesture.on_cancel();
         self.gesture_slot = None;
@@ -2088,12 +2098,7 @@ impl AppState {
 
         match std::mem::take(&mut self.touch_owner) {
             TouchOwner::EdgeReveal | TouchOwner::Withheld => {}
-            TouchOwner::SceneDrag => {
-                if self.compositor.widgets.cancel_drag(Instant::now()) != Release::AtRest {
-                    self.arm_settle_tick();
-                }
-                after_scene_change(self);
-            }
+            TouchOwner::SceneDrag => self.cancel_scene_drag(),
             TouchOwner::Surface | TouchOwner::OverlayOverLandedMotion => self.cancel_widget_touch(),
         }
         self.reset_automatic_waiting(Instant::now());
