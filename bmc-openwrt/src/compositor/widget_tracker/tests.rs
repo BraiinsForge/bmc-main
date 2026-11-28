@@ -419,7 +419,7 @@ fn landing_leaves_a_drag_alone() {
 
     assert!(!t.land_settle());
 
-    assert_eq!(t.drag_offset(), Some(-100));
+    assert_eq!(offset_of(&t, Instant::now(), "a"), -100);
 }
 
 #[test]
@@ -643,9 +643,10 @@ fn manual_drag_cancels_automatic_transition() {
     t.begin_automatic_transition_to_next();
 
     t.start_drag();
+    t.update_drag(-100);
 
     assert!(!t.automatic_transition_active());
-    assert!(t.drag_offset().is_some());
+    assert_eq!(offset_of(&t, Instant::now(), "a"), -100);
 }
 
 #[test]

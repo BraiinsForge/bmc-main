@@ -475,15 +475,6 @@ impl WidgetTracker {
         !matches!(self.motion, Motion::Rest)
     }
 
-    #[cfg(test)]
-    #[must_use]
-    pub fn drag_offset(&self) -> Option<i32> {
-        match self.motion {
-            Motion::Drag { offset } => Some(offset),
-            Motion::Rest | Motion::Settle(_) => None,
-        }
-    }
-
     /// Take the drag's offset if a lift should move the strip at all.
     fn take_drag(&mut self) -> Option<i32> {
         let Motion::Drag { offset } = self.motion else {
