@@ -206,6 +206,17 @@ pub fn set_temperature(temperature: f64, decimals: u32) -> ServiceCall {
     temperature::set_temperature(DOMAIN, temperature, decimals)
 }
 
+/// Both ends of the range set at once, written with `decimals` places.
+#[must_use]
+pub fn set_temperature_range(range: TargetRange, decimals: u32) -> ServiceCall {
+    ServiceCall {
+        data: ServiceData::new()
+            .decimal(TARGET_TEMP_LOW, range.low, decimals)
+            .decimal(TARGET_TEMP_HIGH, range.high, decimals),
+        ..ServiceCall::new(DOMAIN, "set_temperature")
+    }
+}
+
 #[must_use]
 pub fn set_hvac_mode(mode: HvacMode) -> ServiceCall {
     ServiceCall {
@@ -355,6 +366,20 @@ mod tests {
         assert_eq!(
             target.data,
             ServiceData::new().decimal("temperature", 21.5, 1)
+        );
+        let range = set_temperature_range(
+            TargetRange {
+                low: 20.0,
+                high: 24.5,
+            },
+            1,
+        );
+        assert_eq!(range.service, "set_temperature");
+        assert_eq!(
+            range.data,
+            ServiceData::new()
+                .decimal("target_temp_low", 20.0, 1)
+                .decimal("target_temp_high", 24.5, 1)
         );
         let mode = set_hvac_mode(HvacMode::HeatCool);
         assert_eq!(mode.service, "set_hvac_mode");
