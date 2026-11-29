@@ -20,6 +20,7 @@
 
 //! The card action under the tap and hold settings: a tap fires it, a hold fires it once filled,
 //! or both, where a hold let go early is still a tap.
+//! It also tells when the widget next needs a frame for a hold.
 //!
 //! Time enters only as each frame's `delta_ms`,
 //! so a hold is measured over the frames the widget draws while it lasts.
@@ -183,12 +184,8 @@ impl Gesture {
     }
 
     #[must_use]
-    pub fn hold(&self) -> Option<Hold> {
-        match self.finger {
-            Finger::Landed { .. } => Some(Hold::Landed),
-            Finger::Filling { left_ms } => Some(Hold::Filling { left_ms }),
-            Finger::Up | Finger::Tapping | Finger::Down => None,
-        }
+    pub const fn hold(&self) -> Option<Hold> {
+        hold_of(self.finger)
     }
 
     /// How long a hold takes, where only a hold fires the action.
@@ -201,6 +198,40 @@ impl Gesture {
     #[must_use]
     pub fn can_fire(&self) -> bool {
         self.tap == OnTap::Fires || self.hold_ms.is_some()
+    }
+}
+
+/// When the widget next needs a frame for a hold.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NextFrame {
+    Idle,
+    /// The ring appears, starts filling or goes: a still finger sends no touch event to ask for that frame.
+    Now,
+    /// The host fills on a ring already drawn filling, so nothing new is drawn until the hold fires.
+    After {
+        left_ms: NonZeroU32,
+    },
+}
+
+impl NextFrame {
+    /// After a frame drawn with the `drawn` hold, where the gesture has since moved to `now`.
+    #[must_use]
+    pub const fn between(drawn: Option<Hold>, now: Option<Hold>) -> Self {
+        match (drawn, now) {
+            (Some(Hold::Filling { .. }), Some(Hold::Filling { left_ms })) => {
+                Self::After { left_ms }
+            }
+            (None, None) => Self::Idle,
+            _ => Self::Now,
+        }
+    }
+}
+
+const fn hold_of(finger: Finger) -> Option<Hold> {
+    match finger {
+        Finger::Landed { .. } => Some(Hold::Landed),
+        Finger::Filling { left_ms } => Some(Hold::Filling { left_ms }),
+        Finger::Up | Finger::Tapping | Finger::Down => None,
     }
 }
 
@@ -450,5 +481,35 @@ mod tests {
         assert!(!gesture.can_fire());
         gesture.frame(16, HELD, READY);
         assert_eq!(gesture.frame(16, LIFTED, READY), Step::Nothing);
+    }
+
+    #[wasm_test]
+    fn a_ring_that_appears_starts_filling_or_goes_asks_for_a_frame_at_once() {
+        let landed = Some(Hold::Landed);
+        let filling = Some(filling_with_left(500));
+        assert_eq!(NextFrame::between(None, landed), NextFrame::Now, "landed");
+        assert_eq!(
+            NextFrame::between(landed, filling),
+            NextFrame::Now,
+            "started filling"
+        );
+        assert_eq!(NextFrame::between(filling, None), NextFrame::Now, "let go");
+    }
+
+    #[wasm_test]
+    fn a_ring_drawn_filling_waits_for_its_hold_to_fire() {
+        let left_ms = NonZeroU32::new(400).expect("BUG: a filling hold has time left");
+        assert_eq!(
+            NextFrame::between(
+                Some(filling_with_left(500)),
+                Some(Hold::Filling { left_ms })
+            ),
+            NextFrame::After { left_ms }
+        );
+    }
+
+    #[wasm_test]
+    fn no_hold_asks_for_no_frame() {
+        assert_eq!(NextFrame::between(None, None), NextFrame::Idle);
     }
 }

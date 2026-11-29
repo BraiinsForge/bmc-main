@@ -39,7 +39,7 @@ mod wasm_glue {
         CallFailure, CallId, Client, Event, Reply, RequestError, ServiceCall, Status, Subscription,
     };
 
-    use crate::interaction::gesture::{Availability, Gesture, OnTap, Step, Touch};
+    use crate::interaction::gesture::{Availability, Gesture, NextFrame, OnTap, Step, Touch};
     use crate::interaction::notice::{FAILURE_MS, Notice, RELEASED_EARLY_MS};
     use crate::interaction::pending::{Answered, Pending, Request, Slot, Submitted};
     use crate::manifest_params::{Params, TapAction};
@@ -605,9 +605,10 @@ mod wasm_glue {
             CardAction::Ready(request) => (Availability::Ready, Some(request)),
             CardAction::None | CardAction::Blocked => (Availability::Blocked, None),
         };
-        let (step, hold) = STATE.with_borrow_mut(|state| {
+        let (step, next_frame) = STATE.with_borrow_mut(|state| {
+            let drawn = state.gesture.hold();
             let step = state.gesture.frame(delta_ms, touch, availability);
-            (step, state.gesture.hold())
+            (step, NextFrame::between(drawn, state.gesture.hold()))
         });
         match (step, request) {
             (Step::Fired, Some(request)) => submit(request),
@@ -616,8 +617,10 @@ mod wasm_glue {
             }
             (Step::Fired | Step::Nothing, _) => {}
         }
-        if hold.is_some() {
-            request_frame();
+        match next_frame {
+            NextFrame::Idle => {}
+            NextFrame::Now => request_frame(),
+            NextFrame::After { left_ms } => request_frame_after(left_ms.get()),
         }
     }
 
