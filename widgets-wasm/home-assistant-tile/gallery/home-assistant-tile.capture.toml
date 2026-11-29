@@ -158,6 +158,53 @@ frames = 4
 Value = "Long"
 
 [[shot]]
+name = "range-stepper"
+scene = "bmc_gallery::home_assistant_tile::Range Stepper"
+frames = 4
+
+[[shot]]
+name = "range-stepper-high"
+scene = "bmc_gallery::home_assistant_tile::Range Stepper"
+frames = 4
+
+[shot.knobs]
+Selected = "High"
+
+[[shot]]
+name = "range-stepper-pending"
+scene = "bmc_gallery::home_assistant_tile::Range Stepper"
+frames = 4
+
+[shot.knobs]
+Pending = true
+
+[[shot]]
+name = "range-stepper-up-dimmed"
+scene = "bmc_gallery::home_assistant_tile::Range Stepper"
+frames = 4
+
+[shot.knobs]
+Up = false
+
+[[shot]]
+name = "range-stepper-no-select"
+scene = "bmc_gallery::home_assistant_tile::Range Stepper"
+frames = 4
+
+[shot.knobs]
+Down = false
+Up = false
+Selects = false
+
+[[shot]]
+name = "range-stepper-held-end"
+scene = "bmc_gallery::home_assistant_tile::Range Stepper"
+frames = 4
+
+[shot.knobs]
+Held = "High end"
+
+[[shot]]
 name = "switch"
 scene = "bmc_gallery::home_assistant_tile::Switch"
 frames = 4

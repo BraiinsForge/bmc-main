@@ -27,4 +27,5 @@ pub mod control_switch;
 pub mod gradient;
 pub mod keypad;
 pub mod page_button;
+pub mod range_stepper;
 pub mod stepper;

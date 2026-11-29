@@ -23,7 +23,8 @@
 use bmc_wasm_sdk::*;
 
 use crate::view::style::{
-    CONTROL_RADIUS, Icon, LABEL_COLOR, TRACK_COLOR, dimmed_unless, fill_insets, fitted_text,
+    CONTROL_RADIUS, Icon, LABEL_COLOR, PENDING_LABEL_COLOR, TRACK_COLOR, dimmed_unless,
+    fill_insets, fitted_text,
 };
 use crate::view::touches::{Touches, middle};
 
@@ -51,6 +52,30 @@ pub enum Face {
     Icon {
         icon: Icon,
         size: f32,
+    },
+    /// An icon beside a value, both white, the value drawn faint until Home Assistant confirms it.
+    IconBeside {
+        icon: Icon,
+        icon_size: f32,
+        text: String,
+        size: u32,
+        faint: bool,
+    },
+    /// [`Self::IconBeside`] in a button barely wider than its value: the icon at the button's side,
+    /// the value centred in the room left on a line `line` high, and shrunk where it would not fit.
+    IconBesideFitted {
+        icon: Icon,
+        icon_size: f32,
+        text: String,
+        size: u32,
+        line: f32,
+        faint: bool,
+    },
+    /// An icon over a small value, both white, the value drawn faint until Home Assistant confirms it.
+    IconOver {
+        icon: Icon,
+        text: String,
+        faint: bool,
     },
 }
 
@@ -163,14 +188,103 @@ impl ControlButton {
                 *size,
                 color,
             ),
-            Face::Icon { icon, size } => center(
+            Face::Icon { icon, size } => center(props!(flex: 1.0), [glyph(*icon, *size, color)]),
+            Face::IconBeside {
+                icon,
+                icon_size,
+                text: value,
+                size,
+                faint,
+            } => center(
                 props!(flex: 1.0),
-                [canvas(
-                    props!(width: *size, height: *size),
-                    [Draw::svg(0.0, 0.0, *size, *size, icon.0, color).with_anti_alias()],
+                [row(
+                    props!(gap: BESIDE_GAP, cross_align: CrossAlign::Center),
+                    [
+                        glyph(*icon, *icon_size, color),
+                        bold(value, *size, value_color(*faint)),
+                    ],
                 )],
             ),
+            Face::IconBesideFitted {
+                icon,
+                icon_size,
+                text: value,
+                size,
+                line,
+                faint,
+            } => {
+                let room = (self.width - 2.0 * FITTED_INSET - icon_size - BESIDE_GAP).max(0.0);
+                center(
+                    props!(flex: 1.0),
+                    [row(
+                        props!(gap: BESIDE_GAP, cross_align: CrossAlign::Center),
+                        [
+                            glyph(*icon, *icon_size, color),
+                            canvas(
+                                props!(width: room, height: *line),
+                                [Draw::autofit_text(
+                                    0.0,
+                                    0.0,
+                                    room,
+                                    *line,
+                                    value.clone(),
+                                    style!(
+                                        size: *size,
+                                        weight: FontWeight::BOLD,
+                                        color: value_color(*faint),
+                                        align: TextAlign::Center,
+                                        valign: VerticalAlign::Center
+                                    ),
+                                )],
+                            ),
+                        ],
+                    )],
+                )
+            }
+            Face::IconOver {
+                icon,
+                text: value,
+                faint,
+            } => col(
+                props!(
+                    flex: 1.0,
+                    gap: OVER_GAP,
+                    justify_content: Justify::Center,
+                    cross_align: CrossAlign::Center
+                ),
+                [
+                    glyph(*icon, OVER_ICON_SIZE, color),
+                    bold(value, OVER_TEXT_SIZE, value_color(*faint)),
+                ],
+            ),
         }
+    }
+}
+
+const BESIDE_GAP: f32 = 5.0;
+const OVER_GAP: f32 = 1.0;
+const OVER_ICON_SIZE: f32 = 22.0;
+const OVER_TEXT_SIZE: u32 = 17;
+
+fn glyph(icon: Icon, size: f32, color: Color) -> Node {
+    canvas(
+        props!(width: size, height: size),
+        [Draw::svg(0.0, 0.0, size, size, icon.0, color).with_anti_alias()],
+    )
+}
+
+fn bold(value: &str, size: u32, color: Color) -> Node {
+    text(
+        value.to_owned(),
+        style!(size: size, weight: FontWeight::BOLD, color: color, line_height: 1.0),
+    )
+}
+
+fn value_color(faint: bool) -> Color {
+    if faint {
+        PENDING_LABEL_COLOR
+    } else {
+        LABEL_COLOR
     }
 }
 

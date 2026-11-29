@@ -21,6 +21,7 @@
 //! The tile's building blocks, each on its own at the widths a tile gives it, in every state.
 
 use bmc_gallery::prelude::*;
+use home_assistant_tile::fixtures;
 use home_assistant_tile::view::blocks::badge::{Badge, Disc, Feedback, Mark, Ring};
 use home_assistant_tile::view::blocks::chips::{Chip, Chips, Role};
 use home_assistant_tile::view::blocks::control_button::{ControlButton, Face, Look};
@@ -28,7 +29,9 @@ use home_assistant_tile::view::blocks::control_switch::ControlSwitch;
 use home_assistant_tile::view::blocks::gradient;
 use home_assistant_tile::view::blocks::keypad::{Digit, Key, Keypad, with_dots};
 use home_assistant_tile::view::blocks::page_button::PageButton;
+use home_assistant_tile::view::blocks::range_stepper::{self, End, Layout, RangeStepper, Side};
 use home_assistant_tile::view::blocks::stepper::{Ends, Gradient, Level, Stepper, Touched, Track};
+use home_assistant_tile::view::card;
 use home_assistant_tile::view::icons::{ARROW_LEFT, ARROW_RIGHT, BACKSPACE_OUTLINE, CHECK, CLOSE};
 use home_assistant_tile::view::style::{Accent, CONTROL_HEIGHT, ICON_SIZE, Icon};
 use home_assistant_tile::view::touches::Touches;
@@ -276,6 +279,82 @@ fn stepper(ctx: &mut SceneCtx, ui: &mut Ui) {
         let touches = held.map_or_else(Touches::default, |part| stepper.hold(part));
         stepper.view(&touches)
     });
+}
+
+/// The rows a range gets and how it lays its ends out on each: a 2x1 tile's, widening the selected end,
+/// and a 2x2 tile's, halving the row. A 1x1 tile has no rows.
+fn range_rows() -> [(u32, Layout, &'static str); 2] {
+    [
+        (fixtures::SIZES[1], Layout::Expanded),
+        (fixtures::SIZES[2], Layout::Even),
+    ]
+    .map(|((size, label), layout)| {
+        let room = fixtures::room(size);
+        let width = card::rows((room.width, room.height), room.size).width;
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "a row a few hundred px wide"
+        )]
+        let width = width.round() as u32;
+        (width, layout, label)
+    })
+}
+
+#[scene]
+fn range_stepper(ctx: &mut SceneCtx, ui: &mut Ui) {
+    ctx.group("Range stepper");
+    let selected = select(ctx, "Selected", &[(End::Low, "Low"), (End::High, "High")]);
+    let down = ctx.toggle("Down", true).get();
+    let up = ctx.toggle("Up", true).get();
+    let selects = ctx.toggle("Selects", true).get();
+    let pending = ctx.toggle("Pending", false).get();
+    let held = held(
+        ctx,
+        &[
+            (None, "None"),
+            (Some(range_stepper::Touched::Down), "Down"),
+            (Some(range_stepper::Touched::Select(End::High)), "High end"),
+        ],
+    );
+
+    let side = |icon, accent: Accent, number: &str| Side {
+        icon: Icon(icon),
+        color: accent.color(),
+        value: format!("{number}\u{a0}°C"),
+        number: number.to_owned(),
+    };
+    let (low, high) = (
+        side(&CHECK, Accent::DeepOrange, "21,0"),
+        side(&CLOSE, Accent::Blue, "24,0"),
+    );
+    let height = px_height();
+    ctx.wrapping_flow(
+        ui,
+        range_rows().map(|(width, layout, label)| {
+            let (low, high) = (low.clone(), high.clone());
+            titled(
+                label,
+                (width + 2 * PADDING, height + 2 * PADDING),
+                move || {
+                    let range = RangeStepper {
+                        key: "range".to_owned(),
+                        low: low.clone(),
+                        high: high.clone(),
+                        selected,
+                        layout,
+                        down,
+                        up,
+                        selects,
+                        pending,
+                        width: px(width),
+                    };
+                    let touches = held.map_or_else(Touches::default, |part| range.hold(part));
+                    padded(range.view(&touches))
+                },
+            )
+        }),
+    );
 }
 
 #[scene]
