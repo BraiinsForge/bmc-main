@@ -33,8 +33,7 @@ use home_assistant::domain::binary_sensor::{self, DeviceClass};
 use home_assistant::domain::{on_off, sensor};
 use home_assistant::format::with_unit;
 
-use super::{CardAction, Context, Precision, Presenter, card};
-use crate::interaction::pending::Request;
+use super::{CardAction, Context, Outcome, Precision, Presenter, card};
 use crate::view::blocks::badge::Disc;
 use crate::view::card::{Card, Line, Reading, StateDisplay};
 use crate::view::style::{Accent, Icon};
@@ -318,7 +317,7 @@ impl Presenter for Tile {
         self.card.over_reading(&self.reading, touches)
     }
 
-    fn touched(&self, _touches: &Touches) -> Option<Request> {
+    fn touched(&self, _touches: &Touches) -> Option<Outcome> {
         None
     }
 

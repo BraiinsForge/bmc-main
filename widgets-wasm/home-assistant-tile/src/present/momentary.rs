@@ -24,7 +24,7 @@ use bmc_wasm_sdk::*;
 use home_assistant::Entity;
 use home_assistant::domain::{button, input_button, scene, script};
 
-use super::{CardAction, Context, Presenter, card, card_action};
+use super::{CardAction, Context, Outcome, Presenter, card, card_action};
 use crate::interaction::pending::{Request, Slot};
 use crate::view::blocks::badge::Disc;
 use crate::view::card::{Card, Line, StateDisplay};
@@ -184,7 +184,7 @@ impl Presenter for Tile {
     }
 
     /// It has no blocks: the card is its one action.
-    fn touched(&self, _touches: &Touches) -> Option<Request> {
+    fn touched(&self, _touches: &Touches) -> Option<Outcome> {
         None
     }
 

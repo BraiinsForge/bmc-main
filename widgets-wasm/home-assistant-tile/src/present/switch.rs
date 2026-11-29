@@ -27,7 +27,7 @@ use home_assistant::domain::switch::DeviceClass;
 use home_assistant::domain::{automation, input_boolean, on_off, remote, siren, switch};
 use home_assistant::{Entity, ServiceCall};
 
-use super::{CardAction, Context, Position, Presenter, card, status_card_action};
+use super::{CardAction, Context, Outcome, Position, Presenter, card, status_card_action};
 use crate::interaction::pending::{Request, Slot};
 use crate::view::blocks::badge::{Disc, Mark};
 use crate::view::card::{Card, Line, StateDisplay};
@@ -179,7 +179,7 @@ impl Presenter for Tile {
     }
 
     /// It has no blocks: the card is its switch.
-    fn touched(&self, _touches: &Touches) -> Option<Request> {
+    fn touched(&self, _touches: &Touches) -> Option<Outcome> {
         None
     }
 

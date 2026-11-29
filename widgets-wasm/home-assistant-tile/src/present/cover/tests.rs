@@ -106,7 +106,7 @@ fn enabled(tile: &Tile, command: Command) -> bool {
 
 fn press(tile: &Tile, command: Command) -> Option<Request> {
     let (chips, at) = chip_of(tile, command);
-    tile.touched(&chips.tap(at))
+    tile.asked(&chips.tap(at))
 }
 
 fn stepper(tile: &Tile) -> Stepper {
@@ -114,7 +114,7 @@ fn stepper(tile: &Tile) -> Stepper {
 }
 
 fn step(tile: &Tile, touched: Touched) -> Option<Request> {
-    tile.touched(&stepper(tile).tap(touched))
+    tile.asked(&stepper(tile).tap(touched))
 }
 
 fn service(request: Option<&Request>) -> Option<(&'static str, &'static str)> {

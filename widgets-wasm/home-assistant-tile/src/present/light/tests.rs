@@ -96,7 +96,7 @@ fn tile(state: &State) -> Tile {
 /// What a tap making `touched` on `stepper` asks of `tile`.
 fn tap(tile: &Tile, stepper: Option<Stepper>, touched: Touched) -> Option<Request> {
     let stepper = stepper.expect("BUG: the tile shows that stepper");
-    tile.touched(&stepper.tap(touched))
+    tile.asked(&stepper.tap(touched))
 }
 
 fn fired(tile: &Tile) -> Option<Request> {
@@ -201,7 +201,7 @@ fn a_preset_sets_its_brightness_at_once_and_the_matching_one_is_selected() {
     let presets = on.presets().expect("BUG: a light that dims has presets");
     assert_eq!(presets.selected, Some(1));
     assert_eq!(
-        on.touched(&presets.tap(2)),
+        on.asked(&presets.tap(2)),
         Some(set_brightness(percent(75), Timing::Now))
     );
 }

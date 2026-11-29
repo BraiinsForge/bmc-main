@@ -45,9 +45,10 @@ mod wasm_glue {
     use crate::interaction::pending::{Answered, Pending, Request, Slot, Submitted};
     use crate::manifest_params::{Params, TapAction};
     use crate::present::{
-        self, CONFIG_COMMAND, CardAction, Context, Following, Group, Precision, Presenter, Problem,
-        Reach, Room, Showing, TEMPERATURE_UNIT, TemperatureUnit, UNNAMED,
+        self, CONFIG_COMMAND, CardAction, Context, Following, Group, Outcome, Precision, Presenter,
+        Problem, Reach, Room, Showing, TEMPERATURE_UNIT, TemperatureUnit, UNNAMED,
     };
+    use crate::view::blocks::range_stepper::End;
     use crate::view::card::{self, Card};
     use crate::view::touches::Touches;
 
@@ -134,6 +135,7 @@ mod wasm_glue {
         quiet: Option<Timer>,
         grace: Option<Timer>,
         preview: Option<Preview>,
+        selected_range_end: Option<End>,
     }
 
     impl Default for State {
@@ -147,6 +149,7 @@ mod wasm_glue {
                 quiet: None,
                 grace: None,
                 preview: None,
+                selected_range_end: None,
             }
         }
     }
@@ -657,12 +660,17 @@ mod wasm_glue {
         }
         match &screen {
             Screen::Tile { presenter, reach } => {
-                if reach.can_act()
-                    && let Some(request) = presenter.touched(&touches)
-                {
-                    submit(request);
-                    // A value dialled in on the rows shows on the strip; an on or off shows in the room.
-                    preview_for_a_while();
+                match presenter.touched(&touches).filter(|_| reach.can_act()) {
+                    Some(Outcome::Request(request)) => {
+                        submit(request);
+                        // A value dialled in on the rows shows on the strip; an on or off shows in the room.
+                        preview_for_a_while();
+                    }
+                    Some(Outcome::Select(end)) => {
+                        STATE.with_borrow_mut(|state| state.selected_range_end = Some(end));
+                        request_frame();
+                    }
+                    None => {}
                 }
                 fire_card_action(card::touch(&touches), presenter.card_action(), delta_ms);
             }
@@ -751,6 +759,7 @@ mod wasm_glue {
                         notice: state.notice.text(),
                         reach: Reach::of(entity),
                         room,
+                        selected_range_end: state.selected_range_end,
                     };
                     Screen::Tile {
                         presenter: group.tile(entity, &context, precision, &unit),

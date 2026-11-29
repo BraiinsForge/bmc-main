@@ -132,6 +132,7 @@ pub fn context<'a>(
         notice,
         reach,
         room: room(size),
+        selected_range_end: None,
     }
 }
 

@@ -29,7 +29,7 @@ use home_assistant::{Entity, ServiceCall};
 use super::level::{
     Shown, UNREPORTED, percent_of, percent_text, share_of, step_down, step_up, whole_percent,
 };
-use super::{CardAction, Context, Presenter, UNKNOWN_LINE, card, status_card_action};
+use super::{CardAction, Context, Outcome, Presenter, UNKNOWN_LINE, card, status_card_action};
 use crate::interaction::pending::{Request, Slot, Timing};
 use crate::view::blocks::badge::{Disc, Mark};
 use crate::view::blocks::chips::{Chip, Chips, Role};
@@ -536,6 +536,15 @@ impl Tile {
         })
     }
 
+    /// What a finger lifted from one of its blocks asks of Home Assistant.
+    fn asked(&self, touches: &Touches) -> Option<Request> {
+        if let Some(chip) = self.commands().and_then(|chips| chips.touched(touches)) {
+            return Some(self.class.kind().command(self.commands[chip].command));
+        }
+        let touch = self.position()?.touched(touches)?;
+        self.position_after(touch)
+    }
+
     /// − and + land on the next step once the taps stop; a tap on the bar moves there at once.
     fn position_after(&self, touched: Touched) -> Option<Request> {
         let current = self.position?.value?;
@@ -562,12 +571,8 @@ impl Presenter for Tile {
         self.card.with_rows(rows, touches)
     }
 
-    fn touched(&self, touches: &Touches) -> Option<Request> {
-        if let Some(chip) = self.commands().and_then(|chips| chips.touched(touches)) {
-            return Some(self.class.kind().command(self.commands[chip].command));
-        }
-        let touch = self.position()?.touched(touches)?;
-        self.position_after(touch)
+    fn touched(&self, touches: &Touches) -> Option<Outcome> {
+        self.asked(touches).map(Outcome::Request)
     }
 
     fn card_action(&self) -> CardAction {

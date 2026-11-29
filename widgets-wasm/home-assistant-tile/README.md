@@ -35,15 +35,15 @@ Each group module splits its tile into up to three types:
 - `Tile`, its `Presenter` for one frame, built with `Tile::new` from the state and the `Context`, and the kind where a
   block calls a service and the state does not tell it.
 
-A `Tile` gets a `Context`: what is pending, the gesture, the name, any notice, the `Reach` and the room. It builds its
-blocks with `enabled: context.can_act()`, its card action with `present::card_action`, with
-`present::status_card_action` where it stays a status with neither a tap nor a hold set, as a switch's does, or
-`CardAction::None` where it has none, and its card with `present::card`. The card says "Reconnecting…" or "Unavailable"
-in place of the state and drops its colour, so a tile handles neither itself. `present::showing` decides whether a frame
-shows the tile at all: until the entity's first state arrives, the glue draws the card `present::loading` makes with
-`Group::skeleton`, in the layout the group's tile takes, and any problem with `present::problem` on the `Card::centred`
-layout. A time on the line, such as a button's last press, is a `Line::Since`, which the host words in the device
-language and keeps current.
+A `Tile` gets a `Context`: what is pending, the gesture, the name, any notice, the `Reach`, the room and the end of a
+range the user selected. It builds its blocks with `enabled: context.can_act()`, its card action with
+`present::card_action`, with `present::status_card_action` where it stays a status with neither a tap nor a hold set, as
+a switch's does, or `CardAction::None` where it has none, and its card with `present::card`. The card says
+"Reconnecting…" or "Unavailable" in place of the state and drops its colour, so a tile handles neither itself.
+`present::showing` decides whether a frame shows the tile at all: until the entity's first state arrives, the glue draws
+the card `present::loading` makes with `Group::skeleton`, in the layout the group's tile takes, and any problem with
+`present::problem` on the `Card::centred` layout. A time on the line, such as a button's last press, is a `Line::Since`,
+which the host words in the device language and keeps current.
 
 A group with blocks lays them out with `Card::with_rows`, or with `Card::reading_over_rows` where a fullscreen card
 shows a reading large over them, as many rows as `Room::fit` finds the card has room for, each one control high: beside
@@ -52,7 +52,7 @@ the centred block on a wide card, under it on a tall one, and none on a narrow c
 ```rust
 pub trait Presenter {
     fn view(&self, touches: &Touches) -> Node;
-    fn touched(&self, touches: &Touches) -> Option<Request>;
+    fn touched(&self, touches: &Touches) -> Option<Outcome>;
     fn card_action(&self) -> CardAction;
     /// The LED strip's colour after a change made on the tile; none leaves it dark.
     fn led(&self) -> Option<Color> {
@@ -61,9 +61,13 @@ pub trait Presenter {
 }
 ```
 
-A request comes from `Request::flip`, `number`, `choice` or `no_value`, which also say when it ends: on Home Assistant's
-next report for an on or off, on the call's answer and a report since it went out for a number or a choice, and on the
-answer for the rest.
+A touch either asks Home Assistant for something, `Outcome::Request`, or changes only what the tile shows,
+`Outcome::Select`: the end of a range − and + move, which the glue keeps in its state and hands back in the `Context`
+until another entity is followed.
+
+A request comes from `Request::flip`, `number`, `range`, `choice` or `no_value`, which also say when it ends: on Home
+Assistant's next report for an on or off, on the call's answer and a report since it went out for a number, a range or a
+choice, and on the answer for the rest.
 
 ## Adding a domain
 

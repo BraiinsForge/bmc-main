@@ -31,7 +31,7 @@ use home_assistant::domain::on_off;
 use super::level::{
     STEP, Shown, UNREPORTED, percent_of, percent_text, step_down, step_up, whole_percent,
 };
-use super::{CardAction, Context, Position, Presenter, card, status_card_action};
+use super::{CardAction, Context, Outcome, Position, Presenter, card, status_card_action};
 use crate::interaction::pending::{Pending, Request, Slot, Timing};
 use crate::view::blocks::badge::{Disc, Mark};
 use crate::view::blocks::chips::{Chip, Chips, Role};
@@ -333,6 +333,24 @@ impl Tile {
         })
     }
 
+    /// What a finger lifted from one of its blocks asks of Home Assistant.
+    fn asked(&self, touches: &Touches) -> Option<Request> {
+        if let Some(touch) = self
+            .brightness()
+            .and_then(|stepper| stepper.touched(touches))
+        {
+            return self.brightness_after(touch);
+        }
+        if let Some(chip) = self.presets().and_then(|chips| chips.touched(touches)) {
+            return Some(set_brightness(PERCENTS[chip], Timing::Now));
+        }
+        if let Some(touch) = self.warmth().and_then(|stepper| stepper.touched(touches)) {
+            return self.warmth_after(touch);
+        }
+        let touch = self.hue()?.touched(touches)?;
+        self.hue_after(touch)
+    }
+
     /// A dimmer's rules: + turns a light that is off on at the brightness it had,
     /// − from 10 % or below turns it off, and a tap on the bar never does.
     fn brightness_after(&self, touched: Touched) -> Option<Request> {
@@ -417,21 +435,8 @@ impl Presenter for Tile {
         self.card.with_rows(rows, touches)
     }
 
-    fn touched(&self, touches: &Touches) -> Option<Request> {
-        if let Some(touch) = self
-            .brightness()
-            .and_then(|stepper| stepper.touched(touches))
-        {
-            return self.brightness_after(touch);
-        }
-        if let Some(chip) = self.presets().and_then(|chips| chips.touched(touches)) {
-            return Some(set_brightness(PERCENTS[chip], Timing::Now));
-        }
-        if let Some(touch) = self.warmth().and_then(|stepper| stepper.touched(touches)) {
-            return self.warmth_after(touch);
-        }
-        let touch = self.hue()?.touched(touches)?;
-        self.hue_after(touch)
+    fn touched(&self, touches: &Touches) -> Option<Outcome> {
+        self.asked(touches).map(Outcome::Request)
     }
 
     fn card_action(&self) -> CardAction {

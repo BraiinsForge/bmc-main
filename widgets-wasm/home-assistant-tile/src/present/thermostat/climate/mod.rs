@@ -32,7 +32,7 @@ use super::target::{Steps, Target};
 use super::temperatures::Temperatures;
 use super::{MODE, Rows, TARGET, TOGGLE};
 use crate::interaction::pending::{Pending, Request, Timing};
-use crate::present::{CardAction, Context, Presenter, TemperatureUnit, card, card_action};
+use crate::present::{CardAction, Context, Outcome, Presenter, TemperatureUnit, card, card_action};
 use crate::view::blocks::badge::{Disc, Mark};
 use crate::view::card::{Card, Line, Reading, StateDisplay};
 use crate::view::icons::{FIRE, SNOWFLAKE, WATER_PERCENT};
@@ -182,8 +182,8 @@ impl Presenter for Tile {
         self.card.reading_over_rows(&self.reading, rows, touches)
     }
 
-    fn touched(&self, touches: &Touches) -> Option<Request> {
-        self.asked(touches)
+    fn touched(&self, touches: &Touches) -> Option<Outcome> {
+        self.asked(touches).map(Outcome::Request)
     }
 
     fn card_action(&self) -> CardAction {

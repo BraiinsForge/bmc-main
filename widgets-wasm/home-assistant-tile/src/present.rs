@@ -38,6 +38,7 @@ use home_assistant::{CallFailure, Entity, Presence, Reply, RequestError, Status,
 use crate::interaction::gesture::{Availability, Gesture};
 use crate::interaction::pending::{Pending, Request};
 use crate::view::blocks::badge::{Disc, Mark};
+use crate::view::blocks::range_stepper::End;
 use crate::view::card::{self as card_view, Card, Line, Reading, StateDisplay};
 use crate::view::style::{Accent, Icon};
 use crate::view::touches::Touches;
@@ -326,6 +327,8 @@ pub struct Context<'a> {
     pub notice: Option<&'a str>,
     pub reach: Reach,
     pub room: Room,
+    /// The end of a range − and + move, once the user picked one; [`Outcome::Select`] picks it.
+    pub selected_range_end: Option<End>,
 }
 
 impl Context<'_> {
@@ -476,14 +479,22 @@ impl TemperatureUnit {
     }
 }
 
+/// What a finger lifted from one of a tile's blocks does.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Outcome {
+    Request(Request),
+    /// Changes no device: the glue keeps it for the next frames, until another entity is followed.
+    Select(End),
+}
+
 /// One frame of a group's tile, built from what Home Assistant reports and what the user asked for.
 pub trait Presenter {
     /// The whole tile, with the part a finger is on drawn pressed:
     /// [`Card::centred`], or a layout of its own on [`Card::surface`].
     fn view(&self, touches: &Touches) -> Node;
 
-    /// What a finger lifted from one of its blocks asks of Home Assistant.
-    fn touched(&self, touches: &Touches) -> Option<Request>;
+    /// What a finger lifted from one of its blocks does.
+    fn touched(&self, touches: &Touches) -> Option<Outcome>;
 
     /// What a tap or a hold on the card does now, as [`card_action`] decides it unless the tile is a status on purpose.
     fn card_action(&self) -> CardAction;
