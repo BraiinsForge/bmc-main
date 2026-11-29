@@ -175,7 +175,13 @@ temperature: thermostats.
   never past its lowest or highest target: where one falls between steps, such as 44.6 °F with a step of 1 °F, the
   target stops at the last step inside it. A run of taps goes to Home Assistant once the taps stop, drawn faint until
   Home Assistant confirms it. A thermostat that is off reads _Off_ there and does not step.
-- A thermostat in heat/cool reads its low and high targets, such as _18,0–24,0 °C_, without stepping them.
+- A thermostat that keeps a range rather than one target, as one in heat/cool does, shows its low and high targets side
+  by side, a flame on the low one and a snowflake on the high one, and − and + step the selected one, which is filled in
+  its colour, deep orange or blue, as − and + are. The low end is selected first, whatever the thermostat is doing, and
+  a tap on the other end selects it. An end stops at the other and at the thermostat's lowest and highest target. A run
+  of taps sends both ends at once when the taps stop, the one not stepped as Home Assistant reported it. On a 2x1 tile
+  the selected end is wide, its value drawn smaller where it would not fit, such as 100,25 °F, and the other shows only
+  its icon over its number.
 - The second row picks the mode, in Home Assistant's order, off first, each drawn with its icon and the selected one in
   its colour. A tap sets a mode at once. Where the row has no room for all the modes, it shows the selected one between
   ← and →, and only the mode the taps stop on goes to Home Assistant, so the thermostat never runs in a mode passed on
@@ -317,9 +323,10 @@ In the Deck web app, save two Home Assistant accounts: one with that token and o
 - **Thermostats:** − and + step the generic thermostat's target by 0.5 °C within its bounds, and a run of taps sends one
   `climate.set_temperature`, as Home Assistant's logbook shows. A mode chip switches it at once; the demo climate with
   all its modes shows the picker on a 2x1 tile, and stepping across two modes sends only the last. The card turns it
-  off, and on again in heat. The heat/cool entity reads its range without stepping it. With Home Assistant set to US
-  customary units, the tile reads °F once its settings are saved again, and the target steps by 1 °F. Raising the
-  `input_number` changes the temperature on the line, and turning the heater's `input_boolean` on and off turns
+  off, and on again in heat. On the heat/cool entity, − and + step the low end, a tap on the high end selects it, and a
+  run of taps sends one `climate.set_temperature` with both ends; the low end stops at the high one. With Home Assistant
+  set to US customary units, the tile reads °F once its settings are saved again, and the target steps by 1 °F. Raising
+  the `input_number` changes the temperature on the line, and turning the heater's `input_boolean` on and off turns
   _Heating_ into _Idle_.
 - **Slow and refused lights:** on the slow light, + shows the new brightness faint until Home Assistant reports it; on
   the one Home Assistant refuses, a preset springs back reading _Home Assistant refused_.
@@ -347,7 +354,8 @@ In the Deck web app, save two Home Assistant accounts: one with that token and o
 - Buttons, input buttons, scenes, scripts, switches, input booleans, automations, sirens, remotes, lights, covers,
   valves, sensors, binary sensors and thermostats only; other entity types read _Type not supported yet_ until the tile
   supports them.
-- A thermostat's heat/cool range, presets, fan and swing modes and target humidity cannot be set from the tile yet.
+- A thermostat's presets, fan and swing modes and target humidity cannot be set from the tile yet.
+- A thermostat that reports both one target and a range steps the one target, as Home Assistant's own tile does.
 - A switch whose state Home Assistant only assumes (`assumed_state`), such as a radio outlet, is flipped like any other:
   the tile cannot send _on_ to one it shows on.
 - A light's colour is set by its hue alone, at full saturation; its saturation, effects and favourite colours cannot be
