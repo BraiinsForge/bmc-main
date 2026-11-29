@@ -59,6 +59,16 @@ pub enum Step {
     ReleasedEarly,
 }
 
+/// A hold under way, as the last frame left it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hold {
+    /// Its finger landed on that frame, and nothing has filled yet.
+    Landed,
+    Filling {
+        left_ms: NonZeroU32,
+    },
+}
+
 /// Where the finger is, as the last frame left it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Finger {
@@ -67,10 +77,13 @@ enum Finger {
     Tapping,
     /// Down, and nothing to come of it: a hold that fired, or a finger that landed while blocked.
     Down,
-    /// Down and filling a hold of `hold_ms`, for `held_ms` so far.
-    Filling {
-        held_ms: u32,
+    /// Landed on that frame, starting a hold of `hold_ms`.
+    Landed {
         hold_ms: NonZeroU32,
+    },
+    /// Down and filling a hold, `left_ms` short of firing.
+    Filling {
+        left_ms: NonZeroU32,
     },
 }
 
@@ -92,11 +105,11 @@ impl Gesture {
         }
     }
 
-    /// Take new tap and hold settings, keeping the finger: a hold that was filling stops, firing nothing.
+    /// Take new tap and hold settings, keeping the finger: a hold under way stops, firing nothing.
     pub fn set(&mut self, tap: OnTap, hold_ms: Option<NonZeroU32>) {
         self.tap = tap;
         self.hold_ms = hold_ms;
-        if matches!(self.finger, Finger::Filling { .. }) {
+        if matches!(self.finger, Finger::Landed { .. } | Finger::Filling { .. }) {
             self.finger = Finger::Down;
         }
     }
@@ -119,15 +132,8 @@ impl Gesture {
             return Step::Nothing;
         }
         match (was, touch.held) {
-            (Finger::Filling { held_ms, hold_ms }, true) => {
-                let held_ms = held_ms.saturating_add(delta_ms);
-                if held_ms >= hold_ms.get() {
-                    self.finger = Finger::Down;
-                    Step::Fired
-                } else {
-                    self.finger = Finger::Filling { held_ms, hold_ms };
-                    Step::Nothing
-                }
+            (Finger::Landed { hold_ms: left_ms } | Finger::Filling { left_ms }, true) => {
+                self.fill(left_ms, delta_ms)
             }
             (Finger::Up, true) => {
                 self.finger = self.landed();
@@ -147,23 +153,31 @@ impl Gesture {
         }
     }
 
+    fn fill(&mut self, left_ms: NonZeroU32, delta_ms: u32) -> Step {
+        let Some(left_ms) = NonZeroU32::new(left_ms.get().saturating_sub(delta_ms)) else {
+            self.finger = Finger::Down;
+            return Step::Fired;
+        };
+        self.finger = Finger::Filling { left_ms };
+        Step::Nothing
+    }
+
     /// Where a finger that lands now starts.
     /// The first frame of a hold adds no time: its delta covers the idle before it.
     fn landed(&self) -> Finger {
         match self.hold_ms {
             None => Finger::Tapping,
-            Some(hold_ms) => Finger::Filling {
-                held_ms: 0,
-                hold_ms,
-            },
+            Some(hold_ms) => Finger::Landed { hold_ms },
         }
     }
 
     /// What a finger lifted from where `finger` was comes to.
     fn lifted(&self, finger: Finger) -> Step {
         match (finger, self.tap) {
-            (Finger::Tapping | Finger::Filling { .. }, OnTap::Fires) => Step::Fired,
-            (Finger::Filling { .. }, OnTap::Nothing) => Step::ReleasedEarly,
+            (Finger::Tapping | Finger::Landed { .. } | Finger::Filling { .. }, OnTap::Fires) => {
+                Step::Fired
+            }
+            (Finger::Landed { .. } | Finger::Filling { .. }, OnTap::Nothing) => Step::ReleasedEarly,
             (Finger::Tapping, OnTap::Nothing) | (Finger::Up | Finger::Down, _) => Step::Nothing,
         }
     }
@@ -171,20 +185,23 @@ impl Gesture {
     /// How far a hold has filled, from 0 to 1, while it does.
     #[must_use]
     pub fn progress(&self) -> Option<f32> {
-        let Finger::Filling { held_ms, hold_ms } = self.finger else {
-            return None;
+        let (Finger::Filling { left_ms }, Some(hold_ms)) = (self.finger, self.hold_ms) else {
+            return matches!(self.finger, Finger::Landed { .. }).then_some(0.0);
         };
         #[expect(
             clippy::cast_precision_loss,
             reason = "a hold is a few thousand ms, exact in f32"
         )]
-        Some(held_ms as f32 / hold_ms.get() as f32)
+        Some(1.0 - left_ms.get() as f32 / hold_ms.get() as f32)
     }
 
-    /// A hold is filling: it needs a frame each frame, as a still finger reports nothing.
     #[must_use]
-    pub fn filling(&self) -> bool {
-        matches!(self.finger, Finger::Filling { .. })
+    pub fn hold(&self) -> Option<Hold> {
+        match self.finger {
+            Finger::Landed { .. } => Some(Hold::Landed),
+            Finger::Filling { left_ms } => Some(Hold::Filling { left_ms }),
+            Finger::Up | Finger::Tapping | Finger::Down => None,
+        }
     }
 
     /// How long a hold takes, where only a hold fires the action.
@@ -221,6 +238,12 @@ mod tests {
     const BLOCKED: Availability = Availability::Blocked;
     const HOLD: Option<NonZeroU32> = NonZeroU32::new(1_000);
 
+    fn filling_with_left(left_ms: u32) -> Hold {
+        Hold::Filling {
+            left_ms: NonZeroU32::new(left_ms).expect("BUG: a filling hold has time left"),
+        }
+    }
+
     #[wasm_test]
     fn a_tap_fires_without_a_hold() {
         let mut gesture = Gesture::new(OnTap::Fires, None);
@@ -245,6 +268,65 @@ mod tests {
             "one firing per hold"
         );
         assert_eq!(gesture.frame(16, LIFTED, READY), Step::Nothing);
+    }
+
+    #[wasm_test]
+    fn a_hold_lands_on_the_first_frame_whatever_its_delta() {
+        let mut gesture = Gesture::new(OnTap::Nothing, HOLD);
+        gesture.frame(5_000, HELD, READY);
+        assert_eq!(gesture.hold(), Some(Hold::Landed));
+    }
+
+    #[wasm_test]
+    fn a_hold_has_landed_only_on_its_first_frame() {
+        let mut gesture = Gesture::new(OnTap::Nothing, HOLD);
+        gesture.frame(16, HELD, READY);
+        gesture.frame(0, HELD, READY);
+        assert_eq!(gesture.hold(), Some(filling_with_left(1_000)));
+    }
+
+    #[wasm_test]
+    fn a_hold_counts_down_its_time_left_over_the_frames_after_landing() {
+        let mut gesture = Gesture::new(OnTap::Nothing, HOLD);
+        gesture.frame(16, HELD, READY);
+        gesture.frame(600, HELD, READY);
+        assert_eq!(gesture.hold(), Some(filling_with_left(400)));
+        gesture.frame(399, HELD, READY);
+        assert_eq!(gesture.hold(), Some(filling_with_left(1)));
+    }
+
+    #[wasm_test]
+    fn no_hold_is_under_way_once_it_fired_or_was_let_go() {
+        let mut gesture = Gesture::new(OnTap::Nothing, HOLD);
+        gesture.frame(16, HELD, READY);
+        gesture.frame(1_000, HELD, READY);
+        assert_eq!(gesture.hold(), None, "fired");
+        gesture.frame(16, LIFTED, READY);
+        gesture.frame(16, HELD, READY);
+        gesture.frame(16, LIFTED, READY);
+        assert_eq!(gesture.hold(), None, "let go");
+    }
+
+    #[wasm_test]
+    fn a_tap_starts_no_hold() {
+        let mut gesture = Gesture::new(OnTap::Fires, None);
+        gesture.frame(16, HELD, READY);
+        assert_eq!(gesture.hold(), None);
+    }
+
+    #[wasm_test]
+    fn a_hold_let_go_on_its_landing_frame_is_still_a_hold() {
+        let mut gesture = Gesture::new(OnTap::Nothing, HOLD);
+        gesture.frame(16, HELD, READY);
+        assert_eq!(gesture.frame(16, LIFTED, READY), Step::ReleasedEarly);
+    }
+
+    #[wasm_test]
+    fn new_settings_stop_a_hold_that_just_landed() {
+        let mut gesture = Gesture::new(OnTap::Nothing, HOLD);
+        gesture.frame(16, HELD, READY);
+        gesture.set(OnTap::Nothing, HOLD);
+        assert_eq!(gesture.hold(), None);
     }
 
     #[wasm_test]

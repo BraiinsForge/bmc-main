@@ -605,9 +605,9 @@ mod wasm_glue {
             CardAction::Ready(request) => (Availability::Ready, Some(request)),
             CardAction::None | CardAction::Blocked => (Availability::Blocked, None),
         };
-        let (step, filling) = STATE.with_borrow_mut(|state| {
+        let (step, hold) = STATE.with_borrow_mut(|state| {
             let step = state.gesture.frame(delta_ms, touch, availability);
-            (step, state.gesture.filling())
+            (step, state.gesture.hold())
         });
         match (step, request) {
             (Step::Fired, Some(request)) => submit(request),
@@ -616,7 +616,7 @@ mod wasm_glue {
             }
             (Step::Fired | Step::Nothing, _) => {}
         }
-        if filling {
+        if hold.is_some() {
             request_frame();
         }
     }
