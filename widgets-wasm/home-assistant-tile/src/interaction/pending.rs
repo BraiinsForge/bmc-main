@@ -49,11 +49,20 @@ impl Slot {
     }
 }
 
+/// The low and the high end of a range.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RangeEnds {
+    pub low: f32,
+    pub high: f32,
+}
+
 /// What the user wants shown until Home Assistant confirms it.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Wanted {
     On(bool),
     Number(f32),
+    /// Both ends of a range, sent together.
+    Range(RangeEnds),
     Choice(String),
     /// Nothing to show, such as for a button's press: only that it is on its way.
     NoValue,
@@ -106,6 +115,17 @@ impl Request {
         Self::new(
             slot,
             Wanted::Number(number),
+            call,
+            timing,
+            Settles::OnAnswerAndReport,
+        )
+    }
+
+    #[must_use]
+    pub fn range(slot: Slot, ends: RangeEnds, call: ServiceCall, timing: Timing) -> Self {
+        Self::new(
+            slot,
+            Wanted::Range(ends),
             call,
             timing,
             Settles::OnAnswerAndReport,
@@ -365,7 +385,7 @@ impl Pending {
     pub fn on(&self, slot: Slot) -> Option<bool> {
         match self.entries.get(&slot)?.wanted {
             Wanted::On(on) => Some(on),
-            Wanted::Number(_) | Wanted::Choice(_) | Wanted::NoValue => None,
+            Wanted::Number(_) | Wanted::Range(_) | Wanted::Choice(_) | Wanted::NoValue => None,
         }
     }
 
@@ -373,7 +393,7 @@ impl Pending {
     pub fn number(&self, slot: Slot) -> Option<f32> {
         match self.entries.get(&slot)?.wanted {
             Wanted::Number(number) => Some(number),
-            Wanted::On(_) | Wanted::Choice(_) | Wanted::NoValue => None,
+            Wanted::On(_) | Wanted::Range(_) | Wanted::Choice(_) | Wanted::NoValue => None,
         }
     }
 
@@ -381,7 +401,16 @@ impl Pending {
     pub fn choice(&self, slot: Slot) -> Option<&str> {
         match &self.entries.get(&slot)?.wanted {
             Wanted::Choice(choice) => Some(choice),
-            Wanted::On(_) | Wanted::Number(_) | Wanted::NoValue => None,
+            Wanted::On(_) | Wanted::Number(_) | Wanted::Range(_) | Wanted::NoValue => None,
+        }
+    }
+
+    /// The ends asked for `slot`.
+    #[must_use]
+    pub fn range(&self, slot: Slot) -> Option<RangeEnds> {
+        match self.entries.get(&slot)?.wanted {
+            Wanted::Range(ends) => Some(ends),
+            Wanted::On(_) | Wanted::Number(_) | Wanted::Choice(_) | Wanted::NoValue => None,
         }
     }
 
@@ -503,6 +532,31 @@ mod tests {
         });
         assert_eq!((sent, unsent), (1, Vec::new()));
         assert_eq!(pending.number(BRIGHTNESS), Some(80.0));
+    }
+
+    #[wasm_test]
+    fn a_run_of_taps_on_a_range_sends_both_ends_once() {
+        let range = Slot::new("range");
+        let ends =
+            |low, high| Request::range(range, RangeEnds { low, high }, call(), Timing::AfterTaps);
+        let mut pending = Pending::default();
+        pending.submit(ends(20.5, 24.0), unsendable);
+        pending.submit(ends(20.5, 23.5), unsendable);
+        assert_eq!(
+            pending.range(range),
+            Some(RangeEnds {
+                low: 20.5,
+                high: 23.5
+            })
+        );
+        let mut sent = 0;
+        pending.send_waiting(|_, _| {
+            sent += 1;
+            Ok(id(1))
+        });
+        assert_eq!(sent, 1);
+        assert!(pending.asked_by_taps(range));
+        assert_eq!(pending.number(range), None, "a range is no single number");
     }
 
     #[wasm_test]
