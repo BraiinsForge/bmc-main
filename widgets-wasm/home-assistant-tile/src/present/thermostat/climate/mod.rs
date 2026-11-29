@@ -28,17 +28,21 @@ use home_assistant::domain::climate::{self, Features, HvacAction, HvacMode, Targ
 use home_assistant::domain::{Bounds, temperature};
 
 use super::modes::{Look, Modes};
-use super::target::{Steps, Target};
+use super::target::{self, Steps, inward, rounded, stepped};
 use super::temperatures::Temperatures;
-use super::{MODE, Rows, TARGET, TOGGLE};
-use crate::interaction::pending::{Pending, Request, Timing};
+use super::{MODE, Row, Rows, TARGET, TOGGLE};
+use crate::interaction::pending::{Pending, RangeEnds, Request, Timing};
 use crate::present::{CardAction, Context, Outcome, Presenter, TemperatureUnit, card, card_action};
 use crate::view::blocks::badge::{Disc, Mark};
+use crate::view::blocks::range_stepper::{self, End, Layout, RangeStepper, Side};
 use crate::view::card::{Card, Line, Reading, StateDisplay};
 use crate::view::icons::{FIRE, SNOWFLAKE, WATER_PERCENT};
 use crate::view::style::{Accent, Icon};
 use crate::view::touches::Touches;
 
+/// The colours of heat and cool, which a range's low and high ends wear too.
+const HEAT_ACCENT: Accent = Accent::DeepOrange;
+const COOL_ACCENT: Accent = Accent::Blue;
 /// The frontend's tile lists the modes in this order, off first.
 const MODE_ORDER: [HvacMode; 7] = [
     HvacMode::Off,
@@ -91,6 +95,21 @@ impl State {
     }
 }
 
+/// The target row: a range to step either end of, else what the other kinds' target row holds.
+#[derive(Debug, Clone, PartialEq)]
+enum Target {
+    One(target::Target),
+    Range {
+        range: TargetRange,
+        /// The end − and + move.
+        selected: End,
+        temperatures: Temperatures,
+        bounds: Bounds,
+        /// Drawn faint: ends from a run of − and + until Home Assistant confirms them.
+        faint: bool,
+    },
+}
+
 /// One frame of a thermostat's tile.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Tile {
@@ -98,6 +117,8 @@ pub struct Tile {
     card_action: CardAction,
     reading: Reading,
     rows: Rows,
+    /// How a range's ends share the target row.
+    range_layout: Layout,
     target: Option<Target>,
     modes: Option<Modes<HvacMode>>,
 }
@@ -108,7 +129,9 @@ impl Tile {
     pub fn new(state: &State, context: &Context) -> Self {
         let pending = context.pending;
         let mode = pending.choice(MODE).and_then(HvacMode::of).or(state.mode);
-        let target = target(state, mode, pending);
+        // Not from `hvac_action`: a device that starts or stops cooling would move the end − and + step.
+        let selected_range_end = context.selected_range_end.unwrap_or(End::Low);
+        let target = target(state, mode, selected_range_end, pending);
         let offered = MODE_ORDER
             .into_iter()
             .filter(|known| state.modes.contains(known))
@@ -155,15 +178,113 @@ impl Tile {
             reading: current
                 .map_or_else(Reading::none, |current| Reading::Words(unbroken(current))),
             rows,
+            range_layout: match room.size {
+                SizeVariant::Medium => Layout::Expanded,
+                SizeVariant::Small | SizeVariant::Large | SizeVariant::Full => Layout::Even,
+            },
             target,
             modes,
         }
     }
 
+    /// The target row where it holds no range.
+    fn one(&self) -> Option<&target::Target> {
+        match self.target.as_ref()? {
+            Target::One(one) => Some(one),
+            Target::Range { .. } => None,
+        }
+    }
+
+    fn range(&self) -> Option<RangeStepper> {
+        let Some(Target::Range {
+            range,
+            selected,
+            temperatures,
+            bounds,
+            faint,
+        }) = self
+            .target
+            .as_ref()
+            .filter(|_| self.rows.shows(Row::Target))
+        else {
+            return None;
+        };
+        let decimals = temperatures.decimals();
+        let side = |value: f64, mode: HvacMode, accent: Accent| Side {
+            icon: mode_icon(mode),
+            color: accent.color(),
+            value: unbroken(temperatures.text(value, decimals)),
+            number: format_number!(value, decimals),
+        };
+        let value = end_value(*range, *selected);
+        let limits = end_bounds(*range, *bounds, *selected, decimals);
+        Some(RangeStepper {
+            key: TARGET.name().to_owned(),
+            low: side(range.low, HvacMode::Heat, HEAT_ACCENT),
+            high: side(range.high, HvacMode::Cool, COOL_ACCENT),
+            selected: *selected,
+            layout: self.range_layout,
+            down: self.rows.can_act && limits.min.is_none_or(|min| value > min),
+            up: self.rows.can_act && limits.max.is_none_or(|max| value < max),
+            selects: self.rows.can_act,
+            pending: *faint,
+            width: self.rows.width,
+        })
+    }
+
+    /// Both ends, the selected one moved a `sign` step, sent once the taps stop.
+    fn range_after(&self, sign: f64) -> Option<Request> {
+        let Some(Target::Range {
+            range,
+            selected,
+            temperatures,
+            bounds,
+            ..
+        }) = &self.target
+        else {
+            return None;
+        };
+        let decimals = temperatures.decimals();
+        let from = end_value(*range, *selected);
+        let next = stepped(
+            from,
+            sign * temperatures.step,
+            end_bounds(*range, *bounds, *selected, decimals),
+            decimals,
+        );
+        if (next - from).abs() <= f64::EPSILON {
+            return None;
+        }
+        let moved = match selected {
+            End::Low => TargetRange {
+                low: next,
+                ..*range
+            },
+            End::High => TargetRange {
+                high: next,
+                ..*range
+            },
+        };
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "temperatures, held to their places when read back"
+        )]
+        let ends = RangeEnds {
+            low: moved.low as f32,
+            high: moved.high as f32,
+        };
+        Some(Request::range(
+            TARGET,
+            ends,
+            climate::set_temperature_range(moved, temperatures.range_decimals()),
+            Timing::AfterTaps,
+        ))
+    }
+
     /// What a finger lifted from the target or the mode row asks of Home Assistant.
     fn asked(&self, touches: &Touches) -> Option<Request> {
         self.rows
-            .target_asked(self.target.as_ref(), touches, climate::set_temperature)
+            .target_asked(self.one(), touches, climate::set_temperature)
             .or_else(|| {
                 let (mode, timing) = self.rows.mode_asked(self.modes.as_ref(), touches)?;
                 Some(set_mode(mode, timing))
@@ -175,15 +296,23 @@ impl Presenter for Tile {
     fn view(&self, touches: &Touches) -> Node {
         let target = || {
             self.rows
-                .target(self.target.as_ref())
+                .target(self.one())
                 .map(|stepper| stepper.view(touches))
+                .or_else(|| self.range().map(|range| range.view(touches)))
         };
         let rows = self.rows.view(target, self.modes.as_ref(), touches);
         self.card.reading_over_rows(&self.reading, rows, touches)
     }
 
     fn touched(&self, touches: &Touches) -> Option<Outcome> {
-        self.asked(touches).map(Outcome::Request)
+        let Some(touch) = self.range().and_then(|range| range.touched(touches)) else {
+            return self.asked(touches).map(Outcome::Request);
+        };
+        match touch {
+            range_stepper::Touched::Select(end) => Some(Outcome::Select(end)),
+            range_stepper::Touched::Down => self.range_after(-1.0).map(Outcome::Request),
+            range_stepper::Touched::Up => self.range_after(1.0).map(Outcome::Request),
+        }
     }
 
     fn card_action(&self) -> CardAction {
@@ -192,12 +321,17 @@ impl Presenter for Tile {
 }
 
 /// The target row, or none for a thermostat with no target to show.
-/// One that is off shows _Off_, as the frontend's does.
-fn target(state: &State, mode: Option<HvacMode>, pending: &Pending) -> Option<Target> {
+/// One that is off shows _Off_, as the frontend's does, and − and + move the `selected_range_end`.
+fn target(
+    state: &State,
+    mode: Option<HvacMode>,
+    selected_range_end: End,
+    pending: &Pending,
+) -> Option<Target> {
     if !state.features.target() && !state.features.range() {
         return None;
     }
-    let shows = |text: String| Some(Target::Shows(text));
+    let shows = |text: String| Some(Target::One(target::Target::Shows(text)));
     if mode == Some(HvacMode::Off) {
         return shows(mode_label(HvacMode::Off).to_owned());
     }
@@ -205,7 +339,7 @@ fn target(state: &State, mode: Option<HvacMode>, pending: &Pending) -> Option<Ta
         return shows(EMDASH.to_owned());
     };
     let decimals = temperatures.decimals();
-    // The frontend steps the one target whenever the entity reports it, and shows a range only without one.
+    // The frontend steps the one target whenever the entity reports it, and a range only without one.
     if state.features.target()
         && let Some(steps) = Steps::shown(
             pending,
@@ -215,9 +349,20 @@ fn target(state: &State, mode: Option<HvacMode>, pending: &Pending) -> Option<Ta
             |value| temperatures.text(value, decimals),
         )
     {
-        return Some(Target::Steps(steps));
+        return Some(Target::One(target::Target::Steps(steps)));
     }
-    match state.range {
+    let asked_range = pending.range(TARGET).map(|asked| TargetRange {
+        low: rounded(f64::from(asked.low), temperatures.range_decimals()),
+        high: rounded(f64::from(asked.high), temperatures.range_decimals()),
+    });
+    match asked_range.or(state.range) {
+        Some(range) if state.features.range() => Some(Target::Range {
+            range,
+            selected: selected_range_end,
+            temperatures: temperatures.clone(),
+            bounds: state.bounds,
+            faint: pending.asked_by_taps(TARGET),
+        }),
         Some(TargetRange { low, high }) => shows(fmt!(
             "{}\u{2013}{}",
             format_number!(low, decimals),
@@ -225,6 +370,29 @@ fn target(state: &State, mode: Option<HvacMode>, pending: &Pending) -> Option<Ta
         )),
         None => shows(EMDASH.to_owned()),
     }
+}
+
+fn end_value(range: TargetRange, end: End) -> f64 {
+    match end {
+        End::Low => range.low,
+        End::High => range.high,
+    }
+}
+
+/// Where `end` can go: within the entity's bounds and never past the other end;
+/// then [`inward`], as the other end need not sit on the step's places either.
+fn end_bounds(range: TargetRange, bounds: Bounds, end: End, decimals: u32) -> Bounds {
+    let limits = match end {
+        End::Low => Bounds {
+            max: Some(bounds.max.map_or(range.high, |max| max.min(range.high))),
+            ..bounds
+        },
+        End::High => Bounds {
+            min: Some(bounds.min.map_or(range.low, |min| min.max(range.low))),
+            ..bounds
+        },
+    };
+    inward(limits, decimals)
 }
 
 fn set_mode(mode: HvacMode, timing: Timing) -> Request {
@@ -302,8 +470,8 @@ fn mode_icon(mode: HvacMode) -> Icon {
 fn mode_accent(mode: HvacMode) -> Option<Accent> {
     match mode {
         HvacMode::Off => None,
-        HvacMode::Heat => Some(Accent::DeepOrange),
-        HvacMode::Cool => Some(Accent::Blue),
+        HvacMode::Heat => Some(HEAT_ACCENT),
+        HvacMode::Cool => Some(COOL_ACCENT),
         HvacMode::HeatCool => Some(Accent::Amber),
         HvacMode::Auto => Some(Accent::Green),
         HvacMode::Dry => Some(Accent::Orange),

@@ -27,6 +27,9 @@ use home_assistant::format::{trimmed_decimals, with_unit};
 
 use crate::present::TemperatureUnit;
 
+/// Home Assistant reports a temperature rounded to the entity's precision: whole, halves or tenths.
+const REPORTED_DECIMALS: u32 = 1;
+
 /// Home Assistant's temperature unit, and how far a target moves at a time in it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Temperatures {
@@ -53,6 +56,12 @@ impl Temperatures {
     /// The places a target is shown and sent with: as many as its step has.
     pub(super) fn decimals(&self) -> u32 {
         trimmed_decimals(self.step, f64::DIGITS)
+    }
+
+    /// The places a range is held and sent with: at least as many as Home Assistant reports,
+    /// so the end − and + did not move goes back as it came, even where the step has fewer.
+    pub(super) fn range_decimals(&self) -> u32 {
+        self.decimals().max(REPORTED_DECIMALS)
     }
 
     pub(super) fn current(&self, current: f64) -> String {

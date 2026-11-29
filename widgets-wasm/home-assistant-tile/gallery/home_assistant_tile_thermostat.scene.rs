@@ -26,7 +26,8 @@ use home_assistant_tile::fixtures;
 use home_assistant_tile::interaction::gesture::{Gesture, OnTap};
 use home_assistant_tile::interaction::pending::Pending;
 use home_assistant_tile::present::thermostat::climate::{State, Tile};
-use home_assistant_tile::present::{Presenter, Reach, TemperatureUnit};
+use home_assistant_tile::present::{Context, Presenter, Reach, TemperatureUnit};
+use home_assistant_tile::view::blocks::range_stepper::End;
 use home_assistant_tile::view::touches::Touches;
 
 scene_meta! { title: "Widgets / Home Assistant Tile / Thermostat" }
@@ -67,6 +68,18 @@ const UNITS: [(Option<&str>, &str); 3] = [
     (Some("°F"), "Fahrenheit"),
     (None, "On its way"),
 ];
+const SELECTED_RANGE_ENDS: [(Option<End>, &str); 3] = [
+    (None, "Default"),
+    (Some(End::Low), "Low"),
+    (Some(End::High), "High"),
+];
+const RANGES: [((f64, f64), &str); 3] = [
+    ((21.0, 24.0), "Apart"),
+    ((24.0, 24.0), "Ends meet"),
+    ((100.25, 100.75), "Long"),
+];
+/// The entity's own step, which sets how many places a value shows.
+const STEPS: [(Option<f64>, &str); 2] = [(None, "Default"), (Some(0.25), "Quarter")];
 const READINESS: [(Reach, &str); 2] = [
     (Reach::Ready, "Ready"),
     (Reach::Reconnecting, "Reconnecting"),
@@ -85,7 +98,14 @@ fn number(name: &str, value: f64) -> (&str, AttributeValue) {
     (name, AttributeValue::Number(value))
 }
 
-fn entity(mode: &str, action: Option<&str>, offered: &[&str], fahrenheit: bool) -> Entity {
+fn entity(
+    mode: &str,
+    action: Option<&str>,
+    offered: &[&str],
+    fahrenheit: bool,
+    (low, high): (f64, f64),
+    step: Option<f64>,
+) -> Entity {
     let (current, target, min, max) = if fahrenheit {
         (69.4, 71.0, 45.0, 95.0)
     } else {
@@ -103,8 +123,8 @@ fn entity(mode: &str, action: Option<&str>, offered: &[&str], fahrenheit: bool) 
     ];
     if ranged {
         attributes.extend([
-            number("target_temp_low", 18.0),
-            number("target_temp_high", 24.0),
+            number("target_temp_low", low),
+            number("target_temp_high", high),
             number("supported_features", RANGE_FEATURES),
         ]);
     } else {
@@ -116,6 +136,9 @@ fn entity(mode: &str, action: Option<&str>, offered: &[&str], fahrenheit: bool) 
     if let Some(action) = action {
         attributes.push(("hvac_action", AttributeValue::Text(action.to_owned())));
     }
+    if let Some(step) = step {
+        attributes.push(number("target_temp_step", step));
+    }
     Entity::reporting(mode, attributes)
 }
 
@@ -126,6 +149,9 @@ fn thermostat(ctx: &mut SceneCtx, ui: &mut Ui) {
     let action = select(ctx, "Action", &ACTIONS);
     let offered = select(ctx, "Modes offered", &OFFERED);
     let unit = select(ctx, "Unit", &UNITS);
+    let range = select(ctx, "Range", &RANGES);
+    let selected_range_end = select(ctx, "Selected range end", &SELECTED_RANGE_ENDS);
+    let step = select(ctx, "Step", &STEPS);
     let reach = match mode {
         "unavailable" => Reach::Unavailable,
         _ => select(ctx, "Readiness", &READINESS),
@@ -142,7 +168,7 @@ fn thermostat(ctx: &mut SceneCtx, ui: &mut Ui) {
     };
     let fahrenheit = unit == TemperatureUnit::Known(Some("°F".to_owned()));
     let state = State::read(
-        &entity(mode, action, offered, fahrenheit),
+        &entity(mode, action, offered, fahrenheit, range, step),
         &unit,
     );
     ctx.wrapping_flow(
@@ -150,7 +176,10 @@ fn thermostat(ctx: &mut SceneCtx, ui: &mut Ui) {
         [titled("Tile", size, move || {
             let pending = Pending::default();
             let gesture = Gesture::new(OnTap::Fires, None);
-            let context = fixtures::context(&pending, &gesture, "Living room", (None, reach), size);
+            let context = Context {
+                selected_range_end,
+                ..fixtures::context(&pending, &gesture, "Living room", (None, reach), size)
+            };
             Tile::new(&state, &context).view(&Touches::default())
         })],
     );

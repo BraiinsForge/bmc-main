@@ -18,8 +18,6 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
-use super::super::Row;
-use super::super::target::rounded;
 use super::*;
 use crate::fixtures::{self, SIZES};
 use crate::interaction::gesture::{Gesture, OnTap};
@@ -100,7 +98,7 @@ fn state_line(text: &str) -> Line {
 
 fn target(tile: &Tile) -> Stepper {
     tile.rows
-        .target(tile.target.as_ref())
+        .target(tile.one())
         .expect("BUG: the tile shows its target")
 }
 
@@ -331,19 +329,229 @@ fn nothing_shows_in_degrees_or_steps_before_the_unit_is_known() {
     assert_eq!(line(&tile), state_line("Heating"));
 }
 
+/// Target range, turn off and turn on.
+const RANGE_FEATURES: f64 = 386.0;
+
+/// A heat/cool thermostat holding 21 to 24 °C, idle, with an extra attribute or two.
+fn ranged(extra: Vec<(&str, AttributeValue)>) -> Entity {
+    let mut attributes = vec![
+        number("current_temperature", 23.0),
+        number("target_temp_low", 21.0),
+        number("target_temp_high", 24.0),
+        number("min_temp", 7.0),
+        number("max_temp", 35.0),
+        number("supported_features", RANGE_FEATURES),
+        ("hvac_action", AttributeValue::Text("idle".to_owned())),
+        modes(&["heat_cool", "off"]),
+    ];
+    attributes.extend(extra);
+    Entity::reporting("heat_cool", attributes)
+}
+
+fn range_of(tile: &Tile) -> RangeStepper {
+    tile.range().expect("BUG: the tile shows a range")
+}
+
+fn range_request(low: f32, high: f32) -> Request {
+    Request::range(
+        TARGET,
+        RangeEnds { low, high },
+        climate::set_temperature_range(
+            TargetRange {
+                low: f64::from(low),
+                high: f64::from(high),
+            },
+            1,
+        ),
+        Timing::AfterTaps,
+    )
+}
+
 #[wasm_test]
-fn a_range_shows_as_it_is_and_does_not_step() {
-    let entity = Entity::reporting(
-        "heat_cool",
-        vec![
-            number("target_temp_low", 18.0),
-            number("target_temp_high", 24.0),
-            number("supported_features", 2.0),
-        ],
+fn the_low_end_is_selected_first_even_while_cooling() {
+    let cooling = ranged(vec![(
+        "hvac_action",
+        AttributeValue::Text("cooling".to_owned()),
+    )]);
+    assert_eq!(range_of(&tile_for(&cooling)).selected, End::Low);
+    let (pending, gesture) = (Pending::default(), Gesture::new(OnTap::Fires, None));
+    let picked = Tile::new(
+        &state(&cooling),
+        &Context {
+            selected_range_end: Some(End::High),
+            ..fixtures::context(
+                &pending,
+                &gesture,
+                "Living room",
+                (None, Reach::Ready),
+                MEDIUM,
+            )
+        },
     );
+    assert_eq!(
+        range_of(&picked).selected,
+        End::High,
+        "the end the user picked"
+    );
+}
+
+#[wasm_test]
+fn a_tap_on_the_other_end_selects_it() {
+    let tile = tile_for(&ranged(vec![]));
+    let range = range_of(&tile);
+    assert_eq!(
+        tile.touched(&range.tap(range_stepper::Touched::Select(End::High))),
+        Some(Outcome::Select(End::High))
+    );
+}
+
+#[wasm_test]
+fn a_step_moves_the_selected_end_and_sends_both_once_the_taps_stop() {
+    let tile = tile_for(&ranged(vec![]));
+    let range = range_of(&tile);
+    assert_eq!(
+        (range.low.value.as_str(), range.high.number.as_str()),
+        (unbroken("21,0 °C").as_str(), "24,0")
+    );
+    assert_eq!(
+        tile.touched(&range.tap(range_stepper::Touched::Up)),
+        Some(Outcome::Request(range_request(21.5, 24.0)))
+    );
+}
+
+#[wasm_test]
+fn an_end_stops_at_the_other_end_and_at_the_bounds() {
+    let pinched = tile_for(&ranged(vec![number("target_temp_low", 24.0)]));
+    let range = range_of(&pinched);
+    assert!(
+        range.down && !range.up,
+        "the low end cannot pass the high one"
+    );
+    assert_eq!(pinched.range_after(1.0), None);
+
+    let (pending, gesture) = (Pending::default(), Gesture::new(OnTap::Fires, None));
+    let at_max = Tile::new(
+        &state(&ranged(vec![number("target_temp_high", 35.0)])),
+        &Context {
+            selected_range_end: Some(End::High),
+            ..fixtures::context(
+                &pending,
+                &gesture,
+                "Living room",
+                (None, Reach::Ready),
+                MEDIUM,
+            )
+        },
+    );
+    let range = range_of(&at_max);
+    assert!(range.down && !range.up, "nothing above the maximum");
+    let at_min = tile_for(&ranged(vec![number("target_temp_low", 7.0)]));
+    assert!(!range_of(&at_min).down, "nothing below the minimum");
+}
+
+/// A heat/cool thermostat that holds Celsius, in a Home Assistant that shows Fahrenheit, from `low` to `high`.
+fn ranged_celsius_inside(low: f64, high: f64) -> State {
+    State::read(
+        &ranged(vec![
+            number("target_temp_low", low),
+            number("target_temp_high", high),
+            number("min_temp", 44.6),
+            number("max_temp", 89.6),
+        ]),
+        &TemperatureUnit::Known(Some("°F".to_owned())),
+    )
+}
+
+fn fahrenheit_range_request(low: f32, high: f32) -> Request {
+    Request::range(
+        TARGET,
+        RangeEnds { low, high },
+        climate::set_temperature_range(
+            TargetRange {
+                low: rounded(f64::from(low), 1),
+                high: rounded(f64::from(high), 1),
+            },
+            1,
+        ),
+        Timing::AfterTaps,
+    )
+}
+
+#[wasm_test]
+fn the_end_not_stepped_goes_back_as_reported_through_a_run_of_taps() {
+    let state = ranged_celsius_inside(69.8, 75.2);
+    let mut pending = Pending::default();
+    let step_up = |pending: &Pending| {
+        let tile = tile_with(&state, pending, &Gesture::new(OnTap::Fires, None), MEDIUM);
+        match tile.touched(&range_of(&tile).tap(range_stepper::Touched::Up)) {
+            Some(Outcome::Request(request)) => request,
+            other => panic!("BUG: room to step the low end up, got {other:?}"),
+        }
+    };
+    let first = step_up(&pending);
+    assert_eq!(
+        first,
+        fahrenheit_range_request(71.0, 75.2),
+        "the low end on the step, the high one still 75.2 rather than 75"
+    );
+    pending.submit(first, unsendable);
+    assert_eq!(
+        step_up(&pending),
+        fahrenheit_range_request(72.0, 75.2),
+        "the high end read back from the run as it was asked for"
+    );
+}
+
+#[wasm_test]
+fn an_end_stops_at_the_last_step_short_of_the_other() {
+    assert!(
+        !range_of(&tile(&ranged_celsius_inside(71.0, 71.6), MEDIUM)).up,
+        "72 is past the high end's 71.6"
+    );
+}
+
+#[wasm_test]
+fn a_range_asked_for_shows_faint_until_confirmed() {
+    let mut pending = Pending::default();
+    pending.submit(range_request(21.5, 24.0), unsendable);
+    let tile = tile_with(
+        &state(&ranged(vec![])),
+        &pending,
+        &Gesture::new(OnTap::Fires, None),
+        MEDIUM,
+    );
+    let range = range_of(&tile);
+    assert_eq!(range.low.value, unbroken("21,5 °C"));
+    assert!(range.pending);
+}
+
+#[wasm_test]
+fn the_one_target_wins_over_a_range() {
+    let both = ranged(vec![
+        number("temperature", 22.0),
+        number("supported_features", RANGE_FEATURES + 1.0),
+    ]);
+    let tile = tile_for(&both);
+    assert!(tile.range().is_none());
+    assert_eq!(target(&tile).track, Track::Value("22,0 °C".to_owned()));
+}
+
+#[wasm_test]
+fn a_range_without_the_range_feature_shows_as_it_is_and_does_not_step() {
+    let entity = ranged(vec![number("supported_features", THERMOSTAT_FEATURES)]);
     let stepper = target(&tile_for(&entity));
-    assert_eq!(stepper.track, Track::Value("18,0–24,0 °C".to_owned()));
+    assert_eq!(stepper.track, Track::Value("21,0–24,0 °C".to_owned()));
     assert!(!stepper.down && !stepper.up);
+}
+
+#[wasm_test]
+fn a_2x1_card_widens_the_selected_end_and_a_larger_one_halves_the_row() {
+    assert_eq!(
+        range_of(&tile_for(&ranged(vec![]))).layout,
+        Layout::Expanded
+    );
+    let large = tile(&state(&ranged(vec![])), LARGE);
+    assert_eq!(range_of(&large).layout, Layout::Even);
 }
 
 #[wasm_test]

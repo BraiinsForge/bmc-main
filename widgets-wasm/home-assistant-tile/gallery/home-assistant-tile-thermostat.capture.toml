@@ -1,4 +1,5 @@
-# A thermostat's tile at each size, in each mode, with more modes than a row fits, and before its unit is known.
+# A thermostat's tile at each size, in each mode, with a range to step either end of and one too long for a 2x1
+# tile's wide end, with more modes than a row fits, and before its unit is known.
 
 size = "1400x600"
 sheet = "sheet.png"
@@ -64,6 +65,93 @@ Mode = "Heat/Cool"
 Action = "Cooling"
 "Modes offered" = "Four"
 Size = "2x2"
+
+[[shot]]
+name = "thermostat-range-2x1"
+scene = "bmc_gallery::home_assistant_tile_thermostat::Thermostat"
+frames = 4
+
+[shot.knobs]
+Mode = "Heat/Cool"
+Action = "Idle"
+"Modes offered" = "Four"
+Size = "2x1"
+
+[[shot]]
+name = "thermostat-range-high-2x1"
+scene = "bmc_gallery::home_assistant_tile_thermostat::Thermostat"
+frames = 4
+
+[shot.knobs]
+Mode = "Heat/Cool"
+Action = "Idle"
+"Modes offered" = "Four"
+Size = "2x1"
+"Selected range end" = "High"
+
+[[shot]]
+name = "thermostat-range-long-2x1"
+scene = "bmc_gallery::home_assistant_tile_thermostat::Thermostat"
+frames = 4
+
+[shot.knobs]
+Mode = "Heat/Cool"
+Action = "Idle"
+"Modes offered" = "Four"
+Size = "2x1"
+Unit = "Fahrenheit"
+Range = "Long"
+Step = "Quarter"
+
+[[shot]]
+name = "thermostat-range-long-high-2x1"
+scene = "bmc_gallery::home_assistant_tile_thermostat::Thermostat"
+frames = 4
+
+[shot.knobs]
+Mode = "Heat/Cool"
+Action = "Idle"
+"Modes offered" = "Four"
+Size = "2x1"
+Unit = "Fahrenheit"
+Range = "Long"
+Step = "Quarter"
+"Selected range end" = "High"
+
+[[shot]]
+name = "thermostat-range-2x2"
+scene = "bmc_gallery::home_assistant_tile_thermostat::Thermostat"
+frames = 4
+
+[shot.knobs]
+Mode = "Heat/Cool"
+Action = "Idle"
+"Modes offered" = "Four"
+Size = "2x2"
+
+[[shot]]
+name = "thermostat-range-high-Full"
+scene = "bmc_gallery::home_assistant_tile_thermostat::Thermostat"
+frames = 4
+
+[shot.knobs]
+Mode = "Heat/Cool"
+Action = "Idle"
+"Modes offered" = "Four"
+Size = "Full"
+"Selected range end" = "High"
+
+[[shot]]
+name = "thermostat-range-ends-meet-2x2"
+scene = "bmc_gallery::home_assistant_tile_thermostat::Thermostat"
+frames = 4
+
+[shot.knobs]
+Mode = "Heat/Cool"
+Action = "Idle"
+"Modes offered" = "Four"
+Size = "2x2"
+Range = "Ends meet"
 
 [[shot]]
 name = "thermostat-seven-modes-2x1"
