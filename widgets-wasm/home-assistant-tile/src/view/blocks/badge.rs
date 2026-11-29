@@ -22,6 +22,7 @@
 //! with a hold's progress as a ring around it.
 
 use std::f32::consts::{FRAC_1_SQRT_2, TAU};
+use std::num::NonZeroU32;
 
 use bmc_wasm_sdk::*;
 
@@ -45,6 +46,8 @@ const MARK_RADIUS_SHARE: f32 = 0.375;
 const MARK_GLYPH_SHARE: f32 = 0.7;
 /// The black rim that parts the mark from the circle it overlaps, as a share of the circle's diameter.
 const MARK_RIM_SHARE: f32 = 0.03;
+/// A transition id need only be unique within its canvas, and the ring is the badge's only one.
+const RING_TRANSITION: &str = "hold-ring";
 
 const HELP: Svg = include_svg!("assets/mdi/help.svg");
 const EXCLAMATION_THICK: Svg = include_svg!("assets/mdi/exclamation-thick.svg");
@@ -94,14 +97,22 @@ impl Mark {
     }
 }
 
+/// A hold's ring around the icon.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Ring {
+    /// This share of a full turn, from 0 to 1, drawn at once.
+    At(f32),
+    /// Filling at a steady rate to a full turn, which it reaches in `left_ms`.
+    Filling { left_ms: NonZeroU32 },
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Badge {
     pub icon: Icon,
     pub diameter: f32,
     pub color: Color,
     pub feedback: Feedback,
-    /// How far a hold has got, from 0 to 1.
-    pub progress: Option<f32>,
+    pub ring: Option<Ring>,
     pub disc: Disc,
     pub mark: Option<Mark>,
 }
@@ -146,19 +157,27 @@ impl Badge {
             )
             .with_anti_alias(),
         );
-        if let Some(progress) = self.progress {
+        if let Some(ring) = self.ring {
             let width = ring_width(self.diameter);
-            draws.push(Draw::arc(
-                center,
-                center,
-                self.diameter / 2.0 * PRESSED_SCALE + RING_GAP + width / 2.0,
-                0.0,
-                TAU * progress,
-                width,
-                self.color,
-                ArcSegments::Continuous,
-                ArcCap::Round,
-            ));
+            let (share, duration_ms) = match ring {
+                Ring::At(share) => (share, 0),
+                Ring::Filling { left_ms } => (1.0, left_ms.get()),
+            };
+            draws.push(
+                Draw::arc(
+                    center,
+                    center,
+                    self.diameter / 2.0 * PRESSED_SCALE + RING_GAP + width / 2.0,
+                    0.0,
+                    TAU * share,
+                    width,
+                    self.color,
+                    ArcSegments::Continuous,
+                    ArcCap::Round,
+                )
+                // The ring tells the time a hold has left: an eased fill would misstate it.
+                .transition(RING_TRANSITION, duration_ms, Easing::Linear),
+            );
         }
         let badge = dimmed_unless(
             self.feedback != Feedback::Inert,
@@ -214,7 +233,7 @@ mod tests {
                 diameter: 80.0,
                 color: Accent::Amber.color(),
                 feedback: Feedback::Resting,
-                progress: None,
+                ring: None,
                 disc,
                 mark: None,
             };
@@ -228,6 +247,69 @@ mod tests {
         };
         assert_eq!(circles(Disc::Tinted), 1);
         assert_eq!(circles(Disc::Bare), 0);
+    }
+
+    /// The ring's arc: how far round it is aimed, and how the host gets there.
+    fn ring_draw(ring: Ring) -> (f32, u32, Easing) {
+        let badge = Badge {
+            icon: Icon(&CHECK),
+            diameter: 80.0,
+            color: Accent::Amber.color(),
+            feedback: Feedback::Pressed,
+            ring: Some(ring),
+            disc: Disc::Tinted,
+            mark: None,
+        };
+        let Node::Canvas { draws, .. } = badge.view() else {
+            panic!("a badge without a mark is one canvas");
+        };
+        let rings: Vec<_> = draws
+            .iter()
+            .filter_map(|draw| {
+                if let Draw::Modified {
+                    transition: Some(transition),
+                    inner,
+                    ..
+                } = draw
+                    && let Draw::Arc {
+                        start_angle,
+                        end_angle,
+                        ..
+                    } = **inner
+                {
+                    Some((
+                        end_angle - start_angle,
+                        transition.duration_ms,
+                        transition.easing,
+                    ))
+                } else {
+                    None
+                }
+            })
+            .collect();
+        let [ring] = rings[..] else {
+            panic!("one ring, drawn with a transition: {rings:?}");
+        };
+        ring
+    }
+
+    #[wasm_test]
+    fn a_ring_at_a_share_is_drawn_that_far_round_at_once() {
+        let at = |share| {
+            let (sweep, duration_ms, _) = ring_draw(Ring::At(share));
+            (sweep, duration_ms)
+        };
+        assert_eq!(at(0.0), (0.0, 0), "a hold that just landed");
+        assert_eq!(at(0.5), (TAU / 2.0, 0));
+    }
+
+    #[wasm_test]
+    fn a_filling_ring_is_aimed_at_a_full_turn_at_a_steady_rate_over_the_time_left() {
+        let left_ms = NonZeroU32::new(1_400).expect("BUG: a literal above 0");
+        assert_eq!(
+            ring_draw(Ring::Filling { left_ms }),
+            (TAU, 1_400, Easing::Linear)
+        );
     }
 
     #[wasm_test]

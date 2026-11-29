@@ -187,13 +187,13 @@ frames = 4
 Settings = "Hold 2 s"
 
 [[shot]]
-name = "switch-hold-half-way"
+name = "switch-hold-landed"
 scene = "bmc_gallery::home_assistant_tile_switch::Switch"
 frames = 4
 
 [shot.knobs]
 Settings = "Hold 2 s"
-"Held half way" = true
+Held = true
 
 [[shot]]
 name = "switch-neither"

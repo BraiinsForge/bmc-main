@@ -182,19 +182,6 @@ impl Gesture {
         }
     }
 
-    /// How far a hold has filled, from 0 to 1, while it does.
-    #[must_use]
-    pub fn progress(&self) -> Option<f32> {
-        let (Finger::Filling { left_ms }, Some(hold_ms)) = (self.finger, self.hold_ms) else {
-            return matches!(self.finger, Finger::Landed { .. }).then_some(0.0);
-        };
-        #[expect(
-            clippy::cast_precision_loss,
-            reason = "a hold is a few thousand ms, exact in f32"
-        )]
-        Some(1.0 - left_ms.get() as f32 / hold_ms.get() as f32)
-    }
-
     #[must_use]
     pub fn hold(&self) -> Option<Hold> {
         match self.finger {
@@ -220,20 +207,9 @@ impl Gesture {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fixtures::{HELD, IDLE, LIFTED};
     use bmc_wasm_sdk::wasm_test;
 
-    const HELD: Touch = Touch {
-        held: true,
-        released: false,
-    };
-    const LIFTED: Touch = Touch {
-        held: false,
-        released: true,
-    };
-    const IDLE: Touch = Touch {
-        held: false,
-        released: false,
-    };
     const READY: Availability = Availability::Ready;
     const BLOCKED: Availability = Availability::Blocked;
     const HOLD: Option<NonZeroU32> = NonZeroU32::new(1_000);
@@ -260,7 +236,7 @@ mod tests {
             "the idle before it"
         );
         assert_eq!(gesture.frame(600, HELD, READY), Step::Nothing);
-        assert_eq!(gesture.progress(), Some(0.6));
+        assert_eq!(gesture.hold(), Some(filling_with_left(400)));
         assert_eq!(gesture.frame(400, HELD, READY), Step::Fired);
         assert_eq!(
             gesture.frame(400, HELD, READY),
@@ -340,7 +316,7 @@ mod tests {
             "on its way"
         );
         assert_eq!(gesture.frame(1_000, HELD, READY), Step::Nothing, "answered");
-        assert_eq!(gesture.progress(), None, "no second hold starts");
+        assert_eq!(gesture.hold(), None, "no second hold starts");
         assert_eq!(gesture.frame(16, LIFTED, READY), Step::Nothing);
     }
 
@@ -358,7 +334,7 @@ mod tests {
         gesture.frame(16, HELD, READY);
         gesture.frame(300, HELD, READY);
         assert_eq!(gesture.frame(16, LIFTED, READY), Step::ReleasedEarly);
-        assert_eq!(gesture.progress(), None);
+        assert_eq!(gesture.hold(), None);
     }
 
     #[wasm_test]
@@ -392,12 +368,12 @@ mod tests {
         gesture.frame(16, HELD, READY);
         gesture.frame(500, HELD, READY);
         assert_eq!(gesture.frame(16, HELD, BLOCKED), Step::Nothing);
-        assert_eq!(gesture.progress(), None);
+        assert_eq!(gesture.hold(), None);
         assert_eq!(gesture.frame(600, HELD, READY), Step::Nothing);
-        assert_eq!(gesture.progress(), None, "the same finger starts nothing");
+        assert_eq!(gesture.hold(), None, "the same finger starts nothing");
         gesture.frame(16, IDLE, READY);
         gesture.frame(16, HELD, READY);
-        assert_eq!(gesture.progress(), Some(0.0), "a new finger does");
+        assert_eq!(gesture.hold(), Some(Hold::Landed), "a new finger does");
     }
 
     #[wasm_test]
@@ -421,7 +397,7 @@ mod tests {
         assert_eq!(gesture.frame(1_000, HELD, READY), Step::Fired);
         gesture.set(OnTap::Nothing, HOLD);
         assert_eq!(gesture.frame(1_000, HELD, READY), Step::Nothing);
-        assert_eq!(gesture.progress(), None);
+        assert_eq!(gesture.hold(), None);
     }
 
     #[wasm_test]
@@ -439,7 +415,7 @@ mod tests {
         gesture.frame(16, HELD, READY);
         gesture.frame(500, HELD, READY);
         gesture.set(OnTap::Fires, NonZeroU32::new(400));
-        assert_eq!(gesture.progress(), None);
+        assert_eq!(gesture.hold(), None);
         assert_eq!(gesture.frame(16, LIFTED, READY), Step::Nothing);
     }
 
@@ -451,7 +427,7 @@ mod tests {
             gesture.frame(500, HELD, READY);
             gesture.set_for_another_action(OnTap::Fires, hold_ms);
             assert_eq!(gesture.frame(1_000, HELD, READY), Step::Nothing);
-            assert_eq!(gesture.progress(), None, "hold {hold_ms:?}");
+            assert_eq!(gesture.hold(), None, "hold {hold_ms:?}");
             assert_eq!(
                 gesture.frame(16, LIFTED, READY),
                 Step::Nothing,

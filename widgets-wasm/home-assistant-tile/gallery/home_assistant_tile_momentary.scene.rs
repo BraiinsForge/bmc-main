@@ -75,7 +75,7 @@ fn momentary(ctx: &mut SceneCtx, ui: &mut Ui) {
     let kind = select(ctx, "Kind", &KINDS);
     let (running, reach) = select(ctx, "Readiness", &READINESS);
     let (tap, hold_ms) = select(ctx, "Settings", &fixtures::SETTINGS);
-    let half_held = ctx.toggle("Held half way", false);
+    let held = ctx.toggle("Held", false);
     let on_its_way = ctx.toggle("Press on its way", false);
     let last_used = select(ctx, "Last pressed", &LAST_USED);
     let name = select(ctx, "Name", &NAMES);
@@ -84,8 +84,8 @@ fn momentary(ctx: &mut SceneCtx, ui: &mut Ui) {
     let size = select_size(ctx);
 
     let mut gesture = Gesture::new(tap, hold_ms);
-    if half_held {
-        fixtures::hold_half_way(&mut gesture);
+    if held {
+        fixtures::hold_landed(&mut gesture);
     }
     let state = if running {
         State::Running
@@ -107,7 +107,7 @@ fn momentary(ctx: &mut SceneCtx, ui: &mut Ui) {
                 &fixtures::context(&pending, &gesture, name, told, size),
             );
             // A hold fills only under a finger, which presses the card.
-            let touches = if card_pressed || half_held {
+            let touches = if card_pressed || held {
                 card::hold()
             } else {
                 Touches::default()

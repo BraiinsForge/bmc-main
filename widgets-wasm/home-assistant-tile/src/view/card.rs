@@ -24,8 +24,8 @@
 use bmc_wasm_sdk::typography::{EMDASH, unbroken};
 use bmc_wasm_sdk::*;
 
-use crate::interaction::gesture::{Availability, Touch};
-use crate::view::blocks::badge::{Badge, Disc, Feedback, Mark};
+use crate::interaction::gesture::{Availability, Hold, Touch};
+use crate::view::blocks::badge::{Badge, Disc, Feedback, Mark, Ring};
 use crate::view::style::{Accent, CONTROL_HEIGHT, Icon, LABEL_COLOR, ROW_GAP, fill_insets};
 use crate::view::touches::{Touches, middle};
 
@@ -346,8 +346,8 @@ pub struct Card {
     pub(crate) icon: Icon,
     /// Whether a touch on the card fires its action now; none where the entity has none.
     pub(crate) action: Option<Availability>,
-    /// How far a hold of the card action has got, from 0 to 1, as a ring around the icon.
-    pub(crate) hold: Option<f32>,
+    /// A hold of the card action under way, which the badge draws as a ring around the icon.
+    pub(crate) hold: Option<Hold>,
     /// What to tell where only a hold fires the card action, such as "Hold 2 s".
     pub(crate) hint: Option<String>,
     pub(crate) disc: Disc,
@@ -774,7 +774,7 @@ impl Card {
             diameter,
             color: self.color(),
             feedback: self.feedback(touches),
-            progress: self.hold,
+            ring: self.hold.map(ring),
             disc: self.disc,
             mark: self.mark,
         }
@@ -811,6 +811,16 @@ pub fn touch(touches: &Touches) -> Touch {
 
 fn body_width(width: f32) -> f32 {
     (width - 2.0 * PADDING).max(0.0)
+}
+
+/// A transition the host has not seen starts at its target,
+/// so a ring first aimed at a full turn would show closed.
+/// A hold that just landed draws it empty, giving the fill a start.
+const fn ring(hold: Hold) -> Ring {
+    match hold {
+        Hold::Landed => Ring::At(0.0),
+        Hold::Filling { left_ms } => Ring::Filling { left_ms },
+    }
 }
 
 /// `words` breakable at spaces alone: UAX #14 also breaks after a slash or a hyphen,
@@ -903,6 +913,8 @@ fn in_row(line: Node, (width, height): (f32, f32), align: TextAlign) -> Node {
 
 #[cfg(test)]
 mod tests {
+    use std::num::NonZeroU32;
+
     use super::*;
     use crate::view::icons::CHECK;
     use bmc_wasm_sdk::wasm_test;
@@ -922,6 +934,13 @@ mod tests {
             height: 238.0,
             size: SizeVariant::Small,
         }
+    }
+
+    #[wasm_test]
+    fn a_hold_that_just_landed_draws_its_ring_empty_and_a_filling_one_fills_over_its_time_left() {
+        assert_eq!(ring(Hold::Landed), Ring::At(0.0));
+        let left_ms = NonZeroU32::new(1_500).expect("BUG: a literal above 0");
+        assert_eq!(ring(Hold::Filling { left_ms }), Ring::Filling { left_ms });
     }
 
     /// Every string the tree would draw, in tree order.

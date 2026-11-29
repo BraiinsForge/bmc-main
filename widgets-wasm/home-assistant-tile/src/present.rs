@@ -368,7 +368,7 @@ pub fn card(context: &Context, display: StateDisplay, action: &CardAction) -> Ca
         color: display.color.filter(|_| context.can_act()),
         icon: display.icon,
         action: availability,
-        hold: context.gesture.progress(),
+        hold: context.gesture.hold(),
         hint: context
             .gesture
             .hold_only_ms()
@@ -519,7 +519,7 @@ impl Group {
 mod tests {
     use super::*;
     use crate::fixtures::{self, gate as context};
-    use crate::interaction::gesture::OnTap;
+    use crate::interaction::gesture::{Hold, OnTap};
     use crate::interaction::pending::Slot;
     use crate::view::icons::CHECK;
     use crate::view::style::{Accent, Icon};
@@ -529,6 +529,17 @@ mod tests {
 
     fn request() -> Request {
         Request::no_value(Slot::new("press"), ServiceCall::new("button", "press"))
+    }
+
+    /// A display with nothing but its icon to tell.
+    fn plain_display() -> StateDisplay {
+        StateDisplay {
+            line: None,
+            color: None,
+            icon: Icon(&CHECK),
+            disc: Disc::Tinted,
+            mark: None,
+        }
     }
 
     #[wasm_test]
@@ -557,13 +568,7 @@ mod tests {
         let hint = |gesture: Gesture| {
             let context = context(&pending, &gesture, Reach::Ready);
             let action = card_action(&context, true, request());
-            let display = StateDisplay {
-                line: None,
-                color: None,
-                icon: Icon(&CHECK),
-                disc: Disc::Tinted,
-                mark: None,
-            };
+            let display = plain_display();
             card(&context, display, &action).hint
         };
         let hold_only = Gesture::new(OnTap::Nothing, fixtures::HOLD);
@@ -574,18 +579,26 @@ mod tests {
             "a tap fires it too"
         );
         let blocked = context(&pending, &hold_only, Reach::Unavailable);
-        let display = StateDisplay {
-            line: None,
-            color: None,
-            icon: Icon(&CHECK),
-            disc: Disc::Tinted,
-            mark: None,
-        };
+        let display = plain_display();
         assert_eq!(
             card(&blocked, display, &CardAction::Blocked).hint,
             None,
             "a hold that cannot fire now"
         );
+    }
+
+    #[wasm_test]
+    fn the_card_carries_the_hold_under_way() {
+        let pending = Pending::default();
+        let hold_of = |gesture: &Gesture| {
+            let context = context(&pending, gesture, Reach::Ready);
+            let action = card_action(&context, true, request());
+            card(&context, plain_display(), &action).hold
+        };
+        let mut gesture = Gesture::new(OnTap::Nothing, fixtures::HOLD);
+        assert_eq!(hold_of(&gesture), None, "no finger");
+        fixtures::hold_landed(&mut gesture);
+        assert_eq!(hold_of(&gesture), Some(Hold::Landed));
     }
 
     #[wasm_test]

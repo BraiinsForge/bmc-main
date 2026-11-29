@@ -21,7 +21,7 @@
 //! The tile's building blocks, each on its own at the widths a tile gives it, in every state.
 
 use bmc_gallery::prelude::*;
-use home_assistant_tile::view::blocks::badge::{Badge, Disc, Feedback, Mark};
+use home_assistant_tile::view::blocks::badge::{Badge, Disc, Feedback, Mark, Ring};
 use home_assistant_tile::view::blocks::chips::{Chip, Chips, Role};
 use home_assistant_tile::view::blocks::control_button::{ControlButton, Face, Look};
 use home_assistant_tile::view::blocks::control_switch::ControlSwitch;
@@ -62,11 +62,11 @@ const MARKS: [(Option<Mark>, &str); 3] = [
     (Some(Mark::Unknown), "Unknown"),
     (Some(Mark::Unavailable), "Unavailable"),
 ];
-const PROGRESS: [(Option<f32>, &str); 4] = [
+const RINGS: [(Option<Ring>, &str); 4] = [
     (None, "None"),
-    (Some(0.0), "Start"),
-    (Some(0.5), "Half"),
-    (Some(1.0), "Done"),
+    (Some(Ring::At(0.0)), "Start"),
+    (Some(Ring::At(0.5)), "Half"),
+    (Some(Ring::At(1.0)), "Done"),
 ];
 
 const FACES: [&str; 5] = ["Label", "Large label", "Sign", "Icon", "Long label"];
@@ -397,7 +397,7 @@ fn badge(ctx: &mut SceneCtx, ui: &mut Ui) {
     ctx.group("Badge");
     let color = accent(ctx);
     let pressed = ctx.toggle("Pressed", false);
-    let progress = select(ctx, "Hold progress", &PROGRESS);
+    let ring = select(ctx, "Hold progress", &RINGS);
     let mark = select(ctx, "Mark", &MARKS);
     let disc = select(ctx, "Disc", &DISCS);
     ctx.wrapping_flow(
@@ -413,7 +413,7 @@ fn badge(ctx: &mut SceneCtx, ui: &mut Ui) {
                 } else {
                     Feedback::Resting
                 },
-                progress,
+                ring,
                 mark,
             };
             #[expect(

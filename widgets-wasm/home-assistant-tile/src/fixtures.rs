@@ -40,8 +40,7 @@ pub const SIZES: [((u32, u32), &str); 4] = [
 pub const DEFAULT_SIZE: usize = 1;
 pub const DEFAULT_DIMENSIONS: (u32, u32) = SIZES[DEFAULT_SIZE].0;
 
-const HOLD_MS: u32 = 2_000;
-pub const HOLD: Option<NonZeroU32> = NonZeroU32::new(HOLD_MS);
+pub const HOLD: Option<NonZeroU32> = NonZeroU32::new(2_000);
 pub const SETTINGS: [((OnTap, Option<NonZeroU32>), &str); 4] = [
     ((OnTap::Fires, None), "Tap"),
     ((OnTap::Nothing, HOLD), "Hold 2 s"),
@@ -85,14 +84,25 @@ impl Told {
     }
 }
 
-/// `gesture` held for half of [`HOLD`].
-pub fn hold_half_way(gesture: &mut Gesture) {
-    const HELD: Touch = Touch {
-        held: true,
-        released: false,
-    };
+/// A finger resting on the card.
+pub const HELD: Touch = Touch {
+    held: true,
+    released: false,
+};
+/// A finger lifted from the card since the last frame.
+pub const LIFTED: Touch = Touch {
+    held: false,
+    released: true,
+};
+/// No finger on the card.
+pub const IDLE: Touch = Touch {
+    held: false,
+    released: false,
+};
+
+/// `gesture` with a hold that has just landed.
+pub fn hold_landed(gesture: &mut Gesture) {
     gesture.frame(0, HELD, Availability::Ready);
-    gesture.frame(HOLD_MS / 2, HELD, Availability::Ready);
 }
 
 /// The room of a tile of `size`, one of [`SIZES`].
