@@ -1,0 +1,131 @@
+# A humidifier's tile at each size, humidifying, drying, without an action and off, with more modes than a row
+# fits, a mode Home Assistant does not define, and none.
+
+size = "1400x600"
+sheet = "sheet.png"
+report = "capture.json"
+settle = true
+
+[[shot]]
+name = "humidifier-humidifying-1x1"
+scene = "bmc_gallery::home_assistant_tile_humidifier::Humidifier"
+frames = 4
+
+[shot.knobs]
+Size = "1x1"
+
+[[shot]]
+name = "humidifier-humidifying-2x1"
+scene = "bmc_gallery::home_assistant_tile_humidifier::Humidifier"
+frames = 4
+
+[shot.knobs]
+Size = "2x1"
+
+[[shot]]
+name = "humidifier-humidifying-2x2"
+scene = "bmc_gallery::home_assistant_tile_humidifier::Humidifier"
+frames = 4
+
+[shot.knobs]
+Size = "2x2"
+
+[[shot]]
+name = "humidifier-humidifying-Full"
+scene = "bmc_gallery::home_assistant_tile_humidifier::Humidifier"
+frames = 4
+
+[shot.knobs]
+Size = "Full"
+
+[[shot]]
+name = "humidifier-drying-2x1"
+scene = "bmc_gallery::home_assistant_tile_humidifier::Humidifier"
+frames = 4
+
+[shot.knobs]
+Action = "Drying"
+Size = "2x1"
+
+[[shot]]
+name = "humidifier-no-action-2x2"
+scene = "bmc_gallery::home_assistant_tile_humidifier::Humidifier"
+frames = 4
+
+[shot.knobs]
+Action = "None"
+Size = "2x2"
+
+[[shot]]
+name = "humidifier-off-2x1"
+scene = "bmc_gallery::home_assistant_tile_humidifier::Humidifier"
+frames = 4
+
+[shot.knobs]
+State = "Off"
+Action = "None"
+Size = "2x1"
+
+[[shot]]
+name = "humidifier-nine-modes-2x1"
+scene = "bmc_gallery::home_assistant_tile_humidifier::Humidifier"
+frames = 4
+
+[shot.knobs]
+"Modes offered" = "All nine"
+Size = "2x1"
+
+[[shot]]
+name = "humidifier-nine-modes-Full"
+scene = "bmc_gallery::home_assistant_tile_humidifier::Humidifier"
+frames = 4
+
+[shot.knobs]
+"Modes offered" = "All nine"
+Size = "Full"
+
+[[shot]]
+name = "humidifier-undefined-mode-2x2"
+scene = "bmc_gallery::home_assistant_tile_humidifier::Humidifier"
+frames = 4
+
+[shot.knobs]
+"Modes offered" = "With one HA does not define"
+Size = "2x2"
+
+[[shot]]
+name = "humidifier-no-modes-2x2"
+scene = "bmc_gallery::home_assistant_tile_humidifier::Humidifier"
+frames = 4
+
+[shot.knobs]
+"Modes offered" = "None"
+Size = "2x2"
+
+[[shot]]
+name = "humidifier-unknown-2x1"
+scene = "bmc_gallery::home_assistant_tile_humidifier::Humidifier"
+frames = 4
+
+[shot.knobs]
+State = "Unknown"
+Action = "None"
+Size = "2x1"
+
+[[shot]]
+name = "humidifier-unavailable-2x1"
+scene = "bmc_gallery::home_assistant_tile_humidifier::Humidifier"
+frames = 4
+
+[shot.knobs]
+State = "Unavailable"
+Size = "2x1"
+
+[[shot]]
+name = "humidifier-reconnecting-2x2"
+scene = "bmc_gallery::home_assistant_tile_humidifier::Humidifier"
+frames = 4
+
+[shot.knobs]
+Readiness = "Reconnecting"
+Size = "2x2"

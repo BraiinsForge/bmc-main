@@ -35,7 +35,7 @@ use crate::interaction::pending::{Pending, Request};
 use crate::present::{CardAction, Context, Outcome, Presenter, TemperatureUnit, card, card_action};
 use crate::view::blocks::badge::{Disc, Mark};
 use crate::view::card::{Card, Line, Reading, StateDisplay};
-use crate::view::icons::{LIGHTNING_BOLT, POWER};
+use crate::view::icons::{CIRCLE_MEDIUM, LEAF, LIGHTNING_BOLT, POWER, ROCKET_LAUNCH};
 use crate::view::style::{Accent, Icon};
 use crate::view::touches::Touches;
 
@@ -52,12 +52,9 @@ const MODE_ORDER: [OperationMode; 7] = [
 
 const WATER_BOILER: Svg = include_svg!("assets/mdi/water-boiler.svg");
 const WATER_BOILER_OFF: Svg = include_svg!("assets/mdi/water-boiler-off.svg");
-const LEAF: Svg = include_svg!("assets/mdi/leaf.svg");
 const FIRE_CIRCLE: Svg = include_svg!("assets/mdi/fire-circle.svg");
 const HEAT_WAVE: Svg = include_svg!("assets/mdi/heat-wave.svg");
 const FINANCE: Svg = include_svg!("assets/mdi/finance.svg");
-const ROCKET_LAUNCH: Svg = include_svg!("assets/mdi/rocket-launch.svg");
-const CIRCLE_MEDIUM: Svg = include_svg!("assets/mdi/circle-medium.svg");
 /// The frontend's icon for a water heater at rest.
 pub(super) const ICON: Icon = Icon(&WATER_BOILER);
 

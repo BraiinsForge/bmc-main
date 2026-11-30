@@ -538,7 +538,7 @@ impl Group {
             Domain::Valve => Some(Self::Cover(cover::Kind::Valve)),
             Domain::Climate => Some(Self::Thermostat(thermostat::Kind::Climate)),
             Domain::WaterHeater => Some(Self::Thermostat(thermostat::Kind::WaterHeater)),
-            Domain::Humidifier => None,
+            Domain::Humidifier => Some(Self::Thermostat(thermostat::Kind::Humidifier)),
         }
     }
 
@@ -584,7 +584,7 @@ impl Group {
     #[must_use]
     pub fn reads_temperature_unit(self) -> bool {
         match self {
-            Self::Thermostat(_) => true,
+            Self::Thermostat(kind) => kind.reads_temperature_unit(),
             Self::Momentary(_)
             | Self::Switch(_)
             | Self::Light
@@ -818,6 +818,10 @@ mod tests {
             Ok(Group::Thermostat(thermostat::Kind::WaterHeater))
         );
         assert_eq!(
+            group_of(Some("humidifier.bedroom")),
+            Ok(Group::Thermostat(thermostat::Kind::Humidifier))
+        );
+        assert_eq!(
             group_of(Some("button.gate")),
             Ok(Group::Momentary(momentary::Kind::Button))
         );
@@ -861,6 +865,14 @@ mod tests {
         assert!(!Group::Momentary(momentary::Kind::Button).reads_precision());
         assert!(!Group::Switch(switch::Kind::Switch).reads_precision());
         assert!(!Group::Cover(cover::Kind::Cover).reads_precision());
+    }
+
+    #[wasm_test]
+    fn only_a_thermostat_that_shows_temperatures_reads_the_unit() {
+        assert!(Group::Thermostat(thermostat::Kind::Climate).reads_temperature_unit());
+        assert!(Group::Thermostat(thermostat::Kind::WaterHeater).reads_temperature_unit());
+        assert!(!Group::Thermostat(thermostat::Kind::Humidifier).reads_temperature_unit());
+        assert!(!Group::Reading(reading::Kind::Sensor).reads_temperature_unit());
     }
 
     #[wasm_test]

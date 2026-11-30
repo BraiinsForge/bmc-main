@@ -21,6 +21,7 @@
 //! Thermostats, a presenter for each domain, sharing the target row and the mode row.
 
 pub mod climate;
+pub mod humidifier;
 mod modes;
 mod target;
 mod temperatures;
@@ -43,7 +44,7 @@ pub const TARGET: Slot = Slot::new("target");
 pub const MODE: Slot = Slot::new("mode");
 pub const TOGGLE: Slot = Slot::new("toggle");
 
-/// The frontend shows a current temperature to one decimal at most.
+/// The frontend shows a current temperature or humidity to one decimal at most.
 const CURRENT_MAX_DECIMALS: u32 = 1;
 
 /// The domains a thermostat's tile shows.
@@ -51,6 +52,7 @@ const CURRENT_MAX_DECIMALS: u32 = 1;
 pub enum Kind {
     Climate,
     WaterHeater,
+    Humidifier,
 }
 
 impl Kind {
@@ -59,6 +61,15 @@ impl Kind {
         match self {
             Self::Climate => climate::ICON,
             Self::WaterHeater => water_heater::ICON,
+            Self::Humidifier => humidifier::ICON,
+        }
+    }
+
+    /// Whether its tile shows temperatures, in the unit the glue looks up.
+    pub(in crate::present) fn reads_temperature_unit(self) -> bool {
+        match self {
+            Self::Climate | Self::WaterHeater => true,
+            Self::Humidifier => false,
         }
     }
 
@@ -78,11 +89,15 @@ impl Kind {
                 &water_heater::State::read(entity, unit),
                 context,
             )),
+            Self::Humidifier => Box::new(humidifier::Tile::new(
+                &humidifier::State::read(entity),
+                context,
+            )),
         }
     }
 }
 
-/// A current temperature as the frontend writes it, in `unit`.
+/// A current temperature or humidity as the frontend writes it, in `unit`.
 fn current_text(current: f64, unit: Option<&str>) -> String {
     with_unit(
         format_number!(current, trimmed_decimals(current, CURRENT_MAX_DECIMALS)),

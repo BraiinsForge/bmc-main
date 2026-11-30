@@ -26,7 +26,7 @@ use home_assistant::domain::binary_sensor::DeviceClass;
 
 use crate::view::icons::{
     ARROW_DOWN, ARROW_LEFT, ARROW_RIGHT, ARROW_UP, DOOR_CLOSED, DOOR_OPEN, FIRE, GARAGE,
-    GARAGE_OPEN, LIGHTNING_BOLT, METER_GAS, POWER_PLUG, POWER_PLUG_OFF, SNOWFLAKE, STOP,
+    GARAGE_OPEN, HOME, LIGHTNING_BOLT, METER_GAS, POWER_PLUG, POWER_PLUG_OFF, SNOWFLAKE, STOP,
     WATER_PERCENT, WINDOW_CLOSED_VARIANT, WINDOW_OPEN_VARIANT,
 };
 use crate::view::style::Icon;
@@ -74,7 +74,6 @@ const EYE: Svg = include_svg!("assets/mdi/eye.svg");
 const FLASH: Svg = include_svg!("assets/mdi/flash.svg");
 const GAUGE: Svg = include_svg!("assets/mdi/gauge.svg");
 const GLASS_FRAGILE: Svg = include_svg!("assets/mdi/glass-fragile.svg");
-const HOME: Svg = include_svg!("assets/mdi/home.svg");
 const HOME_OUTLINE: Svg = include_svg!("assets/mdi/home-outline.svg");
 const LOCK: Svg = include_svg!("assets/mdi/lock.svg");
 const LOCK_OPEN: Svg = include_svg!("assets/mdi/lock-open.svg");
