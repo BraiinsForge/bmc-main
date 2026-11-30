@@ -1,7 +1,8 @@
 # Changelog
 
 This changelog covers the display application, widgets, and web UI delivered as packages. Braiins OS firmware has its
-own release notes in `bos-main`. Features vary by device.
+own release notes at [downloads.braiins.com/braiins-os](https://downloads.braiins.com/braiins-os/). Features vary by
+device.
 
 ## 26.11
 
