@@ -3,6 +3,67 @@
 This changelog covers the display application, widgets, and web UI delivered as packages. Braiins OS firmware has its
 own release notes in `bos-main`. Features vary by device.
 
+## 26.11
+
+### Highlights
+
+- New Home Assistant Tile widget for the Deck: control lights, turn switches on and off, press buttons and see sensor
+  readings.
+- BMM101's screen now updates faster, so animations look smoother.
+- The web pages say what went wrong in plain words when the device cannot be reached or refuses a change.
+
+### Braiins Mini Miner 101 support
+
+- The screen now updates faster, so animations look smoother.
+- The screens shown with no scene or while a scene starts show the Braiins OS logo, lined up with the boot screen.
+
+### Widgets and display
+
+- Financial Ticker List keeps its symbols in one list that you add to, remove from and reorder. Reordering keeps each
+  row's price and chart instead of reloading them.
+- Ticker - Single lets you choose how many decimal places the price shows.
+- On the Deck, the Upgrades page lists only the packages whose version changes.
+- On the Deck, holding a button in the settings tray animates more smoothly.
+
+#### Home Assistant Tile widget
+
+A new Home Assistant Tile widget for the Deck shows one thing from your Home Assistant as a tile, the way the Tile card
+does on a Home Assistant dashboard. Save a Home Assistant account under Connected Accounts, then pick the entity to
+show.
+
+- Press buttons, apply Home Assistant scenes, and start or stop scripts with a tap.
+- Switch switches, toggle helpers, automations, sirens and remotes on and off.
+- Switch and dim lights and set their colour temperature or colour; the Deck's light strip previews the colour.
+- Read sensors and binary sensors from across the room, shown as Home Assistant shows them.
+- Guard an action behind a hold, so an accidental touch never fires it.
+- The widget is available on the Deck only. Upgraded Decks install it automatically. It needs Home Assistant 2024.3 or
+  newer.
+
+### For widget authors
+
+- A widget can be a struct implementing the `Widget` trait, with its callbacks as methods and its sub-objects as parts;
+  see [Widget Struct](docs/devel/wasm-widgets/widget-struct.md).
+- Unit tests marked `#[wasm_test]` compile to WebAssembly and run in the same interpreter the device runs widgets in;
+  see [Unit Testing](docs/devel/wasm-widgets/unit-testing.md).
+- The [Random Facts widget](widgets-wasm/random-facts/) is a small example of both.
+
+### Fixes to everyday use
+
+- The web pages explain a lost connection instead of showing "Failed to fetch", list every reason a change was refused
+  next to the setting it concerns, and no longer quote internal names or technical error text in notifications.
+- On the Deck, the Network tab shows the Wi-Fi network being joined until the join finishes, and the manual Wi-Fi dialog
+  shows its errors and can join an open network.
+- Swiping between scenes or pulling down the settings tray no longer leaves the widget under your finger pressed, so its
+  hold action no longer fires after the swipe.
+- The Nameday widget no longer shows the previous day's names after midnight, and no longer stays loading when it
+  started before the device knew its timezone.
+- Cancelling a newly added widget no longer leaves it in the scene.
+- An expired login no longer shows the same notification three times.
+- The "Loading scene..." caption no longer looks bold.
+
+The [26.11 technical release notes](docs/releases/26.11.md) describe the implementation and maintenance work behind
+these changes.
+
 ## 26.10.1
 
 ### Fixes to everyday use
