@@ -4,7 +4,7 @@ The Home Assistant Tile shows one entity from the user's Home Assistant and lets
 the Tile card does on a Home Assistant dashboard. The current version covers the entities that are pressed: buttons,
 scenes and scripts; those that are switched on and off: switches, input booleans, automations, sirens and remotes;
 lights; covers and valves, which open and close; those that are read: sensors and binary sensors; and those that keep a
-temperature: thermostats.
+temperature or a humidity: thermostats, water heaters and humidifiers.
 
 ## User stories
 
@@ -192,6 +192,38 @@ temperature: thermostats.
 - Temperatures are in the unit Home Assistant is set to. Until it has said which, the target reads _—_, the line and a
   fullscreen tile leave out the room's temperature, and nothing steps.
 
+### Control a water heater
+
+> As a user, I want to see how hot the water is and set its water heater from the tile, so that I can save energy
+> without finding my phone.
+
+- The line tells the water heater's operation mode, such as _Heat pump_ or _Eco_, as Home Assistant's own tile does; a
+  fullscreen tile shows the water's temperature large beside the name.
+- The tile wears Home Assistant's colour for the mode: green for eco, orange for electric, gas and heat pump, deep
+  orange for performance and high demand, amber for a mode Home Assistant does not define, and none while off, when the
+  icon shows the boiler struck through.
+- The first row steps the target as a thermostat's does, and reads _Off_ while the water heater is off.
+- The second row picks the operation mode, in Home Assistant's order, off first, as a thermostat's modes do. A mode Home
+  Assistant does not define comes last, under its own name and a dot for an icon.
+- Where Home Assistant can turn the water heater off and on, a tap on the card turns it off, and on again from off or
+  from no known mode. Any other water heater takes no tap on the card.
+
+### Control a humidifier
+
+> As a user, I want to see how humid a room is and set its humidifier from the tile, so that the air stays comfortable
+> without finding my phone.
+
+- The line tells what the humidifier is doing, such as _Humidifying_, _Drying_ or _Idle_, or whether it is on for one
+  that does not say, followed by the room's humidity, such as _Humidifying · 41%_; on a fullscreen tile the humidity is
+  set large instead. A dehumidifier reads the same way.
+- The tile is blue while the humidifier is on, and grey with the humidifier struck through while it is off.
+- A tap on the card switches the humidifier on and off, and the tile shows the position asked for at once.
+- The first row steps the target humidity with − and +, by the humidifier's own step or by 1%, in whole percent and
+  never past its lowest or highest target, only while the humidifier is on; a run of taps goes to Home Assistant once
+  the taps stop. A humidifier that is off reads _Off_ there.
+- The second row picks the mode, such as _Eco_ or _Sleep_, in the humidifier's own order, the selected one blue while
+  the humidifier is on. Where the row has no room for all of them, it shows the selected one between ← and →.
+
 ### Guard an action with a hold
 
 > As a user, I want an action that runs only when I hold the tile, so that a stray touch never opens the gate.
@@ -286,7 +318,9 @@ To verify the tile, a test Home Assistant instance needs:
   `today_at('HH:MM')`, an `uptime`, and one whose state is a sentence;
 - template binary sensors of the `door` and `smoke` classes;
 - the `demo` integration's climate entities, among them one in heat/cool, and a `generic_thermostat` that heats an
-  `input_boolean` from a template sensor reporting an `input_number`, for a heat-only thermostat;
+  `input_boolean` from a template sensor reporting an `input_number`, for a heat-only thermostat, with a
+  `target_temp_step` of 0.5: without one it steps by its precision, 0.1 °C;
+- the `demo` integration's water heaters and humidifiers, among them a dehumidifier;
 - a non-administrator user with a long-lived access token.
 
 In the Deck web app, save two Home Assistant accounts: one with that token and one with a wrong token.
@@ -325,9 +359,24 @@ In the Deck web app, save two Home Assistant accounts: one with that token and o
   all its modes shows the picker on a 2x1 tile, and stepping across two modes sends only the last. The card turns it
   off, and on again in heat. On the heat/cool entity, − and + step the low end, a tap on the high end selects it, and a
   run of taps sends one `climate.set_temperature` with both ends; the low end stops at the high one. With Home Assistant
-  set to US customary units, the tile reads °F once its settings are saved again, and the target steps by 1 °F. Raising
-  the `input_number` changes the temperature on the line, and turning the heater's `input_boolean` on and off turns
-  _Heating_ into _Idle_.
+  set to US customary units, the demo HVAC reads °F once the tile's settings are saved again, and its target, which has
+  no step of its own, steps by 1 °F. Raising the `input_number` changes the temperature on the line, and turning the
+  heater's `input_boolean` on and off turns _Heating_ into _Idle_. With Home Assistant paused, + shows the new target
+  faint until the line reads _No answer_ and it springs back. With the generic thermostat's `max_temp` raised above 30
+  in the developer tools, + past 30 springs back reading _Home Assistant refused_. Set to `unknown` there, it reads
+  _Unknown_ with a grey _?_ and no disc.
+- **Water heaters:** − and + step the demo water heater's target, and a run of taps sends one
+  `water_heater.set_temperature`. A mode chip sets the operation mode at once, and the tile takes its colour. Choosing
+  _Off_ strikes the icon through and reads _Off_ in the target row; where the water heater turns off and on, the card
+  does the same. With Home Assistant paused, + shows the new target faint until the line reads _No answer_. Set to
+  `unknown` in the developer tools, it reads _Unknown_ with a grey _?_ and no disc. Home Assistant checks no water
+  heater's bounds, so it refuses no target.
+- **Humidifiers:** the card switches the demo humidifier off and on, the tile turning grey and blue at once. − and +
+  step its target by 5%, and a run of taps sends one `humidifier.set_humidity`; off, the target row reads _Off_. The
+  dehumidifier reads and steps the same way by 1%, and on the hygrostat a mode chip sets the mode at once. With Home
+  Assistant paused, + shows the new target faint until the line reads _No answer_. With the demo humidifier's
+  `max_humidity` raised above 100 in the developer tools, + past 100 springs back reading _Home Assistant refused_. Set
+  to `unknown` there, it reads _Unknown_ with a grey _?_ and no disc.
 - **Slow and refused lights:** on the slow light, + shows the new brightness faint until Home Assistant reports it; on
   the one Home Assistant refuses, a preset springs back reading _Home Assistant refused_.
 - **Covers and valves:** open, stop and close each demo cover and valve, the buttons dimming at its ends; a run of taps
@@ -352,9 +401,10 @@ In the Deck web app, save two Home Assistant accounts: one with that token and o
 
 - BMC100 only, at every widget size: 1x1, 2x1, 2x2 and fullscreen.
 - Buttons, input buttons, scenes, scripts, switches, input booleans, automations, sirens, remotes, lights, covers,
-  valves, sensors, binary sensors and thermostats only; other entity types read _Type not supported yet_ until the tile
-  supports them.
+  valves, sensors, binary sensors, thermostats, water heaters and humidifiers only; other entity types read _Type not
+  supported yet_ until the tile supports them.
 - A thermostat's presets, fan and swing modes and target humidity cannot be set from the tile yet.
+- A water heater's away mode and temperature range cannot be set from the tile yet.
 - A thermostat that reports both one target and a range steps the one target, as Home Assistant's own tile does.
 - A switch whose state Home Assistant only assumes (`assumed_state`), such as a radio outlet, is flipped like any other:
   the tile cannot send _on_ to one it shows on.
