@@ -537,6 +537,7 @@ impl Group {
             Domain::Cover => Some(Self::Cover(cover::Kind::Cover)),
             Domain::Valve => Some(Self::Cover(cover::Kind::Valve)),
             Domain::Climate => Some(Self::Thermostat(thermostat::Kind::Climate)),
+            Domain::WaterHeater => None,
         }
     }
 

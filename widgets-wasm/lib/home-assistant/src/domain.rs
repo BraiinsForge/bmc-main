@@ -41,6 +41,7 @@ pub mod siren;
 pub mod switch;
 pub mod temperature;
 pub mod valve;
+pub mod water_heater;
 
 use crate::{Entity, is_entity_id};
 
@@ -73,6 +74,7 @@ pub enum Domain {
     Siren,
     Switch,
     Valve,
+    WaterHeater,
 }
 
 impl Domain {
@@ -100,6 +102,7 @@ impl Domain {
             siren::DOMAIN => Some(Self::Siren),
             switch::DOMAIN => Some(Self::Switch),
             valve::DOMAIN => Some(Self::Valve),
+            water_heater::DOMAIN => Some(Self::WaterHeater),
             _ => None,
         }
     }
@@ -123,6 +126,7 @@ impl Domain {
             Self::Siren => siren::ATTRIBUTES,
             Self::Switch => switch::ATTRIBUTES,
             Self::Valve => valve::ATTRIBUTES,
+            Self::WaterHeater => water_heater::ATTRIBUTES,
         }
     }
 }
@@ -160,7 +164,8 @@ fn feature_bits(entity: &Entity) -> u32 {
         })
 }
 
-/// The lowest and the highest target an entity reports; Home Assistant refuses a climate target outside them.
+/// The lowest and the highest target an entity reports.
+/// Home Assistant refuses a climate target outside them, though not a water heater's.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Bounds {
     pub min: Option<f64>,
@@ -211,6 +216,7 @@ mod tests {
         assert_eq!(Domain::of("button.gate"), Some(Domain::Button));
         assert_eq!(Domain::of("climate.living_room"), Some(Domain::Climate));
         assert_eq!(Domain::of("cover.garage"), Some(Domain::Cover));
+        assert_eq!(Domain::of("water_heater.boiler"), Some(Domain::WaterHeater));
         assert_eq!(
             Domain::of("input_boolean.guests"),
             Some(Domain::InputBoolean)

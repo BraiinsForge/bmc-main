@@ -18,7 +18,7 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
-//! The temperatures a climate entity reports: the one the device measures,
+//! The temperatures climate entities and water heaters both report: the one the device measures,
 //! the target, its bounds and its step, all in the unit Home Assistant is configured with.
 
 use super::Bounds;
