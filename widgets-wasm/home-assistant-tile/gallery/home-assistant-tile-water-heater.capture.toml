@@ -1,0 +1,157 @@
+# A water heater's tile at each size, in each mode and a mode Home Assistant does not define, with more modes
+# than a row fits, without turning on and off or a target, and before its unit is known.
+
+size = "1400x600"
+sheet = "sheet.png"
+report = "capture.json"
+settle = true
+
+[[shot]]
+name = "water-heater-heat-pump-1x1"
+scene = "bmc_gallery::home_assistant_tile_water_heater::Water Heater"
+frames = 4
+
+[shot.knobs]
+Size = "1x1"
+
+[[shot]]
+name = "water-heater-heat-pump-2x1"
+scene = "bmc_gallery::home_assistant_tile_water_heater::Water Heater"
+frames = 4
+
+[shot.knobs]
+Size = "2x1"
+
+[[shot]]
+name = "water-heater-heat-pump-2x2"
+scene = "bmc_gallery::home_assistant_tile_water_heater::Water Heater"
+frames = 4
+
+[shot.knobs]
+Size = "2x2"
+
+[[shot]]
+name = "water-heater-heat-pump-Full"
+scene = "bmc_gallery::home_assistant_tile_water_heater::Water Heater"
+frames = 4
+
+[shot.knobs]
+Size = "Full"
+
+[[shot]]
+name = "water-heater-eco-2x2"
+scene = "bmc_gallery::home_assistant_tile_water_heater::Water Heater"
+frames = 4
+
+[shot.knobs]
+Mode = "Eco"
+Size = "2x2"
+
+[[shot]]
+name = "water-heater-performance-2x1"
+scene = "bmc_gallery::home_assistant_tile_water_heater::Water Heater"
+frames = 4
+
+[shot.knobs]
+Mode = "Performance"
+Size = "2x1"
+
+[[shot]]
+name = "water-heater-off-2x1"
+scene = "bmc_gallery::home_assistant_tile_water_heater::Water Heater"
+frames = 4
+
+[shot.knobs]
+Mode = "Off"
+Size = "2x1"
+
+[[shot]]
+name = "water-heater-undefined-mode-2x2"
+scene = "bmc_gallery::home_assistant_tile_water_heater::Water Heater"
+frames = 4
+
+[shot.knobs]
+Mode = "Vacation (not in HA)"
+"Modes offered" = "With one HA does not define"
+Size = "2x2"
+
+[[shot]]
+name = "water-heater-seven-modes-2x1"
+scene = "bmc_gallery::home_assistant_tile_water_heater::Water Heater"
+frames = 4
+
+[shot.knobs]
+"Modes offered" = "All seven"
+Size = "2x1"
+
+[[shot]]
+name = "water-heater-seven-modes-Full"
+scene = "bmc_gallery::home_assistant_tile_water_heater::Water Heater"
+frames = 4
+
+[shot.knobs]
+"Modes offered" = "All seven"
+Size = "Full"
+
+[[shot]]
+name = "water-heater-no-on-off-2x2"
+scene = "bmc_gallery::home_assistant_tile_water_heater::Water Heater"
+frames = 4
+
+[shot.knobs]
+Features = "No on/off"
+Size = "2x2"
+
+[[shot]]
+name = "water-heater-modes-only-2x1"
+scene = "bmc_gallery::home_assistant_tile_water_heater::Water Heater"
+frames = 4
+
+[shot.knobs]
+Features = "Modes only"
+Size = "2x1"
+
+[[shot]]
+name = "water-heater-fahrenheit-2x2"
+scene = "bmc_gallery::home_assistant_tile_water_heater::Water Heater"
+frames = 4
+
+[shot.knobs]
+Unit = "Fahrenheit"
+Size = "2x2"
+
+[[shot]]
+name = "water-heater-unit-on-its-way-2x1"
+scene = "bmc_gallery::home_assistant_tile_water_heater::Water Heater"
+frames = 4
+
+[shot.knobs]
+Unit = "On its way"
+Size = "2x1"
+
+[[shot]]
+name = "water-heater-unknown-2x1"
+scene = "bmc_gallery::home_assistant_tile_water_heater::Water Heater"
+frames = 4
+
+[shot.knobs]
+Mode = "Unknown"
+Size = "2x1"
+
+[[shot]]
+name = "water-heater-unavailable-2x1"
+scene = "bmc_gallery::home_assistant_tile_water_heater::Water Heater"
+frames = 4
+
+[shot.knobs]
+Mode = "Unavailable"
+Size = "2x1"
+
+[[shot]]
+name = "water-heater-reconnecting-2x2"
+scene = "bmc_gallery::home_assistant_tile_water_heater::Water Heater"
+frames = 4
+
+[shot.knobs]
+Readiness = "Reconnecting"
+Size = "2x2"

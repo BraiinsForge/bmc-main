@@ -537,7 +537,7 @@ impl Group {
             Domain::Cover => Some(Self::Cover(cover::Kind::Cover)),
             Domain::Valve => Some(Self::Cover(cover::Kind::Valve)),
             Domain::Climate => Some(Self::Thermostat(thermostat::Kind::Climate)),
-            Domain::WaterHeater => None,
+            Domain::WaterHeater => Some(Self::Thermostat(thermostat::Kind::WaterHeater)),
         }
     }
 
@@ -811,6 +811,10 @@ mod tests {
         assert_eq!(
             group_of(Some("climate.living_room")),
             Ok(Group::Thermostat(thermostat::Kind::Climate))
+        );
+        assert_eq!(
+            group_of(Some("water_heater.boiler")),
+            Ok(Group::Thermostat(thermostat::Kind::WaterHeater))
         );
         assert_eq!(
             group_of(Some("button.gate")),

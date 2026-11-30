@@ -24,6 +24,7 @@ pub mod climate;
 mod modes;
 mod target;
 mod temperatures;
+pub mod water_heater;
 
 use bmc_wasm_sdk::*;
 use home_assistant::format::{trimmed_decimals, with_unit};
@@ -49,6 +50,7 @@ const CURRENT_MAX_DECIMALS: u32 = 1;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     Climate,
+    WaterHeater,
 }
 
 impl Kind {
@@ -56,6 +58,7 @@ impl Kind {
     pub(in crate::present) fn icon(self) -> Icon {
         match self {
             Self::Climate => climate::ICON,
+            Self::WaterHeater => water_heater::ICON,
         }
     }
 
@@ -69,6 +72,10 @@ impl Kind {
         match self {
             Self::Climate => Box::new(climate::Tile::new(
                 &climate::State::read(entity, unit),
+                context,
+            )),
+            Self::WaterHeater => Box::new(water_heater::Tile::new(
+                &water_heater::State::read(entity, unit),
                 context,
             )),
         }

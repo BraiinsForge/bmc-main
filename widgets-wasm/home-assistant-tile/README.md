@@ -35,6 +35,10 @@ Each group module splits its tile into up to three types:
 - `Tile`, its `Presenter` for one frame, built with `Tile::new` from the state and the `Context`, and the kind where a
   block calls a service and the state does not tell it.
 
+A group whose domains differ in what they read and do, as the thermostats do, keeps a `State` and a `Tile` per domain in
+a submodule each, such as `present/thermostat/water_heater/`. Its `Kind` picks the submodule in `Kind::tile`, and the
+rows they share sit in the group module.
+
 A `Tile` gets a `Context`: what is pending, the gesture, the name, any notice, the `Reach`, the room and the end of a
 range the user selected. It builds its blocks with `enabled: context.can_act()`, its card action with
 `present::card_action`, with `present::status_card_action` where it stays a status with neither a tap nor a hold set, as
@@ -76,13 +80,14 @@ choice, and on the answer for the rest.
 2. Library: a `Domain` variant, with its arms in `Domain::of` and `Domain::attributes`.
 3. Tile: a `Kind` in the group it joins, or a new `present/<group>.rs` with `State` and `Tile`, split into
    `present/<group>/mod.rs` and `tests.rs` once its tests outgrow the file, a `Kind` once it covers two domains, its
-   slots as `Slot` consts and its icons from `assets/mdi/`.
+   slots as `Slot` consts and its icons from `assets/mdi/`. In a group with a submodule per domain, it is a new
+   submodule and the new `Kind`'s arms.
 4. Tile: its arm in `Group::of`, and for a new group a `Group` variant and its arms in `Group::icon`,
    `Group::reads_precision`, `Group::reads_temperature_unit`, `Group::skeleton` and `Group::tile`. The compiler points
    at each.
 5. Gallery: `gallery/home_assistant_tile_<group>.scene.rs` on the shared `fixtures`, its
    `home-assistant-tile-<group>.capture.toml`, and one more scene in `EXPECTED_SCENE_COUNT` in
-   `scripts/check_gallery_lints.py`.
+   `scripts/check_gallery_lints.py`; a domain with a submodule of its own gets a scene of its own, named after it.
 6. `just validate`, then `just wasm::scenes home-assistant-tile` for the shots.
 
 The tests and the gallery build entities and call IDs with the library's `testing` feature.

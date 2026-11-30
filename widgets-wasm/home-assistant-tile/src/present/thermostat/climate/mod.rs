@@ -36,7 +36,7 @@ use crate::present::{CardAction, Context, Outcome, Presenter, TemperatureUnit, c
 use crate::view::blocks::badge::{Disc, Mark};
 use crate::view::blocks::range_stepper::{self, End, Layout, RangeStepper, Side};
 use crate::view::card::{Card, Line, Reading, StateDisplay};
-use crate::view::icons::{FIRE, SNOWFLAKE, WATER_PERCENT};
+use crate::view::icons::{FIRE, POWER, SNOWFLAKE, WATER_PERCENT};
 use crate::view::style::{Accent, Icon};
 use crate::view::touches::Touches;
 
@@ -57,7 +57,6 @@ const MODE_ORDER: [HvacMode; 7] = [
 const THERMOSTAT: Svg = include_svg!("assets/mdi/thermostat.svg");
 /// The frontend's icon for a climate entity, whatever its state.
 pub(super) const ICON: Icon = Icon(&THERMOSTAT);
-const POWER: Svg = include_svg!("assets/mdi/power.svg");
 const SUN_SNOWFLAKE: Svg = include_svg!("assets/mdi/sun-snowflake-variant.svg");
 const THERMOSTAT_AUTO: Svg = include_svg!("assets/mdi/thermostat-auto.svg");
 const FAN: Svg = include_svg!("assets/mdi/fan.svg");
