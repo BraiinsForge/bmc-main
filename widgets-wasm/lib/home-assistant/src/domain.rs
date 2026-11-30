@@ -30,6 +30,7 @@ pub mod binary_sensor;
 pub mod button;
 pub mod climate;
 pub mod cover;
+pub mod humidifier;
 pub mod input_boolean;
 pub mod input_button;
 pub mod light;
@@ -64,6 +65,7 @@ pub enum Domain {
     Button,
     Climate,
     Cover,
+    Humidifier,
     InputBoolean,
     InputButton,
     Light,
@@ -92,6 +94,7 @@ impl Domain {
             button::DOMAIN => Some(Self::Button),
             climate::DOMAIN => Some(Self::Climate),
             cover::DOMAIN => Some(Self::Cover),
+            humidifier::DOMAIN => Some(Self::Humidifier),
             input_boolean::DOMAIN => Some(Self::InputBoolean),
             input_button::DOMAIN => Some(Self::InputButton),
             light::DOMAIN => Some(Self::Light),
@@ -116,6 +119,7 @@ impl Domain {
             Self::Button => button::ATTRIBUTES,
             Self::Climate => climate::ATTRIBUTES,
             Self::Cover => cover::ATTRIBUTES,
+            Self::Humidifier => humidifier::ATTRIBUTES,
             Self::InputBoolean => input_boolean::ATTRIBUTES,
             Self::InputButton => input_button::ATTRIBUTES,
             Self::Light => light::ATTRIBUTES,
@@ -165,7 +169,7 @@ fn feature_bits(entity: &Entity) -> u32 {
 }
 
 /// The lowest and the highest target an entity reports.
-/// Home Assistant refuses a climate target outside them, though not a water heater's.
+/// Home Assistant refuses a climate or humidifier target outside them, though not a water heater's.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Bounds {
     pub min: Option<f64>,
@@ -217,6 +221,7 @@ mod tests {
         assert_eq!(Domain::of("climate.living_room"), Some(Domain::Climate));
         assert_eq!(Domain::of("cover.garage"), Some(Domain::Cover));
         assert_eq!(Domain::of("water_heater.boiler"), Some(Domain::WaterHeater));
+        assert_eq!(Domain::of("humidifier.bedroom"), Some(Domain::Humidifier));
         assert_eq!(
             Domain::of("input_boolean.guests"),
             Some(Domain::InputBoolean)
