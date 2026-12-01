@@ -2019,6 +2019,101 @@ fn suspending_mid_slide_reverts_the_slide() {
     );
 }
 
+/// Put `state` into an automatic transition already moving on screen, from `b` toward `a`.
+fn move_automatic_transition(state: &mut AppState) {
+    begin_automatic_slide(state);
+    state.automatic_cycling.enter_transition(Instant::now());
+}
+
+/// A destinations clock old enough that the drag-readiness ceiling has passed.
+fn expired_ceiling() -> Instant {
+    Instant::now()
+        .checked_sub(TRANSITION_WARM_UP_TIMEOUT * 2)
+        .expect("BUG: the test clock must reach two ceilings back")
+}
+
+#[test]
+fn a_touch_mid_slide_lands_it_on_the_incoming_scene() {
+    let mut state = make_cycling_app_state();
+    move_automatic_transition(&mut state);
+    let active_scene = state.active_scene_tx.subscribe();
+
+    assert!(state.land_automatic_transition_for_touch(Instant::now()));
+
+    assert!(!state.compositor.widgets.automatic_transition_active());
+    assert_eq!(
+        state.compositor.widgets.active_visible_widget_ids(),
+        vec!["a".to_owned()]
+    );
+    assert!(
+        active_scene
+            .has_changed()
+            .expect("BUG: the sender lives in the state"),
+        "landing the slide notifies the new active scene"
+    );
+    assert!(matches!(
+        state.automatic_cycling.phase(),
+        AutomaticCyclingPhase::PausedDisabled { .. }
+    ));
+}
+
+#[test]
+fn a_touch_mid_fade_lands_it_on_the_incoming_scene() {
+    let mut state = make_cycling_app_state();
+    state
+        .automatic_cycling
+        .set_config(SceneCyclingRuntimeConfig {
+            transition: SceneCyclingTransition::Fade,
+            ..cycling_config(true)
+        });
+    move_automatic_transition(&mut state);
+
+    assert!(state.land_automatic_transition_for_touch(Instant::now()));
+
+    assert!(!state.compositor.widgets.automatic_transition_active());
+    assert_eq!(
+        state.compositor.widgets.active_visible_widget_ids(),
+        vec!["a".to_owned()]
+    );
+}
+
+#[test]
+fn a_touch_before_the_slide_moves_keeps_the_scene() {
+    let mut state = make_cycling_app_state();
+    begin_automatic_slide(&mut state);
+
+    assert!(!state.land_automatic_transition_for_touch(Instant::now()));
+
+    assert!(!state.compositor.widgets.automatic_transition_active());
+    assert_eq!(
+        state.compositor.widgets.active_visible_widget_ids(),
+        vec!["b".to_owned()]
+    );
+}
+
+/// The panel shows nothing to land, so the wake touch leaves the scene as it was.
+#[test]
+fn a_wake_touch_on_a_dark_screen_reverts_a_moving_slide() {
+    let mut state = make_cycling_app_state();
+    let screen = FakeScreenVisibility::new(false);
+    state.screen_visibility = Some(Arc::clone(&screen) as Arc<dyn ScreenVisibility>);
+    move_automatic_transition(&mut state);
+    let active_scene = state.active_scene_tx.subscribe();
+
+    state.on_touch_down(&FakeTouchEvent::at_x(0, 1, 240.0));
+
+    assert!(!state.compositor.widgets.automatic_transition_active());
+    assert_eq!(
+        state.compositor.widgets.active_visible_widget_ids(),
+        vec!["b".to_owned()]
+    );
+    assert!(
+        !active_scene
+            .has_changed()
+            .expect("BUG: the sender lives in the state")
+    );
+}
+
 #[test]
 fn resuming_mid_slide_lets_the_slide_finish() {
     // The night-mode watch also fires when the value did not change, so a
@@ -2119,11 +2214,7 @@ fn a_swipe_back_before_the_frame_emits_only_legal_transitions() {
 
     // On hardware the destination still holds the buffers it drew before the swipe,
     // so the warm-up ceiling does not hold the drag back.
-    state.destinations_emptied_at = Some(
-        Instant::now()
-            .checked_sub(TRANSITION_WARM_UP_TIMEOUT * 2)
-            .expect("BUG: the test clock must reach two ceilings back"),
-    );
+    state.destinations_emptied_at = Some(expired_ceiling());
     state.on_touch_down(&FakeTouchEvent::at_x(0, 60, 100.0));
     state.on_touch_motion(&FakeTouchEvent::at_x(0, 80, 400.0));
     assert_eq!(

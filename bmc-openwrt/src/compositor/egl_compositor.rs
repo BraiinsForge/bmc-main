@@ -1017,9 +1017,24 @@ enum TouchOwner {
     /// The surface under the finger, through `wl_touch`.
     #[default]
     Surface,
+    /// An overlay, such as a ringing alarm, that took a touch landing moving scenes.
+    OverlayOverLandedMotion,
+    /// No surface: the touch landed moving scenes, which may have carried a widget under the finger.
+    Withheld,
     SceneDrag,
     /// The screen edge the touch revealed, until the lift.
     EdgeReveal,
+}
+
+impl TouchOwner {
+    /// A touch that landed moving scenes reveals no edge.
+    fn may_reveal_edge(self) -> bool {
+        matches!(self, Self::Surface)
+    }
+
+    fn reaches_surface(self) -> bool {
+        matches!(self, Self::Surface | Self::OverlayOverLandedMotion)
+    }
 }
 
 #[expect(
@@ -1328,6 +1343,20 @@ impl AppState {
             true,
         );
         self.schedule_scene_cycling_timer(now);
+    }
+
+    /// Pause automatic cycling for a touch, first finishing at its target a transition already moving on screen,
+    /// as reverting it would snap the outgoing scene back mid-way. Returns whether one was moving.
+    fn land_automatic_transition_for_touch(&mut self, now: Instant) -> bool {
+        let moving = matches!(
+            self.automatic_cycling.phase(),
+            AutomaticCyclingPhase::Transition { .. }
+        );
+        if moving {
+            self.commit_automatic_transition(now);
+        }
+        self.pause_automatic_cycling_for_touch(now);
+        moving
     }
 
     fn cancel_automatic_transition_for_interruption(&mut self) {
@@ -1734,9 +1763,6 @@ impl AppState {
 
         let sequence_was_idle = self.active_touch_slots.is_empty();
         self.active_touch_slots.insert(slot);
-        if sequence_was_idle {
-            self.pause_automatic_cycling_for_touch(Instant::now());
-        }
 
         // Single-touch policy: only the first contact in an otherwise
         // idle sequence is forwarded to wl_touch or drives the gesture
@@ -1780,16 +1806,27 @@ impl AppState {
         // `gesture_slot` unset makes the single-touch-policy checks swallow
         // the sequence's motion/up too.
         if !screen_was_visible {
+            self.pause_automatic_cycling_for_touch(Instant::now());
             tracing::info!("consumed touch on dark screen: wake only");
             return;
         }
+        let landed_motion = self.land_automatic_transition_for_touch(Instant::now());
 
         self.gesture_slot = Some(slot);
         self.gesture.on_down(location, time);
-        self.touch_owner = TouchOwner::Surface;
 
         let touch_handle = self.compositor.touch_handle.clone();
         let focus = self.compositor.touch_focus_at(location.x, location.y);
+        self.touch_owner = match (landed_motion, &focus) {
+            (false, _) => TouchOwner::Surface,
+            (true, Some((surface, _))) if self.compositor.surface_has_layer_role(surface) => {
+                TouchOwner::OverlayOverLandedMotion
+            }
+            (true, _) => TouchOwner::Withheld,
+        };
+        if !self.touch_owner.reaches_surface() {
+            return;
+        }
         touch_handle.down(
             &mut self.compositor,
             focus,
@@ -1848,7 +1885,7 @@ impl AppState {
                 GestureBorder::Top => Border::Top,
                 GestureBorder::Bottom => Border::Bottom,
             };
-            if self.compositor.trigger_screen_edge(border) {
+            if self.touch_owner.may_reveal_edge() && self.compositor.trigger_screen_edge(border) {
                 tracing::info!(
                     slot = ?slot,
                     x = location.x,
@@ -1865,7 +1902,8 @@ impl AppState {
             self.gesture.reject_edge_reveal();
             tracing::info!(
                 ?border,
-                "reveal gesture activated, but no armed edge consumed it"
+                touch_owner = ?self.touch_owner,
+                "reveal gesture activated, but no edge consumed it"
             );
         }
         if self.touch_owner == TouchOwner::EdgeReveal {
@@ -1894,7 +1932,7 @@ impl AppState {
                 self.compositor.widgets.update_drag(info.offset_px());
                 after_drag_scene_update(self);
             }
-        } else {
+        } else if self.touch_owner.reaches_surface() {
             let touch_handle = self.compositor.touch_handle.clone();
             let focus = self.compositor.touch_focus_at(location.x, location.y);
             let motion = MotionEvent {
@@ -1941,9 +1979,9 @@ impl AppState {
         let gesture_result = self.gesture.on_up(time);
 
         match owner {
-            TouchOwner::EdgeReveal => {}
+            TouchOwner::EdgeReveal | TouchOwner::Withheld => {}
             TouchOwner::SceneDrag => self.end_scene_drag(gesture_result),
-            TouchOwner::Surface => {
+            TouchOwner::Surface | TouchOwner::OverlayOverLandedMotion => {
                 let touch_handle = self.compositor.touch_handle.clone();
                 touch_handle.up(
                     &mut self.compositor,
@@ -2001,12 +2039,12 @@ impl AppState {
         self.active_touch_slots.clear();
 
         match std::mem::take(&mut self.touch_owner) {
-            TouchOwner::EdgeReveal => {}
+            TouchOwner::EdgeReveal | TouchOwner::Withheld => {}
             TouchOwner::SceneDrag => {
                 self.compositor.widgets.end_drag(0, 0.0);
                 after_scene_change(self);
             }
-            TouchOwner::Surface => self.cancel_widget_touch(),
+            TouchOwner::Surface | TouchOwner::OverlayOverLandedMotion => self.cancel_widget_touch(),
         }
         self.reset_automatic_waiting(Instant::now());
     }

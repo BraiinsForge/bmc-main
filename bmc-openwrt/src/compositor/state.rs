@@ -1361,7 +1361,7 @@ wl::delegate_dispatch!(
 
 /// An `Argb8888` SHM buffer of `width`×`height` for a test client to attach.
 #[cfg(test)]
-fn create_test_shm_buffer<D>(
+pub(super) fn create_test_shm_buffer<D>(
     shm: &wayland_client::protocol::wl_shm::WlShm,
     qh: &wayland_client::QueueHandle<D>,
     width: u32,

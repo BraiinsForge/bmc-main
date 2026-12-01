@@ -19,9 +19,11 @@
 // the grant above.
 
 use super::{
-    AppState, FakeBackend, FakeTouchEvent, FakeTouchscreen, TouchOwner, make_cycling_app_state,
+    AppState, FakeBackend, FakeTouchEvent, FakeTouchscreen, TouchOwner, expired_ceiling,
+    make_cycling_app_state, move_automatic_transition,
 };
 use crate::compositor::screen_edge::{EdgeFlags, ScreenEdgeSession, ScreenEdgeUserData};
+use crate::compositor::state::create_test_shm_buffer;
 use crate::compositor::state::{ClientState, CompositorState};
 use deck_screen_edge_v1::server::{
     deck_auto_hide_screen_edge_v1::DeckAutoHideScreenEdgeV1, deck_screen_edge_manager_v1::Border,
@@ -33,9 +35,11 @@ use smithay::reexports::wayland_server::{
 use std::os::unix::net::UnixStream;
 use std::sync::Arc;
 use wayland_client::protocol::{
-    wl_callback, wl_compositor, wl_registry, wl_seat, wl_surface, wl_touch,
+    wl_buffer, wl_callback, wl_compositor, wl_registry, wl_seat, wl_shm, wl_shm_pool, wl_surface,
+    wl_touch,
 };
 use wayland_client::{Connection, Dispatch, EventQueue, Proxy as _, QueueHandle};
+use wayland_protocols_wlr::layer_shell::v1::client::{zwlr_layer_shell_v1, zwlr_layer_surface_v1};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Received {
@@ -50,6 +54,9 @@ enum Received {
 struct TouchClient {
     compositor: Option<wl_compositor::WlCompositor>,
     seat: Option<wl_seat::WlSeat>,
+    shm: Option<wl_shm::WlShm>,
+    layer_shell: Option<zwlr_layer_shell_v1::ZwlrLayerShellV1>,
+    configured_size: Option<(u32, u32)>,
     received: Vec<Received>,
     synced: bool,
 }
@@ -75,6 +82,12 @@ impl Dispatch<wl_registry::WlRegistry, ()> for TouchClient {
                 }
                 "wl_seat" => {
                     state.seat = Some(registry.bind(name, version.min(7), qh, ()));
+                }
+                "wl_shm" => {
+                    state.shm = Some(registry.bind(name, version.min(1), qh, ()));
+                }
+                "zwlr_layer_shell_v1" => {
+                    state.layer_shell = Some(registry.bind(name, version.min(4), qh, ()));
                 }
                 _ => {}
             }
@@ -115,6 +128,75 @@ impl Dispatch<wl_surface::WlSurface, ()> for TouchClient {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
+    }
+}
+
+impl Dispatch<wl_shm::WlShm, ()> for TouchClient {
+    fn event(
+        _: &mut Self,
+        _: &wl_shm::WlShm,
+        _: wl_shm::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl Dispatch<wl_shm_pool::WlShmPool, ()> for TouchClient {
+    fn event(
+        _: &mut Self,
+        _: &wl_shm_pool::WlShmPool,
+        _: wl_shm_pool::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl Dispatch<wl_buffer::WlBuffer, ()> for TouchClient {
+    fn event(
+        _: &mut Self,
+        _: &wl_buffer::WlBuffer,
+        _: wl_buffer::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl Dispatch<zwlr_layer_shell_v1::ZwlrLayerShellV1, ()> for TouchClient {
+    fn event(
+        _: &mut Self,
+        _: &zwlr_layer_shell_v1::ZwlrLayerShellV1,
+        _: zwlr_layer_shell_v1::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+    }
+}
+
+impl Dispatch<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1, ()> for TouchClient {
+    fn event(
+        state: &mut Self,
+        layer_surface: &zwlr_layer_surface_v1::ZwlrLayerSurfaceV1,
+        event: zwlr_layer_surface_v1::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let zwlr_layer_surface_v1::Event::Configure {
+            serial,
+            width,
+            height,
+        } = event
+        {
+            layer_surface.ack_configure(serial);
+            state.configured_size = Some((width, height));
+        }
     }
 }
 
@@ -161,6 +243,7 @@ struct Connected {
     queue: EventQueue<TouchClient>,
     client: TouchClient,
     server_client: Client,
+    client_surface: wl_surface::WlSurface,
     surface: ServerSurface,
 }
 
@@ -214,7 +297,7 @@ fn connect(state: &mut AppState) -> Connected {
     sync(state, &conn, &mut queue, &mut client);
 
     let qh = queue.handle();
-    let surface = client
+    let client_surface = client
         .compositor
         .as_ref()
         .expect("BUG: the compositor must advertise wl_compositor")
@@ -229,7 +312,7 @@ fn connect(state: &mut AppState) -> Connected {
     let surface = server_client
         .object_from_protocol_id::<ServerSurface>(
             &state.display.handle(),
-            surface.id().protocol_id(),
+            client_surface.id().protocol_id(),
         )
         .expect("BUG: the server must hold the surface the client created");
     Connected {
@@ -237,6 +320,7 @@ fn connect(state: &mut AppState) -> Connected {
         queue,
         client,
         server_client,
+        client_surface,
         surface,
     }
 }
@@ -285,6 +369,60 @@ fn arm_top_edge(state: &mut AppState) -> Connected {
         });
     tray
 }
+
+/// Map a layer surface over the top `OVERLAY_HEIGHT` px of the panel, as a ringing alarm does.
+fn connect_overlay(state: &mut AppState) -> Connected {
+    let mut overlay = connect(state);
+    let qh = overlay.queue.handle();
+    let layer_surface = overlay
+        .client
+        .layer_shell
+        .as_ref()
+        .expect("BUG: the compositor must advertise zwlr_layer_shell_v1")
+        .get_layer_surface(
+            &overlay.client_surface,
+            None,
+            zwlr_layer_shell_v1::Layer::Overlay,
+            "overlay".to_owned(),
+            &qh,
+            (),
+        );
+    layer_surface.set_anchor(
+        zwlr_layer_surface_v1::Anchor::Top
+            | zwlr_layer_surface_v1::Anchor::Left
+            | zwlr_layer_surface_v1::Anchor::Right,
+    );
+    layer_surface.set_size(0, OVERLAY_HEIGHT);
+    overlay.client_surface.commit();
+    sync(
+        state,
+        &overlay.conn,
+        &mut overlay.queue,
+        &mut overlay.client,
+    );
+
+    let (width, height) = overlay
+        .client
+        .configured_size
+        .expect("BUG: the first commit must configure the layer surface");
+    let shm = overlay
+        .client
+        .shm
+        .as_ref()
+        .expect("BUG: the compositor must advertise wl_shm");
+    let buffer = create_test_shm_buffer(shm, &qh, width, height);
+    overlay.client_surface.attach(Some(&buffer), 0, 0);
+    overlay.client_surface.commit();
+    sync(
+        state,
+        &overlay.conn,
+        &mut overlay.queue,
+        &mut overlay.client,
+    );
+    overlay
+}
+
+const OVERLAY_HEIGHT: u32 = 200;
 
 fn down(time_msec: u32, x: f64, y: f64) -> InputEvent<FakeBackend> {
     InputEvent::TouchDown {
@@ -356,6 +494,98 @@ fn a_scene_swipe_cancels_the_widget_touch() {
         widget.received(&mut state),
         [],
         "the swipe owns the rest of the sequence, the lift included"
+    );
+}
+
+/// Connect scene `a`'s widget, then move an automatic slide from `b` toward it.
+fn sliding_onto_a_connected_widget(state: &mut AppState) -> Connected {
+    let widget = connect(state);
+    state
+        .compositor
+        .render_surfaces
+        .insert("a".to_owned(), widget.surface.clone());
+    move_automatic_transition(state);
+    widget
+}
+
+#[test]
+fn a_touch_during_the_automatic_slide_lands_it_and_reaches_no_widget() {
+    let mut state = make_cycling_app_state();
+    let mut widget = sliding_onto_a_connected_widget(&mut state);
+
+    batch(&mut state, [down(60, 240.0, 600.0)]);
+    batch(&mut state, [motion(70, 245.0, 600.0)]);
+    batch(&mut state, [up(80)]);
+
+    assert_eq!(
+        state.compositor.widgets.active_visible_widget_ids(),
+        vec!["a".to_owned()]
+    );
+    assert_eq!(
+        widget.received(&mut state),
+        [],
+        "the slide may have carried the widget under the finger"
+    );
+}
+
+#[test]
+fn a_touch_that_landed_the_slide_swipes_on_without_a_widget_cancel() {
+    let mut state = make_cycling_app_state();
+    let mut widget = sliding_onto_a_connected_widget(&mut state);
+
+    batch(&mut state, [down(60, 400.0, 600.0)]);
+    state.destinations_emptied_at = Some(expired_ceiling());
+    batch(&mut state, [motion(80, 100.0, 600.0)]);
+    assert_eq!(state.touch_owner, TouchOwner::SceneDrag);
+    batch(&mut state, [up(100)]);
+
+    assert_eq!(widget.received(&mut state), []);
+    assert_eq!(
+        state.compositor.widgets.active_visible_widget_ids(),
+        vec!["b".to_owned()]
+    );
+}
+
+#[test]
+fn a_touch_that_landed_the_slide_cannot_reveal_an_edge() {
+    let mut state = make_cycling_app_state();
+    let _widget = sliding_onto_a_connected_widget(&mut state);
+    let _tray = arm_top_edge(&mut state);
+
+    batch(&mut state, [down(60, 240.0, 100.0)]);
+    batch(&mut state, [motion(80, 240.0, 200.0)]);
+
+    assert_eq!(state.touch_owner, TouchOwner::Withheld);
+}
+
+#[test]
+fn an_overlay_that_appeared_during_the_slide_still_takes_the_touch() {
+    let mut state = make_cycling_app_state();
+    let mut widget = sliding_onto_a_connected_widget(&mut state);
+    let mut overlay = connect_overlay(&mut state);
+
+    batch(&mut state, [down(60, 240.0, 100.0)]);
+
+    assert!(!state.compositor.widgets.automatic_transition_active());
+    assert_eq!(
+        overlay.received(&mut state),
+        [Received::Down, Received::Frame]
+    );
+    assert_eq!(widget.received(&mut state), []);
+}
+
+#[test]
+fn the_next_touch_reaches_the_widget_again() {
+    let mut state = make_cycling_app_state();
+    let mut widget = sliding_onto_a_connected_widget(&mut state);
+    batch(&mut state, [down(60, 240.0, 600.0)]);
+    batch(&mut state, [up(80)]);
+
+    batch(&mut state, [down(100, 240.0, 600.0)]);
+
+    assert_eq!(
+        widget.received(&mut state),
+        [Received::Down, Received::Frame]
     );
 }
 
