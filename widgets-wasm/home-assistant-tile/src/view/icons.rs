@@ -22,10 +22,20 @@
 
 use bmc_wasm_sdk::{Svg, include_svg};
 
+pub const ARROW_DOWN: Svg = include_svg!("assets/mdi/arrow-down.svg");
 pub const ARROW_LEFT: Svg = include_svg!("assets/mdi/arrow-left.svg");
 pub const ARROW_RIGHT: Svg = include_svg!("assets/mdi/arrow-right.svg");
+pub const ARROW_UP: Svg = include_svg!("assets/mdi/arrow-up.svg");
 pub const BACKSPACE_OUTLINE: Svg = include_svg!("assets/mdi/backspace-outline.svg");
 pub const CHECK: Svg = include_svg!("assets/mdi/check.svg");
 pub const CLOSE: Svg = include_svg!("assets/mdi/close.svg");
+pub const DOOR_CLOSED: Svg = include_svg!("assets/mdi/door-closed.svg");
+pub const DOOR_OPEN: Svg = include_svg!("assets/mdi/door-open.svg");
+pub const GARAGE: Svg = include_svg!("assets/mdi/garage.svg");
+pub const GARAGE_OPEN: Svg = include_svg!("assets/mdi/garage-open.svg");
+pub const METER_GAS: Svg = include_svg!("assets/mdi/meter-gas.svg");
 pub const POWER_PLUG: Svg = include_svg!("assets/mdi/power-plug.svg");
 pub const POWER_PLUG_OFF: Svg = include_svg!("assets/mdi/power-plug-off.svg");
+pub const STOP: Svg = include_svg!("assets/mdi/stop.svg");
+pub const WINDOW_CLOSED_VARIANT: Svg = include_svg!("assets/mdi/window-closed-variant.svg");
+pub const WINDOW_OPEN_VARIANT: Svg = include_svg!("assets/mdi/window-open-variant.svg");

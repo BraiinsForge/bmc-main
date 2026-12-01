@@ -24,7 +24,10 @@
 use bmc_wasm_sdk::{Svg, include_svg};
 use home_assistant::domain::binary_sensor::DeviceClass;
 
-use crate::view::icons::{ARROW_LEFT, ARROW_RIGHT, POWER_PLUG, POWER_PLUG_OFF};
+use crate::view::icons::{
+    ARROW_DOWN, ARROW_LEFT, ARROW_RIGHT, ARROW_UP, DOOR_CLOSED, DOOR_OPEN, GARAGE, GARAGE_OPEN,
+    METER_GAS, POWER_PLUG, POWER_PLUG_OFF, STOP, WINDOW_CLOSED_VARIANT, WINDOW_OPEN_VARIANT,
+};
 use crate::view::style::Icon;
 
 const AIR_FILTER: Svg = include_svg!("assets/mdi/air-filter.svg");
@@ -32,11 +35,9 @@ const ALERT_CIRCLE: Svg = include_svg!("assets/mdi/alert-circle.svg");
 const ANGLE_ACUTE: Svg = include_svg!("assets/mdi/angle-acute.svg");
 const ARROW_BOTTOM_LEFT: Svg = include_svg!("assets/mdi/arrow-bottom-left.svg");
 const ARROW_BOTTOM_RIGHT: Svg = include_svg!("assets/mdi/arrow-bottom-right.svg");
-const ARROW_DOWN: Svg = include_svg!("assets/mdi/arrow-down.svg");
 const ARROW_LEFT_RIGHT: Svg = include_svg!("assets/mdi/arrow-left-right.svg");
 const ARROW_TOP_LEFT: Svg = include_svg!("assets/mdi/arrow-top-left.svg");
 const ARROW_TOP_RIGHT: Svg = include_svg!("assets/mdi/arrow-top-right.svg");
-const ARROW_UP: Svg = include_svg!("assets/mdi/arrow-up.svg");
 const BATTERY: Svg = include_svg!("assets/mdi/battery.svg");
 const BATTERY_10: Svg = include_svg!("assets/mdi/battery-10.svg");
 const BATTERY_20: Svg = include_svg!("assets/mdi/battery-20.svg");
@@ -67,14 +68,10 @@ const COMPASS_ROSE: Svg = include_svg!("assets/mdi/compass-rose.svg");
 const CROP_PORTRAIT: Svg = include_svg!("assets/mdi/crop-portrait.svg");
 const CURRENT_AC: Svg = include_svg!("assets/mdi/current-ac.svg");
 const DATABASE: Svg = include_svg!("assets/mdi/database.svg");
-const DOOR_CLOSED: Svg = include_svg!("assets/mdi/door-closed.svg");
-const DOOR_OPEN: Svg = include_svg!("assets/mdi/door-open.svg");
 const EAR_HEARING: Svg = include_svg!("assets/mdi/ear-hearing.svg");
 const EYE: Svg = include_svg!("assets/mdi/eye.svg");
 const FIRE: Svg = include_svg!("assets/mdi/fire.svg");
 const FLASH: Svg = include_svg!("assets/mdi/flash.svg");
-const GARAGE: Svg = include_svg!("assets/mdi/garage.svg");
-const GARAGE_OPEN: Svg = include_svg!("assets/mdi/garage-open.svg");
 const GAUGE: Svg = include_svg!("assets/mdi/gauge.svg");
 const GLASS_FRAGILE: Svg = include_svg!("assets/mdi/glass-fragile.svg");
 const HOME: Svg = include_svg!("assets/mdi/home.svg");
@@ -82,7 +79,6 @@ const HOME_OUTLINE: Svg = include_svg!("assets/mdi/home-outline.svg");
 const LIGHTNING_BOLT: Svg = include_svg!("assets/mdi/lightning-bolt.svg");
 const LOCK: Svg = include_svg!("assets/mdi/lock.svg");
 const LOCK_OPEN: Svg = include_svg!("assets/mdi/lock-open.svg");
-const METER_GAS: Svg = include_svg!("assets/mdi/meter-gas.svg");
 const MOLECULE: Svg = include_svg!("assets/mdi/molecule.svg");
 const MOLECULE_CO: Svg = include_svg!("assets/mdi/molecule-co.svg");
 const MOLECULE_CO2: Svg = include_svg!("assets/mdi/molecule-co2.svg");
@@ -111,7 +107,6 @@ const SPOON_SUGAR: Svg = include_svg!("assets/mdi/spoon-sugar.svg");
 const SPROUT_OUTLINE: Svg = include_svg!("assets/mdi/sprout-outline.svg");
 const SQUARE: Svg = include_svg!("assets/mdi/square.svg");
 const SQUARE_OUTLINE: Svg = include_svg!("assets/mdi/square-outline.svg");
-const STOP: Svg = include_svg!("assets/mdi/stop.svg");
 const STORAGE_TANK: Svg = include_svg!("assets/mdi/storage-tank.svg");
 const SUN_WIRELESS: Svg = include_svg!("assets/mdi/sun-wireless.svg");
 const TEXTURE_BOX: Svg = include_svg!("assets/mdi/texture-box.svg");
@@ -128,8 +123,6 @@ const WEATHER_RAINY: Svg = include_svg!("assets/mdi/weather-rainy.svg");
 const WEATHER_WINDY: Svg = include_svg!("assets/mdi/weather-windy.svg");
 const WEIGHT: Svg = include_svg!("assets/mdi/weight.svg");
 const WIFI: Svg = include_svg!("assets/mdi/wifi.svg");
-const WINDOW_CLOSED_VARIANT: Svg = include_svg!("assets/mdi/window-closed-variant.svg");
-const WINDOW_OPEN_VARIANT: Svg = include_svg!("assets/mdi/window-open-variant.svg");
 
 /// `battery`'s icons from the lowest value each is drawn from.
 const BATTERY_RANGE: [(f64, &Svg); 11] = [

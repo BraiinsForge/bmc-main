@@ -35,6 +35,10 @@ use crate::view::blocks::badge::{Disc, Mark};
 use crate::view::blocks::chips::{Chip, Chips, Role};
 use crate::view::blocks::stepper::{Ends, Level, Stepper, Touched, Track};
 use crate::view::card::{Card, Line, StateDisplay};
+use crate::view::icons::{
+    ARROW_DOWN, ARROW_UP, DOOR_CLOSED, DOOR_OPEN, GARAGE, GARAGE_OPEN, METER_GAS, STOP,
+    WINDOW_CLOSED_VARIANT, WINDOW_OPEN_VARIANT,
+};
 use crate::view::style::{Accent, Icon};
 use crate::view::touches::Touches;
 
@@ -45,12 +49,10 @@ const COMMANDS: &str = "commands";
 
 const ARROW_COLLAPSE_HORIZONTAL: Svg = include_svg!("assets/mdi/arrow-collapse-horizontal.svg");
 const ARROW_COLLAPSE_UP: Svg = include_svg!("assets/mdi/arrow-collapse-up.svg");
-const ARROW_DOWN: Svg = include_svg!("assets/mdi/arrow-down.svg");
 const ARROW_DOWN_BOX: Svg = include_svg!("assets/mdi/arrow-down-box.svg");
 const ARROW_EXPAND_DOWN: Svg = include_svg!("assets/mdi/arrow-expand-down.svg");
 const ARROW_EXPAND_HORIZONTAL: Svg = include_svg!("assets/mdi/arrow-expand-horizontal.svg");
 const ARROW_SPLIT_VERTICAL: Svg = include_svg!("assets/mdi/arrow-split-vertical.svg");
-const ARROW_UP: Svg = include_svg!("assets/mdi/arrow-up.svg");
 const ARROW_UP_BOX: Svg = include_svg!("assets/mdi/arrow-up-box.svg");
 const AWNING: Svg = include_svg!("assets/mdi/awning.svg");
 const AWNING_OUTLINE: Svg = include_svg!("assets/mdi/awning-outline.svg");
@@ -62,21 +64,13 @@ const CIRCLE_SLICE_8: Svg = include_svg!("assets/mdi/circle-slice-8.svg");
 const CURTAINS: Svg = include_svg!("assets/mdi/curtains.svg");
 const CURTAINS_CLOSED: Svg = include_svg!("assets/mdi/curtains-closed.svg");
 const DOCK_TOP: Svg = include_svg!("assets/mdi/dock-top.svg");
-const DOOR_CLOSED: Svg = include_svg!("assets/mdi/door-closed.svg");
-const DOOR_OPEN: Svg = include_svg!("assets/mdi/door-open.svg");
-const GARAGE: Svg = include_svg!("assets/mdi/garage.svg");
-const GARAGE_OPEN: Svg = include_svg!("assets/mdi/garage-open.svg");
 const GATE: Svg = include_svg!("assets/mdi/gate.svg");
 const GATE_OPEN: Svg = include_svg!("assets/mdi/gate-open.svg");
-const METER_GAS: Svg = include_svg!("assets/mdi/meter-gas.svg");
 const ROLLER_SHADE: Svg = include_svg!("assets/mdi/roller-shade.svg");
 const ROLLER_SHADE_CLOSED: Svg = include_svg!("assets/mdi/roller-shade-closed.svg");
-const STOP: Svg = include_svg!("assets/mdi/stop.svg");
 const VALVE: Svg = include_svg!("assets/mdi/valve.svg");
 const VALVE_CLOSED: Svg = include_svg!("assets/mdi/valve-closed.svg");
 const VALVE_OPEN: Svg = include_svg!("assets/mdi/valve-open.svg");
-const WINDOW_CLOSED_VARIANT: Svg = include_svg!("assets/mdi/window-closed-variant.svg");
-const WINDOW_OPEN_VARIANT: Svg = include_svg!("assets/mdi/window-open-variant.svg");
 const WINDOW_SHUTTER: Svg = include_svg!("assets/mdi/window-shutter.svg");
 const WINDOW_SHUTTER_OPEN: Svg = include_svg!("assets/mdi/window-shutter-open.svg");
 
