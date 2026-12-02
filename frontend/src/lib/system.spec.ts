@@ -85,6 +85,14 @@ describe('parseSystem', () => {
         expect(() => parseSystem(raw)).toThrow('`capabilities.boser_managed`');
     });
 
+    test.each([
+        ['missing', undefined],
+        ['zero wide', { width: 0, height: 480 }],
+        ['fractional', { width: 1280.5, height: 480 }],
+    ])('a display that is %s is a fault', (_case, display) => {
+        expect(() => parseSystem(deckSystemWire({ display }))).toThrow('capabilities.display');
+    });
+
     test('names the capabilities object when it is missing', () => {
         expect(() => parseSystem({})).toThrow('`capabilities` is missing');
     });
