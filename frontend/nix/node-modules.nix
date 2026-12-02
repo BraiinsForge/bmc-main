@@ -41,7 +41,7 @@ let
     pname = "bmc-fe-" + builtins.hashFile "sha1" ../pnpm-lock.yaml;
     inherit src pnpm;
     fetcherVersion = 4;
-    hash = "sha256-ePwIQPL3xSlK1CaJk9EgAACriXhTi//LfYLj7cJsuFs=";
+    hash = "sha256-wJEtpNZeetdOgOosSPjkjIH0Vxqr7nJfipTngyKneF0=";
     # pnpm 12 leaves an empty `v11/links` on darwin and not on linux, the one difference
     # between the two stores; `rmdir` fails should it ever hold anything.
     preFixup = ''

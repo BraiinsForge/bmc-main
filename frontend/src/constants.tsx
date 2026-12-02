@@ -46,6 +46,7 @@ export const URLS = {
     api: {
         supportArchive: '/api/get_support_archive',
         installWidgetPackage: '/api/install_widget_package',
+        uploads: '/api/uploads',
     },
 
     external: {

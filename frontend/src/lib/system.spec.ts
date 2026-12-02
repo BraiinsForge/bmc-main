@@ -38,6 +38,7 @@ describe('parseSystem', () => {
                 alarmSupported: true,
                 boserManaged: false,
                 productName: 'Braiins Deck',
+                display: { width: 1280, height: 480 },
             },
             i18n: false,
             language: null,

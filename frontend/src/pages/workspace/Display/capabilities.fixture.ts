@@ -32,6 +32,7 @@ export function deckCapabilities(overrides: Partial<Capabilities> = {}): Capabil
         alarmSupported: true,
         boserManaged: false,
         productName: 'Braiins Deck',
+        display: { width: 1280, height: 480 },
         ...overrides,
     };
 }

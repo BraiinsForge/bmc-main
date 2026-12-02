@@ -32,6 +32,7 @@
         "@formatjs/intl-locale": "5.4.3",
         "@formatjs/intl-pluralrules": "7.0.4",
         "@formatjs/intl-relativetimeformat": "13.0.3",
+        "@noble/hashes": "2.0.1",
         "abortcontroller-polyfill": "1.7.8",
         "clsx": "2.1.1",
         "color": "5.0.3",

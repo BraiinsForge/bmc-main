@@ -37,6 +37,10 @@ export interface System {
      */
     language: null | Locale;
 }
+export interface DisplaySize {
+    width: number;
+    height: number;
+}
 export interface Capabilities {
     combinedScenesSupported: boolean;
     wifiSupported: boolean;
@@ -47,6 +51,8 @@ export interface Capabilities {
     alarmSupported: boolean;
     boserManaged: boolean;
     productName: string;
+    /** The panel's size in pixels; a picture is prepared to cover it. */
+    display: DisplaySize;
 }
 
 class SystemParseError extends Error {
@@ -59,6 +65,18 @@ function bool(caps: Record<string, unknown>, key: string): boolean {
     const v = caps[key];
     if (typeof v !== 'boolean') throw new SystemParseError('capabilities', key);
     return v;
+}
+
+function positiveInteger(display: Record<string, unknown>, key: string): number {
+    const v = display[key];
+    if (typeof v !== 'number' || !Number.isInteger(v) || v <= 0)
+        throw new SystemParseError('capabilities', 'display', key);
+    return v;
+}
+
+function parseDisplay(display: unknown): DisplaySize {
+    if (!isPlainObject(display)) throw new SystemParseError('capabilities', 'display');
+    return { width: positiveInteger(display, 'width'), height: positiveInteger(display, 'height') };
 }
 
 function parseCapabilities(caps: unknown): Capabilities {
@@ -77,6 +95,7 @@ function parseCapabilities(caps: unknown): Capabilities {
         alarmSupported: bool(caps, 'alarm_supported'),
         boserManaged: bool(caps, 'boser_managed'),
         productName,
+        display: parseDisplay(caps.display),
     };
 }
 
