@@ -26,7 +26,7 @@ use std::sync::Arc;
 use tokio::sync::RwLock;
 
 use super::{
-    RecordingCompositor, add_fullscreen_scene, add_widget, bmc100_caps, empty_secret_store, empty_upload_store,
+    RecordingCompositor, add_fullscreen_scene, add_widget, bmc100_caps, empty_secret_store,
     fields_one, string_value, update_widget,
 };
 use crate::compositor::SlotGrid;
@@ -38,6 +38,7 @@ use crate::test_support::manifest::{
 use crate::web::grpc::scene_management::SceneManagementService;
 use crate::widget::Coordinator;
 use bmc_grpc::web;
+use bmc_widget_manifest::{ParamDefinition, ParamKey};
 
 const WIDGET_VERSION: semver::Version = semver::Version::new(1, 0, 0);
 
@@ -47,11 +48,15 @@ pub(super) struct Fixture {
     pub(super) config: Arc<RwLock<ConfigHandle>>,
     pub(super) widget_uid: uuid::Uuid,
     pub(super) scene_id: scene::SceneId,
+    pub(super) uploads_dir: std::path::PathBuf,
 }
 
 /// A real package with a sleeping binary, since an added widget is spawned
 /// and the coordinator keeps retrying a binary that does not exist.
-fn write_stamp_package(package: &std::path::Path) -> uuid::Uuid {
+fn write_stamp_package(
+    package: &std::path::Path,
+    params: impl IntoIterator<Item = (ParamKey, ParamDefinition)>,
+) -> uuid::Uuid {
     std::fs::create_dir(package).expect("BUG: create widget package");
     let widget_uid = uuid::Uuid::new_v4();
     let mut manifest = widget_manifest(widget_uid, WIDGET_VERSION, 317, 238);
@@ -59,6 +64,7 @@ fn write_stamp_package(package: &std::path::Path) -> uuid::Uuid {
     manifest
         .params
         .insert(param_key("label"), string_param("old"));
+    manifest.params.extend(params);
     write_manifest(package, &manifest);
     crate::test_support::write_executable(
         &package.join("widget"),
@@ -69,8 +75,17 @@ fn write_stamp_package(package: &std::path::Path) -> uuid::Uuid {
 
 /// Each test ends with `shutdown_widget_manager` to reap the package's widget.
 pub(super) async fn fixture() -> (tempfile::TempDir, Fixture) {
+    fixture_with([]).await
+}
+
+/// [`fixture`] with `params` declared beside `label`.
+pub(super) async fn fixture_with(
+    params: impl IntoIterator<Item = (ParamKey, ParamDefinition)>,
+) -> (tempfile::TempDir, Fixture) {
     let temp = tempfile::tempdir().expect("BUG: tempdir");
-    let widget_uid = write_stamp_package(&temp.path().join("widget-package"));
+    let widget_uid = write_stamp_package(&temp.path().join("widget-package"), params);
+    let uploads_dir = temp.path().join("uploads");
+    std::fs::create_dir(&uploads_dir).expect("BUG: create the uploads dir");
 
     let config_path = temp.path().join("bmc-config.json");
     let config = Arc::new(RwLock::new(
@@ -106,7 +121,10 @@ pub(super) async fn fixture() -> (tempfile::TempDir, Fixture) {
         Arc::clone(&coordinator),
         capabilities,
         led_coordinator,
-        empty_upload_store(),
+        Arc::new(crate::uploads::UploadStore::new(
+            uploads_dir.clone(),
+            crate::uploads::UPLOADS_BUDGET_BYTES,
+        )),
     );
 
     let scene = scene::Scene::combined();
@@ -120,6 +138,7 @@ pub(super) async fn fixture() -> (tempfile::TempDir, Fixture) {
             config,
             widget_uid,
             scene_id,
+            uploads_dir,
         },
     )
 }

@@ -294,3 +294,6 @@ impl Drop for PartFile {
         remove_partial(&self.0);
     }
 }
+
+#[cfg(test)]
+mod tests;

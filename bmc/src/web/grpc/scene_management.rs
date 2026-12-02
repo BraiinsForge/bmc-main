@@ -2379,6 +2379,7 @@ mod tests {
         super::validate_credential_bindings(&english(), manifest, bindings, accounts)
     }
 
+    mod held_files;
     mod moved_params;
     mod params_version;
     mod refused_add;

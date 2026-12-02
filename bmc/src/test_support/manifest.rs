@@ -23,9 +23,9 @@
 use std::path::{Path, PathBuf};
 
 use bmc_widget_manifest::{
-    ArrayParam, EnumControl, IntegerParam, ListItems, Manifest, ParamDefinition, ParamKey,
-    ParamKind, ParamValue, Programs, ScalarKind, StringParam, ViewportShape, WidgetCategory,
-    WidgetViewportConstraint,
+    ArrayParam, EnumControl, FileFormat, FileParam, IntegerParam, ListItems, Manifest,
+    ParamDefinition, ParamKey, ParamKind, ParamValue, Programs, ScalarKind, StringParam,
+    ViewportShape, WidgetCategory, WidgetViewportConstraint,
 };
 use indexmap::IndexMap;
 use uuid::Uuid;
@@ -82,6 +82,29 @@ pub(crate) fn param_key(name: &str) -> ParamKey {
 
 pub(crate) fn string_param(default: &str) -> ParamDefinition {
     required(ParamKind::String(plain_string(Some(default.to_owned()))))
+}
+
+pub(crate) fn optional_file_param() -> ParamDefinition {
+    ParamDefinition {
+        is_optional: true,
+        ..required(ParamKind::File(FileParam {
+            format: FileFormat::Image,
+        }))
+    }
+}
+
+pub(crate) fn file_list_param() -> ParamDefinition {
+    required(ParamKind::Array(ArrayParam {
+        items: ListItems::Scalar {
+            kind: ScalarKind::File(FileParam {
+                format: FileFormat::Image,
+            }),
+            unique: false,
+        },
+        min_items: 0,
+        max_items: 8,
+        default_value: vec![],
+    }))
 }
 
 pub(crate) fn integer_param(default: i32) -> ParamDefinition {
