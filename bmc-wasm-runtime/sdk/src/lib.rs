@@ -451,6 +451,7 @@ pub use net::*;
 pub use network::NetworkInfo;
 #[cfg(any(target_arch = "wasm32", test))]
 pub use notify::Notify;
+pub use params::typed::FileRef;
 #[cfg(any(target_arch = "wasm32", test))]
 pub use poll::register as register_poll;
 pub use poll::{Config as PollConfig, FetchSpec, Method as FetchMethod, Poll, Verdict};

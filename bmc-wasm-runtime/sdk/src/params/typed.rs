@@ -141,6 +141,28 @@ impl ValueRead for bool {
     }
 }
 
+/// The value of a `file` param: the SHA-256 of the file the operator picked.
+/// It names the stored upload, a re-encode, and is no checksum of its bytes.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct FileRef(String);
+
+impl FileRef {
+    /// The hash as 64 lowercase hex digits.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl ValueRead for FileRef {
+    fn from_value(value: Value<'_>) -> Result<Self, ReadError> {
+        value
+            .as_str()
+            .map(|hash| Self(hash.to_owned()))
+            .ok_or(ReadError::Mismatch)
+    }
+}
+
 impl<T: ValueRead> ParamRead for Vec<T> {
     fn read_optional(snap: &Params, key: &str) -> Option<Self> {
         let list = read_present(snap, key, |value| value.as_list())?;
