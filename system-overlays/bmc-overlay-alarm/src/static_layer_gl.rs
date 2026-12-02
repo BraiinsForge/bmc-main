@@ -129,12 +129,10 @@ fn a_stop_press_paints_as_a_full_paint_does() {
         ringing(run, &mut state);
     });
     let Some(outcomes) = outcomes else { return };
-    let ringing = [REUSED; 6];
-    let capture = [CAPTURED].as_slice();
     assert_eq!(
         outcomes,
-        [capture, &ringing, capture, &ringing, capture, &ringing,].concat(),
-        "the press and the release each capture again"
+        [[CAPTURED].as_slice(), &[REUSED; 20]].concat(),
+        "stop paints no pressed state, so the press and the release leave the layer as it was"
     );
 }
 

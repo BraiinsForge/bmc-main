@@ -39,7 +39,7 @@ use crate::components::modal::{ModalInfo, render_modal};
 use crate::interaction::InteractionState;
 use crate::interaction::Rect;
 use crate::partition::HostPaintState;
-use crate::partition::subtree::NodeHashes;
+use crate::partition::subtree::{self, LayerNodes, NodeHashes};
 use crate::renderer::prelude::*;
 use crate::renderer::{LayerOwner, RenderTarget, RendererAssetResolver};
 use crate::{
@@ -60,7 +60,7 @@ use taffy::prelude::*;
 ///
 /// Capturing and reusing name the owner whose layer they use:
 /// one renderer serves every widget slot and system overlay.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub enum LayerUse<'a> {
     /// Leave the layer alone and emit the whole tree: for a caller with no layer,
     /// as the gallery, or a frame that must not use one, as a prewarm.
@@ -73,6 +73,10 @@ pub enum LayerUse<'a> {
     /// Recaptures a layer captured over another background,
     /// and falls back to a full pass if the blit fails.
     Reuse(&'a LayerOwner),
+    /// Re-render only the parts of the layer whose subtrees changed since it held these nodes,
+    /// then blit it as a reuse does. Captures it whole when too much changed,
+    /// or when the frame was handed no node hashes.
+    Patch(&'a LayerOwner, &'a LayerNodes),
 }
 
 /// Per-frame mutable state passed through the render pipeline.
@@ -336,10 +340,12 @@ fn layout_and_render_inner(
     let has_active = anim_ctx.has_active;
     let layer_walk = anim_ctx.layer_walk.take();
     let _ = anim_ctx;
-    // A drag that moved a scroll container during the walk
+    // A drag or a clamp that moved a scroll container during the walk
     // leaves the layer at an offset its nodes were not hashed at.
-    if matches!(result.static_layer, StaticLayer::Captured { .. })
-        && scroll_before.is_some_and(|before| scroll_offsets(ctx.scroll_states) == before)
+    if matches!(
+        result.static_layer,
+        StaticLayer::Captured { .. } | StaticLayer::Patched
+    ) && scroll_before.is_some_and(|before| scroll_offsets(ctx.scroll_states) == before)
     {
         result.layer_nodes = layer_walk.map(|walk| walk.nodes);
     }
@@ -366,7 +372,7 @@ fn layer_walk(
 ) -> Option<LayerWalk> {
     let hashes = ctx.node_hashes?;
     match ctx.static_layer {
-        LayerUse::Capture(_) => {}
+        LayerUse::Capture(_) | LayerUse::Patch(..) => {}
         LayerUse::Ignore | LayerUse::Reuse(_) => return None,
     }
     let host = HostPaintState {
@@ -469,11 +475,6 @@ fn render_modal_overlays(
 /// rasterised once per guest frame rather than once for the screen and again
 /// for the layer. Falls back to one full pass when the layer is unavailable.
 #[expect(clippy::too_many_arguments, reason = "render plumbing is irreducible")]
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "surface dimensions are small positive values"
-)]
 fn render_tree(
     root_id: taffy::NodeId,
     width: f32,
@@ -501,48 +502,52 @@ fn render_tree(
         renderer.flush_and_fence_us();
     }
 
+    let mut walk = TreeWalk {
+        taffy,
+        root_id,
+        size: (width, height),
+        interaction,
+        scroll_states,
+    };
     let static_layer = match static_layer {
-        LayerUse::Reuse(owner) if renderer.static_layer_stale(owner) => LayerUse::Capture(owner),
-        LayerUse::Ignore | LayerUse::Capture(_) | LayerUse::Reuse(_) => static_layer,
+        LayerUse::Reuse(owner) | LayerUse::Patch(owner, _)
+            if renderer.static_layer_stale(owner) =>
+        {
+            LayerUse::Capture(owner)
+        }
+        LayerUse::Ignore | LayerUse::Capture(_) | LayerUse::Reuse(_) | LayerUse::Patch(..) => {
+            static_layer
+        }
     };
     match (anim_ctx.emit, static_layer) {
         (EmitMode::All, LayerUse::Capture(owner)) => {
-            let on_screen = if renderer.begin_static_layer(owner, width as u32, height as u32) {
-                anim_ctx.emit = EmitMode::StaticOnly;
-                render_taffy_node(
-                    taffy,
-                    root_id,
-                    0.0,
-                    0.0,
-                    renderer,
-                    interaction,
-                    scroll_states,
-                    result,
-                    anim_ctx,
-                    0,
-                );
-                renderer.end_static_layer(owner);
-                #[cfg(feature = "frame-timings")]
-                if pass_timing {
-                    timings.gpu_capture_us = renderer.flush_and_fence_us();
+            capture_layer(owner, renderer, &mut walk, result, timings, anim_ctx);
+        }
+        (EmitMode::All, LayerUse::Patch(owner, held)) => {
+            match patch_layer(owner, held, renderer, &mut walk, result, anim_ctx) {
+                Some(rects) => {
+                    #[cfg(feature = "frame-timings")]
+                    if pass_timing {
+                        timings.gpu_capture_us = renderer.flush_and_fence_us();
+                    }
+                    if renderer.blit_static_layer(owner) {
+                        #[cfg(feature = "frame-timings")]
+                        if pass_timing {
+                            timings.gpu_blit_us = renderer.flush_and_fence_us();
+                        }
+                        // With nothing to re-render, the layer was simply reused.
+                        result.static_layer = if rects.is_empty() {
+                            StaticLayer::Blitted
+                        } else {
+                            StaticLayer::Patched
+                        };
+                        result.patch_rects = rects;
+                        anim_ctx.emit = EmitMode::DynamicOnly;
+                    } else {
+                        paint_in_full(renderer, result, anim_ctx);
+                    }
                 }
-                let blitted = renderer.blit_static_layer(owner);
-                #[cfg(feature = "frame-timings")]
-                if pass_timing {
-                    timings.gpu_blit_us = renderer.flush_and_fence_us();
-                }
-                restart_walk(anim_ctx);
-                blitted
-            } else {
-                false
-            };
-            if on_screen {
-                result.static_layer = StaticLayer::Captured {
-                    empty: !anim_ctx.layer_painted,
-                };
-                anim_ctx.emit = EmitMode::DynamicOnly;
-            } else {
-                paint_in_full(renderer, result, anim_ctx);
+                None => capture_layer(owner, renderer, &mut walk, result, timings, anim_ctx),
             }
         }
         // Nothing static changed since the layer was captured,
@@ -568,23 +573,157 @@ fn render_tree(
         }
         (EmitMode::All, LayerUse::Ignore) | (EmitMode::StaticOnly | EmitMode::DynamicOnly, _) => {}
     }
-    render_taffy_node(
-        taffy,
-        root_id,
-        0.0,
-        0.0,
-        renderer,
-        interaction,
-        scroll_states,
-        result,
-        anim_ctx,
-        0,
-    );
+    walk.pass(renderer, result, anim_ctx);
 
     #[cfg(feature = "frame-timings")]
     if pass_timing {
         timings.gpu_dynamic_us = renderer.flush_and_fence_us();
     }
+}
+
+/// The laid-out tree and the state a pass over it updates.
+struct TreeWalk<'w> {
+    taffy: &'w TaffyTree<NodeContext>,
+    root_id: taffy::NodeId,
+    size: (f32, f32),
+    interaction: &'w mut InteractionState,
+    scroll_states: &'w mut HashMap<String, ScrollState>,
+}
+
+impl TreeWalk<'_> {
+    /// Walk the whole tree once, painting what `anim_ctx` emits.
+    fn pass(
+        &mut self,
+        renderer: &mut RenderTarget<'_, '_, '_>,
+        result: &mut TreeResult,
+        anim_ctx: &mut AnimationContext<'_>,
+    ) {
+        render_taffy_node(
+            self.taffy,
+            self.root_id,
+            0.0,
+            0.0,
+            renderer,
+            self.interaction,
+            self.scroll_states,
+            result,
+            anim_ctx,
+            0,
+        );
+    }
+
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "surface dimensions are small positive values"
+    )]
+    fn whole_size(&self) -> (u32, u32) {
+        (self.size.0 as u32, self.size.1 as u32)
+    }
+}
+
+/// Paint the static half into `owner`'s layer anew and blit it,
+/// or the whole tree when the layer is unavailable.
+fn capture_layer(
+    owner: &LayerOwner,
+    renderer: &mut RenderTarget<'_, '_, '_>,
+    walk: &mut TreeWalk<'_>,
+    result: &mut TreeResult,
+    timings: &mut FrameTimings,
+    anim_ctx: &mut AnimationContext<'_>,
+) {
+    #[cfg(not(feature = "frame-timings"))]
+    let _ = timings;
+    #[cfg(feature = "frame-timings")]
+    let pass_timing = gpu_pass_timing_enabled();
+    let (width, height) = walk.whole_size();
+    let on_screen = if renderer.begin_static_layer(owner, width, height) {
+        anim_ctx.emit = EmitMode::StaticOnly;
+        walk.pass(renderer, result, anim_ctx);
+        renderer.end_static_layer(owner);
+        #[cfg(feature = "frame-timings")]
+        if pass_timing {
+            timings.gpu_capture_us = renderer.flush_and_fence_us();
+        }
+        let blitted = renderer.blit_static_layer(owner);
+        #[cfg(feature = "frame-timings")]
+        if pass_timing {
+            timings.gpu_blit_us = renderer.flush_and_fence_us();
+        }
+        restart_walk(anim_ctx);
+        blitted
+    } else {
+        false
+    };
+    if on_screen {
+        result.static_layer = StaticLayer::Captured {
+            empty: !anim_ctx.layer_painted,
+        };
+        anim_ctx.emit = EmitMode::DynamicOnly;
+    } else {
+        paint_in_full(renderer, result, anim_ctx);
+    }
+}
+
+/// Repaint the parts of `owner`'s layer whose subtrees changed since it held `held`,
+/// walking the static half once per part, scissored to it.
+///
+/// Returns the parts, or `None` when the layer has to be captured whole:
+/// too much changed, the layer is gone, a node the patch left alone changed bands,
+/// or the walk moved a scroll container off the offset its nodes were culled at.
+fn patch_layer(
+    owner: &LayerOwner,
+    held: &LayerNodes,
+    renderer: &mut RenderTarget<'_, '_, '_>,
+    walk: &mut TreeWalk<'_>,
+    result: &mut TreeResult,
+    anim_ctx: &mut AnimationContext<'_>,
+) -> Option<Vec<Rect>> {
+    let nodes = &anim_ctx.layer_walk.as_ref()?.nodes;
+    let diff = subtree::diff(held, nodes);
+    let rects = subtree::patch_rects(&diff.damage, walk.size.0, walk.size.1)?;
+    if rects.is_empty() {
+        return Some(rects);
+    }
+    let (width, height) = walk.whole_size();
+    // The dynamic pass records them again, from the state its draws advance.
+    let recorded = (
+        result.dynamic_rects.len(),
+        result.dynamic_bounds,
+        result.dynamic_node_count,
+    );
+    let offsets_before = scroll_offsets(walk.scroll_states);
+    anim_ctx.emit = EmitMode::StaticOnly;
+    let mut patched = true;
+    for &rect in &rects {
+        // Taken before the layer is targeted, so giving up leaves nothing to end.
+        let Some(layer_walk) = anim_ctx.layer_walk.as_mut() else {
+            patched = false;
+            break;
+        };
+        layer_walk.clip = Some(rect);
+        // Cleared just before its own walk: cleared ahead of an earlier rect's walk,
+        // the part the two share would be painted twice.
+        if !renderer.begin_static_layer_patch(owner, width, height, rect) {
+            patched = false;
+            break;
+        }
+        renderer.push_scissor(rect.x, rect.y, rect.w, rect.h);
+        walk.pass(renderer, result, anim_ctx);
+        renderer.pop_scissor();
+        renderer.end_static_layer(owner);
+        restart_walk(anim_ctx);
+    }
+    anim_ctx.emit = EmitMode::All;
+    // The walk clamps an offset to content that shrank under it.
+    patched &= scroll_offsets(walk.scroll_states) == offsets_before;
+    let (rects_before, bounds_before, count_before) = recorded;
+    result.dynamic_rects.truncate(rects_before);
+    result.dynamic_bounds = bounds_before;
+    result.dynamic_node_count = count_before;
+    let layer_walk = anim_ctx.layer_walk.as_mut()?;
+    layer_walk.clip = None;
+    (patched && layer_walk.nodes.bands_match(held, &diff)).then_some(rects)
 }
 
 /// Restart the positional counters, so the pass after a capture walks the tree

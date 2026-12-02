@@ -21,7 +21,7 @@
 //! Framework for privileged system overlays rendered as wlr-layer-shell clients.
 
 mod connectivity;
-#[cfg(all(feature = "test-support", target_os = "linux"))]
+#[cfg(all(any(test, feature = "test-support"), target_os = "linux"))]
 pub mod gl_check;
 mod gpu;
 mod hosted;

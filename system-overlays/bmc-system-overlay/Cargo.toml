@@ -40,7 +40,7 @@ test-support = ["bmc-render/gl-harness", "bmc-render/test-support"]
 frame-timings = ["bmc-render/frame-timings"]
 
 [dev-dependencies]
-bmc-render = { workspace = true, features = ["test-support"] }
+bmc-render = { workspace = true, features = ["gl-harness", "test-support"] }
 
 [lints]
 workspace = true

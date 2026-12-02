@@ -843,6 +843,102 @@ fn physical_size(width: u32, height: u32, dpi_scale: f32) -> Option<PhysicalSize
     )
 }
 
+impl FemtoVgRenderer {
+    /// Point the frame's draws at `key`'s layer `image`, `size` physical pixels,
+    /// checking that GL really bound it. `first_retarget` when the layer was just allocated.
+    ///
+    /// On failure the layer is dropped and the frame left drawing to its own target.
+    fn retarget_to_layer(
+        &mut self,
+        key: &LayerOwner,
+        image: femtovg::ImageId,
+        size: PhysicalSize,
+        first_retarget: bool,
+    ) -> bool {
+        // Deliberately not `begin_frame_to_image`:
+        // that opens a new frame on the paragraph cache, and a capture is a second pass
+        // over the frame already in progress rather than a new one,
+        // so the double step would charge this frame's shaping twice over.
+        // Canvas size and dpi are already the frame's, so only the target and the clear change here.
+        self.canvas.set_render_target(RenderTarget::Image(image));
+
+        // femtovg reports no failed retarget,
+        // and a skipped one leaves the caller's export buffer bound.
+        // The static pass would then paint over the frame,
+        // `end_static_layer` would mark the layer captured anyway,
+        // and every later blit would copy an uninitialised texture over the widget.
+        // Ask GL what is bound instead of trusting the call.
+        //
+        // The flush is what makes the question answerable:
+        // `set_render_target` only queues the command,
+        // so without it GL still reports the frame's own target
+        // and the check reads as a failure on every capture.
+        self.canvas.flush();
+        // SAFETY: the renderer's GL context is current for the whole frame.
+        let bound = unsafe { self.gl.get_parameter_framebuffer(glow::FRAMEBUFFER_BINDING) };
+        // femtovg never renders a layer into the default framebuffer,
+        // so finding that bound is as much a failed retarget as finding the screen's.
+        if bound.is_none_or(|fbo| Some(fbo) == self.screen_fbo) {
+            tracing::error!(
+                ?key,
+                "static layer retarget failed; falling back to a full pass"
+            );
+            self.canvas.set_render_target(RenderTarget::Screen);
+            self.invalidate_static_layer(key);
+            return false;
+        }
+        // A non-screen binding is not yet a usable one:
+        // a failing `Framebuffer::new` leaves its incomplete framebuffer bound.
+        // The probe has settled the format, so what fails here is this layer,
+        // most likely its size; it is refused at that size rather than retried every frame.
+        // SAFETY: the renderer's GL context is current for the whole frame.
+        let status = unsafe { self.gl.check_framebuffer_status(glow::FRAMEBUFFER) };
+        if status != glow::FRAMEBUFFER_COMPLETE {
+            tracing::error!(
+                ?key,
+                status,
+                width = size.width.get(),
+                height = size.height.get(),
+                "static layer framebuffer incomplete; not caching it at this size"
+            );
+            self.incomplete_static_layers.insert(key.to_owned(), size);
+            self.canvas.set_render_target(RenderTarget::Screen);
+            // SAFETY: the context is current for the frame,
+            // and on a first retarget the framebuffer `Framebuffer::new` failed on is still bound.
+            unsafe {
+                if first_retarget {
+                    self.delete_orphaned_framebuffer();
+                }
+                // Rebind now rather than at the next flush,
+                // so raw passes before it do not draw into the incomplete framebuffer.
+                self.gl.bind_framebuffer(glow::FRAMEBUFFER, self.screen_fbo);
+                // The failed allocation leaves its error queued,
+                // where a later `get_error` would pin it on an unrelated draw.
+                self.drain_gl_errors();
+            }
+            self.invalidate_static_layer(key);
+            return false;
+        }
+        // femtovg builds the layer's framebuffer during the retarget above,
+        // so the swap has nothing to act on any earlier than here.
+        // SAFETY: the context is current for the frame, and the check above
+        // found the layer's framebuffer bound.
+        unsafe { self.share_layer_stencil(size) };
+        // `drop_shadow` restores `frame_target` after its offscreen pass,
+        // so the capture has to own it: a shadowed *static* draw sits in `Band::Below`
+        // and is emitted here, and leaving this on `Screen` would send that shadow,
+        // and every static draw queued after it, to the export buffer
+        // while the layer is still marked captured.
+        debug_assert!(
+            matches!(self.frame_target, RenderTarget::Screen),
+            "a static-layer capture may only borrow a screen-backed frame; \
+             `end_static_layer` hands the target back as `Screen`",
+        );
+        self.frame_target = RenderTarget::Image(image);
+        true
+    }
+}
+
 impl RenderOffscreen for FemtoVgRenderer {
     // -- Drop shadow --
 
@@ -1002,85 +1098,9 @@ impl RenderOffscreen for FemtoVgRenderer {
         layer.background = background;
         layer.captured = false;
         let image = layer.image;
-        // Deliberately not `begin_frame_to_image`: that opens a new frame on
-        // the paragraph cache, and a capture is a second pass over the frame
-        // already in progress rather than a new one — the double step would
-        // charge this frame's shaping twice over. Canvas size and dpi are
-        // already the frame's, so only the target and the clear change here.
-        self.canvas.set_render_target(RenderTarget::Image(image));
-
-        // femtovg reports no failed retarget,
-        // and a skipped one leaves the caller's export buffer bound.
-        // The static pass would then paint over the frame,
-        // `end_static_layer` would mark the layer captured anyway,
-        // and every later blit would copy an uninitialised texture over the widget.
-        // Ask GL what is bound instead of trusting the call.
-        //
-        // The flush is what makes the question answerable: `set_render_target`
-        // only queues the command, so without it GL still reports the frame's
-        // own target and the check reads as a failure on every capture.
-        self.canvas.flush();
-        // SAFETY: the renderer's GL context is current for the whole frame.
-        let bound = unsafe { self.gl.get_parameter_framebuffer(glow::FRAMEBUFFER_BINDING) };
-        // femtovg never renders a layer into the default framebuffer,
-        // so finding that bound is as much a failed retarget as finding the screen's.
-        if bound.is_none_or(|fbo| Some(fbo) == self.screen_fbo) {
-            tracing::error!(
-                ?key,
-                "static layer retarget failed; falling back to a full pass"
-            );
-            self.canvas.set_render_target(RenderTarget::Screen);
-            self.invalidate_static_layer(key);
+        if !self.retarget_to_layer(key, image, size, first_retarget) {
             return false;
         }
-        // A non-screen binding is not yet a usable one:
-        // a failing `Framebuffer::new` leaves its incomplete framebuffer bound.
-        // The probe has settled the format, so what fails here is this layer,
-        // most likely its size; it is refused at that size rather than retried every frame.
-        // SAFETY: the renderer's GL context is current for the whole frame.
-        let status = unsafe { self.gl.check_framebuffer_status(glow::FRAMEBUFFER) };
-        if status != glow::FRAMEBUFFER_COMPLETE {
-            tracing::error!(
-                ?key,
-                status,
-                width,
-                height,
-                "static layer framebuffer incomplete; not caching it at this size"
-            );
-            self.incomplete_static_layers.insert(key.to_owned(), size);
-            self.canvas.set_render_target(RenderTarget::Screen);
-            // SAFETY: the context is current for the frame,
-            // and on a first retarget the framebuffer `Framebuffer::new` failed on is still bound.
-            unsafe {
-                if first_retarget {
-                    self.delete_orphaned_framebuffer();
-                }
-                // Rebind now rather than at the next flush,
-                // so raw passes before it do not draw into the incomplete framebuffer.
-                self.gl.bind_framebuffer(glow::FRAMEBUFFER, self.screen_fbo);
-                // The failed allocation leaves its error queued,
-                // where a later `get_error` would pin it on an unrelated draw.
-                self.drain_gl_errors();
-            }
-            self.invalidate_static_layer(key);
-            return false;
-        }
-        // femtovg builds the layer's framebuffer during the retarget above,
-        // so the swap has nothing to act on any earlier than here.
-        // SAFETY: the context is current for the frame, and the check above
-        // found the layer's framebuffer bound.
-        unsafe { self.share_layer_stencil(size) };
-        // `drop_shadow` restores `frame_target` after its offscreen pass, so the
-        // capture has to own it: a shadowed *static* draw sits in `Band::Below`
-        // and is emitted here, and leaving this on `Screen` would send that
-        // shadow — and every static draw queued after it — to the export buffer
-        // while the layer is still marked captured.
-        debug_assert!(
-            matches!(self.frame_target, RenderTarget::Screen),
-            "a static-layer capture may only borrow a screen-backed frame; \
-             `end_static_layer` hands the target back as `Screen`",
-        );
-        self.frame_target = RenderTarget::Image(image);
 
         // The frame's own background, so the layer holds exactly the pixels
         // a full pass would leave. Against anything else, compositing it
@@ -1090,6 +1110,57 @@ impl RenderOffscreen for FemtoVgRenderer {
             0,
             u32::from(size.width.get()),
             u32::from(size.height.get()),
+            background_color(background),
+        );
+        true
+    }
+
+    #[expect(
+        clippy::cast_sign_loss,
+        reason = "a scissor box is clamped to the layer, so never negative"
+    )]
+    fn begin_static_layer_patch(
+        &mut self,
+        key: &LayerOwner,
+        width: u32,
+        height: u32,
+        rect: Rect,
+    ) -> bool {
+        // Patch rects are whole logical pixels, so only a whole-number scale
+        // clears exactly the pixels the soft-edged scissor then repaints.
+        if self.render_to_texture != RenderTargetProbe::Working
+            || self.dpi_scale.fract().abs() >= f32::EPSILON
+        {
+            return false;
+        }
+        let dpi_scale = self.dpi_scale;
+        let Some(size) = physical_size(width, height, dpi_scale) else {
+            return false;
+        };
+        let background = self.background;
+        let Some(layer) = self.static_layers.get_mut(key) else {
+            return false;
+        };
+        if !layer.captured
+            || layer.background != background
+            || layer.width != width
+            || layer.height != height
+            || (layer.dpi_scale - dpi_scale).abs() >= f32::EPSILON
+        {
+            return false;
+        }
+        layer.captured = false;
+        let image = layer.image;
+        if !self.retarget_to_layer(key, image, size, false) {
+            return false;
+        }
+        let (width_px, height_px) = (i32::from(size.width.get()), i32::from(size.height.get()));
+        let (x, y, w, h) = rect.to_physical(dpi_scale).pixel_box(width_px, height_px);
+        self.canvas.clear_rect(
+            x as u32,
+            y as u32,
+            w as u32,
+            h as u32,
             background_color(background),
         );
         true

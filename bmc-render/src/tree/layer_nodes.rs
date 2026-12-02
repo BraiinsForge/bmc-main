@@ -48,6 +48,9 @@ pub(crate) struct LayerWalk {
     pub(crate) nodes: LayerNodes,
     /// The preorder index of the node each taffy node paints.
     preorder_of: HashMap<NodeId, usize>,
+    /// During a patch's static walk, the part of the layer it repaints:
+    /// a node whose ink misses it is left unpainted.
+    pub(crate) clip: Option<Rect>,
 }
 
 impl LayerWalk {
@@ -73,11 +76,21 @@ impl LayerWalk {
         (builder.nodes.len() == hashes.as_slice().len()).then_some(Self {
             nodes: LayerNodes(builder.nodes),
             preorder_of: builder.preorder_of,
+            clip: None,
         })
     }
 
     fn index(&self, id: NodeId) -> Option<usize> {
         self.preorder_of.get(&id).copied()
+    }
+
+    /// Whether a patch's walk leaves taffy node `id` unpainted, its ink missing the patch.
+    pub(crate) fn culls(&self, id: NodeId) -> bool {
+        self.clip.is_some_and(|clip| {
+            self.index(id)
+                .and_then(|index| self.nodes.0[index].ink)
+                .is_none_or(|ink| !ink.overlaps(clip))
+        })
     }
 
     /// Record that the static walk painted taffy node `id` in `band`.

@@ -556,6 +556,17 @@ impl RenderOffscreen for RenderTarget<'_, '_, '_> {
         self.renderer.begin_static_layer(key, width, height)
     }
 
+    fn begin_static_layer_patch(
+        &mut self,
+        key: &LayerOwner,
+        width: u32,
+        height: u32,
+        rect: Rect,
+    ) -> bool {
+        self.renderer
+            .begin_static_layer_patch(key, width, height, rect)
+    }
+
     fn end_static_layer(&mut self, key: &LayerOwner) {
         self.renderer.end_static_layer(key);
     }

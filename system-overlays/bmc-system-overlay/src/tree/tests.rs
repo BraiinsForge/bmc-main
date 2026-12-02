@@ -593,7 +593,7 @@ fn a_size_change_captures_again() {
 }
 
 #[test]
-fn a_press_captures_again_and_holds_while_it_lasts() {
+fn a_press_on_a_slider_keeps_the_layer_it_does_not_paint_into() {
     let mut ui = TreeUi::default();
     let mut r = layers();
     let tree = panel(GREY, slider_tree());
@@ -608,13 +608,17 @@ fn a_press_captures_again_and_holds_while_it_lasts() {
         ui.is_pressed("brightness"),
         "the touch must land on the slider"
     );
-    assert_eq!(pressed, StaticLayer::Captured { empty: false });
+    assert_eq!(
+        pressed,
+        StaticLayer::Blitted,
+        "a slider is dynamic, so its press changes nothing in the layer"
+    );
     let held = layered(&mut ui, &mut r, FrameKind::AnimationOnly, SIZE, &tree);
     assert_eq!(held, StaticLayer::Blitted);
 }
 
 #[test]
-fn a_cancelled_press_captures_again_on_replay() {
+fn a_cancelled_press_on_a_slider_keeps_the_layer_on_replay() {
     let mut ui = TreeUi::default();
     let mut r = layers();
     let tree = panel(GREY, slider_tree());
@@ -628,7 +632,7 @@ fn a_cancelled_press_captures_again_on_replay() {
     ui.cancel_touch();
     let outcome = layered(&mut ui, &mut r, FrameKind::AnimationOnly, SIZE, &tree);
     assert!(ui.replayed_last_frame());
-    assert_eq!(outcome, StaticLayer::Captured { empty: false });
+    assert_eq!(outcome, StaticLayer::Blitted);
 }
 
 #[test]

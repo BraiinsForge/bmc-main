@@ -32,7 +32,7 @@ use crate::partition::static_layer::{
     AssetGeneration, FrameTree, LayerCommit, LayerPlan, StaticLayerCache,
 };
 use crate::renderer::{FrameBackground, FrameClear, Renderer};
-use crate::tree::{LayerUse, StaticLayer};
+use crate::tree::{LayerUse, StaticLayer, TreeResult};
 
 /// Frames that must reach every buffer, rather than only the one they paint,
 /// repeat this many times. The hosts own the real count
@@ -103,6 +103,7 @@ impl FrameRepaint {
             StaticLayer::Unused
             | StaticLayer::Captured { .. }
             | StaticLayer::Blitted
+            | StaticLayer::Patched
             | StaticLayer::Missed => Self::Full,
         }
     }
@@ -218,6 +219,8 @@ impl DamageHistory {
     /// A frame whose static half may differ from what the other buffers hold
     /// owes them a full repaint: one that drew the layer anew,
     /// or a `fresh` tree painted without one.
+    /// One that patched the layer owes them only the parts it patched,
+    /// which [`Self::patched`] adds to its damage.
     fn walked(
         &mut self,
         committed: LayerCommit,
@@ -232,7 +235,7 @@ impl DamageHistory {
         newest.clear();
         newest.extend_from_slice(dynamic_rects);
         let static_changed = match committed {
-            LayerCommit::Reused | LayerCommit::Missed => false,
+            LayerCommit::Reused | LayerCommit::Missed | LayerCommit::Patched => false,
             LayerCommit::Rewritten => true,
             LayerCommit::Unlayered => fresh,
         };
@@ -240,6 +243,11 @@ impl DamageHistory {
             self.stale_buffers = EXPORT_BUFFERS - 1;
         }
         FrameRepaint::of_walk(static_layer, damage)
+    }
+
+    /// Count `rects` of the static layer, which the last walk re-rendered, among what it moved.
+    fn patched(&mut self, rects: &[Rect]) {
+        self.recent[0].extend_from_slice(rects);
     }
 
     /// The regions the last walk moved.
@@ -368,9 +376,9 @@ impl LayeredTree {
         dynamic_rects: &[Rect],
         walked_assets: AssetGeneration,
     ) -> FrameRepaint {
-        let committed = self
-            .static_layer
-            .commit(renderer, frame.plan, static_layer, walked_assets);
+        let committed =
+            self.static_layer
+                .commit(renderer, frame.plan, static_layer, None, walked_assets);
         self.damage.walked(
             committed,
             frame.fresh,
@@ -378,6 +386,33 @@ impl LayeredTree {
             dynamic_rects,
             frame.damage,
         )
+    }
+
+    /// [`Self::finish`] for a walk that `result` describes,
+    /// keeping the nodes it drew the layer from, so the next frame can patch it.
+    pub fn finish_walk(
+        &mut self,
+        renderer: &mut dyn Renderer,
+        frame: LayeredFrame,
+        result: &mut TreeResult,
+        walked_assets: AssetGeneration,
+    ) -> FrameRepaint {
+        let committed = self.static_layer.commit(
+            renderer,
+            frame.plan,
+            result.static_layer,
+            result.layer_nodes.take(),
+            walked_assets,
+        );
+        let repaint = self.damage.walked(
+            committed,
+            frame.fresh,
+            result.static_layer,
+            &result.dynamic_rects,
+            frame.damage,
+        );
+        self.damage.patched(&result.patch_rects);
+        repaint
     }
 
     /// Account for a frame whose walk failed partway through its target:

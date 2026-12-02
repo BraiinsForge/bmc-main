@@ -44,6 +44,7 @@ pub const CAPTURED: StaticLayer = StaticLayer::Captured { empty: false };
 pub const REUSED: StaticLayer = StaticLayer::Blitted;
 pub const UNCACHED: StaticLayer = StaticLayer::Unused;
 pub const MISSED: StaticLayer = StaticLayer::Missed;
+pub const PATCHED: StaticLayer = StaticLayer::Patched;
 
 type Frame = (Vec<[u8; 4]>, TreeFrameProfile);
 
@@ -365,3 +366,6 @@ fn run(size: (u32, u32), pass: Pass, script: &impl Fn(&mut GlRun<'_>)) -> Option
     script(&mut run);
     Some(run.frames)
 }
+
+#[cfg(test)]
+mod tests;

@@ -19,6 +19,7 @@
 // the grant above.
 
 use super::{FemtoVgRenderer, PhysicalSize, PoolSlot, RenderTargetProbe, gl_name};
+use crate::interaction::Rect;
 use crate::renderer::prelude::*;
 use crate::renderer::{LayerOwner, OverlayId};
 use crate::test_harness::{
@@ -50,6 +51,31 @@ fn a_failed_render_target_probe_refuses_static_layers() {
         !renderer.blit_static_layer(&widget("widget:static")),
         "nothing was captured, so nothing may be blitted"
     );
+}
+
+#[test]
+fn a_layer_is_patched_only_at_a_whole_number_dpi() {
+    for (dpi, patches) in [(1.0, true), (2.0, true), (1.5, false)] {
+        let harness = GlHarness::new().expect("BUG: headless GL setup failed");
+        let mut renderer = unsafe { FemtoVgRenderer::new(harness.load_fn(), 64, 64, 0, 0) }
+            .expect("BUG: renderer init failed");
+        let key = widget("widget:patch");
+        renderer.begin_frame(64, 64, dpi);
+        assert!(
+            renderer.begin_static_layer(&key, 32, 32),
+            "BUG: the layer must be allocatable on the test driver"
+        );
+        renderer.end_static_layer(&key);
+        renderer.flush();
+        assert_eq!(
+            renderer.begin_static_layer_patch(&key, 32, 32, Rect::new(0.0, 0.0, 8.0, 8.0)),
+            patches,
+            "at {dpi}× the layer is patched: {patches}"
+        );
+        if patches {
+            renderer.end_static_layer(&key);
+        }
+    }
 }
 
 #[test]

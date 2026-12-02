@@ -21,7 +21,7 @@
 use std::net::Ipv4Addr;
 
 use bmc_system_overlay::gl_check::{
-    CAPTURED, GlRun, REUSED, assert_layered_run_matches_full_paint,
+    CAPTURED, GlRun, PATCHED, REUSED, assert_layered_run_matches_full_paint,
     assert_moving_damage_matches_full_paint,
 };
 use bmc_system_overlay::{AccessPoint, FrameKind, Language, TouchEvent};
@@ -144,14 +144,17 @@ fn a_flag_press_on_the_language_switch_paints_as_a_full_paint_does() {
     });
     let Some(outcomes) = outcomes else { return };
     let still = [REUSED; 5];
-    let capture = [CAPTURED].as_slice();
     assert_eq!(
         outcomes,
         [
-            capture, &still,
-            // The press marks the chip, the release lets it go,
-            // and the language the device takes up moves the switch's mark.
-            capture, &still, capture, capture, &still,
+            [CAPTURED].as_slice(),
+            &still,
+            // The press and the release paint nothing the layer holds,
+            // and the language the device takes up moves only the switch's mark.
+            &[REUSED],
+            &still,
+            &[REUSED, PATCHED],
+            &still,
         ]
         .concat()
     );

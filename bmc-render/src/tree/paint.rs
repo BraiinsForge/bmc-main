@@ -169,7 +169,12 @@ fn render_taffy_node_body(
             Band::Below
         }
     });
-    let emits = band.is_none_or(|band| anim_ctx.emit.emits_band(band));
+    let culled = anim_ctx.emit == EmitMode::StaticOnly
+        && anim_ctx
+            .layer_walk
+            .as_ref()
+            .is_some_and(|walk| walk.culls(node_id));
+    let emits = !culled && band.is_none_or(|band| anim_ctx.emit.emits_band(band));
     if anim_ctx.emit == EmitMode::StaticOnly
         && let Some(walk) = anim_ctx.layer_walk.as_mut()
     {
@@ -275,7 +280,7 @@ fn render_taffy_node_body(
             // only advances inside the `Modified` arm.
             let bands = crate::partition::canvas_bands_after(&ctx.draws, band == Some(Band::Above));
             for (draw, band) in ctx.draws.iter().zip(bands) {
-                if anim_ctx.emit.emits_band(band) {
+                if !culled && anim_ctx.emit.emits_band(band) {
                     anim_ctx.layer_painted |= anim_ctx.emit == EmitMode::StaticOnly;
                     render_draw_command(renderer, draw, x, y, w, h, anim_ctx);
                 }

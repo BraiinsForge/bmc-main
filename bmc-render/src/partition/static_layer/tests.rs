@@ -48,6 +48,7 @@ fn fresh(key: LayerKey) -> FrameTree {
         has_static_content: true,
         scrolling: false,
         fresh: true,
+        patchable: false,
     }
 }
 
@@ -74,7 +75,7 @@ fn frame(
     layer: StaticLayer,
 ) -> LayerPlan {
     let plan = cache.plan(renderer, tree);
-    cache.commit(renderer, plan, layer, AssetGeneration::Unchanging);
+    cache.commit(renderer, plan, layer, None, AssetGeneration::Unchanging);
     plan
 }
 
@@ -288,7 +289,7 @@ fn a_rekeyed_capture_is_reused_under_its_new_assets() {
     let mut cache = cache(MissPolicy::Release);
     let walked = AssetGeneration::Ledger(3);
     let plan = cache.plan(&mut r, fresh(key(1)));
-    cache.commit(&mut r, plan, CAPTURED, walked);
+    cache.commit(&mut r, plan, CAPTURED, None, walked);
     let now = LayerKey {
         assets: walked,
         ..key(1)
@@ -304,7 +305,7 @@ fn a_reuse_the_walk_captured_is_keyed_by_its_walked_assets() {
     let plan = cache.plan(&mut r, replay(key(1)));
     assert_eq!(plan, LayerPlan::Reuse(key(1)));
     // As when the layer was stale against the frame's background, so the walk captured it.
-    cache.commit(&mut r, plan, CAPTURED, walked);
+    cache.commit(&mut r, plan, CAPTURED, None, walked);
     let now = LayerKey {
         assets: walked,
         ..key(1)
@@ -318,13 +319,14 @@ fn a_commit_reports_what_the_frame_did_to_the_static_half() {
         let mut r = layers();
         let mut cache = captured(MissPolicy::Release, &mut r, key(1));
         let plan = cache.plan(&mut r, plan_of(key(1)));
-        cache.commit(&mut r, plan, layer, AssetGeneration::Unchanging)
+        cache.commit(&mut r, plan, layer, None, AssetGeneration::Unchanging)
     };
     assert_eq!(
         cache(MissPolicy::Release).commit(
             &mut layers(),
             LayerPlan::Ignore,
             StaticLayer::Unused,
+            None,
             AssetGeneration::Unchanging
         ),
         LayerCommit::Unlayered

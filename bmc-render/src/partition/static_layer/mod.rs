@@ -24,6 +24,7 @@
 //! and keep around it only what is theirs: how they key a tree,
 //! and what a frame owes the buffers it does not paint.
 
+use super::subtree::LayerNodes;
 use super::{
     HostPaintState, LayoutKey, StaticBytesKey, StaticHash, has_scroll_container,
     has_static_content, host_layout_key, static_hash,
@@ -82,6 +83,8 @@ pub enum LayerPlan {
     Ignore,
     Capture(LayerKey),
     Reuse(LayerKey),
+    /// Re-render only the parts of the held layer whose subtrees changed.
+    Patch(LayerKey),
 }
 
 /// What a committed frame did to the static half it drew.
@@ -95,6 +98,8 @@ pub enum LayerCommit {
     Reused,
     /// The frame planned to reuse the static half, missed the blit and painted the tree in full.
     Missed,
+    /// The frame re-rendered the parts of the static half that changed, and blitted it.
+    Patched,
 }
 
 /// When capturing starts again after a miss.
@@ -111,6 +116,10 @@ pub enum MissPolicy {
 
 /// What the caller knows about the frame's tree.
 #[derive(Debug, Clone, Copy)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts about one tree, each read on its own in `plan`"
+)]
 pub struct FrameTree {
     /// The tree's layer key, `None` for a tree the wire format cannot key.
     pub key: Option<LayerKey>,
@@ -121,6 +130,8 @@ pub struct FrameTree {
     pub scrolling: bool,
     /// Built for this frame, not a replay of the last one.
     pub fresh: bool,
+    /// The walk is handed the tree's node hashes, so it can patch the layer.
+    pub patchable: bool,
 }
 
 impl FrameTree {
@@ -137,6 +148,7 @@ impl FrameTree {
             // so a finger jittering on a button keeps the layer.
             scrolling: dragging && has_scroll_container(node),
             fresh,
+            patchable: false,
         }
     }
 }
@@ -165,6 +177,8 @@ pub struct StaticLayerCache {
     /// Whether a walk was handed the layer since it was last freed,
     /// which leaves one in the renderer even when the walk failed before its commit.
     may_hold: bool,
+    /// The nodes of the tree the held layer was drawn from, when its walk reported them.
+    nodes: Option<LayerNodes>,
 }
 
 impl StaticLayerCache {
@@ -176,6 +190,7 @@ impl StaticLayerCache {
             empty: None,
             policy,
             may_hold: false,
+            nodes: None,
         }
     }
 
@@ -192,6 +207,12 @@ impl StaticLayerCache {
             LayerPlan::Ignore => LayerUse::Ignore,
             LayerPlan::Capture(_) => LayerUse::Capture(&self.owner),
             LayerPlan::Reuse(_) => LayerUse::Reuse(&self.owner),
+            LayerPlan::Patch(_) => self
+                .nodes
+                .as_ref()
+                .map_or(LayerUse::Capture(&self.owner), |nodes| {
+                    LayerUse::Patch(&self.owner, nodes)
+                }),
         }
     }
 
@@ -230,14 +251,25 @@ impl StaticLayerCache {
             self.state = State::Pending;
         }
         self.may_hold = true;
-        if self.state == State::Held(key) && !tree.scrolling {
-            LayerPlan::Reuse(key)
-        } else {
-            LayerPlan::Capture(key)
+        match self.state {
+            State::Held(held) if held == key && !tree.scrolling => LayerPlan::Reuse(key),
+            State::Held(held)
+                if tree.patchable
+                    && !tree.scrolling
+                    && self.nodes.is_some()
+                    && held.size == key.size
+                    && held.assets == key.assets =>
+            {
+                LayerPlan::Patch(key)
+            }
+            State::Off | State::Pending | State::Held(_) | State::Stopped => {
+                LayerPlan::Capture(key)
+            }
         }
     }
 
-    /// Record what the walk left in the layer for `plan`.
+    /// Record what the walk left in the layer for `plan`,
+    /// and the `nodes` it drew the layer from, if it reported them.
     ///
     /// `walked_assets` is the asset generation after the walk. An asset the walk restored
     /// moved it, and a capture holds the restored pixels, so it keys the captured layer,
@@ -247,10 +279,11 @@ impl StaticLayerCache {
         renderer: &mut dyn Renderer,
         plan: LayerPlan,
         layer: StaticLayer,
+        nodes: Option<LayerNodes>,
         walked_assets: AssetGeneration,
     ) -> LayerCommit {
         let planned = match plan {
-            LayerPlan::Capture(key) | LayerPlan::Reuse(key) => key,
+            LayerPlan::Capture(key) | LayerPlan::Reuse(key) | LayerPlan::Patch(key) => key,
             LayerPlan::Ignore => return LayerCommit::Unlayered,
         };
         let captured = LayerKey {
@@ -265,7 +298,10 @@ impl StaticLayerCache {
                 self.empty = Some(captured);
                 self.state = State::Off;
             }
-            StaticLayer::Captured { empty: false } => self.state = State::Held(captured),
+            StaticLayer::Captured { empty: false } | StaticLayer::Patched => {
+                self.state = State::Held(captured);
+                self.nodes = nodes;
+            }
             StaticLayer::Blitted => self.state = State::Held(planned),
             StaticLayer::Missed => {
                 self.drop_layer(renderer);
@@ -274,6 +310,8 @@ impl StaticLayerCache {
         }
         if matches!(plan, LayerPlan::Capture(_)) || matches!(layer, StaticLayer::Captured { .. }) {
             LayerCommit::Rewritten
+        } else if layer == StaticLayer::Patched {
+            LayerCommit::Patched
         } else if layer == StaticLayer::Missed {
             LayerCommit::Missed
         } else {
@@ -287,6 +325,7 @@ impl StaticLayerCache {
         if let State::Held(_) = self.state {
             self.state = State::Pending;
         }
+        self.nodes = None;
     }
 
     /// Free the layer and capture again from the next frame, even after a miss stopped it.
@@ -296,6 +335,7 @@ impl StaticLayerCache {
         renderer.invalidate_static_layer(&self.owner);
         self.may_hold = false;
         self.empty = None;
+        self.nodes = None;
         if self.state != State::Off {
             self.state = State::Pending;
         }

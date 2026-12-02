@@ -2154,6 +2154,7 @@ mod tests {
             has_static_content: true,
             scrolling: false,
             fresh: true,
+            patchable: false,
         };
         let plan = state.layered.static_layer_mut().plan(&mut layers, tree);
         (state, layers, plan)
@@ -2172,6 +2173,7 @@ mod tests {
             &mut layers,
             plan,
             StaticLayer::Captured { empty: false },
+            None,
             AssetGeneration::Unchanging,
         );
         state.set_instance_id("renamed".to_owned());

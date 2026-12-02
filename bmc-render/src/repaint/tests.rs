@@ -329,6 +329,7 @@ fn a_stopped_layer_keeps_no_target() {
         &mut renderer,
         LayerPlan::Capture(key()),
         StaticLayer::Missed,
+        None,
         AssetGeneration::Unchanging,
     );
     assert_eq!(
@@ -349,6 +350,7 @@ fn a_finished_frame_reports_the_damage_it_was_planned_with() {
         has_static_content: true,
         scrolling: false,
         fresh: false,
+        patchable: false,
     };
     // A capture, then a full repaint that catches the other buffer up on it.
     for (target, walked) in [

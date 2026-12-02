@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 
 use bmc_render::renderer::test_support::ShapingRecorder;
 use bmc_system_overlay::gl_check::{
-    CAPTURED, FRAME_STEP, GlRun, MISSED, REUSED, UNCACHED,
+    CAPTURED, FRAME_STEP, GlRun, MISSED, PATCHED, REUSED, UNCACHED,
     assert_damage_tracked_run_matches_full_paint, assert_layered_run_matches_full_paint,
     assert_moving_damage_matches_full_paint,
 };
@@ -214,14 +214,15 @@ fn a_slider_drag_paints_as_a_full_paint_does() {
         [
             [CAPTURED].as_slice(),
             &[REUSED; 3],
-            // The press holds the slider, the drag only moves it, the release lets go.
-            &[CAPTURED],
+            // The press holds the slider, the drag moves it and the release lets go,
+            // all in the dynamic half.
+            &[REUSED],
             &[REUSED; 6],
-            &[CAPTURED],
+            &[REUSED],
             // The address changes.
-            &[CAPTURED, REUSED, REUSED, REUSED],
+            &[PATCHED, REUSED, REUSED, REUSED],
             // A second press, cancelled on a replayed frame.
-            &[CAPTURED, REUSED, CAPTURED],
+            &[REUSED, REUSED, REUSED],
             // The lost layer misses once, and the tray paints uncached until hidden.
             &[MISSED, UNCACHED],
             &[CAPTURED],
@@ -270,15 +271,13 @@ fn a_restart_hold_paints_as_a_full_paint_does() {
         [
             [CAPTURED].as_slice(),
             &[REUSED; 3],
-            // The press, then the hold's notice, which its progress only moves.
-            &[CAPTURED, CAPTURED],
+            // The press, then the hold's notice, too large to patch, which its progress only moves.
+            &[REUSED, CAPTURED],
             &[REUSED; 9],
             // The release clears the notice.
             &[CAPTURED],
             // A second hold, cancelled on a replayed frame, then cleared.
-            &[
-                CAPTURED, CAPTURED, REUSED, REUSED, REUSED, CAPTURED, CAPTURED
-            ],
+            &[PATCHED, CAPTURED, REUSED, REUSED, REUSED, REUSED, CAPTURED],
         ]
         .concat()
     );

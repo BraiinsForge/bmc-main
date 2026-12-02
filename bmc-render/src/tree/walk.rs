@@ -256,6 +256,8 @@ pub struct TreeResult {
     /// The tree's nodes as this frame laid them out and banded them into the static layer,
     /// when it captured the layer and was handed the tree's hashes.
     pub layer_nodes: Option<crate::partition::subtree::LayerNodes>,
+    /// The parts of the static layer a [`StaticLayer::Patched`] frame re-rendered.
+    pub patch_rects: Vec<Rect>,
 }
 
 /// A laid-out box for a host to outline over the frame,
@@ -285,6 +287,9 @@ pub enum StaticLayer {
     },
     /// The frame blitted the layer back, under the damage it was handed if any.
     Blitted,
+    /// The frame re-rendered the parts of the layer in [`TreeResult::patch_rects`],
+    /// and blitted it back.
+    Patched,
     /// The frame asked for the layer and did not get it,
     /// so the caller must not treat the layer as holding its static half.
     Missed,

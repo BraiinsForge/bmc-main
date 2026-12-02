@@ -666,6 +666,22 @@ pub trait RenderOffscreen {
         false
     }
 
+    /// Begin repainting `rect` of `owner`'s captured layer, in logical pixels,
+    /// cleared to the frame's background and the rest of the layer kept.
+    /// End it with [`Self::end_static_layer`], as a capture.
+    ///
+    /// Returns `false` when the layer is missing, stale, or another size,
+    /// and the caller must capture it whole instead.
+    fn begin_static_layer_patch(
+        &mut self,
+        _owner: &LayerOwner,
+        _width: u32,
+        _height: u32,
+        _rect: Rect,
+    ) -> bool {
+        false
+    }
+
     /// Stop capturing `owner`'s layer and restore the previous render target.
     fn end_static_layer(&mut self, _owner: &LayerOwner) {}
 

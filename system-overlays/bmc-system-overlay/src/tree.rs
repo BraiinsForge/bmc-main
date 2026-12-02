@@ -33,8 +33,10 @@
 use std::time::{Duration, Instant};
 
 use bmc_render::FrameTimings;
-use bmc_render::partition::static_layer::{AssetGeneration, MissPolicy, StaticLayerCache};
-use bmc_render::partition::{StaticBytesKey, tree_static_key};
+use bmc_render::partition::static_layer::{
+    AssetGeneration, FrameTree, MissPolicy, StaticLayerCache,
+};
+use bmc_render::partition::subtree::{HostTreeKey, host_tree_key};
 use bmc_render::renderer::{LayerOwner, OverlayId, Renderer};
 use bmc_render::repaint::{LayeredFrame, LayeredTree, TargetContents};
 use bmc_render::tree::{Node, ProcessContext, TreeResult, WalkState, layout_and_render};
@@ -91,9 +93,9 @@ struct CachedTree {
 }
 
 /// What the wire format makes of a tree's static half.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 enum TreeKey {
-    Keyed(StaticBytesKey),
+    Keyed(HostTreeKey),
     /// The wire format cannot carry the tree, or the decoder refuses it.
     Unkeyable,
     /// Not keyed yet. Keying costs a full encode and decode of the tree,
@@ -344,10 +346,10 @@ impl TreeUi {
     }
 
     /// Key `node`'s static half, warning once for each run of trees that have no key.
-    fn static_key(&mut self, node: &Node, timings: &mut FrameTimings) -> Option<StaticBytesKey> {
+    fn static_key(&mut self, node: &Node, timings: &mut FrameTimings) -> Option<HostTreeKey> {
         #[cfg(feature = "frame-timings")]
         let keying = std::time::Instant::now();
-        let key = match tree_static_key(node) {
+        let key = match host_tree_key(node) {
             Ok(key) => {
                 self.warned_unkeyed = false;
                 Some(key)
@@ -391,24 +393,27 @@ impl TreeUi {
         if layering == Layering::Unlayered {
             return LayeredTree::begin_unlayered(fresh);
         }
-        let bytes = match tree.key {
-            TreeKey::Keyed(bytes) => Some(bytes),
-            TreeKey::Unkeyable => None,
-            TreeKey::NotKeyed => {
-                let bytes = self.static_key(&tree.node, timings);
-                tree.key = bytes.map_or(TreeKey::Unkeyable, TreeKey::Keyed);
-                bytes
-            }
+        if matches!(tree.key, TreeKey::NotKeyed) {
+            tree.key = self
+                .static_key(&tree.node, timings)
+                .map_or(TreeKey::Unkeyable, TreeKey::Keyed);
+        }
+        let bytes = match &tree.key {
+            TreeKey::Keyed(key) => Some(key.static_bytes),
+            TreeKey::Unkeyable | TreeKey::NotKeyed => None,
         };
-        let frame = self.walk.layer_frame(
-            &tree.node,
-            bytes,
-            tree.size,
-            AssetGeneration::Unchanging,
-            fresh,
-            now_unix_secs,
-            intl,
-        );
+        let frame = FrameTree {
+            patchable: bytes.is_some(),
+            ..self.walk.layer_frame(
+                &tree.node,
+                bytes,
+                tree.size,
+                AssetGeneration::Unchanging,
+                fresh,
+                now_unix_secs,
+                intl,
+            )
+        };
         #[expect(
             clippy::cast_precision_loss,
             reason = "display sizes are well below f32 mantissa precision"
@@ -458,21 +463,22 @@ impl TreeUi {
             reason = "display sizes are well below f32 mantissa precision"
         )]
         let (width, height) = (tree.size.0 as f32, tree.size.1 as f32);
+        let node_hashes = match &tree.key {
+            TreeKey::Keyed(key) => Some(&key.nodes),
+            TreeKey::Unkeyable | TreeKey::NotKeyed => None,
+        };
         let mut ctx = ProcessContext {
             static_layer: self.layered.layer_use(&frame),
             damage_rects: frame.damage(),
             stroke_outlines: bmc_render::tree::debug_layout_enabled(),
+            node_hashes,
             ..self.walk.next_context(delta_ms, now_unix_secs, intl)
         };
-        let (result, has_active_animations) =
+        let (mut result, has_active_animations) =
             layout_and_render(&tree.node, width, height, renderer, &mut timings, &mut ctx)?;
-        let repaint = self.layered.finish(
-            renderer,
-            frame,
-            result.static_layer,
-            &result.dynamic_rects,
-            AssetGeneration::Unchanging,
-        );
+        let repaint =
+            self.layered
+                .finish_walk(renderer, frame, &mut result, AssetGeneration::Unchanging);
         Ok(TreeFrame {
             profile: TreeFrameProfile {
                 static_layer: result.static_layer,
