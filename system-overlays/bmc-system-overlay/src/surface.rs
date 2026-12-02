@@ -65,6 +65,21 @@ use bmc_widget::surface::{
 use deck_screen_edge_v1::client::deck_auto_hide_screen_edge_v1::{self, DeckAutoHideScreenEdgeV1};
 use deck_screen_edge_v1::client::deck_screen_edge_manager_v1::{self, DeckScreenEdgeManagerV1};
 
+/// When a press or release happened, as the `wl_touch` event carries it:
+/// the compositor forwards libinput's `CLOCK_MONOTONIC` milliseconds,
+/// so the gap to a frame this side of the socket reads on the same clock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TouchStamp {
+    pub kind: TouchStampKind,
+    pub time_ms: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TouchStampKind {
+    Down,
+    Up,
+}
+
 /// Wayland protocol state for a layer-shell overlay surface.
 ///
 /// Holds the bound globals, surface objects, configure handshake state, and
@@ -179,6 +194,7 @@ struct State {
     /// Compositor-suggested size from the latest Configure.
     configured_size: (u32, u32),
     pending_touch: Vec<crate::overlay::TouchEvent>,
+    touch_stamp: Option<TouchStamp>,
     /// Surface-dirty from a Configure/resize only. Redraw pacing is the
     /// framework's tick/next_wake job and never uses frame callbacks; the
     /// only `wl_surface.frame` this client ever requests is the pre-unmap
@@ -248,6 +264,7 @@ impl Default for State {
             configured: false,
             configured_size: (0, 0),
             pending_touch: Vec::new(),
+            touch_stamp: None,
             needs_render: false,
             pending_size_change: None,
             pending_fence: None,
@@ -909,6 +926,11 @@ impl LayerSurfaceClient {
         std::mem::take(&mut self.state.pending_touch)
     }
 
+    /// The latest press or release since the last take.
+    pub fn take_touch_stamp(&mut self) -> Option<TouchStamp> {
+        self.state.touch_stamp.take()
+    }
+
     pub fn drain_released_buffers(&mut self) -> Vec<ReleasedBuffer> {
         drain_released_buffers(&self.state.buffer_slots, &mut self.state.released_buffers)
     }
@@ -1493,7 +1515,11 @@ impl Dispatch<wl_touch::WlTouch, ()> for State {
         _: &QueueHandle<Self>,
     ) {
         match event {
-            wl_touch::Event::Down { id, x, y, .. } => {
+            wl_touch::Event::Down { id, x, y, time, .. } => {
+                state.touch_stamp = Some(TouchStamp {
+                    kind: TouchStampKind::Down,
+                    time_ms: time,
+                });
                 state
                     .pending_touch
                     .push(crate::overlay::TouchEvent::Down { id, x, y });
@@ -1503,7 +1529,11 @@ impl Dispatch<wl_touch::WlTouch, ()> for State {
                     .pending_touch
                     .push(crate::overlay::TouchEvent::Motion { id, x, y });
             }
-            wl_touch::Event::Up { id, .. } => {
+            wl_touch::Event::Up { id, time, .. } => {
+                state.touch_stamp = Some(TouchStamp {
+                    kind: TouchStampKind::Up,
+                    time_ms: time,
+                });
                 state
                     .pending_touch
                     .push(crate::overlay::TouchEvent::Up { id });

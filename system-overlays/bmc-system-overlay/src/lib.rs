@@ -33,6 +33,7 @@ mod standalone;
 mod surface;
 #[cfg(test)]
 pub(crate) mod test_support;
+mod touch_latency;
 mod tree;
 
 pub use bmc_platform::DisplayShape;
@@ -49,7 +50,8 @@ pub use overlay::{
     UpgradeSnapshot, UpgradeState, UpgradeUpdate, begin_surface_frame, paint_surface_frame,
 };
 pub use standalone::run_standalone;
-pub use surface::LayerSurfaceClient;
+pub use surface::{LayerSurfaceClient, TouchStamp, TouchStampKind};
+pub use touch_latency::TouchLatencyReport;
 pub use tree::{Layering, OverlayFrame, TreeFrame, TreeUi};
 
 // Re-export the layer-shell client enums so overlays can build a LayerConfig

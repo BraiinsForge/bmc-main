@@ -35,6 +35,7 @@ use crate::overlay::{
     whole_millis_up,
 };
 use crate::surface::LayerSurfaceClient;
+use crate::touch_latency::{TouchLatency, TouchLatencyReport};
 
 /// Bound on how long `HostedOverlay::hide` waits for its presentation fence
 /// before unmapping anyway. Covers a repaint under cross-process GPU-lock
@@ -79,6 +80,7 @@ pub struct HostedOverlay {
     revealed: bool,
     /// The device language the overlay's frames are worded in.
     localized: Localized,
+    touch_latency: TouchLatency,
 }
 
 impl HostedOverlay {
@@ -120,6 +122,7 @@ impl HostedOverlay {
             screen_edge,
             revealed: false,
             localized: Localized::new(),
+            touch_latency: TouchLatency::default(),
         })
     }
 
@@ -154,6 +157,15 @@ impl HostedOverlay {
         })
     }
 
+    fn deliver_touch(&mut self) {
+        for ev in self.client.drain_touch() {
+            self.overlay.on_touch(ev);
+        }
+        if let Some(stamp) = self.client.take_touch_stamp() {
+            self.touch_latency.touched(stamp);
+        }
+    }
+
     /// Drain Wayland events before delegating a compositor-driven target resize.
     pub fn dispatch_with_target_resize(
         &mut self,
@@ -168,9 +180,7 @@ impl HostedOverlay {
         // Non-blocking: the host already polled the fd. poll_dispatch(0) runs the
         // correct prepare_read -> poll(0) -> read -> dispatch sequence.
         self.client.poll_dispatch(0)?;
-        for ev in self.client.drain_touch() {
-            self.overlay.on_touch(ev);
-        }
+        self.deliver_touch();
         if self.screen_edge.is_some() {
             if self.client.take_reveal() {
                 self.revealed = true;
@@ -568,6 +578,16 @@ impl HostedOverlay {
     /// Submit the painted buffer to the layer surface, as [`OverlayRenderTarget::submit`] does.
     pub fn submit(&mut self) -> anyhow::Result<()> {
         self.target.submit(&mut self.client)
+    }
+
+    /// Time a frame just committed at `now_ms` against the touch it answers,
+    /// on that touch's clock, and return the window's summary once it is due.
+    pub fn touch_latency_committed(
+        &mut self,
+        now_ms: u32,
+        now: Instant,
+    ) -> Option<TouchLatencyReport> {
+        self.touch_latency.committed(now_ms, now)
     }
 
     /// The kind of frame the next render draws: fresh when the overlay's tick,
