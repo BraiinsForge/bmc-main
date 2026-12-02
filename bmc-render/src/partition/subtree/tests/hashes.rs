@@ -24,7 +24,6 @@ use bmc_ui::{
 };
 
 use super::super::{NodeHash, NodeHashes, host_tree_key, node_hashes};
-use crate::partition::tree_static_key;
 
 fn hashes(node: &Node) -> NodeHashes {
     host_tree_key(node)
@@ -142,20 +141,24 @@ fn children_are_found_past_each_others_subtrees() {
     assert_eq!(hashes.children(2).count(), 0);
 }
 
+/// A host-built tree and the same tree off the wire both key as their encoded bytes do.
 #[test]
 fn a_host_built_tree_hashes_as_its_wire_bytes_do() {
     let node = page("first", "third");
     let bytes = bmc_ui::encode(&node);
     let decoded = bmc_ui::decode(&bytes).expect("BUG: the codec decodes what it encodes");
+    let nodes = node_hashes(&bytes, &decoded.node_spans, &decoded.dynamic_ranges);
+    let static_bytes = crate::partition::static_bytes_key(&bytes, &decoded.dynamic_ranges);
     let host = host_tree_key(&node).expect("BUG: the host keys the tree");
-    assert_eq!(
-        host.nodes,
-        node_hashes(&bytes, &decoded.node_spans, &decoded.dynamic_ranges)
-    );
-    assert_eq!(
-        host.static_bytes,
-        tree_static_key(&node).expect("BUG: the host keys the tree")
-    );
+    // Bytes past the tree are the guest's own business and key nothing.
+    let mut submitted = bytes.clone();
+    submitted.extend_from_slice(&[0xFF; 8]);
+    let (_, guest) =
+        crate::tree::deserialize_tree_keyed(&submitted).expect("BUG: the host decodes the tree");
+    for keyed in [host, guest] {
+        assert_eq!(keyed.nodes, nodes);
+        assert_eq!(keyed.static_bytes, static_bytes);
+    }
 }
 
 #[test]

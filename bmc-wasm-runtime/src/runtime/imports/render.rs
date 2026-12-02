@@ -247,7 +247,7 @@ fn submit_tree(
         #[cfg(feature = "frame-timings")]
         let deserialize_started = Instant::now();
         let (tree_node, static_bytes) = match tree::deserialize_tree_keyed(&data) {
-            Ok(decoded) => decoded,
+            Ok((node, hashes)) => (node, hashes.static_bytes),
             Err(error) => {
                 tracing::error!("tree processing failed: {error}");
                 return;

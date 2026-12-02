@@ -37,7 +37,7 @@ use bmc_render::interaction::Rect;
 use bmc_render::partition::static_layer::{
     AssetGeneration, FrameTree, MissPolicy, StaticLayerCache,
 };
-use bmc_render::partition::subtree::{HostTreeKey, host_tree_key};
+use bmc_render::partition::subtree::{TreeHashes, host_tree_key};
 use bmc_render::renderer::{LayerOwner, OverlayId, Renderer};
 use bmc_render::repaint::{LayeredFrame, LayeredTree, TargetContents};
 use bmc_render::tree::{Node, ProcessContext, TreeResult, WalkState, layout_and_render};
@@ -96,7 +96,7 @@ struct CachedTree {
 /// What the wire format makes of a tree's static half.
 #[derive(Debug, Clone)]
 enum TreeKey {
-    Keyed(HostTreeKey),
+    Keyed(TreeHashes),
     /// The wire format cannot carry the tree, or the decoder refuses it.
     Unkeyable,
     /// Not keyed yet. Keying costs a full encode and decode of the tree,
@@ -353,7 +353,7 @@ impl TreeUi {
     }
 
     /// Key `node`'s static half, warning once for each run of trees that have no key.
-    fn static_key(&mut self, node: &Node, timings: &mut FrameTimings) -> Option<HostTreeKey> {
+    fn static_key(&mut self, node: &Node, timings: &mut FrameTimings) -> Option<TreeHashes> {
         #[cfg(feature = "frame-timings")]
         let keying = std::time::Instant::now();
         let key = match host_tree_key(node) {

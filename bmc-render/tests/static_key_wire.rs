@@ -33,6 +33,7 @@ fn key(node: &Node) -> StaticBytesKey {
     deserialize_tree_keyed(&encode(node))
         .expect("BUG: the host decodes every tree the codec encodes")
         .1
+        .static_bytes
 }
 
 fn square(x: f32) -> Draw {

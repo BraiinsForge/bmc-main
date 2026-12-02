@@ -134,24 +134,28 @@ fn children<T>(
     })
 }
 
-/// What keying a tree built on the host gives: its static half's key and every node's hashes.
+/// What keying a tree gives: its static half's key and every node's hashes.
 #[derive(Debug, Clone)]
-pub struct HostTreeKey {
+pub struct TreeHashes {
     pub static_bytes: StaticBytesKey,
     pub nodes: NodeHashes,
 }
 
-/// Key a tree built on the host, as [`super::tree_static_key`] does, and hash each of its nodes.
-///
-/// Fails for a tree the wire format cannot carry or the decoder refuses.
-pub fn host_tree_key(node: &Node) -> anyhow::Result<HostTreeKey> {
-    let bytes = bmc_ui::try_encode(node)?;
-    let decoded = bmc_ui::decode(&bytes)?;
-    let data = &bytes[..decoded.consumed];
-    Ok(HostTreeKey {
+/// Key the tree `decoded` from `data`, which ends where the tree does.
+pub(crate) fn decoded_tree_hashes(data: &[u8], decoded: &bmc_ui::Decoded) -> TreeHashes {
+    TreeHashes {
         static_bytes: super::static_bytes_key(data, &decoded.dynamic_ranges),
         nodes: node_hashes(data, &decoded.node_spans, &decoded.dynamic_ranges),
-    })
+    }
+}
+
+/// Key a tree built on the host as a guest's is keyed from its wire bytes.
+///
+/// Fails for a tree the wire format cannot carry or the decoder refuses.
+pub fn host_tree_key(node: &Node) -> anyhow::Result<TreeHashes> {
+    let bytes = bmc_ui::try_encode(node)?;
+    let decoded = bmc_ui::decode(&bytes)?;
+    Ok(decoded_tree_hashes(&bytes[..decoded.consumed], &decoded))
 }
 
 /// One node of a tree as a frame laid it out and painted it into the static layer.

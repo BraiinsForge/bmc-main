@@ -21,6 +21,7 @@
 //! Decoding the guest's wire-format tree into [`Node`]s.
 
 use super::Node;
+use crate::partition::subtree::{TreeHashes, decoded_tree_hashes};
 use anyhow::Result;
 
 /// Deserialize a tree from bytes
@@ -29,12 +30,11 @@ pub fn deserialize_tree(data: &[u8]) -> Result<Node> {
 }
 
 /// Deserialize a tree from bytes,
-/// along with the [`crate::partition::static_bytes_key`] of its static half.
-pub fn deserialize_tree_keyed(data: &[u8]) -> Result<(Node, crate::partition::StaticBytesKey)> {
+/// along with the static key and node hashes its one decode yields.
+pub fn deserialize_tree_keyed(data: &[u8]) -> Result<(Node, TreeHashes)> {
     let decoded = decode_logged(data)?;
-    let key =
-        crate::partition::static_bytes_key(&data[..decoded.consumed], &decoded.dynamic_ranges);
-    Ok((decoded.root, key))
+    let hashes = decoded_tree_hashes(&data[..decoded.consumed], &decoded);
+    Ok((decoded.root, hashes))
 }
 
 fn decode_logged(data: &[u8]) -> Result<bmc_ui::Decoded> {
