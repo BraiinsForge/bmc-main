@@ -41,8 +41,7 @@ use super::no_password::NoPasswordLayer;
 use super::session::{SessionLayer, extract_session};
 use crate::session::Manager as SessionManager;
 use crate::uploads::{
-    MAX_UPLOAD_BYTES, StoreError, UploadRefusal, UploadStore, discard, media_type,
-    store_upload,
+    MAX_UPLOAD_BYTES, StoreError, UploadCollector, UploadRefusal, discard, media_type,
 };
 
 pub(crate) const PATH: &str = "/api/uploads/{hash}";
@@ -53,11 +52,11 @@ const CACHE_CONTROL: &str = "private, max-age=31536000, immutable";
 
 pub(crate) fn router<S: SessionManager>(
     session_manager: Arc<S>,
-    store: Arc<UploadStore>,
+    collector: Arc<UploadCollector>,
 ) -> Router {
     Router::new()
         .route(PATH, put(put_upload::<S>).get(get_upload::<S>))
-        .with_state(store)
+        .with_state(collector)
         .layer(SessionLayer::new(session_manager.clone()))
         .layer(NoPasswordLayer::new(session_manager))
         .layer(tower_cookies::CookieManagerLayer::new())
@@ -115,7 +114,7 @@ fn refused(reason: Reason) -> Response {
 }
 
 async fn put_upload<S: SessionManager>(
-    State(store): State<Arc<UploadStore>>,
+    State(collector): State<Arc<UploadCollector>>,
     Path(hash): Path<String>,
     query: Result<Query<UploadQuery>, QueryRejection>,
     request: Request,
@@ -150,17 +149,12 @@ async fn put_upload<S: SessionManager>(
             .map_err(|error| std::io::Error::new(std::io::ErrorKind::ConnectionAborted, error)),
     ));
     let upload = limit_reader(deadline_archive(body), MAX_UPLOAD_BYTES as u64);
-    let keeper = Arc::clone(&store);
-    let kept = hash.clone();
-    let stored = match tokio::task::spawn_blocking(move || keeper.keep(&kept))
-        .await
-        .expect("BUG: keeping an upload does not panic")
-    {
+    let stored = match collector.keep(hash.clone()).await {
         // The device holds this picture, yet the body is still read:
         // hyper closes a connection whose request body is left unread,
         // and the reset that follows can lose the answer before the browser reads it.
         Ok(true) => discard(upload).await,
-        Ok(false) => store_upload(&store, hash, format, upload).await,
+        Ok(false) => collector.store(hash, format, upload).await,
         Err(io_error) => {
             error!(error = %io_error, "failed to keep an upload");
             return refused(Reason::Internal);
@@ -184,7 +178,7 @@ async fn put_upload<S: SessionManager>(
 }
 
 async fn get_upload<S: SessionManager>(
-    State(store): State<Arc<UploadStore>>,
+    State(collector): State<Arc<UploadCollector>>,
     Path(hash): Path<String>,
     request: Request,
 ) -> Response {
@@ -194,7 +188,7 @@ async fn get_upload<S: SessionManager>(
     let Ok(hash) = FileHash::parse(&hash) else {
         return refused(Reason::BadHash);
     };
-    match tokio::fs::File::open(store.path_of(&hash)).await {
+    match tokio::fs::File::open(collector.path_of(&hash)).await {
         Ok(file) => (
             [
                 (header::CONTENT_TYPE, media_type(FileFormat::Image)),

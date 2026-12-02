@@ -579,6 +579,11 @@
     "translation": "[Ƒȧȧīŀḗḗḓ ŧǿǿ şḗḗŧ ŧħḗḗ ƞīɠħŧ ḿǿǿḓḗḗ şƈřḗḗḗḗƞ-ǿǿƒƒ ŧīḿḗḗǿǿŭŭŧ!]",
     "description": "Error when the device could not apply how long night mode waits before turning the screen off"
   },
+  "LAePGnz2n7": {
+    "source": "A picture is no longer on the device. Upload it again.",
+    "translation": "[Ȧ ƥīƈŧŭŭřḗḗ īş ƞǿǿ ŀǿǿƞɠḗḗř ǿǿƞ ŧħḗḗ ḓḗḗṽīƈḗḗ. Ŭƥŀǿǿȧȧḓ īŧ ȧȧɠȧȧīƞ.]",
+    "description": "Error on saving a widget whose picture the device has deleted, e.g. after the settings stayed open for a day"
+  },
   "LDBHp/p81S": {
     "source": "Invalid time format!",
     "translation": "[Īƞṽȧȧŀīḓ ŧīḿḗḗ ƒǿǿřḿȧȧŧ!]",

@@ -22,13 +22,14 @@
 //! stored flat under the hash the web app names them by.
 
 mod format;
+mod gc;
 
 use std::fs::{self, File};
 use std::io::{self, Read as _};
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Mutex, PoisonError};
 use std::time::SystemTime;
 
 use bmc_field_schema::{FileFormat, FileHash};
@@ -36,6 +37,7 @@ use bmc_upgrade::widget_package::ArchiveStream;
 use tracing::warn;
 
 pub(crate) use format::media_type;
+pub(crate) use gc::UploadCollector;
 
 pub(crate) const MAX_UPLOAD_BYTES: usize = 4 * 1024 * 1024;
 pub(crate) const UPLOADS_BUDGET_BYTES: u64 = 256 * 1024 * 1024;
@@ -102,6 +104,10 @@ impl UploadStore {
 
     pub(crate) fn path_of(&self, hash: &FileHash) -> PathBuf {
         self.dir.join(hash.as_str())
+    }
+
+    pub(crate) fn contains(&self, hash: &FileHash) -> bool {
+        self.path_of(hash).is_file()
     }
 
     fn new_part(&self, hash: &FileHash) -> PathBuf {
@@ -203,33 +209,12 @@ impl UploadStore {
     }
 }
 
-/// Stores an upload as it arrives.
-pub(crate) async fn store_upload(
-    store: &Arc<UploadStore>,
-    hash: FileHash,
-    format: FileFormat,
-    upload: ArchiveStream,
-) -> Result<(), StoreError> {
-    let part = store.new_part(&hash);
-    let stored = store_part(store, hash, format, upload, &part).await;
-    remove_partial(&part);
-    stored
-}
-
-async fn store_part(
-    store: &Arc<UploadStore>,
-    hash: FileHash,
-    format: FileFormat,
-    upload: ArchiveStream,
-    part: &Path,
-) -> Result<(), StoreError> {
-    tokio::fs::create_dir_all(&store.dir).await?;
-    write_part(upload, part).await?;
-    let store = Arc::clone(store);
-    let part = part.to_path_buf();
-    tokio::task::spawn_blocking(move || store.store(&hash, format, &part))
-        .await
-        .expect("BUG: storing an upload does not panic")
+fn remove_partial(partial: &Path) {
+    if let Err(error) = fs::remove_file(partial)
+        && error.kind() != io::ErrorKind::NotFound
+    {
+        warn!(%error, path = %partial.display(), "failed to remove a partial upload");
+    }
 }
 
 /// Reads an upload to its end and drops it, cut off by the same size cap and deadline as storing it.
@@ -267,14 +252,6 @@ fn read_error(error: std::io::Error) -> StoreError {
         std::io::ErrorKind::FileTooLarge => UploadRefusal::TooLarge.into(),
         std::io::ErrorKind::TimedOut | std::io::ErrorKind::ConnectionAborted => StoreError::Aborted,
         _ => StoreError::Io(error),
-    }
-}
-
-fn remove_partial(partial: &Path) {
-    if let Err(error) = fs::remove_file(partial)
-        && error.kind() != io::ErrorKind::NotFound
-    {
-        warn!(%error, path = %partial.display(), "failed to remove a partial upload");
     }
 }
 

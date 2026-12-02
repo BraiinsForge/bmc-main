@@ -238,6 +238,7 @@ pub(crate) struct GrpcWeb<
     hardware_capabilities: HardwareCapabilities,
     upgrade_route: UpgradeRoute,
     i18n: I18nMarker,
+    upload_store: Arc<crate::uploads::UploadStore>,
 }
 
 impl<T: BmcManager, S: SessionManager, U: FirmwareIndex, V: DisplayBacklightDriver>
@@ -261,6 +262,7 @@ impl<T: BmcManager, S: SessionManager, U: FirmwareIndex, V: DisplayBacklightDriv
         hardware_capabilities: HardwareCapabilities,
         upgrade_route: UpgradeRoute,
         i18n: I18nMarker,
+        upload_store: Arc<crate::uploads::UploadStore>,
     ) -> Self {
         Self {
             manager,
@@ -279,6 +281,7 @@ impl<T: BmcManager, S: SessionManager, U: FirmwareIndex, V: DisplayBacklightDriv
             hardware_capabilities,
             upgrade_route,
             i18n,
+            upload_store,
         }
     }
 
@@ -324,6 +327,7 @@ impl<T: BmcManager, S: SessionManager, U: FirmwareIndex, V: DisplayBacklightDriv
                 self.widget_coordinator,
                 self.hardware_capabilities,
                 self.led_coordinator,
+                self.upload_store,
             )))
             .add_service(Arc::new(account_management::AccountManagementService::new(
                 self.config_handle,

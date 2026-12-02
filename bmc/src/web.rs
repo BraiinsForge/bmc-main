@@ -79,6 +79,7 @@ pub(crate) struct WebService<
     hardware_capabilities: HardwareCapabilities,
     upgrade_route: UpgradeRoute,
     upload_store: Arc<crate::uploads::UploadStore>,
+    upload_collector: Arc<crate::uploads::UploadCollector>,
 }
 
 impl<T: BmcManager, S: SessionManager, U: FirmwareIndex, V: DisplayBacklightDriver>
@@ -109,6 +110,7 @@ impl<T: BmcManager, S: SessionManager, U: FirmwareIndex, V: DisplayBacklightDriv
         hardware_capabilities: HardwareCapabilities,
         upgrade_route: UpgradeRoute,
         upload_store: Arc<crate::uploads::UploadStore>,
+        upload_collector: Arc<crate::uploads::UploadCollector>,
     ) -> Self {
         Self {
             manager,
@@ -128,6 +130,7 @@ impl<T: BmcManager, S: SessionManager, U: FirmwareIndex, V: DisplayBacklightDriv
             hardware_capabilities,
             upgrade_route,
             upload_store,
+            upload_collector,
         }
     }
 
@@ -154,6 +157,7 @@ impl<T: BmcManager, S: SessionManager, U: FirmwareIndex, V: DisplayBacklightDriv
             self.hardware_capabilities,
             self.upgrade_route,
             I18nMarker::new(self.config.i18n_marker.clone()),
+            self.upload_store,
         );
         (self.config, grpc_web)
     }
@@ -170,7 +174,7 @@ impl<T: BmcManager, S: SessionManager, U: FirmwareIndex, V: DisplayBacklightDriv
             Arc::new(self.system_upgrade_service.clone()),
             widget_upload::InstallTarget::from(&self.upgrade_route),
         );
-        let uploads = uploads::router(session_manager.clone(), self.upload_store.clone());
+        let uploads = uploads::router(session_manager.clone(), Arc::clone(&self.upload_collector));
         let (config, grpc_web) = self.into_grpc_web();
         let http_router = http_server::HttpServer::new(
             config,

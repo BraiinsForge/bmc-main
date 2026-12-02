@@ -19,6 +19,8 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
+mod held_files;
+
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Display;
 use std::str::FromStr as _;
@@ -61,6 +63,7 @@ use crate::web::grpc::shared::{
 };
 use crate::widget::coordinator::{PendingWidgetRegistration, WidgetStopBatch};
 use crate::widget::{Coordinator, WidgetRegistry};
+use held_files::require_held_files;
 
 pub(crate) struct PlatformDescriptor {
     fullscreen: crate::widget::ViewportDescriptor,
@@ -544,6 +547,7 @@ pub(crate) struct SceneManagementService {
     coordinator: Arc<Coordinator>,
     capabilities: HardwareCapabilities,
     led_coordinator: LedCoordinatorHandle,
+    upload_store: Arc<crate::uploads::UploadStore>,
     /// Scene currently held open by a `preview_scene` stream. While set,
     /// that scene overrides normal compositor scene refreshes so edits made
     /// during a preview stay focused on it.
@@ -565,6 +569,7 @@ impl SceneManagementService {
         coordinator: Arc<Coordinator>,
         capabilities: HardwareCapabilities,
         led_coordinator: LedCoordinatorHandle,
+        upload_store: Arc<crate::uploads::UploadStore>,
     ) -> Self {
         let preview_scene_id = coordinator.preview_scene_state();
         Self {
@@ -574,6 +579,7 @@ impl SceneManagementService {
             coordinator,
             capabilities,
             led_coordinator,
+            upload_store,
             preview_scene_id,
             preview_released: Arc::new(Notify::new()),
         }
@@ -743,6 +749,13 @@ impl SceneManagementService {
         };
         stamp_widget_viewport_shape_from_caps(&mut widget, &self.capabilities);
         validate_widget_placement(intl, scene, &widget, Some(widget_id))?;
+        require_held_files(
+            intl,
+            &info.manifest,
+            &widget.params,
+            Some(&existing.params),
+            &self.upload_store,
+        )?;
 
         Ok(ValidatedWidgetUpdate {
             placement_changed: existing.placement != widget.placement,
@@ -789,7 +802,10 @@ impl SceneManagementService {
                 accounts.accounts(),
             )?;
             let showing = scene.get().enabled || *preview == Some(scene_id_key);
-            scene.into_mut().widgets.insert(widget.id, widget.clone());
+            if let Some(replaced) = scene.into_mut().widgets.insert(widget.id, widget.clone()) {
+                self.upload_store
+                    .restart_dropped(&replaced.params, &widget.params);
+            }
             Self::save_config(&intl, &mut config).await?;
 
             let replacement = if showing && placement_changed {
@@ -1719,6 +1735,9 @@ impl GrpcSceneManagementService for SceneManagementService {
             for widget in scene.widgets.values_mut() {
                 widget.credential_bindings = typed_bindings.clone();
             }
+            for widget in scene.widgets.values() {
+                require_held_files(&intl, manifest, &widget.params, None, &self.upload_store)?;
+            }
             config.scenes_mut().insert(scene.id, scene);
             Self::save_config(&intl, &mut config).await?;
             registrations = self.coordinator.enqueue_configured_scene_registrations(
@@ -2238,6 +2257,7 @@ impl GrpcSceneManagementService for SceneManagementService {
                 capacity_check?;
             }
 
+            require_held_files(&intl, manifest, &widget.params, None, &self.upload_store)?;
             scene.into_mut().widgets.insert(widget.id, widget.clone());
             Self::save_config(&intl, &mut config).await?;
 
@@ -3251,6 +3271,15 @@ mod tests {
         let dir = tempfile::tempdir().expect("BUG: tempdir").keep();
         let store = SecretStoreHandle::init(&dir.join("config.json")).await;
         Arc::new(RwLock::new(store))
+    }
+
+    /// `keep()` for the same reason as `empty_secret_store`.
+    fn empty_upload_store() -> Arc<crate::uploads::UploadStore> {
+        let dir = tempfile::tempdir().expect("BUG: tempdir").keep();
+        Arc::new(crate::uploads::UploadStore::new(
+            dir,
+            crate::uploads::UPLOADS_BUDGET_BYTES,
+        ))
     }
 
     fn manifest_with_credentials(entries: &[(&str, &str, bool)]) -> bmc_widget_manifest::Manifest {
@@ -4563,6 +4592,7 @@ mod tests {
             coordinator,
             capabilities,
             led_coordinator,
+            empty_upload_store(),
         );
 
         let request = web::SetSceneCyclingRequest {
@@ -4631,6 +4661,7 @@ mod tests {
             coordinator,
             capabilities,
             led_coordinator,
+            empty_upload_store(),
         );
 
         let below_minimum =
@@ -4692,6 +4723,7 @@ mod tests {
             coordinator,
             capabilities,
             led_coordinator,
+            empty_upload_store(),
         );
 
         let below_minimum =
@@ -4787,6 +4819,7 @@ mod tests {
             coordinator,
             capabilities,
             led_coordinator,
+            empty_upload_store(),
         );
 
         service.refresh_compositor_scenes().await;
@@ -5575,6 +5608,7 @@ mod tests {
             Arc::clone(&coordinator),
             capabilities,
             crate::led_coordinator::spawn_led_coordinator(led_tx),
+            empty_upload_store(),
         ));
         PreviewLifecycleFixture {
             _temp: temp,

@@ -32,6 +32,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{Duration, SystemTime};
 
+use bmc_shared_utils::env::period_secs;
 use bmc_wasm_thin_protocol::WIDGET_CACHE_DIR;
 
 /// Default refresh/reconcile cadence; coarse to avoid flash churn.
@@ -45,17 +46,12 @@ const GC_PERIOD_ENV: &str = "BMC_WIDGET_GC_PERIOD_SECS";
 #[must_use]
 pub fn gc_period() -> Duration {
     static PERIOD: OnceLock<Duration> = OnceLock::new();
-    *PERIOD.get_or_init(|| {
-        match std::env::var(GC_PERIOD_ENV)
-            .ok()
-            .and_then(|s| s.parse::<u64>().ok())
-        {
-            Some(secs) if secs > 0 => {
-                tracing::info!(secs, "widget cache GC period overridden");
-                Duration::from_secs(secs)
-            }
-            _ => GC_PERIOD_DEFAULT,
+    *PERIOD.get_or_init(|| match period_secs(GC_PERIOD_ENV) {
+        Some(period) => {
+            tracing::info!(?period, "widget cache GC period overridden");
+            period
         }
+        None => GC_PERIOD_DEFAULT,
     })
 }
 

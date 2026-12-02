@@ -26,7 +26,7 @@ use std::sync::Arc;
 use tokio::sync::RwLock;
 
 use super::{
-    RecordingCompositor, add_fullscreen_scene, add_widget, bmc100_caps, empty_secret_store,
+    RecordingCompositor, add_fullscreen_scene, add_widget, bmc100_caps, empty_secret_store, empty_upload_store,
     fields_one, string_value, update_widget,
 };
 use crate::compositor::SlotGrid;
@@ -106,6 +106,7 @@ pub(super) async fn fixture() -> (tempfile::TempDir, Fixture) {
         Arc::clone(&coordinator),
         capabilities,
         led_coordinator,
+        empty_upload_store(),
     );
 
     let scene = scene::Scene::combined();

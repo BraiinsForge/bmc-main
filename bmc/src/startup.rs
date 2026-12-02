@@ -738,6 +738,7 @@ where
     widget_registry: Arc<WidgetRegistry>,
     widget_reload_task: tokio::task::JoinHandle<()>,
     file_token_poller: tokio::task::JoinHandle<()>,
+    upload_gc_task: tokio::task::JoinHandle<()>,
     boser_upgrade_observer: Option<tokio::task::JoinHandle<()>>,
     boser_timezone_observer: Option<tokio::task::JoinHandle<()>>,
     system_manager: SystemManager<U>,
@@ -746,6 +747,7 @@ where
     hardware_capabilities: HardwareCapabilities,
     upgrade_route: boser::UpgradeRoute,
     upload_store: Arc<crate::uploads::UploadStore>,
+    upload_collector: Arc<crate::uploads::UploadCollector>,
 }
 
 struct AppServer<T, U, V>
@@ -758,6 +760,7 @@ where
     button_manager: ButtonManager<T>,
     widget_reload_task: tokio::task::JoinHandle<()>,
     file_token_poller: tokio::task::JoinHandle<()>,
+    upload_gc_task: tokio::task::JoinHandle<()>,
     boser_upgrade_observer: Option<tokio::task::JoinHandle<()>>,
     boser_timezone_observer: Option<tokio::task::JoinHandle<()>>,
     widget_shutdown_config: Arc<RwLock<ConfigHandle>>,
@@ -796,6 +799,7 @@ where
             abort_background_task("boser timezone observer", observer).await;
         }
         abort_background_task("file token poller", self.file_token_poller).await;
+        abort_background_task("upload GC", self.upload_gc_task).await;
         self.widget_coordinator
             .stop_all(&self.widget_shutdown_config)
             .await;
@@ -885,6 +889,11 @@ where
             config.uploads_dir.clone(),
             crate::uploads::UPLOADS_BUDGET_BYTES,
         ));
+        let upload_collector = Arc::new(crate::uploads::UploadCollector::new(
+            Arc::clone(&upload_store),
+            Arc::clone(&config_handle),
+        ));
+        let upload_gc_task = Arc::clone(&upload_collector).spawn_periodic();
 
         let scheduler = JobScheduler::init(
             manager.watch_timezone_updates(),
@@ -1234,6 +1243,8 @@ where
             hardware_capabilities,
             upgrade_route,
             upload_store,
+            upload_collector,
+            upload_gc_task,
         })
     }
 
@@ -1265,6 +1276,7 @@ where
             self.hardware_capabilities,
             self.upgrade_route,
             Arc::clone(&self.upload_store),
+            self.upload_collector,
         );
 
         AppServer {
@@ -1272,6 +1284,7 @@ where
             button_manager: self.button_manager,
             widget_reload_task: self.widget_reload_task,
             file_token_poller: self.file_token_poller,
+            upload_gc_task: self.upload_gc_task,
             boser_upgrade_observer: self.boser_upgrade_observer,
             boser_timezone_observer: self.boser_timezone_observer,
             widget_shutdown_config,
@@ -1286,6 +1299,7 @@ where
         let server = self.into_server();
         server.widget_reload_task.abort();
         server.file_token_poller.abort();
+        server.upload_gc_task.abort();
         if let Some(observer) = &server.boser_upgrade_observer {
             observer.abort();
         }

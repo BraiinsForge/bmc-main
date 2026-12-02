@@ -28,11 +28,11 @@ use tempfile::TempDir;
 use tower::ServiceExt as _;
 
 use super::*;
-use crate::uploads::UPLOADS_BUDGET_BYTES;
+use crate::config::ConfigHandle;
+use crate::uploads::{UPLOADS_BUDGET_BYTES, UploadStore};
 use crate::web::test_sessions::{OneSession, SESSION_COOKIE};
 
 const HASH: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-const CHUNK_BYTES: usize = 64 * 1024;
 
 fn encoded(format: ImageFormat) -> Vec<u8> {
     let mut bytes = Vec::new();
@@ -68,7 +68,20 @@ async fn send(
     sessions: Arc<OneSession>,
     request: Request<Body>,
 ) -> (StatusCode, HeaderMap, Bytes) {
-    let response = router(sessions, store)
+    let temp = TempDir::new().expect("BUG: temp dir");
+    let config = Arc::new(tokio::sync::RwLock::new(
+        ConfigHandle::init(
+            temp.path().join("bmc-config.json"),
+            50,
+            50,
+            50,
+            50,
+            bmc_platform::Product::Bmc100,
+        )
+        .await
+        .0,
+    ));
+    let response = router(sessions, Arc::new(UploadCollector::new(store, config)))
         .oneshot(request)
         .await
         .expect("BUG: the router is infallible");
@@ -246,6 +259,8 @@ async fn a_thumbnail_without_a_session_is_refused() {
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     assert!(body.is_empty(), "a refused read must not leak the picture");
 }
+
+const CHUNK_BYTES: usize = 64 * 1024;
 
 fn streamed_put(body: Body) -> Request<Body> {
     Request::put(format!("/api/uploads/{HASH}?format=image"))
