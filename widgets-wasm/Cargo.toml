@@ -22,6 +22,7 @@ members = [
     "halving-countdown",
     "home-assistant-tile",
     "image",
+    "immich-photo",
     "iss-position",
     "lib/home-assistant",
     "lib/miner-info",
