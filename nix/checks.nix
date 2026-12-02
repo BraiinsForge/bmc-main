@@ -492,6 +492,12 @@ in
       touch $out
     '';
 
+  factory-copy-activation = pkgs.runCommand "factory-copy-activation" { } ''
+    test -e ${deckPackages.core.pkg.tests.factory-copy-activation}
+    test -e ${deckPackages.core.pkg.tests.activation-layout}
+    touch $out
+  '';
+
   # A stamp must reach the file and the metadata while every path core links
   # to stays the same: the device then restarts nothing for a version bump.
   core-version-stamp =

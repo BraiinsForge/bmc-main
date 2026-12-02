@@ -45,6 +45,14 @@ let
         ${nixConfActivation}/bin/nix-conf-activation
     ${testBusybox}/bin/touch $out
   '';
+  factoryCopyActivationTest = armv7Pkgs.runCommand "factory-copy-activation-test" { } ''
+    PATH=${testBusybox}/bin \
+    FACTORY_COPY_ACTIVATION_SHELL=${testBusybox}/bin/ash \
+      ${testBusybox}/bin/ash \
+        ${./tests/factory-copy-activation.sh} \
+        ${factoryCopyActivation}/bin/factory-copy-activation
+    ${testBusybox}/bin/touch $out
+  '';
   nixActivatorTest = armv7Pkgs.runCommand "nix-activator-test" { } ''
     PATH=${testBusybox}/bin \
     NIX_ACTIVATOR_TEST_SHELL=${testBusybox}/bin/ash \
@@ -385,6 +393,11 @@ let
     first="$(${testBusybox}/bin/printf '%s\n' "$signal" "$boundary" | ${testBusybox}/bin/sort | ${testBusybox}/bin/head -n 1)"
     test "$first" = "$boundary"
 
+    # A factory nix.conf lands before the default one, and package files still overwrite factory ones.
+    test -x "$scripts/051-factory-copy-activation"
+    test -x "$scripts/052-nix-conf-activation"
+    test -x "$scripts/055-bmc-activation-copy-files"
+
     set -- "$scripts"/999-*-999-activated
     test -e "$1"
     for candidate in "$scripts"/999-*-signal-widget-reload; do
@@ -399,6 +412,7 @@ let
       inherit bmcSystemConfig wasmHost wasmLauncher widgetAutoinstall unstamped;
       tests.activation = nixConfActivationTest;
       tests.activator = nixActivatorTest;
+      tests.factory-copy-activation = factoryCopyActivationTest;
       tests.compositor-service = bmcCompositorServiceTest;
       tests.firmware-init-services = firmwareInitServicesTest;
       tests.signal-widget-reload = signalWidgetReloadTest;

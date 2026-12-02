@@ -308,6 +308,13 @@ core-version-stamp:
   script:
     - nix build -L .#checks.x86_64-linux.core-version-stamp
 
+factory-copy-activation:
+  stage: check
+  needs:
+    - workspace-deps-armv7
+  script:
+    - nix build -L .#checks.x86_64-linux.factory-copy-activation
+
 init-artifacts-version:
   stage: check
   needs:
