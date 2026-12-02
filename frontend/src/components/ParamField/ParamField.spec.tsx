@@ -446,6 +446,16 @@ describe('ParamField list', () => {
         expect(document.activeElement).toBe(getByLabelText('Symbols, item 2'));
     });
 
+    test('typing into an added row keeps it and the rows before it', () => {
+        const { getByRole, getByLabelText } = render(<LiveList initial={[listItem('NVDA')]} definition={listField} />);
+        fireEvent.click(getByRole('button', { name: 'Add to Symbols' }));
+        fireEvent.change(getByLabelText('Symbols, item 2'), { target: { value: 'AAPL' } });
+        expect([1, 2].map(n => (getByLabelText(`Symbols, item ${n}`) as HTMLInputElement).value)).toEqual([
+            'NVDA',
+            'AAPL',
+        ]);
+    });
+
     test('removes the row whose minus was clicked', () => {
         const [first, second] = [listItem('NVDA'), listItem('AAPL')];
         const { getByRole, onChange } = renderList([first, second]);

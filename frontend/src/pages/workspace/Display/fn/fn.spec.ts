@@ -34,6 +34,7 @@ import {
     getValidDropSlots,
     defaultFormifiedValue,
     widgetParamsToFormifiedState,
+    fileHashes,
     buildFieldValues as buildFieldValuesIn,
     fitStoredParams as fitStoredParamsIn,
     hasFieldErrors,
@@ -1085,6 +1086,50 @@ describe('widgetParamsToFormifiedState', () => {
         const named = pb.create(pb.WidgetManifestSchema, { params: [listNamedConstructor] });
         const r = widgetParamsToFormifiedState(named, pb.create(pb.FieldValuesSchema));
         expect(r).toEqual({ constructor: [] });
+    });
+});
+
+describe('fileHashes', () => {
+    test('takes a picture param, never a text param holding a hash-like string', () => {
+        const manifest = pb.create(pb.WidgetManifestSchema, {
+            params: [paramDef('paramFile', 'photo', true), paramDef('paramString', 'caption')],
+        });
+
+        expect(fileHashes(manifest, { photo: 'a'.repeat(64), caption: 'b'.repeat(64) })).toEqual(['a'.repeat(64)]);
+    });
+
+    test('takes every row of a list of pictures', () => {
+        const photos = paramDef('paramArray', 'photos', false, {
+            items: { kind: { case: 'paramFile', value: {} } },
+            maxItems: 3,
+        });
+        const manifest = pb.create(pb.WidgetManifestSchema, { params: [photos] });
+
+        expect(fileHashes(manifest, { photos: rows('a'.repeat(64), 'b'.repeat(64)) })).toEqual([
+            'a'.repeat(64),
+            'b'.repeat(64),
+        ]);
+    });
+
+    test('takes the picture field of each object row, not its text field', () => {
+        const slides = paramDef('paramArray', 'slides', false, {
+            items: {
+                kind: {
+                    case: 'paramObject',
+                    value: {
+                        fields: [
+                            { key: 'caption', name: 'Caption', kind: { case: 'paramString', value: {} } },
+                            { key: 'photo', name: 'Photo', kind: { case: 'paramFile', value: {} } },
+                        ],
+                    },
+                },
+            },
+            maxItems: 3,
+        });
+        const manifest = pb.create(pb.WidgetManifestSchema, { params: [slides] });
+        const slide = listItem({ caption: 'b'.repeat(64), photo: 'a'.repeat(64) });
+
+        expect(fileHashes(manifest, { slides: [slide] })).toEqual(['a'.repeat(64)]);
     });
 });
 

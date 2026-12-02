@@ -35,6 +35,8 @@ import { proto } from '@/mocks/proto';
 import type { ServiceMocks } from '@/lib/proto';
 import { deferred } from '@/lib/async';
 import { unloadGuard } from '@/lib/dom';
+import { FakeXhr, installFakeXhr } from '@/lib/fakeXhr';
+import { uploads } from '@/lib/uploads';
 import { Toaster, toast } from '@/lib/toast';
 import { badRequest, paramDef } from './fn/test-helpers';
 import { URLS } from '@/constants';
@@ -1030,10 +1032,19 @@ describe('dialog session lifecycle', () => {
             uid: 'pool-stats',
             name: 'Pool Stats',
             supportedSizes: [pb.WidgetSize.FULL],
-            params: [paramDef('paramInteger', 'count')],
+            params: [paramDef('paramInteger', 'count'), paramDef('paramFile', 'photo', true)],
             credentials: [
                 pb.create(pb.CredentialSlotDefinitionSchema, { key: 'pool', typeId: 'braiins-pool', label: 'Pool' }),
             ],
+        });
+
+        let restoreXhr: () => void;
+        beforeEach(() => {
+            restoreXhr = installFakeXhr();
+        });
+        afterEach(() => {
+            uploads.clear();
+            restoreXhr();
         });
 
         function mockServer(
@@ -1076,6 +1087,15 @@ describe('dialog session lifecycle', () => {
                     ),
                 }),
             });
+        }
+
+        function recordUpdates(): pb.UpdateWidgetRequest[] {
+            const updates: pb.UpdateWidgetRequest[] = [];
+            mockServer(({ req }) => {
+                updates.push(req);
+                return {};
+            });
+            return updates;
         }
 
         async function openEditor(): Promise<void> {
@@ -1681,6 +1701,57 @@ describe('dialog session lifecycle', () => {
             await flush();
 
             expect(applied).toEqual([{ pool: 'pool-b' }, { pool: 'pool-a' }]);
+        });
+
+        test('a live preview waits while a picture uploads, then sends once it is stored', async () => {
+            const updates = recordUpdates();
+            await openEditor();
+            uploads.start('a'.repeat(64), new Blob(['jpeg']));
+
+            fireEvent.change(elementById(COUNT_INPUT_ID), { target: { value: '8' } });
+            await flush(300);
+            expect(updates).toHaveLength(0);
+
+            FakeXhr.sent[0].respond(204);
+            await flush(300);
+            expect(updates).toHaveLength(1);
+        });
+
+        test('a preview held back by an upload ends with its dialog, and an untouched reopened one writes nothing as an upload settles', async () => {
+            const updates = recordUpdates();
+            await openEditor();
+            uploads.start('a'.repeat(64), new Blob(['jpeg']));
+            fireEvent.change(elementById(COUNT_INPUT_ID), { target: { value: '8' } });
+            await flush(300);
+            // The upload settles and Done lands before the re-run preview's debounce.
+            FakeXhr.sent[0].respond(204);
+            await flush();
+            fireEvent.click(within(elementById(MANIFEST_MODAL_ID)).getByRole('button', { name: 'Done' }));
+            await flush();
+            const written = updates.length;
+
+            fireEvent.click(elementById('display-comp-scene-overview-row-S-edit'));
+            await flush();
+            uploads.start('b'.repeat(64), new Blob(['jpeg']));
+            FakeXhr.sent[1].respond(204);
+            await flush(300);
+            closeManifestEditor();
+            await flush();
+
+            expect(updates).toHaveLength(written);
+        });
+
+        test('a change the closed dialog’s form sends after Cancel writes nothing', async () => {
+            const updates = recordUpdates();
+            await openEditor();
+            closeManifestEditor();
+            await flush();
+
+            // Stands in for a picture read or uploaded after the close: the form stays mounted for its animation.
+            fireEvent.change(elementById(COUNT_INPUT_ID), { target: { value: '8' } });
+            await flush(300);
+
+            expect(updates).toEqual([]);
         });
     });
 });

@@ -28,6 +28,8 @@ import { MemoryRouter, Route, Routes } from 'react-router';
 import DisplayCombined from './DisplayCombined';
 import type { ServiceMocks } from '@/lib/proto';
 import { deferred } from '@/lib/async';
+import { FakeXhr, installFakeXhr } from '@/lib/fakeXhr';
+import { uploads } from '@/lib/uploads';
 import { Toaster } from '@/lib/toast';
 import * as pb from '@/proto';
 import { store } from '@/store';
@@ -558,7 +560,7 @@ describe('editing a placed widget', () => {
         uid: 'pool-stats',
         name: 'Pool Stats',
         supportedSizes: [pb.WidgetSize.SMALL],
-        params: [paramDef('paramInteger', 'count')],
+        params: [paramDef('paramInteger', 'count'), paramDef('paramFile', 'photo', true)],
         credentials: [
             pb.create(pb.CredentialSlotDefinitionSchema, { key: 'pool', typeId: 'braiins-pool', label: 'Pool' }),
         ],
@@ -960,6 +962,94 @@ describe('editing a placed widget', () => {
 
             await waitFor(() => expect(applied).toHaveLength(2));
             expect(applied).toEqual([8, 7]);
+        });
+    });
+
+    // The preview is debounced by 300 ms, so these run on fake timers:
+    // on real ones a check that nothing was written would pass before the debounce fired.
+    describe('while a picture uploads', () => {
+        let restoreXhr: () => void;
+        beforeEach(() => {
+            rstest.useFakeTimers();
+            restoreXhr = installFakeXhr();
+        });
+        afterEach(() => {
+            uploads.clear();
+            restoreXhr();
+            rstest.useRealTimers();
+        });
+
+        async function flush(ms = 10): Promise<void> {
+            await act(async () => {
+                await rstest.advanceTimersByTimeAsync(ms);
+            });
+        }
+
+        async function openEditorNow(): Promise<void> {
+            renderPage();
+            await flush();
+            fireEvent.click(elementById(WIDGET_1_EDIT_ID));
+            await flush();
+        }
+
+        function recordUpdates(): pb.UpdateWidgetRequest[] {
+            const updates: pb.UpdateWidgetRequest[] = [];
+            mockServer(({ req }) => {
+                updates.push(req);
+                return {};
+            });
+            return updates;
+        }
+
+        test('a live preview waits while a picture uploads, then sends once it is stored', async () => {
+            const updates = recordUpdates();
+            await openEditorNow();
+            uploads.start('a'.repeat(64), new Blob(['jpeg']));
+
+            fireEvent.change(elementById(COUNT_INPUT_ID), { target: { value: '8' } });
+            await flush(300);
+            expect(updates).toHaveLength(0);
+
+            FakeXhr.sent[0].respond(204);
+            await flush(300);
+            expect(updates).toHaveLength(1);
+        });
+
+        test('a preview held back by an upload ends with its dialog, and an untouched reopened one writes nothing as an upload settles', async () => {
+            const updates = recordUpdates();
+            await openEditorNow();
+            uploads.start('a'.repeat(64), new Blob(['jpeg']));
+            fireEvent.change(elementById(COUNT_INPUT_ID), { target: { value: '8' } });
+            await flush(300);
+            // The upload settles and Done lands before the re-run preview's debounce.
+            FakeXhr.sent[0].respond(204);
+            await flush();
+            fireEvent.click(within(elementById(MANIFEST_MODAL_ID)).getByRole('button', { name: 'Done' }));
+            await flush();
+            const written = updates.length;
+
+            fireEvent.click(elementById(WIDGET_1_EDIT_ID));
+            await flush();
+            uploads.start('b'.repeat(64), new Blob(['jpeg']));
+            FakeXhr.sent[1].respond(204);
+            await flush(300);
+            closeManifestEditor();
+            await flush();
+
+            expect(updates).toHaveLength(written);
+        });
+
+        test('a change the closed dialog’s form sends after Cancel writes nothing', async () => {
+            const updates = recordUpdates();
+            await openEditorNow();
+            closeManifestEditor();
+            await flush();
+
+            // Stands in for a picture read or uploaded after the close: the form stays mounted for its animation.
+            fireEvent.change(elementById(COUNT_INPUT_ID), { target: { value: '8' } });
+            await flush(300);
+
+            expect(updates).toEqual([]);
         });
     });
 });

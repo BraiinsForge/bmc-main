@@ -18,14 +18,16 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
-import { beforeEach, describe, expect, test } from '@rstest/core';
-import { cleanup, render as renderBare, fireEvent } from '@testing-library/react/pure';
+import { afterEach, beforeEach, describe, expect, rstest, test } from '@rstest/core';
+import { act, cleanup, render as renderBare, fireEvent, screen } from '@testing-library/react/pure';
 import { IntlContext } from 'react-intl';
 
 import * as pb from '@/proto';
 import { URLS } from '@/constants';
 import { fakeIntlProp } from '@/mocks/intl';
 import { withRouter } from '@/mocks/router';
+import { FakeXhr, installFakeXhr } from '@/lib/fakeXhr';
+import { uploads } from '@/lib/uploads';
 
 import type { FormifiedValue, ParamsFormErrors } from '../../fn';
 import { paramDef } from '../../fn/test-helpers';
@@ -469,5 +471,125 @@ describe('FormWidgetManifest credential slots', () => {
         expect(queryAllByText('No matching account')).toHaveLength(1);
         // Nor may the second fall back to "bind one" — there is still nothing to bind.
         expect(queryAllByText('No account bound')).toHaveLength(0);
+    });
+});
+
+describe('FormWidgetManifest with a picture', () => {
+    const manifest = pb.create(pb.WidgetManifestSchema, {
+        uid: 'w',
+        name: 'W',
+        supportedSizes: [pb.WidgetSize.FULL],
+        params: [paramDef('paramFile', 'photo', true)],
+    });
+    const hashOf = (n: number) => String(n).repeat(64).slice(0, 64);
+    const settled = () => act(() => new Promise(resolve => setTimeout(resolve, 0)));
+    const done = () => screen.getByText('Done').closest('button');
+    const dialog = (photo: string, isOpen = true) => (
+        <FormWidgetManifest
+            isOpen={isOpen}
+            onSave={() => {}}
+            onCancel={() => {}}
+            manifest={manifest}
+            params={{ photo }}
+            errors={null}
+            onParamChange={() => {}}
+            timezones={[]}
+            accounts={[]}
+        />
+    );
+    const renderDialog = (photo: string) => render(dialog(photo));
+
+    let restore: () => void;
+    beforeEach(() => {
+        restore = installFakeXhr();
+        // jsdom has no object URLs, and the field previews the uploading picture through one.
+        URL.createObjectURL = rstest.fn(() => 'blob:preview');
+        URL.revokeObjectURL = rstest.fn();
+    });
+    afterEach(() => {
+        uploads.clear();
+        restore();
+    });
+
+    test('Done stays disabled while a picture it saves uploads, and once the device refused it', async () => {
+        renderDialog(hashOf(1));
+        uploads.start(hashOf(1), new Blob(['jpeg']));
+        await settled();
+        expect(done()?.disabled).toBe(true);
+
+        FakeXhr.sent[0].respond(413, JSON.stringify({ reason: 'too_large' }));
+        await settled();
+
+        expect(done()?.disabled).toBe(true);
+    });
+
+    test('Done stays disabled while a newly picked picture uploads, before the field holds it', async () => {
+        renderDialog(hashOf(1));
+        uploads.start(hashOf(2), new Blob(['jpeg']));
+        await settled();
+        expect(done()?.disabled).toBe(true);
+
+        FakeXhr.sent[0].respond(204);
+        await settled();
+
+        expect(done()?.disabled).toBe(false);
+    });
+
+    test('a refusal from an earlier session does not block the saved picture when the dialog opens again', async () => {
+        uploads.start(hashOf(1), new Blob(['jpeg']));
+        FakeXhr.sent[0].respond(500);
+        await settled();
+
+        renderDialog(hashOf(1));
+        await settled();
+
+        expect(done()?.disabled).toBe(false);
+    });
+
+    test('a picture still uploading when the dialog is cancelled stops, and holds the next dialog back no longer', async () => {
+        const { rerender } = renderDialog(hashOf(1));
+        uploads.start(hashOf(2), new Blob(['jpeg']));
+        rerender(dialog(hashOf(1), false));
+        await settled();
+        expect(FakeXhr.sent[0].aborted).toBe(true);
+
+        rerender(dialog(hashOf(1)));
+        await settled();
+
+        expect(done()?.disabled).toBe(false);
+    });
+
+    test('an upload a closed dialog started stops when a dialog opens', async () => {
+        const { rerender } = render(dialog(hashOf(1), false));
+        // A drop read before Cancel lands after it; the closed dialog's settings drop its rows.
+        uploads.start(hashOf(2), new Blob(['jpeg']));
+        rerender(dialog(hashOf(1)));
+        await settled();
+
+        expect({ aborted: FakeXhr.sent[0].aborted, doneDisabled: done()?.disabled }).toEqual({
+            aborted: true,
+            doneDisabled: false,
+        });
+    });
+
+    test('a picture the settings stop naming while it uploads stops, and the one they name keeps on', async () => {
+        const { rerender } = renderDialog(hashOf(1));
+        uploads.start(hashOf(2), new Blob(['jpeg']));
+        rerender(dialog(hashOf(2)));
+        uploads.start(hashOf(3), new Blob(['jpeg']));
+        rerender(dialog(hashOf(3)));
+        await settled();
+
+        expect(FakeXhr.sent.map(xhr => xhr.aborted)).toEqual([true, false]);
+    });
+
+    test('a pick a field still holds keeps uploading while the settings name other pictures', async () => {
+        const { rerender } = renderDialog(hashOf(1));
+        uploads.start(hashOf(2), new Blob(['jpeg']));
+        uploads.want(hashOf(2));
+        rerender(dialog(hashOf(3)));
+        await settled();
+
+        expect(FakeXhr.sent[0].aborted).toBe(false);
     });
 });
