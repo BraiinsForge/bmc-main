@@ -19,8 +19,8 @@
 // the grant above.
 
 use super::*;
-use crate::session;
 use crate::web::grpc::tests::{assert_worded, pseudo_locale, sampled};
+use crate::web::test_sessions::{OneSession, SESSION_COOKIE};
 use axum::body::Body;
 use axum::http::{Request, header};
 use bmc_upgrade::packages::WidgetInstallErrorDiscriminants as InstallName;
@@ -30,76 +30,6 @@ use bmc_upgrade::widget_package::{
 };
 use tokio::io::AsyncReadExt as _;
 use tower::ServiceExt as _;
-use tower_cookies::Cookie;
-
-const SESSION_COOKIE: &str = "session=valid";
-
-#[derive(Debug, Clone)]
-struct StubSession;
-
-impl session::Handle for StubSession {
-    fn is_valid(&self) -> bool {
-        true
-    }
-    fn id(&self) -> String {
-        "test-session".to_owned()
-    }
-}
-
-/// Knows one session cookie. With a password set it refuses the
-/// no-password layer's login, so a request without the cookie stays
-/// anonymous; without one, the layer logs every request in.
-#[derive(Debug, Default)]
-struct OneSession {
-    password_set: bool,
-}
-
-impl OneSession {
-    fn locked() -> Arc<Self> {
-        Arc::new(Self { password_set: true })
-    }
-
-    fn open() -> Arc<Self> {
-        Arc::new(Self {
-            password_set: false,
-        })
-    }
-}
-
-#[async_trait::async_trait]
-impl session::Manager for OneSession {
-    type Error = std::io::Error;
-    type Session = StubSession;
-    const SESSION_TIMEOUT: u32 = 0;
-
-    async fn login(
-        &self,
-        _password: &str,
-    ) -> Result<Cookie<'static>, session::LoginError<Self::Error>> {
-        if self.password_set {
-            Err(session::LoginError::BadCredentials)
-        } else {
-            Ok(Cookie::parse(SESSION_COOKIE).expect("BUG: static cookie"))
-        }
-    }
-    async fn logout(&self, _session: Self::Session) -> Result<Cookie<'static>, Self::Error> {
-        unimplemented!("BUG: the upload never logs out")
-    }
-    async fn logout_all_related(&self, _session: Self::Session) -> Result<(), Self::Error> {
-        unimplemented!("BUG: the upload never logs out")
-    }
-    async fn extend(&self, _session: Self::Session) -> Result<Cookie<'static>, Self::Error> {
-        Ok(Cookie::parse(SESSION_COOKIE).expect("BUG: static cookie"))
-    }
-    async fn find(&self, cookies: &[Cookie<'_>]) -> Result<Self::Session, Self::Error> {
-        let expected = Cookie::parse(SESSION_COOKIE).expect("BUG: static cookie");
-        cookies
-            .iter()
-            .any(|cookie| cookie.name() == expected.name() && cookie.value() == expected.value())
-            .then_some(StubSession)
-            .ok_or_else(|| std::io::Error::other("no session"))
-    }
-}
 
 /// Drains the upload and answers with a scripted result.
 #[derive(Debug)]

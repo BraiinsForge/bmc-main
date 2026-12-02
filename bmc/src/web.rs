@@ -26,6 +26,9 @@ mod no_password;
 mod session;
 mod widget_upload;
 
+#[cfg(test)]
+mod test_sessions;
+
 use crate::alarm::AlarmController;
 use crate::backlight::DisplayBacklightDriver;
 use crate::config::ConfigHandle;
