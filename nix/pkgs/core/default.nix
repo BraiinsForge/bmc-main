@@ -35,6 +35,7 @@ let
 
   nixConf = import ../../nix-conf.nix { pkgs = armv7Pkgs; };
   nixConfActivation = import ./nix-conf-activation.nix { pkgs = armv7Pkgs; inherit nixConf; };
+  factoryCopyActivation = armv7Pkgs.callPackage ./factory-copy-activation.nix { };
   testBusybox = armv7Pkgs.buildPackages.busybox;
   nixConfActivationTest = armv7Pkgs.runCommand "nix-conf-activation-test" { } ''
     PATH=${testBusybox}/bin \
@@ -277,6 +278,7 @@ let
       { prefix = "099"; bin = selectBmcNixBin "bmc-hook-activation-resolver"; }
     ];
     activation = mkPrioritizedEntries ./activation ++ [
+      { prefix = "051"; bin = factoryCopyActivation; }
       { prefix = "052"; bin = nixConfActivation; }
       { prefix = "055"; bin = selectBmcNixBin "bmc-activation-copy-files"; }
       { prefix = "060"; bin = firmware-init-services; }

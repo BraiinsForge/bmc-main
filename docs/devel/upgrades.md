@@ -495,6 +495,16 @@ The Nix store on new devices is populated in one of two ways:
 Factory reset reinitializes the store from the offline initial store, so restoring factory state needs no network
 access.
 
+Unlike a hard one, a soft factory reset wipes only the overlay: `/mnt/data`, with the store and the activated profile,
+stays in place. Files a Deck must keep across it go under `/mnt/data/factory/copy/` at their rootfs path, such as its
+feed servers at `/mnt/data/factory/copy/etc/nix-upgrade/servers.json`. A server registered with its own binary cache
+also needs `etc/nix/nix.conf` there, since registering wrote the cache into that file; restored first, it keeps
+activation from writing the default one. On every boot, activation copies each of them to the rootfs when nothing is at
+that path, so a reset brings them back and a file changed since setup is left alone. Files the packages ship still
+overwrite them. When a package stops shipping one, the upgrade removes it and the next boot restores the factory file. A
+path that exists by the time activation runs cannot be restored this way: one the firmware image ships, or one boot
+writes first, such as `/etc/config/system`.
+
 ## `installed_by` and Removal Policy
 
 The manifest's `installed_by` field controls how a package is treated during upgrades and removals:
