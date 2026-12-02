@@ -1338,6 +1338,35 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_file_reads_as_the_sdk_file_ref() {
+        let manifest = manifest_with(
+            serde_json::json!({
+                "photo": { "name": "Photo", "type": "file", "format": "image", "optional": true },
+                "slides": {
+                    "name": "Slides",
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "fields": {
+                            "picture": { "name": "Picture", "type": "file", "format": "image" },
+                        },
+                    },
+                    "max_items": 4,
+                },
+            }),
+            serde_json::json!({}),
+        );
+        let src = generate(&manifest, "test://").expect("BUG: file params must emit a file");
+        syn::parse_str::<syn::File>(&src).expect("BUG: codegen output must be valid Rust");
+
+        assert!(
+            src.contains("pub photo: Option<bmc_wasm_sdk::FileRef>"),
+            "{src}"
+        );
+        assert!(src.contains("pub picture: bmc_wasm_sdk::FileRef"), "{src}");
+    }
+
     fn manifest_with(params: serde_json::Value, credentials: serde_json::Value) -> Manifest {
         let mut json = serde_json::json!({
             "uid": "00000000-0000-4000-8000-000000000000",

@@ -186,3 +186,205 @@ impl ListItems {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::{FieldSchemaError, MissingValues, UnreadableValue, ViolationKind, validate_values};
+
+    fn hash(digit: char) -> String {
+        digit.to_string().repeat(FileHash::LEN)
+    }
+
+    fn definition(json: serde_json::Value) -> ParamDefinition {
+        let mut definition: ParamDefinition =
+            serde_json::from_value(json).expect("BUG: the test param parses");
+        definition.normalize();
+        definition
+    }
+
+    fn rejection(json: serde_json::Value) -> String {
+        match definition(json).validate("x") {
+            Err(FieldSchemaError::InvalidParam { reason, .. }) => reason,
+            other => panic!("BUG: expected an InvalidParam rejection, got {other:?}"),
+        }
+    }
+
+    fn photo() -> serde_json::Value {
+        json!({ "name": "Photo", "type": "file", "format": "image", "optional": true })
+    }
+
+    fn violation_kinds(fields: serde_json::Value, values: serde_json::Value) -> Vec<ViolationKind> {
+        let fields: IndexMap<ParamKey, ParamDefinition> =
+            serde_json::from_value(fields).expect("BUG: the test fields parse");
+        let values: BTreeMap<String, Result<ParamValue, UnreadableValue>> = typed(values)
+            .into_iter()
+            .map(|(key, value)| (key.as_str().to_owned(), Ok(value)))
+            .collect();
+        validate_values(&fields, &values, MissingValues::Default)
+            .err()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|violation| violation.kind)
+            .collect()
+    }
+
+    fn typed(values: serde_json::Value) -> BTreeMap<ParamKey, ParamValue> {
+        serde_json::from_value::<BTreeMap<ParamKey, serde_json::Value>>(values)
+            .expect("BUG: the test values parse")
+            .iter()
+            .map(|(key, value)| {
+                let value = ParamValue::try_from(value).expect("BUG: the test value converts");
+                (key.clone(), value)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_file_param_keeps_its_manifest_form() {
+        let json = photo();
+        let back = serde_json::to_value(definition(json.clone())).expect("BUG: serialize");
+        assert_eq!(back, json);
+    }
+
+    #[test]
+    fn a_required_file_param_is_refused_as_a_manifest_cannot_ship_an_upload() {
+        let reason = rejection(json!({ "name": "Photo", "type": "file", "format": "image" }));
+        assert!(reason.contains("must be optional"), "{reason}");
+    }
+
+    #[test]
+    fn an_optional_file_param_needs_no_default() {
+        definition(photo())
+            .validate("x")
+            .expect("BUG: an optional file param without a default must validate");
+    }
+
+    #[test]
+    fn a_list_holding_files_refuses_a_default_even_a_well_formed_one() {
+        let lists = [
+            json!({
+                "name": "Gallery",
+                "type": "array",
+                "items": { "type": "file", "format": "image" },
+                "max_items": 4,
+                "default_value": [hash('a')],
+            }),
+            json!({
+                "name": "Slides",
+                "type": "array",
+                "items": {
+                    "type": "object",
+                    "fields": {
+                        "caption": { "name": "Caption", "type": "string" },
+                        "picture": { "name": "Picture", "type": "file", "format": "image", "optional": true },
+                    },
+                },
+                "max_items": 4,
+                "default_value": [{ "caption": "Home", "picture": null }],
+            }),
+        ];
+        for list in lists {
+            let reason = rejection(list);
+            assert!(reason.contains("cannot have a default_value"), "{reason}");
+        }
+    }
+
+    fn slides() -> serde_json::Value {
+        json!({
+            "name": "Slides",
+            "type": "array",
+            "items": {
+                "type": "object",
+                "fields": {
+                    "picture": { "name": "Picture", "type": "file", "format": "image" },
+                    "caption": { "name": "Caption", "type": "string", "optional": true },
+                },
+            },
+            "max_items": 4,
+        })
+    }
+
+    #[test]
+    fn a_required_file_field_of_a_row_is_accepted_without_a_default() {
+        definition(slides())
+            .validate("x")
+            .expect("BUG: a required row file field starts blank, so it needs no default");
+    }
+
+    #[test]
+    fn a_row_without_its_required_file_is_refused() {
+        let kinds = violation_kinds(
+            json!({ "slides": slides() }),
+            json!({ "slides": [{ "caption": "Home" }] }),
+        );
+        assert!(kinds.contains(&ViolationKind::Required), "{kinds:?}");
+    }
+
+    #[test]
+    fn a_file_value_passes_as_a_sha256() {
+        let kinds = violation_kinds(json!({ "photo": photo() }), json!({ "photo": hash('0') }));
+        assert!(kinds.is_empty(), "{kinds:?}");
+    }
+
+    #[test]
+    fn a_file_value_that_is_no_sha256_is_refused() {
+        let malformed = [
+            json!(hash('A')),
+            json!(hash('g')),
+            json!("a".repeat(FileHash::LEN - 1)),
+            json!(format!("{}0", hash('a'))),
+            json!("/mnt/data/bmc/uploads/x"),
+            json!(42),
+        ];
+        for value in malformed {
+            let kinds = violation_kinds(json!({ "photo": photo() }), json!({ "photo": value }));
+            assert_eq!(kinds, [ViolationKind::NotFileHash], "{value}");
+        }
+    }
+
+    fn mixed_definitions() -> IndexMap<ParamKey, ParamDefinition> {
+        serde_json::from_value(json!({
+            "photo": photo(),
+            "gallery": {
+                "name": "Gallery",
+                "type": "array",
+                "items": { "type": "file", "format": "image" },
+                "max_items": 4,
+            },
+            "slides": slides(),
+            "note": { "name": "Note", "type": "string", "optional": true },
+        }))
+        .expect("BUG: the test definitions parse")
+    }
+
+    fn mixed_params() -> BTreeMap<ParamKey, ParamValue> {
+        typed(json!({
+            "photo": hash('1'),
+            "gallery": [hash('2'), "not-a-hash"],
+            "slides": [{ "picture": hash('3'), "caption": hash('4') }],
+            "note": hash('5'),
+        }))
+    }
+
+    #[test]
+    fn file_refs_finds_each_file_under_the_path_a_violation_names_its_value_by() {
+        let refs: BTreeSet<_> = file_refs(&mixed_definitions(), &mixed_params())
+            .into_iter()
+            .map(|(path, hash)| (path, hash.as_str().to_owned()))
+            .collect();
+        assert_eq!(
+            refs,
+            BTreeSet::from([
+                (r#"["photo"]"#.to_owned(), hash('1')),
+                (r#"["gallery"][0]"#.to_owned(), hash('2')),
+                (r#"["slides"][0]["picture"]"#.to_owned(), hash('3')),
+            ]),
+            "a file in a param, a list item or a row field is found; a malformed item and a \
+             hash-looking string field are not. The save check files a lost picture under the path, \
+             and the web app marks that row"
+        );
+    }
+}

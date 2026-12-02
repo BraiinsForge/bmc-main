@@ -4106,6 +4106,7 @@ mod tests {
             "i": { "name": "I", "type": "integer" },
             "b": { "name": "B", "type": "boolean" },
             "t": { "name": "T", "type": "timezone" },
+            "f": { "name": "F", "type": "file", "format": "image", "optional": true },
         }))
         .expect("BUG: the fields parse");
         let arms: BTreeMap<_, _> = fields
@@ -4130,6 +4131,7 @@ mod tests {
             BTreeMap::from([
                 ("b", "boolean"),
                 ("d", "double"),
+                ("f", "file"),
                 ("i", "integer"),
                 ("s", "string"),
                 ("t", "timezone"),
