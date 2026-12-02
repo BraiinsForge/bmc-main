@@ -39,3 +39,4 @@ frontend/**/*.mts linguist-language=typescript
 *.hdr filter=lfs diff=lfs merge=lfs -text
 *.postcard filter=lfs diff=lfs merge=lfs -text
 *.bin filter=lfs diff=lfs merge=lfs -text
+frontend/.storybook/uploads/** filter=lfs diff=lfs merge=lfs -text

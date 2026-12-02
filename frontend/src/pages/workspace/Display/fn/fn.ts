@@ -28,6 +28,7 @@ import * as pb from '@/proto';
 import type { Capabilities } from '@/lib/system';
 import { URLS } from '@/constants';
 import { assertUnreachable, ownValue } from '@/lib/ts';
+import { uploads } from '@/lib/uploads';
 import {
     defaultScalarValue,
     listItem,
@@ -555,6 +556,35 @@ export function widgetParamsToFormifiedState(
         out[def.key] = wire ? readWireAsFormified(def, wire) : defaultFormifiedValue(def);
     }
     return out;
+}
+
+/** Every picture the form refers to, typed by the manifest: a hash typed into a text param is no picture. */
+export function fileHashes(manifest: pb.WidgetManifest, params: FormifiedParams): string[] {
+    const out: string[] = [];
+    const take = (v: unknown): void => {
+        if (typeof v === 'string' && v !== '') out.push(v);
+    };
+    for (const def of manifest.params) {
+        const value = ownValue(params, def.key);
+        if (def.kind.case === 'paramFile') take(value);
+        if (def.kind.case !== 'paramArray' || !Array.isArray(value)) continue;
+        const kind = itemKind(def.kind.value);
+        for (const row of value) {
+            if (kind.case === 'paramFile') take(row.value);
+            if (kind.case !== 'paramObject' || typeof row.value !== 'object' || row.value === null) continue;
+            for (const field of kind.value.fields)
+                if (field.kind.case === 'paramFile') take(ownValue(row.value, field.key));
+        }
+    }
+    return out;
+}
+
+/**
+ * Whether a write of these params must wait for the uploads: a row whose picture is still uploading is blank,
+ * and the device refuses the whole write over a picture it has not stored.
+ */
+export function uploadsPending(manifest: pb.WidgetManifest, params: FormifiedParams): boolean {
+    return uploads.inFlight() || uploads.blocks(fileHashes(manifest, params));
 }
 
 export function buildFieldValues(

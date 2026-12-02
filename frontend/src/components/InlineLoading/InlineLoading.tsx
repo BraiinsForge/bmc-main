@@ -29,12 +29,21 @@ export type InlineLoadingProps = {
     description?: UpstreamProps['description'];
     iconDescription?: UpstreamProps['iconDescription'];
     status: NonNullable<UpstreamProps['status']> | ReactElement;
+    /** Polite for a status that changes often, so a screen reader is not interrupted at each change. */
+    'aria-live'?: 'polite' | 'assertive';
 
     className?: string;
     style?: CSSProperties;
 };
 
-export function InlineLoading({ status, iconDescription, description, className, style }: InlineLoadingProps) {
+export function InlineLoading({
+    status,
+    iconDescription,
+    description,
+    className,
+    style,
+    'aria-live': ariaLive,
+}: InlineLoadingProps) {
     const { formatMessage } = useIntl();
     if (typeof status === 'string') {
         return (
@@ -42,11 +51,12 @@ export function InlineLoading({ status, iconDescription, description, className,
                 status={status}
                 iconDescription={iconDescription ?? statusIconDescription(formatMessage, status)}
                 description={description}
+                aria-live={ariaLive}
             />
         );
     }
     return (
-        <div aria-live="assertive" className={cn('cds--inline-loading', className)} style={style}>
+        <div aria-live={ariaLive ?? 'assertive'} className={cn('cds--inline-loading', className)} style={style}>
             <div className="cds--inline-loading__animation" children={status} />
             <div className="cds--inline-loading__text" children={description} />
         </div>

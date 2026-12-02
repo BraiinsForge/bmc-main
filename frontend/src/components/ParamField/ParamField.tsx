@@ -21,7 +21,7 @@
 
 // The shared field renderer — one control per field kind — plus the bound form controls it needs.
 
-import { Fragment, useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { type IntlShape, useIntl } from 'react-intl';
 import {
     DatePicker,
@@ -40,11 +40,13 @@ import {
 } from '@carbon/react/icons';
 import { timeFormat, timeParse } from 'd3-time-format';
 import * as pb from '@/proto';
-import { useStore } from '@/store';
+import { store, useStore } from '@/store';
 import { dateInputPattern, flatpickrDateLayout } from '@/lib/time';
 import { useID, type iField } from '@/lib/form';
 import { useIsTouchDevice } from '@/lib/react';
 import { assertUnreachable, ownValue } from '@/lib/ts';
+import { prepareImages } from '@/lib/prepareImages';
+import { uploads } from '@/lib/uploads';
 import { Button } from '@/components/Button';
 import { CarbonFormField } from '@/components/CarbonFormField';
 import { ComboBox } from '@/components/ComboBox';
@@ -63,6 +65,8 @@ import {
     type ScalarKind,
     type ScalarValue,
 } from './value';
+import { FileField, RowPicture } from './FileField';
+import { PictureListHeader } from './PictureListHeader';
 
 // Styles
 import css from './ParamField.scss';
@@ -537,7 +541,18 @@ function ScalarField(props: ScalarFieldProps) {
         }
 
         case 'paramFile':
-            return null;
+            return (
+                <FileField
+                    id={id}
+                    labelText={labelText}
+                    hideLabel={hideLabel}
+                    helperText={helperText}
+                    isOptional={isOptional}
+                    value={value}
+                    error={error}
+                    onChange={onChange}
+                />
+            );
 
         case undefined:
             return null;
@@ -599,7 +614,11 @@ function ObjectHeader({ object }: { object: pb.ParamObject }) {
             <div className={css.handleSpacer} />
             <div className={css.headerFields}>
                 {object.fields.map(field => (
-                    <div key={field.key} className={css.objectField} children={<ColumnLabel field={field} />} />
+                    <div
+                        key={field.key}
+                        className={cn(css.objectField, field.kind.case === 'paramFile' && css.pictureField)}
+                        children={<ColumnLabel field={field} />}
+                    />
                 ))}
             </div>
             <div className={css.actionSpacer} />
@@ -612,12 +631,14 @@ interface ObjectRowProps {
     object: pb.ParamObject;
     labelText: string;
     value: ObjectValue;
+    pictureField?: string;
     error?: RowError;
-    onChange(value: ObjectValue): void;
+    onFieldChange(key: string, next: ScalarValue): void;
     timezones: pb.Timezone[];
 }
 
-function ObjectRow({ id, object, labelText, value, error, onChange, timezones }: ObjectRowProps) {
+function ObjectRow(props: ObjectRowProps) {
+    const { id, object, labelText, value, pictureField, error, onFieldChange, timezones } = props;
     const { formatMessage } = useIntl();
     const $ = useID(id);
     return (
@@ -626,29 +647,53 @@ function ObjectRow({ id, object, labelText, value, error, onChange, timezones }:
                 {object.fields.map(field => {
                     const fieldError = ownValue(error?.fields, field.key);
                     const rowError = fieldError ? undefined : error?.error;
+                    const fieldLabel = formatMessage(
+                        { defaultMessage: '{row}, {field}' },
+                        { row: labelText, field: fieldName(field, formatMessage) },
+                    );
+                    const fieldValue = ownValue(value, field.key) ?? null;
                     return (
-                        <div key={field.key} className={cn(css.objectField, rowError && css.markedField)}>
-                            <ScalarField
-                                id={$('field', field.key)}
-                                kind={field.kind}
-                                labelText={formatMessage(
-                                    { defaultMessage: '{row}, {field}' },
-                                    { row: labelText, field: fieldName(field, formatMessage) },
-                                )}
-                                hideLabel
-                                isOptional={field.isOptional}
-                                value={ownValue(value, field.key) ?? null}
-                                error={fieldError}
-                                rowError={rowError}
-                                onChange={next => onChange({ ...value, [field.key]: next })}
-                                timezones={timezones}
-                            />
+                        <div
+                            key={field.key}
+                            className={cn(
+                                css.objectField,
+                                field.kind.case === 'paramFile' && css.pictureField,
+                                rowError && css.markedField,
+                            )}
+                        >
+                            {field.key === pictureField ? (
+                                <RowPicture labelText={fieldLabel} value={fieldValue} error={fieldError} />
+                            ) : (
+                                <ScalarField
+                                    id={$('field', field.key)}
+                                    kind={field.kind}
+                                    labelText={fieldLabel}
+                                    hideLabel
+                                    isOptional={field.isOptional}
+                                    value={fieldValue}
+                                    error={fieldError}
+                                    rowError={rowError}
+                                    onChange={next => onFieldChange(field.key, next)}
+                                    timezones={timezones}
+                                />
+                            )}
                         </div>
                     );
                 })}
             </div>
         </CarbonFormField>
     );
+}
+
+/** Where a row keeps its one picture, when every row holds exactly one: the item itself, or one of its fields. */
+type PictureSlot = { kind: 'item' } | { kind: 'field'; key: string };
+
+function pictureSlot(kind: pb.ArrayItemKind['kind']): undefined | PictureSlot {
+    if (kind.case === 'paramFile') return { kind: 'item' };
+    if (kind.case !== 'paramObject') return undefined;
+    const files = kind.value.fields.filter(f => f.kind.case === 'paramFile');
+    // An optional picture allows rows without one, which need the Add button and a picker of their own.
+    return files.length === 1 && !files[0].isOptional ? { kind: 'field', key: files[0].key } : undefined;
 }
 
 interface ArrayFieldProps {
@@ -671,8 +716,17 @@ function ArrayField(props: ArrayFieldProps) {
     const canRemove = value.length > array.minItems;
     const canAdd = value.length < array.maxItems;
 
-    const setItem = (row: ListItem, next: ListItem['value']) =>
-        onChange(value.map(x => (x.id === row.id ? { ...x, value: next } : x)));
+    // A drop adds its rows after an await (the pictures being read),
+    // so each update starts from the latest list, not from the one this render closed over.
+    const latest = useRef(value);
+    useLayoutEffect(() => {
+        latest.current = value;
+    });
+    const updateRow = (rowId: ListItem['id'], update: (prev: ListItem['value']) => ListItem['value']): void => {
+        const next = latest.current.map(x => (x.id === rowId ? { ...x, value: update(x.value) } : x));
+        latest.current = next;
+        onChange(next);
+    };
     const rowLabelOf = (index: number) =>
         formatMessage({ defaultMessage: '{name}, item {n}' }, { name: labelText, n: index + 1 });
 
@@ -699,6 +753,69 @@ function ArrayField(props: ArrayFieldProps) {
         onChange([...value, row]);
     }
 
+    const slot = pictureSlot(itemKind);
+    const [leftOut, setLeftOut] = useState(0);
+    const [notPicturesLeftOut, setNotPicturesLeftOut] = useState(0);
+    const [unreadable, setUnreadable] = useState(0);
+    const [preparing, setPreparing] = useState<{ current: number; total: number }>();
+    // Only the latest drop shows how far its reading got.
+    const drop = useRef(0);
+
+    // A drop still being read when its form unmounts must not reach the form that replaces it.
+    const mounted = useRef(true);
+    useEffect(() => {
+        mounted.current = true;
+        return () => {
+            mounted.current = false;
+        };
+    }, []);
+
+    async function addPictures(files: File[]): Promise<void> {
+        if (!slot) return;
+        const room = Math.max(0, array.maxItems - latest.current.length);
+        const display = store.state.hardwareCapabilities.display;
+        const mine = ++drop.current;
+        const {
+            prepared,
+            notPictures,
+            unreadable: unread,
+        } = await uploads
+            .preparing(
+                prepareImages(files, room, display, (current, total) => {
+                    if (mine === drop.current) setPreparing({ current, total });
+                }),
+            )
+            .finally(() => {
+                if (mine === drop.current) setPreparing(undefined);
+            });
+        if (!mounted.current) return;
+        setUnreadable(unread);
+        // The list may have changed while the pictures were read; the pictures get its rows first.
+        const free = Math.max(0, array.maxItems - latest.current.length);
+        const pictures = prepared.slice(0, free);
+        const notPictureRows = notPictures.slice(0, free - pictures.length);
+        const added = [...pictures, ...notPictureRows].map(p => {
+            if ('refused' in p) uploads.refuse(p.hash, p.refused);
+            else uploads.start(p.hash, p.blob);
+            return listItem(
+                slot.kind === 'item' ? p.hash : { ...asRowObject(defaultItemValue(itemKind)), [slot.key]: p.hash },
+            );
+        });
+        setLeftOut(files.length - notPictures.length - unread - pictures.length);
+        setNotPicturesLeftOut(notPictures.length - notPictureRows.length);
+        if (added.length === 0) return;
+        const next = [...latest.current, ...added];
+        latest.current = next;
+        onChange(next);
+    }
+
+    const addButton = () => {
+        const add = document.getElementById($('add'));
+        // A picture list's Add is a drop zone; its button takes the keyboard.
+        const button = add instanceof HTMLButtonElement ? add : add?.querySelector('button');
+        return button && !button.disabled ? button : null;
+    };
+
     // A keyboard user's focus leaves the button before
     // it unmounts, which would drop it to the page;
     // a mouse click is blurred by `Button` anyway.
@@ -712,15 +829,12 @@ function ArrayField(props: ArrayFieldProps) {
             const target =
                 rest.length > array.minItems
                     ? document.getElementById($('row', neighbour.id, 'remove'))
-                    : firstFieldOf(neighbour.id);
+                    : (firstFieldOf(neighbour.id) ?? addButton());
 
             target?.focus();
         } else {
             // At `max_items: 1`, Add stays disabled until the emptied list renders.
-            focusAfterRender.current = () => {
-                const button = document.getElementById($('add'));
-                return button instanceof HTMLButtonElement && !button.disabled ? button : null;
-            };
+            focusAfterRender.current = addButton;
         }
         onChange(rest);
     };
@@ -731,6 +845,19 @@ function ArrayField(props: ArrayFieldProps) {
                 <div role="alert" className={css.listError} children={error} />
             ) : helperText ? (
                 <div className={css.listHelper} children={helperText} />
+            ) : null}
+            {slot ? (
+                <PictureListHeader
+                    id={$('add')}
+                    labelText={labelText}
+                    maxItems={array.maxItems}
+                    leftOut={leftOut}
+                    notPicturesLeftOut={notPicturesLeftOut}
+                    unreadable={unreadable}
+                    preparing={preparing}
+                    pictures={value.map(row => (slot.kind === 'item' ? row.value : asRowObject(row.value)[slot.key]))}
+                    onFiles={files => void addPictures(files)}
+                />
             ) : null}
             {itemKind.case === 'paramObject' ? <ObjectHeader object={itemKind.value} /> : null}
             <Sortable<ListItem>
@@ -762,9 +889,18 @@ function ArrayField(props: ArrayFieldProps) {
                                         object={itemKind.value}
                                         labelText={rowLabel}
                                         value={asRowObject(item.value)}
+                                        pictureField={slot?.kind === 'field' ? slot.key : undefined}
                                         error={itemErrors?.[index]}
-                                        onChange={next => setItem(item, next)}
+                                        onFieldChange={(key, next) =>
+                                            updateRow(item.id, prev => ({ ...asRowObject(prev), [key]: next }))
+                                        }
                                         timezones={timezones}
+                                    />
+                                ) : itemKind.case === 'paramFile' ? (
+                                    <RowPicture
+                                        labelText={rowLabel}
+                                        value={asRowScalar(item.value)}
+                                        error={itemErrors?.[index]?.error}
                                     />
                                 ) : (
                                     <ScalarField
@@ -775,7 +911,7 @@ function ArrayField(props: ArrayFieldProps) {
                                         isOptional={false}
                                         value={asRowScalar(item.value)}
                                         error={itemErrors?.[index]?.error}
-                                        onChange={next => setItem(item, next)}
+                                        onChange={next => updateRow(item.id, () => next)}
                                         timezones={timezones}
                                     />
                                 )}
@@ -796,18 +932,20 @@ function ArrayField(props: ArrayFieldProps) {
                     );
                 }}
             />
-            <div className={css.footer}>
-                <Button
-                    id={$('add')}
-                    kind="tertiary"
-                    size="sm"
-                    icon={IconAdd}
-                    disabled={!canAdd}
-                    onClick={add}
-                    aria-label={formatMessage({ defaultMessage: 'Add to {list}' }, { list: labelText })}
-                    children={formatMessage({ defaultMessage: 'Add' })}
-                />
-            </div>
+            {slot ? null : (
+                <div className={css.footer}>
+                    <Button
+                        id={$('add')}
+                        kind="tertiary"
+                        size="sm"
+                        icon={IconAdd}
+                        disabled={!canAdd}
+                        onClick={add}
+                        aria-label={formatMessage({ defaultMessage: 'Add to {list}' }, { list: labelText })}
+                        children={formatMessage({ defaultMessage: 'Add' })}
+                    />
+                </div>
+            )}
         </CarbonFormField>
     );
 }

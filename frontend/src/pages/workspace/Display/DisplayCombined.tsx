@@ -32,6 +32,7 @@ import { getID } from './const';
 import { toast } from '@/lib/toast';
 import { delay, serial } from '@/lib/async';
 import { setState } from '@/lib/react';
+import { uploads } from '@/lib/uploads';
 
 // App
 import * as pb from '@/proto';
@@ -174,6 +175,9 @@ class View extends Component<Props, State> {
         };
     }
 
+    #stopUploadsWatch: () => void = () => {};
+    #previewHeld = false;
+
     componentDidMount() {
         void this.#loadScene();
         void this.#previewOpen();
@@ -181,8 +185,13 @@ class View extends Component<Props, State> {
         void this.#loadTimezones();
         void this.#loadAccounts();
         void this.#loadCredentialTypes();
+        this.#stopUploadsWatch = uploads.subscribe(() => {
+            // Only a preview the uploads held back: any other notification would write the widget with nothing changed.
+            if (this.#previewHeld && this.state.openDialogKind === 'manifest') void this.#livePreviewWidget();
+        });
     }
     componentWillUnmount() {
+        this.#stopUploadsWatch();
         pb.abort.all(this);
         this.#livePreviewWidget.cancel();
         this.#loadSceneDebounced.cancel();
@@ -583,10 +592,19 @@ class View extends Component<Props, State> {
         this.setState(s => ({ manifestForm: { ...s.manifestForm, previewWritten: true } }));
     }
 
+    /** Drops the pending preview and the one the uploads held back. */
+    #stopPreview(): void {
+        this.#livePreviewWidget.cancel();
+        this.#previewHeld = false;
+    }
+
     #livePreviewWidget = debounce(async (): Promise<void> => {
         const { sceneId } = this.props;
         const { widgetID, position, size, params, manifest, editedBindings } = this.state.manifestForm;
         if (!widgetID || !manifest) return;
+        // Held back, the preview runs again once the uploads settle.
+        this.#previewHeld = fn.uploadsPending(manifest, params);
+        if (this.#previewHeld) return;
         const built = fn.buildFieldValues(this.props.intl, manifest, params);
         if (!built.ok) {
             this.setState(s => ({
@@ -649,6 +667,8 @@ class View extends Component<Props, State> {
     }, 300);
 
     #handleManifestParamChange = (key: string, value: FormifiedValue): void => {
+        // A picture read or uploaded after Cancel or Done arrives from a form that is closed but still mounted.
+        if (this.state.openDialogKind !== 'manifest') return;
         this.setState(
             s => {
                 const def = s.manifestForm.manifest?.params.find(p => p.key === key);
@@ -726,7 +746,7 @@ class View extends Component<Props, State> {
         this.#noteWriteSent();
         try {
             const { formatMessage } = this.props.intl;
-            this.#livePreviewWidget.cancel();
+            this.#stopPreview();
             await this.#sceneWrite(async options =>
                 pb.rpc.scenes.updateWidget(
                     {
@@ -785,7 +805,7 @@ class View extends Component<Props, State> {
         const { widgetID, undo, isNewWidget, manifest, previewWritten } = this.state.manifestForm;
         this.setState({ openDialogKind: null, addPosition: null });
         if (!widgetID) return;
-        this.#livePreviewWidget.cancel();
+        this.#stopPreview();
 
         if (isNewWidget) {
             try {

@@ -72,6 +72,11 @@
     "source": "Could not list the widgets using this account.",
     "translation": "[Ƈǿǿŭŭŀḓ ƞǿǿŧ ŀīşŧ ŧħḗḗ ẇīḓɠḗḗŧş ŭŭşīƞɠ ŧħīş ȧȧƈƈǿǿŭŭƞŧ.]"
   },
+  "/NNUSl1Bgf": {
+    "source": "{count, plural, one {One file was} other {{count} files were}} not added to the device. {count, plural, one {Its row says} other {Their rows say}} why.",
+    "translation": "[{count, plural, one {Ǿƞḗḗ ƒīŀḗḗ ẇȧȧş} other {{count} ƒīŀḗḗş ẇḗḗřḗḗ}} ƞǿǿŧ ȧȧḓḓḗḗḓ ŧǿǿ ŧħḗḗ ḓḗḗṽīƈḗḗ. {count, plural, one {Īŧş řǿǿẇ şȧȧẏş} other {Ŧħḗḗīř řǿǿẇş şȧȧẏ}} ẇħẏ.]",
+    "description": "Notice under the drop zone of a widget picture list, as rows whose file was not added may be out of view: pictures the web app or the device refused or that failed to upload, and files of other types; count is how many"
+  },
   "/P26rKYjCj": {
     "source": "Failed to remove scene!",
     "translation": "[Ƒȧȧīŀḗḗḓ ŧǿǿ řḗḗḿǿǿṽḗḗ şƈḗḗƞḗḗ!]"
@@ -147,6 +152,11 @@
     "source": "3 snoozes",
     "translation": "[3 şƞǿǿǿǿẑḗḗş]"
   },
+  "0ryU3jfyKM": {
+    "source": "No space left on the device for pictures.",
+    "translation": "[Ƞǿǿ şƥȧȧƈḗḗ ŀḗḗƒŧ ǿǿƞ ŧħḗḗ ḓḗḗṽīƈḗḗ ƒǿǿř ƥīƈŧŭŭřḗḗş.]",
+    "description": "Error under a widget picture refused because the picture storage is full"
+  },
   "0sOHRSE46E": {
     "source": "Fade",
     "translation": "[Ƒȧȧḓḗḗ]"
@@ -202,6 +212,11 @@
   "2/2yg+qAwp": {
     "source": "Add",
     "translation": "[Ȧḓḓ]"
+  },
+  "2K+1WmoUbx": {
+    "source": "The picture could not be read. Pick it again.",
+    "translation": "[Ŧħḗḗ ƥīƈŧŭŭřḗḗ ƈǿǿŭŭŀḓ ƞǿǿŧ ƀḗḗ řḗḗȧȧḓ. Ƥīƈķ īŧ ȧȧɠȧȧīƞ.]",
+    "description": "Error under a widget picture whose file the browser failed to read"
   },
   "2NqUghZFW1": {
     "source": "Wed",
@@ -297,6 +312,11 @@
     "source": "Confirm New Password",
     "translation": "[Ƈǿǿƞƒīřḿ Ƞḗḗẇ Ƥȧȧşşẇǿǿřḓ]"
   },
+  "4JvgK9Z98L": {
+    "source": "{total, plural, one {Preparing the picture…} other {Preparing picture {current} of {total}…}}",
+    "translation": "[{total, plural, one {Ƥřḗḗƥȧȧřīƞɠ ŧħḗḗ ƥīƈŧŭŭřḗḗ…} other {Ƥřḗḗƥȧȧřīƞɠ ƥīƈŧŭŭřḗḗ {current} ǿǿƒ {total}…}}]",
+    "description": "Status under the drop zone of a widget picture list while dropped pictures are read and resized; current is the one being read, total how many fit the list"
+  },
   "4NpzK+fv33": {
     "source": "No matching account",
     "translation": "[Ƞǿǿ ḿȧȧŧƈħīƞɠ ȧȧƈƈǿǿŭŭƞŧ]"
@@ -308,6 +328,11 @@
   "4VPIXtykhw": {
     "source": "Alarms",
     "translation": "[Ȧŀȧȧřḿş]"
+  },
+  "4WJYOi4l+7": {
+    "source": "{total, plural, =1 {Uploading the picture…} other {Uploading pictures: {done} of {total} done}}",
+    "translation": "[{total, plural, =1 {Ŭƥŀǿǿȧȧḓīƞɠ ŧħḗḗ ƥīƈŧŭŭřḗḗ…} other {Ŭƥŀǿǿȧȧḓīƞɠ ƥīƈŧŭŭřḗḗş: {done} ǿǿƒ {total} ḓǿǿƞḗḗ}}]",
+    "description": "Status under the drop zone of a widget picture list while its pictures upload, as the rows uploading may be out of view; done is how many the device has stored, total how many are uploading or stored"
   },
   "4fa8lmNc5i": {
     "source": "Scene has no widget configured.",
@@ -492,6 +517,11 @@
   "9Xi1jY8vEk": {
     "source": "Automatically switch to red light theme after dark to preserve night vision.",
     "translation": "[Ȧŭŭŧǿǿḿȧȧŧīƈȧȧŀŀẏ şẇīŧƈħ ŧǿǿ řḗḗḓ ŀīɠħŧ ŧħḗḗḿḗḗ ȧȧƒŧḗḗř ḓȧȧřķ ŧǿǿ ƥřḗḗşḗḗřṽḗḗ ƞīɠħŧ ṽīşīǿǿƞ.]"
+  },
+  "9Z7oFmvqgc": {
+    "source": "Select a picture",
+    "translation": "[Şḗḗŀḗḗƈŧ ȧȧ ƥīƈŧŭŭřḗḗ]",
+    "description": "Button opening the file picker for a widget picture"
   },
   "9a3FKhxIG0": {
     "source": "Failed to save the sound volume!",
@@ -734,6 +764,11 @@
     "source": "Finance",
     "translation": "[Ƒīƞȧȧƞƈḗḗ]"
   },
+  "Fmss5ESODN": {
+    "source": "{count, plural, one {One picture} other {{count} pictures}} could not be read. Pick {count, plural, one {it} other {them}} again.",
+    "translation": "[{count, plural, one {Ǿƞḗḗ ƥīƈŧŭŭřḗḗ} other {{count} ƥīƈŧŭŭřḗḗş}} ƈǿǿŭŭŀḓ ƞǿǿŧ ƀḗḗ řḗḗȧȧḓ. Ƥīƈķ {count, plural, one {īŧ} other {ŧħḗḗḿ}} ȧȧɠȧȧīƞ.]",
+    "description": "Notice under the drop zone of a widget picture list after a drop with files the browser failed to read; count is how many"
+  },
   "FpILQKe49p": {
     "source": "The value “{correctedValue}” was corrected to the nearest allowed value.",
     "translation": "[Ŧħḗḗ ṽȧȧŀŭŭḗḗ “{correctedValue}” ẇȧȧş ƈǿǿřřḗḗƈŧḗḗḓ ŧǿǿ ŧħḗḗ ƞḗḗȧȧřḗḗşŧ ȧȧŀŀǿǿẇḗḗḓ ṽȧȧŀŭŭḗḗ.]",
@@ -862,6 +897,11 @@
     "source": "Reset to Factory Defaults",
     "translation": "[Řḗḗşḗḗŧ ŧǿǿ Ƒȧȧƈŧǿǿřẏ Ḓḗḗƒȧȧŭŭŀŧş]"
   },
+  "Ittha3AVPT": {
+    "source": "Not a picture the device can show. Use a JPEG or PNG.",
+    "translation": "[Ƞǿǿŧ ȧȧ ƥīƈŧŭŭřḗḗ ŧħḗḗ ḓḗḗṽīƈḗḗ ƈȧȧƞ şħǿǿẇ. Ŭşḗḗ ȧȧ ĴƤḖƓ ǿǿř ƤȠƓ.]",
+    "description": "Error under a widget picture the device or the browser could not read"
+  },
   "J1+QqdhpYK": {
     "source": "IPv4",
     "translation": "[ĪƤṽ4]",
@@ -940,6 +980,11 @@
   "KrJB4VGD1A": {
     "source": "Checking for updates…",
     "translation": "[Ƈħḗḗƈķīƞɠ ƒǿǿř ŭŭƥḓȧȧŧḗḗş…]"
+  },
+  "L107l7t11v": {
+    "source": "Your session ended. Sign in and add the picture again.",
+    "translation": "[Ẏǿǿŭŭř şḗḗşşīǿǿƞ ḗḗƞḓḗḗḓ. Şīɠƞ īƞ ȧȧƞḓ ȧȧḓḓ ŧħḗḗ ƥīƈŧŭŭřḗḗ ȧȧɠȧȧīƞ.]",
+    "description": "Error under a widget picture whose upload was refused for an expired login"
   },
   "LMNOdP7nhY": {
     "source": "Time, Date and Regional Settings",
@@ -1021,6 +1066,11 @@
     "source": "Downloading packages",
     "translation": "[Ḓǿǿẇƞŀǿǿȧȧḓīƞɠ ƥȧȧƈķȧȧɠḗḗş]"
   },
+  "Nz+jtxlPqd": {
+    "source": "Drag and drop a picture here",
+    "translation": "[Ḓřȧȧɠ ȧȧƞḓ ḓřǿǿƥ ȧȧ ƥīƈŧŭŭřḗḗ ħḗḗřḗḗ]",
+    "description": "Drop zone of a widget picture setting, set or not"
+  },
   "O2sqh9Nj5X": {
     "source": "Weather",
     "translation": "[Ẇḗḗȧȧŧħḗḗř]"
@@ -1097,6 +1147,11 @@
     "source": "Select Wi-Fi you want to connect",
     "translation": "[Şḗḗŀḗḗƈŧ Ẇī-Ƒī ẏǿǿŭŭ ẇȧȧƞŧ ŧǿǿ ƈǿǿƞƞḗḗƈŧ]",
     "description": "Line under the title of the setup step listing the Wi-Fi networks"
+  },
+  "PJkaTxTc+x": {
+    "source": "The picture is too large.",
+    "translation": "[Ŧħḗḗ ƥīƈŧŭŭřḗḗ īş ŧǿǿǿǿ ŀȧȧřɠḗḗ.]",
+    "description": "Error under a widget picture over the upload size limit"
   },
   "PcBtrgfx1Z": {
     "source": "Upload the widget as a .nar archive of its package. See the <a>bmc-main repository</a> for instructions.",
@@ -1225,6 +1280,11 @@
   "TFnbe20MHH": {
     "source": "{name} ({unit})",
     "translation": "[{name} ({unit})]"
+  },
+  "Te+AgCSR0y": {
+    "source": "Picture",
+    "translation": "[Ƥīƈŧŭŭřḗḗ]",
+    "description": "Prompt in the empty box of a widget picture in a list row"
   },
   "TegfEqa1ff": {
     "source": "Edit {widget}",
@@ -1553,6 +1613,11 @@
     "translation": "[Ḿīşşīƞɠ ṽȧȧŀŭŭḗḗ!]",
     "description": "Error under a required form field left empty"
   },
+  "eFJcjhyc8z": {
+    "source": "Select pictures",
+    "translation": "[Şḗḗŀḗḗƈŧ ƥīƈŧŭŭřḗḗş]",
+    "description": "Button opening the file picker for several widget pictures"
+  },
   "eK57EzWaF5": {
     "source": "Sound volume in night mode saved",
     "translation": "[Şǿǿŭŭƞḓ ṽǿǿŀŭŭḿḗḗ īƞ ƞīɠħŧ ḿǿǿḓḗḗ şȧȧṽḗḗḓ]"
@@ -1684,6 +1749,11 @@
     "source": "Scene deleted!",
     "translation": "[Şƈḗḗƞḗḗ ḓḗḗŀḗḗŧḗḗḓ!]"
   },
+  "hXaVrxcpeH": {
+    "source": "The picture could not be uploaded. Try again.",
+    "translation": "[Ŧħḗḗ ƥīƈŧŭŭřḗḗ ƈǿǿŭŭŀḓ ƞǿǿŧ ƀḗḗ ŭŭƥŀǿǿȧȧḓḗḗḓ. Ŧřẏ ȧȧɠȧȧīƞ.]",
+    "description": "Error under a widget picture whose upload failed for no reason the user can fix"
+  },
   "hYTNfCKVsr": {
     "source": "Encryption Type",
     "translation": "[Ḗƞƈřẏƥŧīǿǿƞ Ŧẏƥḗḗ]"
@@ -1699,6 +1769,11 @@
   "ho+kbzcz/c": {
     "source": "<b>Note</b>: Check your device screen to see live preview",
     "translation": "[<b>Ƞǿǿŧḗḗ</b>: Ƈħḗḗƈķ ẏǿǿŭŭř ḓḗḗṽīƈḗḗ şƈřḗḗḗḗƞ ŧǿǿ şḗḗḗḗ ŀīṽḗḗ ƥřḗḗṽīḗḗẇ]"
+  },
+  "hvJuIcY71L": {
+    "source": "Your browser hides the picture from this page. Allow this site to read canvas data, then add the picture again.",
+    "translation": "[Ẏǿǿŭŭř ƀřǿǿẇşḗḗř ħīḓḗḗş ŧħḗḗ ƥīƈŧŭŭřḗḗ ƒřǿǿḿ ŧħīş ƥȧȧɠḗḗ. Ȧŀŀǿǿẇ ŧħīş şīŧḗḗ ŧǿǿ řḗḗȧȧḓ ƈȧȧƞṽȧȧş ḓȧȧŧȧȧ, ŧħḗḗƞ ȧȧḓḓ ŧħḗḗ ƥīƈŧŭŭřḗḗ ȧȧɠȧȧīƞ.]",
+    "description": "Error under a widget picture the browser's fingerprinting protection kept the web app from resizing"
   },
   "hzSNj4+sgs": {
     "source": "Dashboard",
@@ -1849,17 +1924,37 @@
     "source": "Wednesday",
     "translation": "[Ẇḗḗḓƞḗḗşḓȧȧẏ]"
   },
+  "m4EgT8lZ9J": {
+    "source": "{count, plural, one {One picture was} other {{count} pictures were}} not added: {list} holds at most {max}.",
+    "translation": "[{count, plural, one {Ǿƞḗḗ ƥīƈŧŭŭřḗḗ ẇȧȧş} other {{count} ƥīƈŧŭŭřḗḗş ẇḗḗřḗḗ}} ƞǿǿŧ ȧȧḓḓḗḗḓ: {list} ħǿǿŀḓş ȧȧŧ ḿǿǿşŧ {max}.]",
+    "description": "Notice under the drop zone of a widget picture list after a drop beyond its limit; count is how many were left out, list its name, max the limit"
+  },
   "mAkYaQQoNL": {
     "source": "{item} moved to position {position} of {count}.",
     "translation": "[{item} ḿǿǿṽḗḗḓ ŧǿǿ ƥǿǿşīŧīǿǿƞ {position} ǿǿƒ {count}.]"
+  },
+  "mCj2N2O3gK": {
+    "source": "Uploading {field}",
+    "translation": "[Ŭƥŀǿǿȧȧḓīƞɠ {field}]",
+    "description": "Progress of a widget picture upload; field is the setting name"
   },
   "mJR06Pgp0X": {
     "source": "Sunday",
     "translation": "[Şŭŭƞḓȧȧẏ]"
   },
+  "mQXfsyS+6Q": {
+    "source": "Select a picture for {field}",
+    "translation": "[Şḗḗŀḗḗƈŧ ȧȧ ƥīƈŧŭŭřḗḗ ƒǿǿř {field}]",
+    "description": "Accessible name of the button choosing a widget picture; field is the setting name"
+  },
   "mTRdyHDEbW": {
     "source": "Delete {account}",
     "translation": "[Ḓḗḗŀḗḗŧḗḗ {account}]"
+  },
+  "mdfZwaYPyX": {
+    "source": "Drag and drop pictures to add them to {list}",
+    "translation": "[Ḓřȧȧɠ ȧȧƞḓ ḓřǿǿƥ ƥīƈŧŭŭřḗḗş ŧǿǿ ȧȧḓḓ ŧħḗḗḿ ŧǿǿ {list}]",
+    "description": "Drop zone adding pictures to a widget list setting; list is its name"
   },
   "mtdIQYUcGI": {
     "source": "Widget added, but its settings could not be opened.",
@@ -1900,6 +1995,11 @@
   "nRcPOLhC3o": {
     "source": "Accounts not loaded",
     "translation": "[Ȧƈƈǿǿŭŭƞŧş ƞǿǿŧ ŀǿǿȧȧḓḗḗḓ]"
+  },
+  "nRuM2aQL5j": {
+    "source": "Select pictures for {list}",
+    "translation": "[Şḗḗŀḗḗƈŧ ƥīƈŧŭŭřḗḗş ƒǿǿř {list}]",
+    "description": "Accessible name of the button adding pictures to a widget list setting; list is its name"
   },
   "nb7Nct5RTu": {
     "source": "Add New Alarm",
@@ -1978,6 +2078,11 @@
     "source": "Widget deleted!",
     "translation": "[Ẇīḓɠḗḗŧ ḓḗḗŀḗḗŧḗḗḓ!]"
   },
+  "pEoLA1p1RA": {
+    "source": "Preparing the picture…",
+    "translation": "[Ƥřḗḗƥȧȧřīƞɠ ŧħḗḗ ƥīƈŧŭŭřḗḗ…]",
+    "description": "Status of a widget picture setting while a picked picture is read and resized"
+  },
   "pMcQckggwt": {
     "source": "Gateway",
     "translation": "[Ɠȧȧŧḗḗẇȧȧẏ]"
@@ -1985,6 +2090,11 @@
   "pXjKUB8Zer": {
     "source": "Unknown error!",
     "translation": "[Ŭƞķƞǿǿẇƞ ḗḗřřǿǿř!]"
+  },
+  "pnZh/1F/Xe": {
+    "source": "Replace {field}",
+    "translation": "[Řḗḗƥŀȧȧƈḗḗ {field}]",
+    "description": "Accessible name of a set widget picture in a list row, which picks another; field is the setting name"
   },
   "pojGrj/L/O": {
     "source": "Failed to revert widget!",
@@ -2034,6 +2144,11 @@
   "qJIygmfSym": {
     "source": "Alarm has been added",
     "translation": "[Ȧŀȧȧřḿ ħȧȧş ƀḗḗḗḗƞ ȧȧḓḓḗḗḓ]"
+  },
+  "qNKhnWPs9a": {
+    "source": "The picture has too many pixels.",
+    "translation": "[Ŧħḗḗ ƥīƈŧŭŭřḗḗ ħȧȧş ŧǿǿǿǿ ḿȧȧƞẏ ƥīẋḗḗŀş.]",
+    "description": "Error under a widget picture over the pixel limit the display can decode"
   },
   "qTmm9R1dAe": {
     "source": "All {selected, plural, =1 {{selected} item} other {{selected} items}} available items are selected",
@@ -2142,6 +2257,11 @@
     "source": "Language",
     "translation": "[Ŀȧȧƞɠŭŭȧȧɠḗḗ]",
     "description": "Accessible name of the language switch in the setup header"
+  },
+  "syVlRgPpzK": {
+    "source": "Remove {field}",
+    "translation": "[Řḗḗḿǿǿṽḗḗ {field}]",
+    "description": "Button clearing a widget picture; field is the setting name"
   },
   "sznkAB7uJT": {
     "source": "Failed to load the installed versions!",
@@ -2288,6 +2408,11 @@
   "wX0ZJlx3oe": {
     "source": "Time interval must be set!",
     "translation": "[Ŧīḿḗḗ īƞŧḗḗřṽȧȧŀ ḿŭŭşŧ ƀḗḗ şḗḗŧ!]"
+  },
+  "weaOVzJWum": {
+    "source": "{count, plural, one {One file was} other {{count} files were}} not added: the device shows only JPEG and PNG pictures.",
+    "translation": "[{count, plural, one {Ǿƞḗḗ ƒīŀḗḗ ẇȧȧş} other {{count} ƒīŀḗḗş ẇḗḗřḗḗ}} ƞǿǿŧ ȧȧḓḓḗḗḓ: ŧħḗḗ ḓḗḗṽīƈḗḗ şħǿǿẇş ǿǿƞŀẏ ĴƤḖƓ ȧȧƞḓ ƤȠƓ ƥīƈŧŭŭřḗḗş.]",
+    "description": "Notice under the drop zone of a widget picture list after a drop with files of other types and no free row to mark them; count is how many"
   },
   "whj3AtXd2e": {
     "source": "Download & Upgrade",

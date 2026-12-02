@@ -25,6 +25,8 @@ const config: StorybookConfig = {
     framework: 'storybook-react-rsbuild',
     stories: ['../src/**/*.stories.tsx'],
     addons: [],
+    // Sample pictures, at the path the device serves a stored picture from.
+    staticDirs: [{ from: './uploads', to: '/api/uploads' }],
     features: {
         // The rsbuild builder doesn't implement Storybook 10's change-detection hook,
         // so the feature only logs "builder does not support change detection"

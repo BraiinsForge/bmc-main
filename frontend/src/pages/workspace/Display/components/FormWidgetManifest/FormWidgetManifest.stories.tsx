@@ -464,8 +464,15 @@ function invalidRow(definition: pb.ManifestParamDefinition): RowError {
     return firstField ? { fields: { [firstField]: 'Not acceptable.' } } : { error: 'Not acceptable.' };
 }
 
-function ListCell({ definition, invalid }: { definition: pb.ManifestParamDefinition; invalid: boolean }) {
-    const [value, setValue] = useState<FormifiedValue>(() => defaultFormifiedValue(definition));
+interface ListCellProps {
+    definition: pb.ManifestParamDefinition;
+    invalid: boolean;
+    // A value no manifest default can give, such as a single stored picture.
+    initial?: FormifiedValue;
+}
+
+function ListCell({ definition, invalid, initial }: ListCellProps) {
+    const [value, setValue] = useState<FormifiedValue>(() => initial ?? defaultFormifiedValue(definition));
     const isObjectList =
         definition.kind.case === 'paramArray' && definition.kind.value.items?.kind.case === 'paramObject';
     const intl = useIntl();
@@ -504,6 +511,111 @@ export function ListField({ invalid }: Args) {
             ))}
             {ERROR_DEMOS.map(definition => (
                 <ListCell key={definition.key} definition={definition} invalid />
+            ))}
+        </div>
+    );
+}
+
+// Served by Storybook from `.storybook/uploads`, each named by its hash as the device names a stored picture.
+const SUNSET = '2844d65248052e7967ef1c223abc513f85c4cf57158dae5882c42f5c0e2f88b4';
+const MEADOW = '301b065e8bb0bdddb94bf29f08c47295d209f370405f079f7a331c1ee745341c';
+const HARBOUR = 'b7510e8587fc879e000702ff49ced279657218e292cf3b832158ac88c9526a18';
+
+const IMAGE: pb.ParamFile = create(pb.ParamFileSchema, { format: pb.FileFormat.IMAGE });
+
+function picture(key: string, name: string, isOptional: boolean): pb.ManifestParamDefinition {
+    return create(pb.ManifestParamDefinitionSchema, {
+        key,
+        name,
+        isOptional,
+        description: 'Shown across the whole widget.',
+        kind: { case: 'paramFile', value: IMAGE },
+    });
+}
+
+function stored(hash: string): pb.FieldValue {
+    return create(pb.FieldValueSchema, { kind: { case: 'stringValue', value: hash } });
+}
+
+function slide(hash: string, title: string): pb.FieldValue['kind'] {
+    return {
+        case: 'objectValue',
+        value: create(pb.FieldValuesSchema, {
+            fields: {
+                picture: stored(hash),
+                title: create(pb.FieldValueSchema, { kind: { case: 'stringValue', value: title } }),
+            },
+        }),
+    };
+}
+
+function poster(front: string, back?: string): pb.FieldValue['kind'] {
+    const fields: Record<string, pb.FieldValue> = { front: stored(front) };
+    if (back !== undefined) fields.back = stored(back);
+    return {
+        case: 'objectValue',
+        value: create(pb.FieldValuesSchema, { fields }),
+    };
+}
+
+const PICTURE_CELLS: Array<{ definition: pb.ManifestParamDefinition; initial?: FormifiedValue }> = [
+    { definition: picture('pictureEmpty', 'Picture, not set', true) },
+    { definition: picture('picture', 'Picture', true), initial: SUNSET },
+    { definition: picture('pictureRequired', 'Picture, required', false), initial: MEADOW },
+    {
+        definition: list(
+            'photos',
+            'Photos',
+            { case: 'paramFile', value: IMAGE },
+            { maxItems: 10, description: 'Shown one after another.' },
+            [SUNSET, MEADOW, HARBOUR].map(hash => stored(hash).kind),
+        ),
+    },
+    {
+        definition: list(
+            'slides',
+            'Slides',
+            {
+                case: 'paramObject',
+                value: create(pb.ParamObjectSchema, {
+                    fields: [
+                        { key: 'picture', name: 'Picture', kind: { case: 'paramFile', value: IMAGE } },
+                        {
+                            key: 'title',
+                            name: 'Title',
+                            kind: { case: 'paramString', value: { placeholder: 'e.g. Lobby' } },
+                        },
+                    ],
+                }),
+            },
+            { maxItems: 10, description: 'A picture with its title.' },
+            [slide(SUNSET, 'Terrace'), slide(HARBOUR, 'Harbour')],
+        ),
+    },
+    {
+        definition: list(
+            'posters',
+            'Posters',
+            {
+                case: 'paramObject',
+                value: create(pb.ParamObjectSchema, {
+                    fields: [
+                        { key: 'front', name: 'Front', kind: { case: 'paramFile', value: IMAGE } },
+                        { key: 'back', name: 'Back', isOptional: true, kind: { case: 'paramFile', value: IMAGE } },
+                    ],
+                }),
+            },
+            { maxItems: 4, description: 'A front and, if wanted, a back.' },
+            [poster(MEADOW, SUNSET), poster(HARBOUR)],
+        ),
+    },
+];
+
+export function PictureField({ invalid }: Args) {
+    return (
+        <div className={css.grid}>
+            {PICTURE_CELLS.map(({ definition, initial }) => (
+                <ListCell key={definition.key} definition={definition} invalid={invalid} initial={initial} />
             ))}
         </div>
     );

@@ -18,27 +18,38 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
-import { useEffect, useRef, useState, type DragEvent } from 'react';
+import { type ReactNode, useEffect, useRef, useState, type DragEvent } from 'react';
 
 import cn from 'clsx';
 import css from './FileUploader.scss';
 
-export interface FileDropZoneProps {
+export type FileDropZoneProps = {
     // The file input is `${id}-input`.
     id: string;
     accept: string[];
     multiple?: boolean;
     invalid?: boolean;
-    title: string;
-    buttonText: string;
-    // The button's accessible name where its visible text alone does not say which setting it fills.
-    buttonLabel?: string;
     onFiles(files: File[]): void;
-}
+} & (
+    | {
+          title: string;
+          buttonText: string;
+          // The button's accessible name where its visible text alone does not say which setting it fills.
+          buttonLabel?: string;
+          slot?: undefined;
+      }
+    | {
+          // What the zone holds, drawn as the one button that fills the whole zone.
+          slot: ReactNode;
+          buttonLabel: string;
+          title?: undefined;
+          buttonText?: undefined;
+      }
+);
 
 /** A drop zone that also opens the file picker; it takes the files, the caller judges them. */
 export function FileDropZone(props: FileDropZoneProps) {
-    const { id, accept, multiple, invalid, title, buttonText, buttonLabel, onFiles } = props;
+    const { id, accept, multiple, invalid, title, buttonText, buttonLabel, slot, onFiles } = props;
     const inputRef = useRef<HTMLInputElement>(null);
     const [dragOver, setDragOver] = useState(false);
 
@@ -79,19 +90,29 @@ export function FileDropZone(props: FileDropZoneProps) {
         // biome-ignore lint/a11y/useKeyWithClickEvents: The inner button takes the keyboard; a click anywhere on the zone only widens its target.
         <div
             id={id}
-            className={cn(css.dropContainer, dragOver && css.dragOver, invalid && css.invalid)}
+            className={cn(
+                slot === undefined ? css.dropContainer : css.slotContainer,
+                dragOver && css.dragOver,
+                invalid && css.invalid,
+            )}
             onDragOver={dragOverZone}
             onDragLeave={() => setDragOver(false)}
             onDrop={drop}
             onClick={pick}
         >
-            <div className={css.title} children={title} />
-            <button
-                type="button"
-                className={cn(css.button, dragOver && css.primary)}
-                aria-label={buttonLabel}
-                children={buttonText}
-            />
+            {slot === undefined ? (
+                <>
+                    <div className={css.title} children={title} />
+                    <button
+                        type="button"
+                        className={cn(css.button, dragOver && css.primary)}
+                        aria-label={buttonLabel}
+                        children={buttonText}
+                    />
+                </>
+            ) : (
+                <button type="button" className={css.slotButton} aria-label={buttonLabel} children={slot} />
+            )}
             <input
                 ref={inputRef}
                 id={`${id}-input`}

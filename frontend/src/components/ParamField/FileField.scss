@@ -1,0 +1,107 @@
+// Copyright (C) 2026  Braiins Forge s.r.o.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+//
+// Braiins Systems s.r.o. and Braiins Forge s.r.o. each reserve the right
+// to grant any party a license to this program, or any part thereof,
+// under any terms, and such a grant shall be considered distinct from
+// the grant above.
+
+@use 'styles/carbon' as *;
+@use 'picture' as *;
+
+.picture {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: mini-units(1.5);
+    align-items: center;
+}
+
+// The picture and the zone under it share a column, with ⊖ in a gutter beside the picture.
+.removable {
+    grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.preview {
+    composes: vertical from 'styles/layout.scss';
+    gap: mini-units(0.5);
+}
+
+.rowPreview {
+    flex-shrink: 0;
+    inline-size: $row-picture-size;
+}
+
+// The Deck's 1280×480.
+.thumbnail {
+    display: block;
+    inline-size: 100%;
+    aspect-ratio: 8 / 3;
+    object-fit: contain;
+    background: $field-02;
+}
+
+.missing {
+    composes: thumbnail;
+    box-sizing: border-box;
+    border: 1px solid $border-subtle;
+}
+
+.progress {
+    inline-size: 100%;
+}
+
+// Under the zone, never in the gutter beside the picture.
+.preparing {
+    grid-column: 1;
+}
+
+.slot {
+    composes: vertical from 'styles/layout.scss';
+    position: relative;
+    inline-size: $row-picture-size;
+    gap: mini-units(0.5);
+}
+
+.slotPrompt {
+    composes: horizontal centerCenter from 'styles/layout.scss';
+    aspect-ratio: 8 / 3;
+    gap: mini-units(0.5);
+    color: $text-secondary;
+}
+
+.slotRemove {
+    composes: horizontal centerCenter from 'styles/layout.scss';
+    position: absolute;
+    inset-block-start: mini-units(0.5);
+    inset-inline-end: mini-units(0.5);
+    $size: mini-units(3);
+    inline-size: $size;
+    block-size: $size;
+    padding: 0;
+    border: none;
+    border-radius: 50%;
+    background: $overlay;
+    color: $icon-on-color;
+    cursor: pointer;
+
+    &:hover {
+        background: $support-error;
+    }
+
+    &:focus-visible {
+        outline: 2px solid $focus;
+        outline-offset: 1px;
+    }
+}

@@ -72,6 +72,11 @@
     "source": "Could not list the widgets using this account.",
     "translation": "无法列出使用此账户的小组件。"
   },
+  "/NNUSl1Bgf": {
+    "source": "{count, plural, one {One file was} other {{count} files were}} not added to the device. {count, plural, one {Its row says} other {Their rows say}} why.",
+    "translation": "{count, plural, other {有 {count} 个文件}}未添加到设备。原因请见其所在行。",
+    "description": "Notice under the drop zone of a widget picture list, as rows whose file was not added may be out of view: pictures the web app or the device refused or that failed to upload, and files of other types; count is how many"
+  },
   "/P26rKYjCj": {
     "source": "Failed to remove scene!",
     "translation": "移除场景失败！"
@@ -147,6 +152,11 @@
     "source": "3 snoozes",
     "translation": "贪睡 3 次"
   },
+  "0ryU3jfyKM": {
+    "source": "No space left on the device for pictures.",
+    "translation": "设备上已没有存放图片的空间。",
+    "description": "Error under a widget picture refused because the picture storage is full"
+  },
   "0sOHRSE46E": {
     "source": "Fade",
     "translation": "淡入淡出"
@@ -202,6 +212,11 @@
   "2/2yg+qAwp": {
     "source": "Add",
     "translation": "添加"
+  },
+  "2K+1WmoUbx": {
+    "source": "The picture could not be read. Pick it again.",
+    "translation": "无法读取该图片。请重新选择。",
+    "description": "Error under a widget picture whose file the browser failed to read"
   },
   "2NqUghZFW1": {
     "source": "Wed",
@@ -297,6 +312,11 @@
     "source": "Confirm New Password",
     "translation": "确认新密码"
   },
+  "4JvgK9Z98L": {
+    "source": "{total, plural, one {Preparing the picture…} other {Preparing picture {current} of {total}…}}",
+    "translation": "{total, plural, =1 {正在准备图片…} other {正在准备第 {current} 张图片（共 {total} 张）…}}",
+    "description": "Status under the drop zone of a widget picture list while dropped pictures are read and resized; current is the one being read, total how many fit the list"
+  },
   "4NpzK+fv33": {
     "source": "No matching account",
     "translation": "没有匹配的账户"
@@ -308,6 +328,11 @@
   "4VPIXtykhw": {
     "source": "Alarms",
     "translation": "闹钟"
+  },
+  "4WJYOi4l+7": {
+    "source": "{total, plural, =1 {Uploading the picture…} other {Uploading pictures: {done} of {total} done}}",
+    "translation": "{total, plural, =1 {正在上传图片…} other {正在上传图片：已完成 {done} 张，共 {total} 张}}",
+    "description": "Status under the drop zone of a widget picture list while its pictures upload, as the rows uploading may be out of view; done is how many the device has stored, total how many are uploading or stored"
   },
   "4fa8lmNc5i": {
     "source": "Scene has no widget configured.",
@@ -492,6 +517,11 @@
   "9Xi1jY8vEk": {
     "source": "Automatically switch to red light theme after dark to preserve night vision.",
     "translation": "天黑后自动切换为红光主题，保护夜间视力。"
+  },
+  "9Z7oFmvqgc": {
+    "source": "Select a picture",
+    "translation": "选择图片",
+    "description": "Button opening the file picker for a widget picture"
   },
   "9a3FKhxIG0": {
     "source": "Failed to save the sound volume!",
@@ -734,6 +764,11 @@
     "source": "Finance",
     "translation": "金融"
   },
+  "Fmss5ESODN": {
+    "source": "{count, plural, one {One picture} other {{count} pictures}} could not be read. Pick {count, plural, one {it} other {them}} again.",
+    "translation": "{count, plural, other {有 {count} 张图片}}无法读取。请重新选择。",
+    "description": "Notice under the drop zone of a widget picture list after a drop with files the browser failed to read; count is how many"
+  },
   "FpILQKe49p": {
     "source": "The value “{correctedValue}” was corrected to the nearest allowed value.",
     "translation": "数值“{correctedValue}”已调整为最接近的允许值。",
@@ -862,6 +897,11 @@
     "source": "Reset to Factory Defaults",
     "translation": "恢复出厂设置"
   },
+  "Ittha3AVPT": {
+    "source": "Not a picture the device can show. Use a JPEG or PNG.",
+    "translation": "设备无法显示此图片。请使用 JPEG 或 PNG。",
+    "description": "Error under a widget picture the device or the browser could not read"
+  },
   "J1+QqdhpYK": {
     "source": "IPv4",
     "translation": "IPv4",
@@ -940,6 +980,11 @@
   "KrJB4VGD1A": {
     "source": "Checking for updates…",
     "translation": "正在检查更新…"
+  },
+  "L107l7t11v": {
+    "source": "Your session ended. Sign in and add the picture again.",
+    "translation": "您的会话已结束。请登录后重新添加图片。",
+    "description": "Error under a widget picture whose upload was refused for an expired login"
   },
   "LMNOdP7nhY": {
     "source": "Time, Date and Regional Settings",
@@ -1021,6 +1066,11 @@
     "source": "Downloading packages",
     "translation": "正在下载软件包"
   },
+  "Nz+jtxlPqd": {
+    "source": "Drag and drop a picture here",
+    "translation": "将图片拖放到此处",
+    "description": "Drop zone of a widget picture setting, set or not"
+  },
   "O2sqh9Nj5X": {
     "source": "Weather",
     "translation": "天气"
@@ -1097,6 +1147,11 @@
     "source": "Select Wi-Fi you want to connect",
     "translation": "选择要连接的 Wi-Fi",
     "description": "Line under the title of the setup step listing the Wi-Fi networks"
+  },
+  "PJkaTxTc+x": {
+    "source": "The picture is too large.",
+    "translation": "图片过大。",
+    "description": "Error under a widget picture over the upload size limit"
   },
   "PcBtrgfx1Z": {
     "source": "Upload the widget as a .nar archive of its package. See the <a>bmc-main repository</a> for instructions.",
@@ -1225,6 +1280,11 @@
   "TFnbe20MHH": {
     "source": "{name} ({unit})",
     "translation": "{name}（{unit}）"
+  },
+  "Te+AgCSR0y": {
+    "source": "Picture",
+    "translation": "图片",
+    "description": "Prompt in the empty box of a widget picture in a list row"
   },
   "TegfEqa1ff": {
     "source": "Edit {widget}",
@@ -1553,6 +1613,11 @@
     "translation": "此项为必填项！",
     "description": "Error under a required form field left empty"
   },
+  "eFJcjhyc8z": {
+    "source": "Select pictures",
+    "translation": "选择图片",
+    "description": "Button opening the file picker for several widget pictures"
+  },
   "eK57EzWaF5": {
     "source": "Sound volume in night mode saved",
     "translation": "夜间模式音量已保存"
@@ -1684,6 +1749,11 @@
     "source": "Scene deleted!",
     "translation": "场景已删除！"
   },
+  "hXaVrxcpeH": {
+    "source": "The picture could not be uploaded. Try again.",
+    "translation": "无法上传该图片。请重试。",
+    "description": "Error under a widget picture whose upload failed for no reason the user can fix"
+  },
   "hYTNfCKVsr": {
     "source": "Encryption Type",
     "translation": "加密类型"
@@ -1699,6 +1769,11 @@
   "ho+kbzcz/c": {
     "source": "<b>Note</b>: Check your device screen to see live preview",
     "translation": "<b>注意</b>：请查看设备屏幕以获取实时预览"
+  },
+  "hvJuIcY71L": {
+    "source": "Your browser hides the picture from this page. Allow this site to read canvas data, then add the picture again.",
+    "translation": "浏览器阻止此页面读取图片。请允许此网站读取画布数据，然后重新添加图片。",
+    "description": "Error under a widget picture the browser's fingerprinting protection kept the web app from resizing"
   },
   "hzSNj4+sgs": {
     "source": "Dashboard",
@@ -1849,17 +1924,37 @@
     "source": "Wednesday",
     "translation": "星期三"
   },
+  "m4EgT8lZ9J": {
+    "source": "{count, plural, one {One picture was} other {{count} pictures were}} not added: {list} holds at most {max}.",
+    "translation": "{count, plural, other {有 {count} 张图片}}未添加：“{list}”最多容纳 {max} 张。",
+    "description": "Notice under the drop zone of a widget picture list after a drop beyond its limit; count is how many were left out, list its name, max the limit"
+  },
   "mAkYaQQoNL": {
     "source": "{item} moved to position {position} of {count}.",
     "translation": "{item} 已移到第 {position} 位（共 {count} 项）。"
+  },
+  "mCj2N2O3gK": {
+    "source": "Uploading {field}",
+    "translation": "正在上传“{field}”",
+    "description": "Progress of a widget picture upload; field is the setting name"
   },
   "mJR06Pgp0X": {
     "source": "Sunday",
     "translation": "星期日"
   },
+  "mQXfsyS+6Q": {
+    "source": "Select a picture for {field}",
+    "translation": "为“{field}”选择图片",
+    "description": "Accessible name of the button choosing a widget picture; field is the setting name"
+  },
   "mTRdyHDEbW": {
     "source": "Delete {account}",
     "translation": "删除“{account}”"
+  },
+  "mdfZwaYPyX": {
+    "source": "Drag and drop pictures to add them to {list}",
+    "translation": "拖放图片以添加到“{list}”",
+    "description": "Drop zone adding pictures to a widget list setting; list is its name"
   },
   "mtdIQYUcGI": {
     "source": "Widget added, but its settings could not be opened.",
@@ -1900,6 +1995,11 @@
   "nRcPOLhC3o": {
     "source": "Accounts not loaded",
     "translation": "账户未加载"
+  },
+  "nRuM2aQL5j": {
+    "source": "Select pictures for {list}",
+    "translation": "为“{list}”选择图片",
+    "description": "Accessible name of the button adding pictures to a widget list setting; list is its name"
   },
   "nb7Nct5RTu": {
     "source": "Add New Alarm",
@@ -1978,6 +2078,11 @@
     "source": "Widget deleted!",
     "translation": "小组件已删除！"
   },
+  "pEoLA1p1RA": {
+    "source": "Preparing the picture…",
+    "translation": "正在准备图片…",
+    "description": "Status of a widget picture setting while a picked picture is read and resized"
+  },
   "pMcQckggwt": {
     "source": "Gateway",
     "translation": "网关"
@@ -1985,6 +2090,11 @@
   "pXjKUB8Zer": {
     "source": "Unknown error!",
     "translation": "未知错误！"
+  },
+  "pnZh/1F/Xe": {
+    "source": "Replace {field}",
+    "translation": "替换“{field}”",
+    "description": "Accessible name of a set widget picture in a list row, which picks another; field is the setting name"
   },
   "pojGrj/L/O": {
     "source": "Failed to revert widget!",
@@ -2034,6 +2144,11 @@
   "qJIygmfSym": {
     "source": "Alarm has been added",
     "translation": "闹钟已添加"
+  },
+  "qNKhnWPs9a": {
+    "source": "The picture has too many pixels.",
+    "translation": "图片像素过多。",
+    "description": "Error under a widget picture over the pixel limit the display can decode"
   },
   "qTmm9R1dAe": {
     "source": "All {selected, plural, =1 {{selected} item} other {{selected} items}} available items are selected",
@@ -2142,6 +2257,11 @@
     "source": "Language",
     "translation": "语言",
     "description": "Accessible name of the language switch in the setup header"
+  },
+  "syVlRgPpzK": {
+    "source": "Remove {field}",
+    "translation": "移除“{field}”",
+    "description": "Button clearing a widget picture; field is the setting name"
   },
   "sznkAB7uJT": {
     "source": "Failed to load the installed versions!",
@@ -2288,6 +2408,11 @@
   "wX0ZJlx3oe": {
     "source": "Time interval must be set!",
     "translation": "必须设置时间段！"
+  },
+  "weaOVzJWum": {
+    "source": "{count, plural, one {One file was} other {{count} files were}} not added: the device shows only JPEG and PNG pictures.",
+    "translation": "{count, plural, other {有 {count} 个文件}}未添加：设备仅显示 JPEG 和 PNG 图片。",
+    "description": "Notice under the drop zone of a widget picture list after a drop with files of other types and no free row to mark them; count is how many"
   },
   "whj3AtXd2e": {
     "source": "Download & Upgrade",

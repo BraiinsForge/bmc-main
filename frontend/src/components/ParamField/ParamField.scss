@@ -20,6 +20,7 @@
 // the grant above.
 
 @use 'styles/carbon' as *;
+@use 'picture' as *;
 
 // The param form is one full-width column, and Carbon pins the single-date
 // input to a fixed width, so stretch the whole picker chain — locally, since
@@ -68,6 +69,11 @@ $remove-button-size: mini-units(5);
     gap: $row-gap;
 }
 
+.list > .row + .row {
+    border-block-start: 1px solid $border-subtle;
+    padding-block-start: mini-units(0.5);
+}
+
 .header {
     composes: row;
     composes: selfStretch from 'styles/layout.scss';
@@ -97,6 +103,12 @@ $remove-button-size: mini-units(5);
 .objectField {
     composes: flex from 'styles/layout.scss';
     min-inline-size: 0;
+}
+
+// A picture keeps its own width and leaves the rest of the row to the inputs.
+.objectField.pictureField {
+    flex: none;
+    inline-size: $row-picture-size;
 }
 
 // A marked field's message is visually hidden; the row
@@ -170,4 +182,10 @@ $remove-button-size: mini-units(5);
     composes: horizontal selfStretch from 'styles/layout.scss';
     margin-block-start: $row-gap;
     padding-inline-start: $drag-handle-size + $row-gap;
+}
+
+.pictureHeader {
+    composes: vertical selfStretch from 'styles/layout.scss';
+    gap: $row-gap;
+    margin-block-end: $row-gap;
 }

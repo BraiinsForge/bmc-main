@@ -18,7 +18,7 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
-import { Fragment, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { FormattedMessage, useIntl } from 'react-intl';
 import * as pb from '@/proto';
 import { URLS } from '@/constants';
@@ -26,7 +26,8 @@ import { Form } from '@/lib/form';
 import { ownValue } from '@/lib/ts';
 import { getID } from '../const';
 import type { FormifiedParams, FormifiedValue, ParamsFormErrors } from '../../fn';
-import { formNotices, hasFieldErrors, isMisbound, itemErrorsOf } from '../../fn';
+import { fileHashes, formNotices, hasFieldErrors, isMisbound, itemErrorsOf, uploadsPending } from '../../fn';
+import { uploads, useUploadsVersion } from '@/lib/uploads';
 
 import { ParamField } from '@/components/ParamField';
 import { BoundDropdown, CheckYourScreenForPreview, WidgetSizeSelector } from '../shared';
@@ -289,6 +290,25 @@ export function FormWidgetManifest(props: FormWidgetManifestProps) {
         if (isOpen) setOpens(n => n + 1);
     }
 
+    // Read on every change of an upload, since the button judges the store, not the props.
+    useUploadsVersion();
+    useEffect(() => {
+        // A picture still being read as the dialog closes starts uploading after, for a form no one saves.
+        uploads.abortAll();
+        if (isOpen) uploads.forgetRefusals();
+    }, [isOpen]);
+    const named = manifest ? fileHashes(manifest, formProps.params).join(' ') : '';
+    useEffect(() => {
+        if (!isOpen) return;
+        const releases = named
+            .split(' ')
+            .filter(Boolean)
+            .map(hash => uploads.want(hash));
+        return () => {
+            for (const release of releases) release();
+        };
+    }, [isOpen, named]);
+
     if (!manifest) return null;
 
     // An unbound slot still saves, deliberately — the operator may configure the rest
@@ -299,6 +319,7 @@ export function FormWidgetManifest(props: FormWidgetManifestProps) {
         !!onCredentialBindingChange &&
         !!accounts &&
         manifest.credentials.some(slot => isMisbound(slot, accounts, ownValue(credentialBindings, slot.key) ?? ''));
+    const uploading = uploadsPending(manifest, formProps.params);
 
     return (
         <ModalCustom
@@ -317,7 +338,7 @@ export function FormWidgetManifest(props: FormWidgetManifestProps) {
                     kind="primary"
                     children={formatMessage({ defaultMessage: 'Done' })}
                     onClick={onSave}
-                    disabled={hasFieldErrors(errors, manifest) || misbound}
+                    disabled={hasFieldErrors(errors, manifest) || misbound || uploading}
                 />
             }
         />

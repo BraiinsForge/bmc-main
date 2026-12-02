@@ -64,6 +64,32 @@
     }
 }
 
+.slotContainer {
+    composes: dropContainer;
+    padding: 0;
+
+    // A slot holding a picture draws its frame only while a click or a drop would replace it.
+    &:has(img):not(:hover, .dragOver, .invalid) {
+        border-color: transparent;
+    }
+}
+
+.slotButton {
+    appearance: none;
+    display: block;
+    inline-size: 100%;
+    padding: 0;
+    border: none;
+    background: none;
+    color: inherit;
+    cursor: pointer;
+
+    &:focus-visible {
+        outline: 2px solid $focus;
+        outline-offset: -2px;
+    }
+}
+
 .title {
     composes: heading-02 from 'styles/carbon/typography.scss';
     color: $text-primary;
