@@ -277,3 +277,6 @@ fn remove_partial(partial: &Path) {
         warn!(%error, path = %partial.display(), "failed to remove a partial upload");
     }
 }
+
+#[cfg(test)]
+mod tests;

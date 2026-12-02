@@ -215,3 +215,6 @@ async fn get_upload<S: SessionManager>(
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
