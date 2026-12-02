@@ -2136,7 +2136,7 @@ mod tests {
     use crate::compositor::{DisplayInfo, DisplayShape as CompositorDisplayShape, SlotGrid};
     use crate::test_support::SLEEPING_WIDGET;
     use crate::test_support::manifest::{
-        integer_param, param_key, widget_manifest, write_manifest,
+        integer_param, optional_file_param, param_key, widget_manifest, write_manifest,
     };
     use crate::widget::ViewportDescriptor;
     use bmc_widget_manifest::ViewportShape;
@@ -2214,6 +2214,19 @@ mod tests {
         Arc<crate::compositor::testing::RecordingCompositor>,
         Scene,
     ) {
+        coordinator_with_params(binary, vec![]).await
+    }
+
+    /// The `coordinator_with_widget` package with `extra` params beside its `current`.
+    async fn coordinator_with_params(
+        binary: Option<&str>,
+        extra: Vec<(ParamKey, ParamDefinition)>,
+    ) -> (
+        tempfile::TempDir,
+        Coordinator,
+        Arc<crate::compositor::testing::RecordingCompositor>,
+        Scene,
+    ) {
         let temp = tempfile::tempdir().expect("BUG: test tempdir");
         let widget_dir = temp.path().join("widget-package");
         std::fs::create_dir(&widget_dir).expect("BUG: create widget directory");
@@ -2221,6 +2234,7 @@ mod tests {
         manifest
             .params
             .insert(param_key("current"), integer_param(0));
+        manifest.params.extend(extra);
         write_manifest(&widget_dir, &manifest);
         if let Some(body) = binary {
             crate::test_support::write_executable(&widget_dir.join("widget"), body);
@@ -2245,6 +2259,52 @@ mod tests {
         );
         let scene = Scene::fullscreen(WIDGET_UID, BTreeMap::new());
         (temp, coordinator, compositor, scene)
+    }
+
+    #[tokio::test]
+    async fn a_widget_is_sent_the_files_its_params_name_at_start_and_on_update() {
+        let (temp, coordinator, compositor, mut scene) = coordinator_with_params(
+            Some(SLEEPING_WIDGET),
+            vec![(param_key("photo"), optional_file_param())],
+        )
+        .await;
+        let (first, second) = ("a".repeat(64), "b".repeat(64));
+        let stored = |id: &str| {
+            BTreeMap::from([(
+                id.to_owned(),
+                PathBuf::from("/nonexistent/uploads").join(id),
+            )])
+        };
+        let widget = scene.widgets.values_mut().next().expect("BUG: test widget");
+        widget
+            .params
+            .insert(param_key("photo"), ParamValue::String(first.clone()));
+        let mut widget = widget.clone();
+        let key = WidgetInstanceKey::new(widget.id.as_uuid());
+        let config = config_with_scene(&temp, scene.clone()).await;
+
+        coordinator
+            .spawn_configured_scene_widgets(&config, scene.id)
+            .await;
+        assert_eq!(
+            compositor.retained_files(key),
+            Some(stored(&first)),
+            "the start must carry the widget's files"
+        );
+
+        widget
+            .params
+            .insert(param_key("photo"), ParamValue::String(second.clone()));
+        coordinator
+            .update_widget_params(&widget)
+            .expect("parameter update must enqueue");
+        assert_eq!(
+            compositor.retained_files(key),
+            Some(stored(&second)),
+            "an update must carry the new files"
+        );
+
+        coordinator.widget_manager.shutdown().await;
     }
 
     async fn config_with_scene(

@@ -61,6 +61,7 @@ pub(crate) struct RecordingCompositor {
     retained_modes: Mutex<BTreeMap<WidgetInstanceKey, WidgetConnectionMode>>,
     retained_sizes: Mutex<BTreeMap<WidgetInstanceKey, Size>>,
     retained_params: Mutex<BTreeMap<WidgetInstanceKey, serde_json::Map<String, serde_json::Value>>>,
+    retained_files: Mutex<BTreeMap<WidgetInstanceKey, BTreeMap<String, std::path::PathBuf>>>,
     registered_params:
         Mutex<BTreeMap<WidgetInstanceKey, Vec<serde_json::Map<String, serde_json::Value>>>>,
     retained_credentials: Mutex<BTreeMap<WidgetInstanceKey, RetainedCredentials>>,
@@ -178,6 +179,17 @@ impl RecordingCompositor {
         self.retained_params
             .lock()
             .expect("BUG: retained-params lock must not be poisoned")
+            .get(&key)
+            .cloned()
+    }
+
+    pub(crate) fn retained_files(
+        &self,
+        key: WidgetInstanceKey,
+    ) -> Option<BTreeMap<String, std::path::PathBuf>> {
+        self.retained_files
+            .lock()
+            .expect("BUG: retained-files lock must not be poisoned")
             .get(&key)
             .cloned()
     }
@@ -350,6 +362,10 @@ impl Compositor for RecordingCompositor {
             .lock()
             .expect("BUG: retained-params lock must not be poisoned")
             .insert(registration.key, registration.initial_config.params.clone());
+        self.retained_files
+            .lock()
+            .expect("BUG: retained-files lock must not be poisoned")
+            .insert(registration.key, registration.initial_config.files.clone());
         self.retained_credentials
             .lock()
             .expect("BUG: retained-credentials lock must not be poisoned")
@@ -418,6 +434,10 @@ impl Compositor for RecordingCompositor {
         self.retained_params
             .lock()
             .expect("BUG: retained-params lock must not be poisoned")
+            .remove(&key);
+        self.retained_files
+            .lock()
+            .expect("BUG: retained-files lock must not be poisoned")
             .remove(&key);
         self.retained_sizes
             .lock()
@@ -507,7 +527,7 @@ impl Compositor for RecordingCompositor {
         &self,
         key: WidgetInstanceKey,
         params: serde_json::Map<String, serde_json::Value>,
-        _files: BTreeMap<String, std::path::PathBuf>,
+        files: BTreeMap<String, std::path::PathBuf>,
     ) -> Result<(), CompositorError> {
         if let Some(error) = self
             .next_parameter_error
@@ -524,6 +544,14 @@ impl Compositor for RecordingCompositor {
             .get_mut(&key)
         {
             *stored = params.clone();
+        }
+        if let Some(stored) = self
+            .retained_files
+            .lock()
+            .expect("BUG: retained-files lock must not be poisoned")
+            .get_mut(&key)
+        {
+            *stored = files;
         }
         self.parameter_pushes
             .lock()

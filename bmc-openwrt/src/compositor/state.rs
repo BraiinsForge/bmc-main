@@ -1559,6 +1559,7 @@ mod tests {
 pub(super) mod compositor_protocol_test {
     use std::collections::BTreeMap;
     use std::os::unix::net::UnixStream;
+    use std::path::PathBuf;
     use std::sync::Arc;
 
     use bmc::compositor::{
@@ -1592,6 +1593,9 @@ pub(super) mod compositor_protocol_test {
         compositor: Option<wl_compositor::WlCompositor>,
         shm: Option<wl_shm::WlShm>,
         manager: Option<DeckWidgetManagerV3>,
+        files: Option<String>,
+        /// `files` and `params`, in arrival order.
+        payload_order: Vec<&'static str>,
         params: Option<String>,
         credentials: Option<String>,
         credential_secrets: Option<String>,
@@ -1730,11 +1734,16 @@ pub(super) mod compositor_protocol_test {
             };
             #[expect(
                 clippy::wildcard_enum_match_arm,
-                reason = "the test client records only the JSON payloads, the language and configure_done"
+                reason = "the test client records only the JSON payloads, their order, the language and configure_done"
             )]
             match event {
                 deck_widget_surface_v2::Event::Language { value } => state.languages.push(value),
+                deck_widget_surface_v2::Event::Files { fd, size } => {
+                    state.payload_order.push("files");
+                    state.files = Some(read(fd, size));
+                }
                 deck_widget_surface_v2::Event::Params { fd, size } => {
+                    state.payload_order.push("params");
                     state.params = Some(read(fd, size));
                 }
                 deck_widget_surface_v2::Event::Credentials { fd, size } => {
@@ -1961,6 +1970,110 @@ pub(super) mod compositor_protocol_test {
         );
         conn.protocol_error()
             .expect("BUG: rejected client must retain its protocol error")
+    }
+
+    fn files_config(files: BTreeMap<String, PathBuf>) -> WidgetInitialConfig {
+        WidgetInitialConfig {
+            width: 100,
+            height: 100,
+            viewport_shape: ViewportShape::Rectangular,
+            display: bmc_widget_protocol::DisplayInfo::BMC100,
+            params: serde_json::Map::new(),
+            credentials: serde_json::Map::new(),
+            credential_secrets: CredentialSecrets::new(serde_json::Map::new()),
+            files,
+            token: "files-test".to_owned(),
+        }
+    }
+
+    fn one_file() -> BTreeMap<String, PathBuf> {
+        let id = "a".repeat(64);
+        let path = PathBuf::from(format!("/mnt/data/bmc/uploads/{id}"));
+        BTreeMap::from([(id, path)])
+    }
+
+    /// A keyed widget whose surface is bound at `version`, past its initial batch.
+    fn connect_keyed(
+        version: u32,
+        config: WidgetInitialConfig,
+    ) -> (
+        Display<CompositorState>,
+        CompositorState,
+        Connection,
+        EventQueue<TestClient>,
+        TestClient,
+        WidgetInstanceKey,
+    ) {
+        let (mut display, mut compositor) = new_server();
+        let key = WidgetInstanceKey::from(bmc::scene::WidgetId::generate());
+        register_keyed_widget(&mut compositor, key, config);
+        let client = TestClient {
+            manager_version: Some(version),
+            ..TestClient::default()
+        };
+        let (conn, mut queue, mut client, _) = connect(&mut display, &mut compositor, client);
+        let surface = request_keyed_surface(&client, &queue.handle(), key.to_string());
+        assert_eq!(surface.version(), version);
+        pump(
+            &mut display,
+            &mut compositor,
+            &conn,
+            &mut queue,
+            &mut client,
+        );
+        (display, compositor, conn, queue, client, key)
+    }
+
+    #[test]
+    fn only_a_v3_surface_receives_each_id_mapped_to_its_stored_file() {
+        for (manager_version, order, files) in [
+            (2, vec!["params"], None),
+            (3, vec!["files", "params"], Some(one_file())),
+        ] {
+            let (_display, _compositor, conn, _queue, client, _) =
+                connect_keyed(manager_version, files_config(one_file()));
+
+            let received = client.files.as_deref().map(|json| {
+                serde_json::from_str::<BTreeMap<String, PathBuf>>(json)
+                    .expect("BUG: the files payload must be an id-to-path object")
+            });
+            assert!(conn.protocol_error().is_none(), "v{manager_version}");
+            assert_eq!(
+                (client.payload_order, received),
+                (order, files),
+                "v{manager_version}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_params_update_resends_files_only_when_the_set_changed() {
+        let (mut display, mut compositor, conn, mut queue, mut client, key) =
+            connect_keyed(3, files_config(BTreeMap::new()));
+        let qh = queue.handle();
+        client.payload_order.clear();
+
+        for _ in 0..2 {
+            compositor.deck_widget_state.update_widget_params(
+                key,
+                serde_json::Map::new(),
+                one_file(),
+            );
+            conn.display().sync(&qh, ());
+            pump(
+                &mut display,
+                &mut compositor,
+                &conn,
+                &mut queue,
+                &mut client,
+            );
+        }
+
+        assert_eq!(
+            client.payload_order,
+            ["files", "params", "params"],
+            "a changed set precedes its params; an unchanged one is not resent"
+        );
     }
 
     #[test]
