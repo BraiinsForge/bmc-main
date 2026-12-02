@@ -745,6 +745,7 @@ where
     alarm_backend: AlarmBackend,
     hardware_capabilities: HardwareCapabilities,
     upgrade_route: boser::UpgradeRoute,
+    upload_store: Arc<crate::uploads::UploadStore>,
 }
 
 struct AppServer<T, U, V>
@@ -880,6 +881,10 @@ where
 
         let config_handle = Arc::new(RwLock::new(config_handle));
         let secret_store = Arc::new(RwLock::new(secret_store));
+        let upload_store = Arc::new(crate::uploads::UploadStore::new(
+            config.uploads_dir.clone(),
+            crate::uploads::UPLOADS_BUDGET_BYTES,
+        ));
 
         let scheduler = JobScheduler::init(
             manager.watch_timezone_updates(),
@@ -1228,6 +1233,7 @@ where
             alarm_backend,
             hardware_capabilities,
             upgrade_route,
+            upload_store,
         })
     }
 
@@ -1258,6 +1264,7 @@ where
             self.alarm_backend.controller(),
             self.hardware_capabilities,
             self.upgrade_route,
+            Arc::clone(&self.upload_store),
         );
 
         AppServer {
@@ -1338,6 +1345,7 @@ pub struct Configuration {
     pub nix_profile_dir: PathBuf,
     pub nix_upload_staging_dir: PathBuf,
     pub pending_install_path: PathBuf,
+    pub uploads_dir: PathBuf,
     pub nix_hooks_dir: String,
     pub nix_hooks_override_path: Option<PathBuf>,
 }
@@ -1365,6 +1373,7 @@ impl Configuration {
     // tmpfs location is fine. See docs/devel/firmware-package-interlinking.md.
     const PENDING_INSTALL_PATH: &str = "/dev/shm/bmc-nix-pending-install.json";
     const NIX_HOOKS_DIR: &str = "hooks";
+    const UPLOADS_DIR: &str = "/mnt/data/bmc/uploads";
 }
 
 impl Default for Configuration {
@@ -1388,6 +1397,7 @@ impl Default for Configuration {
             nix_profile_dir: PathBuf::from(Self::NIX_PROFILE_DIR),
             nix_upload_staging_dir: PathBuf::from(Self::NIX_UPLOAD_STAGING_DIR),
             pending_install_path: PathBuf::from(Self::PENDING_INSTALL_PATH),
+            uploads_dir: PathBuf::from(Self::UPLOADS_DIR),
             nix_hooks_dir: Self::NIX_HOOKS_DIR.to_owned(),
             nix_hooks_override_path: None,
         }

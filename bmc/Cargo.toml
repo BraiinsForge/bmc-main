@@ -66,6 +66,7 @@ http.workspace = true
 humantime-serde.workspace = true
 hyper = { workspace = true, features = ["client", "http1"] }
 hyper-util.workspace = true
+image.workspace = true
 indexmap.workspace = true
 itertools.workspace = true
 libc.workspace = true

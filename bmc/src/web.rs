@@ -24,6 +24,7 @@ mod grpc;
 mod http_server;
 mod no_password;
 mod session;
+mod uploads;
 mod widget_upload;
 
 #[cfg(test)]
@@ -77,6 +78,7 @@ pub(crate) struct WebService<
     alarm_controller: Option<AlarmController>,
     hardware_capabilities: HardwareCapabilities,
     upgrade_route: UpgradeRoute,
+    upload_store: Arc<crate::uploads::UploadStore>,
 }
 
 impl<T: BmcManager, S: SessionManager, U: FirmwareIndex, V: DisplayBacklightDriver>
@@ -106,6 +108,7 @@ impl<T: BmcManager, S: SessionManager, U: FirmwareIndex, V: DisplayBacklightDriv
         alarm_controller: Option<AlarmController>,
         hardware_capabilities: HardwareCapabilities,
         upgrade_route: UpgradeRoute,
+        upload_store: Arc<crate::uploads::UploadStore>,
     ) -> Self {
         Self {
             manager,
@@ -124,6 +127,7 @@ impl<T: BmcManager, S: SessionManager, U: FirmwareIndex, V: DisplayBacklightDriv
             alarm_controller,
             hardware_capabilities,
             upgrade_route,
+            upload_store,
         }
     }
 
@@ -166,6 +170,7 @@ impl<T: BmcManager, S: SessionManager, U: FirmwareIndex, V: DisplayBacklightDriv
             Arc::new(self.system_upgrade_service.clone()),
             widget_upload::InstallTarget::from(&self.upgrade_route),
         );
+        let uploads = uploads::router(session_manager.clone(), self.upload_store.clone());
         let (config, grpc_web) = self.into_grpc_web();
         let http_router = http_server::HttpServer::new(
             config,
@@ -174,7 +179,7 @@ impl<T: BmcManager, S: SessionManager, U: FirmwareIndex, V: DisplayBacklightDriv
             hardware_capabilities,
             device_config,
         )
-        .build(widget_upload);
+        .build(widget_upload.merge(uploads));
         let grpc_router = grpc_web
             .build()
             .layer(session::SessionLayer::new(session_manager.clone()))

@@ -657,6 +657,7 @@ async fn production_app_with_boser(
         nix_gc_config_path: tempdir.path().join("gc.json"),
         nix_profile_dir: tempdir.path().join("profile"),
         pending_install_path: tempdir.path().join("pending-install.json"),
+        uploads_dir: tempdir.path().join("uploads"),
         ..Configuration::default()
     };
     config.server_config.boser = boser;

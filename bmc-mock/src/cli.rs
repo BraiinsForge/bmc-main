@@ -165,6 +165,7 @@ impl From<Config> for Configuration {
             pending_install_path: value
                 .mockfs_path
                 .join("dev/shm/bmc-nix-pending-install.json"),
+            uploads_dir: value.mockfs_path.join("mnt/data/bmc/uploads"),
             nix_hooks_dir: "hooks".to_owned(),
             nix_hooks_override_path: None,
         }
