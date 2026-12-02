@@ -20,3 +20,4 @@
 // the grant above.
 
 export * from './FileUploader';
+export * from './FileDropZone';

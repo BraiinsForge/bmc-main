@@ -19,7 +19,7 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
-import { useEffect, useRef, useState, type DragEvent } from 'react';
+import { useState } from 'react';
 import { useIntl } from 'react-intl';
 import { Close as IconClose } from '@carbon/react/icons';
 
@@ -29,6 +29,7 @@ import css from './FileUploader.scss';
 import { formatBytes } from '@/lib/format';
 import { useStore } from '@/store';
 import { InlineNotification } from '../InlineNotification';
+import { FileDropZone } from './FileDropZone';
 
 export interface FileUploaderProps {
     // Required because it's used for testing; the file input is `${id}-input`.
@@ -44,24 +45,7 @@ export function FileUploader(props: FileUploaderProps) {
     const { id, accept, onChange } = props;
     const { formatMessage } = useIntl();
     const numberFormat = useStore(x => x.formats.number);
-    const inputRef = useRef<HTMLInputElement>(null);
-    const [dragOver, setDragOver] = useState(false);
     const [chosen, setChosen] = useState<null | { file: File; invalid: boolean }>(null);
-
-    // A file dropped beside the zone would otherwise make the browser open it in place of the page.
-    useEffect(() => {
-        const refuse = (e: globalThis.DragEvent): void => {
-            if (e.defaultPrevented || !e.dataTransfer?.types.includes('Files')) return;
-            e.preventDefault();
-            e.dataTransfer.dropEffect = 'none';
-        };
-        document.addEventListener('dragover', refuse);
-        document.addEventListener('drop', refuse);
-        return () => {
-            document.removeEventListener('dragover', refuse);
-            document.removeEventListener('drop', refuse);
-        };
-    }, []);
 
     const choose = (file: undefined | File): void => {
         if (!file) return;
@@ -75,56 +59,17 @@ export function FileUploader(props: FileUploaderProps) {
         setChosen(null);
         onChange(null);
     };
-    const pick = (): void => {
-        inputRef.current?.click();
-    };
-    const dragOverZone = (e: DragEvent<HTMLDivElement>): void => {
-        e.preventDefault();
-        setDragOver(true);
-        e.dataTransfer.dropEffect = 'copy';
-    };
-    const drop = (e: DragEvent<HTMLDivElement>): void => {
-        e.preventDefault();
-        setDragOver(false);
-        choose(e.dataTransfer.files[0]);
-    };
 
     return (
         <div className={css.root}>
-            {/* biome-ignore lint/a11y/useKeyWithClickEvents: The inner button takes the keyboard; a click anywhere on the zone only widens its target. */}
-            <div
+            <FileDropZone
                 id={id}
-                className={cn(css.dropContainer, dragOver && css.dragOver, chosen?.invalid && css.invalid)}
-                onDragOver={dragOverZone}
-                onDragLeave={() => setDragOver(false)}
-                onDrop={drop}
-                onClick={pick}
-            >
-                <div
-                    className={css.title}
-                    children={formatMessage({ defaultMessage: 'Drag and Drop your File Here' })}
-                />
-                <button
-                    type="button"
-                    className={cn(css.button, dragOver && css.primary)}
-                    children={formatMessage({ defaultMessage: 'Select a File' })}
-                />
-                <input
-                    ref={inputRef}
-                    id={`${id}-input`}
-                    type="file"
-                    className="cds--visually-hidden"
-                    tabIndex={-1}
-                    aria-hidden
-                    accept={accept.join(',')}
-                    // Cleared so choosing the same file again fires change again.
-                    onClick={e => {
-                        e.stopPropagation();
-                        e.currentTarget.value = '';
-                    }}
-                    onChange={e => choose(e.target.files?.[0])}
-                />
-            </div>
+                accept={accept}
+                invalid={chosen?.invalid}
+                title={formatMessage({ defaultMessage: 'Drag and Drop your File Here' })}
+                buttonText={formatMessage({ defaultMessage: 'Select a File' })}
+                onFiles={files => choose(files[0])}
+            />
 
             {chosen && (
                 <div className={cn(css.file, chosen.invalid && css.invalid)}>
