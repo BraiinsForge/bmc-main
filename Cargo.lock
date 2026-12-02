@@ -1366,6 +1366,7 @@ dependencies = [
 name = "bmc-render-keyboard"
 version = "0.1.0"
 dependencies = [
+ "bmc-intl",
  "bmc-render",
  "bmc-shared-utils",
  "roxmltree 0.20.0",

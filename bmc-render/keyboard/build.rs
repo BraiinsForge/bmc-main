@@ -448,7 +448,7 @@ fn generate_layout(
         .expect("BUG: failed to write generated layout code to String");
     writeln!(out, "    symbols: SYMBOLS,")
         .expect("BUG: failed to write generated layout code to String");
-    writeln!(out, "    symbols_shifted: SYMBOLS_SHIFTED,")
+    writeln!(out, "    symbols_second: SYMBOLS_SECOND,")
         .expect("BUG: failed to write generated layout code to String");
     writeln!(out, "}};").expect("BUG: failed to write generated layout code to String");
     writeln!(out).expect("BUG: failed to write generated layout code to String");

@@ -23,5 +23,5 @@
 mod state;
 mod types;
 
-pub use state::{InteractionState, RegionHit};
+pub use state::{InteractionState, RegionHit, Stroke, StrokeEnd};
 pub use types::{ActionEvent, Coalesce, CoalesceIterExt, Rect, TouchEvent};

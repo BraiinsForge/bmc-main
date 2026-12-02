@@ -46,6 +46,8 @@ use bmc_render::ui::{Svg, SvgId};
 const ICON_SHIFT: Svg = include_svg!("bmc-render/keyboard/assets/icons/shift.svg");
 const ICON_BACKSPACE: Svg = include_svg!("bmc-render/keyboard/assets/icons/backspace.svg");
 const ICON_ENTER: Svg = include_svg!("bmc-render/keyboard/assets/icons/enter.svg");
+const ICON_ARROW_LEFT: Svg = include_svg!("bmc-render/keyboard/assets/icons/arrow-left.svg");
+const ICON_ARROW_RIGHT: Svg = include_svg!("bmc-render/keyboard/assets/icons/arrow-right.svg");
 
 thread_local! {
     static WARNED: RefCell<HashSet<&'static str>> = RefCell::new(HashSet::new());
@@ -76,4 +78,12 @@ pub fn backspace_id(renderer: &mut dyn Renderer) -> Option<SvgId> {
 
 pub fn enter_id(renderer: &mut dyn Renderer) -> Option<SvgId> {
     id_for(renderer, &ICON_ENTER)
+}
+
+pub fn arrow_left_id(renderer: &mut dyn Renderer) -> Option<SvgId> {
+    id_for(renderer, &ICON_ARROW_LEFT)
+}
+
+pub fn arrow_right_id(renderer: &mut dyn Renderer) -> Option<SvgId> {
+    id_for(renderer, &ICON_ARROW_RIGHT)
 }

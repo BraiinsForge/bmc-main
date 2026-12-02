@@ -33,7 +33,7 @@
 use std::time::{Duration, Instant};
 
 use bmc_render::FrameTimings;
-use bmc_render::interaction::{Rect, RegionHit};
+use bmc_render::interaction::{Rect, RegionHit, Stroke};
 use bmc_render::partition::static_layer::{
     AssetGeneration, FrameTree, MissPolicy, StaticLayerCache,
 };
@@ -137,14 +137,19 @@ impl TreeFrame {
     }
 }
 
-/// The touches [`TreeUi::resolve_input`] found, keyed by the `touch_key` they landed on.
+/// The touches [`TreeUi::resolve_input`] found,
+/// keyed by the `touch_key` they landed on.
 #[derive(Debug, Clone, Default)]
 pub struct TouchInput {
     /// A finger lifted on the element it went down on.
     pub click: Option<(String, TouchHit)>,
     /// The element a finger is held on, and where the finger is.
     pub held: Option<(String, TouchHit)>,
-    /// Whether touches arrived since the last frame, so the next one builds rather than replays.
+    /// Each finger's contact through the frame,
+    /// from the element it went down on.
+    pub strokes: Vec<Stroke>,
+    /// Whether touches arrived since the last frame,
+    /// so the next one builds rather than replays.
     pub arrived: bool,
 }
 
@@ -319,6 +324,7 @@ impl TreeUi {
         TouchInput {
             click: interaction.take_click().map(keyed_hit),
             held: interaction.held().map(keyed_hit),
+            strokes: interaction.strokes().to_vec(),
             arrived,
         }
     }
@@ -647,6 +653,12 @@ impl TreeUi {
     #[must_use]
     pub fn is_pressed(&self, key: &str) -> bool {
         self.walk.interaction.is_pressed(key)
+    }
+
+    /// Every element the last render drew that
+    /// a touch can land on, by its touch key.
+    pub fn touch_regions(&self) -> impl Iterator<Item = (&str, bmc_render::interaction::Rect)> {
+        self.walk.interaction.hit_regions()
     }
 
     /// Where the last render laid out the element with `key`, if it drew one.

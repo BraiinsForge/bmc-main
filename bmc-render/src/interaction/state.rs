@@ -41,13 +41,48 @@ pub struct RegionHit {
 }
 
 impl RegionHit {
-    fn new(key: String, bounds: Rect, (x, y): (f32, f32)) -> Self {
+    fn new(key: String, bounds: Rect, pos: (f32, f32)) -> Self {
         Self {
             key,
             bounds,
-            local: (x - bounds.x, y - bounds.y),
+            local: local_to(bounds, pos),
         }
     }
+}
+
+fn local_to(bounds: Rect, (x, y): (f32, f32)) -> (f32, f32) {
+    (x - bounds.x, y - bounds.y)
+}
+
+/// How a [`Stroke`] stands at the end of the events it covers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StrokeEnd {
+    /// The finger is still down.
+    Held,
+    /// It lifted on the region it went down on,
+    /// which clicks that region.
+    LiftedOn,
+    /// It lifted anywhere else.
+    LiftedOff,
+    /// The touch was cancelled, or a new one
+    /// went down without it lifting.
+    Cancelled,
+}
+
+/// One finger's contact through the events [`InteractionState::resolve_events`]
+/// last took, on the region it went down on.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Stroke {
+    pub key: String,
+    pub bounds: Rect,
+    /// Whether it went down in these events,
+    /// rather than in an earlier frame's.
+    pub began: bool,
+    /// Where the finger was, in order and relative to the region's top-left
+    /// corner, from where it went down, or where the last frame left it.
+    /// Moves in a row are queued as their last, so only those positions remain.
+    pub path: Vec<(f32, f32)>,
+    pub end: StrokeEnd,
 }
 
 /// Manages interaction state for immediate-mode UI pattern.
@@ -61,6 +96,9 @@ pub struct InteractionState {
 
     /// The events `begin_frame` last processed.
     frame_events: Vec<TouchEvent>,
+
+    /// Those events, one entry per finger contact on a region.
+    strokes: Vec<Stroke>,
 
     /// Element where touch started (for click detection).
     touch_down_key: Option<String>,
@@ -96,6 +134,7 @@ impl InteractionState {
             hit_regions: HashMap::new(),
             event_queue: VecDeque::new(),
             frame_events: Vec::new(),
+            strokes: Vec::new(),
             touch_down_key: None,
             pending_click: None,
             pending_click_pos: None,
@@ -134,12 +173,22 @@ impl InteractionState {
         self.pending_click_pos = None;
 
         self.frame_events.clear();
+        self.strokes.clear();
+        if let Some(key) = self.touch_down_key.clone()
+            && let Some(pos) = self.last_touch_pos
+        {
+            self.open_stroke(key, pos, false);
+        }
         while let Some(event) = self.event_queue.pop_front() {
             self.frame_events.push(event);
             match event {
                 TouchEvent::Down { x, y } => {
+                    self.end_stroke(StrokeEnd::Cancelled);
                     self.touch_down_key = self.hit_test(x, y);
                     self.last_touch_pos = Some((x, y));
+                    if let Some(key) = self.touch_down_key.clone() {
+                        self.open_stroke(key, (x, y), true);
+                    }
                 }
                 TouchEvent::Up => {
                     // Use last known position for hit-testing the release.
@@ -150,12 +199,16 @@ impl InteractionState {
                     {
                         self.pending_click = Some(down_key.clone());
                         self.pending_click_pos = Some((ux, uy));
+                        self.end_stroke(StrokeEnd::LiftedOn);
+                    } else {
+                        self.end_stroke(StrokeEnd::LiftedOff);
                     }
 
                     self.touch_down_key = None;
                     self.last_touch_pos = None;
                 }
                 TouchEvent::Cancel => {
+                    self.end_stroke(StrokeEnd::Cancelled);
                     self.touch_down_key = None;
                     self.last_touch_pos = None;
                 }
@@ -166,6 +219,9 @@ impl InteractionState {
                         self.drag_delta_y += dy;
                     }
                     self.last_touch_pos = Some((x, y));
+                    if let Some(stroke) = self.open_stroke_mut() {
+                        stroke.path.push(local_to(stroke.bounds, (x, y)));
+                    }
                 }
                 TouchEvent::Scroll { x, y, delta_y } => {
                     // Mouse wheel scroll — store position for hit-testing.
@@ -199,6 +255,13 @@ impl InteractionState {
         Some(RegionHit::new(key, bounds, pos))
     }
 
+    /// Each finger's contact through the events [`Self::resolve_events`]
+    /// last took, in order, on the regions the last frame drew.
+    #[must_use]
+    pub fn strokes(&self) -> &[Stroke] {
+        &self.strokes
+    }
+
     /// The region a finger is held on and where the finger is, as the last frame drew it.
     /// `None` after [`Self::begin_walk`] until the walk registers the region again.
     #[must_use]
@@ -227,6 +290,7 @@ impl InteractionState {
     pub fn cancel_touch(&mut self) {
         self.event_queue.clear();
         self.frame_events.clear();
+        self.strokes.clear();
         self.touch_down_key = None;
         self.pending_click = None;
         self.pending_click_pos = None;
@@ -389,6 +453,13 @@ impl InteractionState {
         ids
     }
 
+    /// Every registered hit region, by element ID, in no particular order.
+    pub fn hit_regions(&self) -> impl Iterator<Item = (&str, Rect)> {
+        self.hit_regions
+            .iter()
+            .map(|(key, rect)| (key.as_str(), *rect))
+    }
+
     /// Hit test against registered regions.
     ///
     /// Returns the smallest (most specific) region containing the point.
@@ -416,6 +487,32 @@ impl Default for InteractionState {
 }
 
 impl InteractionState {
+    /// Start a stroke on `key` at `pos`, unless the last frame drew no such region.
+    fn open_stroke(&mut self, key: String, pos: (f32, f32), began: bool) {
+        let Some(bounds) = self.hit_regions.get(&key).copied() else {
+            return;
+        };
+        self.strokes.push(Stroke {
+            key,
+            bounds,
+            began,
+            path: vec![local_to(bounds, pos)],
+            end: StrokeEnd::Held,
+        });
+    }
+
+    fn open_stroke_mut(&mut self) -> Option<&mut Stroke> {
+        self.strokes
+            .last_mut()
+            .filter(|stroke| stroke.end == StrokeEnd::Held)
+    }
+
+    fn end_stroke(&mut self, end: StrokeEnd) {
+        if let Some(stroke) = self.open_stroke_mut() {
+            stroke.end = end;
+        }
+    }
+
     fn try_coalesce_tail(&mut self, event: TouchEvent) -> bool {
         match event {
             TouchEvent::Move { x, y } => {
@@ -490,7 +587,7 @@ impl InteractionState {
 
 #[cfg(test)]
 mod tests {
-    use super::{InteractionState, MAX_PENDING_TOUCH_EVENTS, RegionHit};
+    use super::{InteractionState, MAX_PENDING_TOUCH_EVENTS, RegionHit, Stroke, StrokeEnd};
     use crate::interaction::{Rect, TouchEvent};
 
     fn assert_valid_touch_sequence(events: &std::collections::VecDeque<TouchEvent>) {
@@ -583,6 +680,115 @@ mod tests {
         state.push_event(TouchEvent::Up);
         state.resolve_events();
         assert_eq!(state.held(), None);
+    }
+
+    const SLIDER: Rect = Rect {
+        x: 50.0,
+        y: 20.0,
+        w: 100.0,
+        h: 40.0,
+    };
+
+    fn on_slider() -> InteractionState {
+        let mut state = InteractionState::new();
+        assert!(!state.button("slider", SLIDER));
+        state
+    }
+
+    fn stroke(began: bool, path: &[(f32, f32)], end: StrokeEnd) -> Stroke {
+        Stroke {
+            key: "slider".to_owned(),
+            bounds: SLIDER,
+            began,
+            path: path.to_vec(),
+            end,
+        }
+    }
+
+    #[test]
+    fn a_stroke_runs_from_where_it_went_down_to_where_it_lifted() {
+        let mut state = on_slider();
+        state.push_event(TouchEvent::Down { x: 80.0, y: 35.0 });
+        state.push_event(TouchEvent::Move { x: 90.0, y: 35.0 });
+        state.push_event(TouchEvent::Move { x: 120.0, y: 30.0 });
+        state.push_event(TouchEvent::Up);
+        state.resolve_events();
+
+        assert_eq!(
+            state.strokes(),
+            [stroke(
+                true,
+                &[(30.0, 15.0), (70.0, 10.0)],
+                StrokeEnd::LiftedOn
+            )],
+            "the queue keeps only the last of moves in a row"
+        );
+    }
+
+    #[test]
+    fn a_stroke_held_into_the_next_frame_goes_on_from_where_it_was_left() {
+        let mut state = on_slider();
+        state.push_event(TouchEvent::Down { x: 80.0, y: 35.0 });
+        state.push_event(TouchEvent::Move { x: 100.0, y: 35.0 });
+        state.resolve_events();
+        state.push_event(TouchEvent::Move { x: 130.0, y: 35.0 });
+        state.push_event(TouchEvent::Up);
+        state.resolve_events();
+
+        assert_eq!(
+            state.strokes(),
+            [stroke(
+                false,
+                &[(50.0, 15.0), (80.0, 15.0)],
+                StrokeEnd::LiftedOn
+            )]
+        );
+    }
+
+    #[test]
+    fn a_lift_and_a_new_press_in_one_frame_are_two_strokes() {
+        let mut state = on_slider();
+        state.push_event(TouchEvent::Down { x: 80.0, y: 35.0 });
+        state.push_event(TouchEvent::Up);
+        state.push_event(TouchEvent::Down { x: 60.0, y: 25.0 });
+        state.resolve_events();
+
+        assert_eq!(
+            state.strokes(),
+            [
+                stroke(true, &[(30.0, 15.0)], StrokeEnd::LiftedOn),
+                stroke(true, &[(10.0, 5.0)], StrokeEnd::Held),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_stroke_lifted_off_its_region_ends_off_it() {
+        let mut state = on_slider();
+        state.push_event(TouchEvent::Down { x: 80.0, y: 35.0 });
+        state.push_event(TouchEvent::Move { x: 300.0, y: 35.0 });
+        state.push_event(TouchEvent::Up);
+        state.resolve_events();
+
+        assert_eq!(
+            state.strokes(),
+            [stroke(
+                true,
+                &[(30.0, 15.0), (250.0, 15.0)],
+                StrokeEnd::LiftedOff
+            )],
+            "it keeps following the finger past the region's edge"
+        );
+    }
+
+    #[test]
+    fn a_press_on_no_region_makes_no_stroke() {
+        let mut state = on_slider();
+        state.push_event(TouchEvent::Down { x: 300.0, y: 35.0 });
+        state.push_event(TouchEvent::Move { x: 80.0, y: 35.0 });
+        state.resolve_events();
+
+        assert_eq!(state.strokes(), []);
     }
 
     #[test]

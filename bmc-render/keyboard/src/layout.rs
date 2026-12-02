@@ -35,10 +35,10 @@ pub struct KeyboardLayout {
     pub letters: &'static [&'static [Key]],
     /// Rows of keys for the letters layer (shifted). Includes bottom row.
     pub letters_shifted: &'static [&'static [Key]],
-    /// Rows of keys for the symbols layer.
+    /// Rows of keys for the symbols layer's first page.
     pub symbols: &'static [&'static [Key]],
-    /// Rows of keys for the symbols shifted layer (more symbols).
-    pub symbols_shifted: &'static [&'static [Key]],
+    /// Rows of keys for the symbols layer's second page (more symbols).
+    pub symbols_second: &'static [&'static [Key]],
 }
 
 /// A single key definition.
@@ -66,12 +66,16 @@ pub enum KeyCode {
     Enter,
     /// Space bar.
     Space,
+    /// Move the cursor one character back.
+    CursorLeft,
+    /// Move the cursor one character on.
+    CursorRight,
     /// Toggle shift / caps lock.
     Shift,
     /// Switch to a different layer.
     SwitchLayer(LayerId),
-    /// Toggle between sub-layers within the current layer (e.g. symbols ↔ symbols-shifted).
-    ToggleSubLayer,
+    /// Turn the symbols layer between its first and second page.
+    TurnSymbolsPage,
 }
 
 /// Which layer of the keyboard is active.
@@ -120,14 +124,15 @@ impl Key {
 }
 
 impl KeyboardLayout {
-    /// Get the active rows for the current layer and shift state.
+    /// The rows of `layer`'s first page, or of its second:
+    /// the shifted letters, or the symbols behind the page key.
     #[must_use]
-    pub fn active_rows(&self, layer: LayerId, shifted: bool) -> &[&[Key]] {
-        match (layer, shifted) {
+    pub fn active_rows(&self, layer: LayerId, second_page: bool) -> &[&[Key]] {
+        match (layer, second_page) {
             (LayerId::Letters, false) => self.letters,
             (LayerId::Letters, true) => self.letters_shifted,
             (LayerId::Symbols, false) => self.symbols,
-            (LayerId::Symbols, true) => self.symbols_shifted,
+            (LayerId::Symbols, true) => self.symbols_second,
         }
     }
 }
@@ -137,7 +142,9 @@ impl KeyboardLayout {
 static BOTTOM_ROW: &[Key] = &[
     Key::action("?123", 1.5, KeyCode::SwitchLayer(LayerId::Symbols)),
     Key::char_wide(",", ',', 1.0),
-    Key::action(" ", 5.0, KeyCode::Space),
+    Key::action(" ", 3.0, KeyCode::Space),
+    Key::action("", 1.0, KeyCode::CursorLeft),
+    Key::action("", 1.0, KeyCode::CursorRight),
     Key::char_wide(".", '.', 1.0),
     Key::action("", 1.5, KeyCode::Enter),
 ];
@@ -145,7 +152,9 @@ static BOTTOM_ROW: &[Key] = &[
 static BOTTOM_ROW_SYMBOLS: &[Key] = &[
     Key::action("ABC", 1.5, KeyCode::SwitchLayer(LayerId::Letters)),
     Key::char_wide(",", ',', 1.0),
-    Key::action(" ", 5.0, KeyCode::Space),
+    Key::action(" ", 3.0, KeyCode::Space),
+    Key::action("", 1.0, KeyCode::CursorLeft),
+    Key::action("", 1.0, KeyCode::CursorRight),
     Key::char_wide(".", '.', 1.0),
     Key::action("", 1.5, KeyCode::Enter),
 ];
@@ -178,7 +187,7 @@ static SYMBOLS_ROW2: &[Key] = &[
 ];
 
 static SYMBOLS_ROW3: &[Key] = &[
-    Key::action("=\\<", 1.5, KeyCode::ToggleSubLayer),
+    Key::action("=\\<", 1.5, KeyCode::TurnSymbolsPage),
     Key::char("*", '*'),
     Key::char("\"", '"'),
     Key::char("'", '\''),
@@ -191,7 +200,7 @@ static SYMBOLS_ROW3: &[Key] = &[
 
 static SYMBOLS: &[&[Key]] = &[SYMBOLS_ROW1, SYMBOLS_ROW2, SYMBOLS_ROW3, BOTTOM_ROW_SYMBOLS];
 
-static SYMBOLS_SHIFTED_ROW1: &[Key] = &[
+static SYMBOLS_SECOND_ROW1: &[Key] = &[
     Key::char("~", '~'),
     Key::char("`", '`'),
     Key::char("|", '|'),
@@ -204,7 +213,7 @@ static SYMBOLS_SHIFTED_ROW1: &[Key] = &[
     Key::char("}", '}'),
 ];
 
-static SYMBOLS_SHIFTED_ROW2: &[Key] = &[
+static SYMBOLS_SECOND_ROW2: &[Key] = &[
     Key::char("\u{00A3}", '\u{00A3}'), // £
     Key::char("\u{00A2}", '\u{00A2}'), // ¢
     Key::char("\u{20AC}", '\u{20AC}'), // €
@@ -216,8 +225,8 @@ static SYMBOLS_SHIFTED_ROW2: &[Key] = &[
     Key::char("]", ']'),
 ];
 
-static SYMBOLS_SHIFTED_ROW3: &[Key] = &[
-    Key::action("123", 1.5, KeyCode::ToggleSubLayer),
+static SYMBOLS_SECOND_ROW3: &[Key] = &[
+    Key::action("123", 1.5, KeyCode::TurnSymbolsPage),
     Key::char("\\", '\\'),
     Key::char("/", '/'),
     Key::char("_", '_'),
@@ -228,10 +237,10 @@ static SYMBOLS_SHIFTED_ROW3: &[Key] = &[
     Key::action("", 1.5, KeyCode::Backspace),
 ];
 
-static SYMBOLS_SHIFTED: &[&[Key]] = &[
-    SYMBOLS_SHIFTED_ROW1,
-    SYMBOLS_SHIFTED_ROW2,
-    SYMBOLS_SHIFTED_ROW3,
+static SYMBOLS_SECOND: &[&[Key]] = &[
+    SYMBOLS_SECOND_ROW1,
+    SYMBOLS_SECOND_ROW2,
+    SYMBOLS_SECOND_ROW3,
     BOTTOM_ROW_SYMBOLS,
 ];
 

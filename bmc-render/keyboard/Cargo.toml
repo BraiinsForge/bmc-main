@@ -15,6 +15,7 @@ bmc-shared-utils = { workspace = true }
 tracing.workspace = true
 
 [dev-dependencies]
+bmc-intl = { workspace = true }
 bmc-render = { path = "..", features = ["test-support"] }
 
 [build-dependencies]

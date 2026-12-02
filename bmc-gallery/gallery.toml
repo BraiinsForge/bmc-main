@@ -3,3 +3,12 @@
 # the components they exercise (`*.scene.rs`) and register via `#[scene]`.
 scene_globs = ["../**/*.scene.rs"]
 title = "Deck widget gallery"
+
+# A play's recording glides the pointer to each tap, so a video of one can be followed.
+[record]
+glide = true
+# Twice the default pace: typing hops are short,
+# so the time floor and dwell set it.
+glide_speed = 2400
+glide_time = [0.075, 0.3]
+glide_dwell = 0.1

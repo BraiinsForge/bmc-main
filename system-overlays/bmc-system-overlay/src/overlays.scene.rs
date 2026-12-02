@@ -192,11 +192,11 @@ fn device_info_cell(
     flat: bool,
     board: Board,
     flow_kind: FlowKind,
-) -> CustomRenderFn {
+) -> CustomInputRenderFn {
     Box::new(move |r, interaction, w, h, _delta| {
         draw_backdrop(r, w, h, flat);
         let intl = intl();
-        state_key.with_borrow_mut(|stage| {
+        let touch_regions = state_key.with_borrow_mut(|stage| {
             for event in interaction.frame_events() {
                 if let Some(touch) = overlay_touch(*event) {
                     stage.render.push_touch(touch);
@@ -223,9 +223,17 @@ fn device_info_cell(
                 OverlayFrame::unlayered(FrameKind::Fresh),
             );
             stage.picked = drawn.picked;
+            stage
+                .render
+                .touch_regions()
+                .map(|(key, rect)| (key.to_owned(), rect))
+                .collect()
         });
-        // Still, for the same reason as the offline card: a view and nothing else.
-        false
+        CustomFrame {
+            // Still, for the same reason as the offline card: a view and nothing else.
+            animating: false,
+            touch_regions,
+        }
     })
 }
 

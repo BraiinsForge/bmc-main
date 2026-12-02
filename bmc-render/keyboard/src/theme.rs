@@ -34,15 +34,14 @@
 use std::borrow::Cow;
 
 use bmc_render::assets::SkinRegistry as _;
+use bmc_render::ui::colors::{
+    BLUE_50, BLUE_60, BLUE_70, GRAY_10, GRAY_20, GRAY_30, GRAY_40, GRAY_50, GRAY_60, GRAY_70,
+    GRAY_80, GRAY_90, GRAY_100, TRANSPARENT, WHITE,
+};
 use bmc_render::ui::{Color, NinePatch, Skin, SkinEntry};
 
+use crate::Shift;
 use crate::layout::KeyCode;
-
-// Re-export for convenience — palette colors used in CARBON_DARK.
-use bmc_render::ui::{
-    BLUE_60, BLUE_70, GRAY_10, GRAY_20, GRAY_30, GRAY_40, GRAY_50, GRAY_60, GRAY_70, GRAY_80,
-    GRAY_90, GRAY_100, TRANSPARENT, WHITE,
-};
 
 /// Accent color used for confirm button and popup selection highlight.
 const CONFIRM_COLOR: Color = Color::from_hex(0x0F_62_FE);
@@ -160,7 +159,7 @@ pub struct KeyOverride {
 pub struct KeyDefaults {
     /// Character keys (`Char(_)`, `Space`).
     pub alpha: KeyStyle,
-    /// Function keys (`Shift`, `Backspace`, `Enter`, `SwitchLayer`, `ToggleSubLayer`).
+    /// Function keys (`Shift`, `Backspace`, `Enter`, `SwitchLayer`, `TurnSymbolsPage`).
     pub fn_keys: KeyStyle,
     /// Shift key when single-shift is active.
     pub shift_active: KeyStyle,
@@ -216,7 +215,7 @@ impl KeyboardTheme {
             bg: GRAY_90,
             fg: GRAY_10,
             placeholder: GRAY_60,
-            cursor: GRAY_40,
+            cursor: BLUE_50,
         },
         cancel: KeyStyle::flat(GRAY_80, GRAY_70, GRAY_10, GRAY_10, T),
         confirm: KeyStyle::flat(CONFIRM_COLOR, CONFIRM_COLOR, GRAY_10, GRAY_10, T),
@@ -243,7 +242,7 @@ impl KeyboardTheme {
             bg: WHITE,
             fg: GRAY_100,
             placeholder: GRAY_50,
-            cursor: GRAY_70,
+            cursor: CONFIRM_COLOR,
         },
         cancel: KeyStyle::flat(GRAY_30, GRAY_40, GRAY_100, GRAY_100, T),
         confirm: KeyStyle::flat(CONFIRM_COLOR, BLUE_70, WHITE, WHITE, T),
@@ -517,12 +516,7 @@ impl KeyboardTheme {
 /// Resolve the visual style and hint color for a key using the theme's cascade:
 /// per-key override → shift state → group default.
 #[must_use]
-pub fn resolve_key_style(
-    theme: &KeyboardTheme,
-    code: KeyCode,
-    shift_active: bool,
-    caps_lock: bool,
-) -> (KeyStyle, Color) {
+pub fn resolve_key_style(theme: &KeyboardTheme, code: KeyCode, shift: Shift) -> (KeyStyle, Color) {
     let hint = theme.keys.hint;
 
     // 1. Per-key overrides — `Char` matched case-insensitively for ASCII
@@ -539,11 +533,10 @@ pub fn resolve_key_style(
 
     // 2. Shift key state overrides
     if code == KeyCode::Shift {
-        if caps_lock {
-            return (theme.keys.shift_lock, hint);
-        }
-        if shift_active {
-            return (theme.keys.shift_active, hint);
+        match shift {
+            Shift::Locked => return (theme.keys.shift_lock, hint),
+            Shift::Once { .. } => return (theme.keys.shift_active, hint),
+            Shift::Off { .. } => {}
         }
     }
 
@@ -553,8 +546,44 @@ pub fn resolve_key_style(
         KeyCode::Shift
         | KeyCode::Backspace
         | KeyCode::Enter
+        | KeyCode::CursorLeft
+        | KeyCode::CursorRight
         | KeyCode::SwitchLayer(_)
-        | KeyCode::ToggleSubLayer => theme.keys.fn_keys,
+        | KeyCode::TurnSymbolsPage => theme.keys.fn_keys,
     };
     (style, hint)
+}
+
+#[cfg(test)]
+mod tests {
+    use bmc_render::ui::Color;
+
+    use super::{KeyStyle, KeyboardTheme, resolve_key_style};
+    use crate::Shift;
+    use crate::layout::KeyCode;
+
+    fn shift_key_bg(shift: Shift) -> Color {
+        bg(resolve_key_style(&KeyboardTheme::CARBON_DARK, KeyCode::Shift, shift).0)
+    }
+
+    fn bg(style: KeyStyle) -> Color {
+        match style {
+            KeyStyle::Flat { bg, .. } => bg,
+            KeyStyle::NinePatch { .. } => unreachable!("the dark theme is flat"),
+        }
+    }
+
+    #[test]
+    fn the_shift_key_shows_which_state_shift_is_in() {
+        let keys = &KeyboardTheme::CARBON_DARK.keys;
+        assert_eq!(
+            [
+                shift_key_bg(Shift::default()),
+                shift_key_bg(Shift::Once { tapped_ms: 0 }),
+                shift_key_bg(Shift::Locked),
+            ],
+            [bg(keys.fn_keys), bg(keys.shift_active), bg(keys.shift_lock)],
+            "off, one letter and locked each look their own way"
+        );
+    }
 }

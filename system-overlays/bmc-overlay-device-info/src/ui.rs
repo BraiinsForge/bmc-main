@@ -150,6 +150,11 @@ impl DeviceInfoRenderState {
         }
     }
 
+    /// Every element the last render drew that a touch can land on, by its touch key.
+    pub fn touch_regions(&self) -> impl Iterator<Item = (&str, bmc_render::interaction::Rect)> {
+        self.tree.touch_regions()
+    }
+
     /// Show `offered` on the switch, in that order, from the next frame that draws it.
     pub fn offer_languages(&mut self, offered: &[Language]) {
         if self.offered.as_deref() != Some(offered) {

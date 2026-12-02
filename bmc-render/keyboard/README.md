@@ -1,47 +1,61 @@
 # bmc-render-keyboard
 
-Modal on-screen keyboard rendered via \[`bmc_render::renderer::Renderer`\]. Tap-based text input with multiple layouts
+Modal on-screen keyboard, built as a `bmc-render` node tree the host renders. Tap-based text input with multiple layouts
 (QWERTY, QWERTZ, AZERTY, Nordic); layout data derived from AOSP LatinIME (Apache 2.0), keypress sounds taken from AOSP
 `frameworks/base` (Apache 2.0, see `assets/sounds/LICENSE-AOSP`). When active the keyboard takes over the entire screen
 — widgets request text input and receive the completed string, they never see the keyboard UI.
 
 ## Usage
 
+The host owns a `TreeUi` (`bmc-system-overlay`), feeds it the touches, and renders the keyboard's tree through it:
+
 ```rust
+use bmc_render_keyboard::layout::QWERTY_US;
+use bmc_render_keyboard::sound::SilentSink;
 use bmc_render_keyboard::{
-    render_keyboard, EnterBehavior, KeyboardCtx, KeyboardResult, KeyboardState,
-    KeyboardTheme, SilentSink,
+    EnterBehavior, KeyboardIcons, KeyboardInput, KeyboardResult, KeyboardState, KeyboardTheme,
+    KeyboardTree,
 };
 
 let mut state = KeyboardState::new("", "Wi-Fi Password", "")
     .with_enter(EnterBehavior::Confirm);
-let theme = KeyboardTheme::default();
-let mut audio = SilentSink;
-
-// Per frame:
-let ctx = KeyboardCtx {
-    renderer: &mut renderer,
-    interaction: &mut interaction,
-    state: &mut state,
-    audio: &mut audio,
-    theme: &theme,
+let keyboard = KeyboardTree {
+    layout: &QWERTY_US,
+    theme: &KeyboardTheme::CARBON_DARK,
+    icons: KeyboardIcons::register(&mut renderer),
     width,
     height,
-    delta_ms,
 };
-match render_keyboard(ctx) {
+// Per frame: act on the touches first, so the frame built next already shows them.
+let touches = tree.resolve_input();
+let input = KeyboardInput {
+    click: touches.click.as_ref().map(|(key, _)| key.as_str()),
+    held: touches.held.as_ref().map(|(key, hit)| (key.as_str(), *hit)),
+};
+let applied = keyboard.apply(&mut state, input, delta_ms, &mut SilentSink);
+match applied.result {
     KeyboardResult::Editing => {}
     KeyboardResult::Confirmed(text) => { /* commit */ }
     KeyboardResult::Cancelled => { /* dismiss */ }
 }
+tree.render(overlay_frame, size, &mut renderer, &intl, || {
+    keyboard.build(&state, input.held.map(|(key, _)| key))
+})?;
+// The next frame builds the tree rather than replaying it when `applied.redraw`
+// or `KeyboardTree::needs_rebuild` says so.
 ```
 
 ## Public API
 
-- `KeyboardState` — persistent session state (text, cursor, layer, shift, clocks).
-- `KeyboardCtx` — per-frame bundle: renderer, interaction, state, audio, theme, size, delta.
+- `KeyboardState` — persistent session state (text, cursor, layer, shift, symbols page, clock), and the bar's wording:
+  `with_confirm_label` ("OK" by default) and `with_cancel_label` ("Cancel" by default) let the host translate them.
+- `Shift` (off, one letter, locked) and `SymbolsPage` — the two states that pick a layer's page.
+- `KeyboardTree` — builds the keyboard's node tree and folds the touches into the state before each build.
+- `KeyboardInput` — a frame's click and held key, resolved against the keys on screen.
+- `Applied` — what `apply` made of them: the `KeyboardResult`, and whether the tree must be built again.
+- `KeyboardIcons` — the key icons, registered with the renderer ahead of the builds.
 - `KeyboardResult` — `Editing` / `Confirmed(String)` / `Cancelled`.
-- `EnterBehavior` — `Disabled` (default, dimmed inert key) / `InsertNewline` / `Confirm`.
+- `EnterBehavior` — `Confirm` (default, the Enter slot is the confirm key) / `InsertNewline`.
 - `KeyboardTheme`, `KeyDefaults`, `KeyOverride`, `KeyStyle`, `InputStyle`, `PopupStyle` — skinning surface.
 - `AudioSink` + `SilentSink`, `SoundTag`, `KeySound` — host-provided audio playback.
 - `KeyboardLayout`, `LayerId`, `Key`, `KeyCode` — layout types.

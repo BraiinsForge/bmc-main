@@ -32,13 +32,13 @@ use std::ffi::CString;
 use bmc_render::FrameTimings;
 use bmc_render::assets::{AssetHost, install_asset_host};
 use bmc_render::gpu::FemtoVgRenderer;
-use bmc_render::interaction::{ActionEvent, InteractionState, TouchEvent};
+use bmc_render::interaction::{ActionEvent, InteractionState, Rect, TouchEvent};
 use bmc_render::renderer::prelude::*;
 use bmc_render::tree::{Node, TouchHit, WalkState};
 use bmc_render::ui::{BitmapId, MeshId, SvgId};
 // eframe's glow, not the one femtovg links: only raw GL names cross between the
 // two, so the versions never have to agree.
-use gallery::eframe::egui::{Id, Ui};
+use gallery::eframe::egui::{self, Id, Sense, Ui};
 use gallery::eframe::glow::{self, HasContext as _};
 use gallery::{ImageInput, Pointer, SceneCtx, Stage, StageTexture};
 
@@ -52,6 +52,22 @@ use super::size::{AUTO_HEIGHT_MAX, DEVICE_HEIGHT, DeckSize, DivHeight};
 /// a capture settle.
 pub type CustomRenderFn =
     Box<dyn FnMut(&mut dyn Renderer, &mut InteractionState, f32, f32, u32) -> bool>;
+
+/// A [`CustomRenderFn`] for a stage the viewer can touch,
+/// which also says where a touch can land.
+pub type CustomInputRenderFn =
+    Box<dyn FnMut(&mut dyn Renderer, &mut InteractionState, f32, f32, u32) -> CustomFrame>;
+
+/// What a [`CustomInputRenderFn`] drew.
+#[derive(Debug, Default)]
+pub struct CustomFrame {
+    /// Whether the frame is still moving,
+    /// as a [`CustomRenderFn`] returns.
+    pub animating: bool,
+    /// Each element a touch can land on,
+    /// by its touch key, in the stage's coordinates.
+    pub touch_regions: Vec<(String, Rect)>,
+}
 
 thread_local! {
     /// Boxed so the pointer the asset host holds stays valid as the option moves.
@@ -165,10 +181,13 @@ struct FrameState {
     /// again, and each pass draws the stage afresh. Only the first carries time:
     /// the rest would advance an animation the viewer never saw a frame of.
     last_frame: Option<u64>,
-    /// Also what a browsed-past stage is dropped on: each one holds an image
-    /// the GPU keeps until the entry goes.
+    /// Also what a browsed-past stage is dropped on: each one
+    /// holds an image the GPU keeps until the entry goes.
     last_seen: u64,
     drags: HashMap<String, TouchHit>,
+    /// Where a touch can land on what the frame drew,
+    /// by touch key, for plays to find.
+    touch_regions: Vec<(String, Rect)>,
     /// This stage's own render target, so several stages in a scene don't
     /// overwrite each other — femtovg's "screen" can only ever name one FBO.
     image: Option<Image>,
@@ -369,7 +388,7 @@ pub trait DeckSceneCtx {
         &mut self,
         ui: &mut Ui,
         size: impl Into<DeckSize>,
-        render: CustomRenderFn,
+        render: CustomInputRenderFn,
     ) -> Fired;
 }
 
@@ -385,7 +404,15 @@ impl DeckSceneCtx for SceneCtx<'_> {
         staged_tree(self, ui, size.into(), build, Input::No);
     }
 
-    fn custom_stage(&mut self, ui: &mut Ui, size: impl Into<DeckSize>, render: CustomRenderFn) {
+    fn custom_stage(&mut self, ui: &mut Ui, size: impl Into<DeckSize>, mut render: CustomRenderFn) {
+        let render = move |renderer: &mut dyn Renderer,
+                           interaction: &mut InteractionState,
+                           width,
+                           height,
+                           delta_ms| CustomFrame {
+            animating: render(renderer, interaction, width, height, delta_ms),
+            touch_regions: Vec::new(),
+        };
         staged_custom(self, ui, size.into(), render, Input::No);
     }
 
@@ -402,7 +429,7 @@ impl DeckSceneCtx for SceneCtx<'_> {
         &mut self,
         ui: &mut Ui,
         size: impl Into<DeckSize>,
-        render: CustomRenderFn,
+        render: CustomInputRenderFn,
     ) -> Fired {
         staged_custom(self, ui, size.into(), render, Input::Yes)
     }
@@ -435,6 +462,12 @@ fn staged_tree(
             ) {
                 Ok((result, has_active)) => {
                     state.drags = result.drags;
+                    state.touch_regions = state
+                        .walk
+                        .interaction
+                        .hit_regions()
+                        .map(|(key, rect)| (key.to_owned(), rect))
+                        .collect();
                     (result.content_size, has_active)
                 }
                 Err(e) => {
@@ -454,20 +487,53 @@ fn staged_custom(
     ctx: &mut SceneCtx,
     ui: &mut Ui,
     size: DeckSize,
-    mut render: CustomRenderFn,
+    mut render: impl FnMut(&mut dyn Renderer, &mut InteractionState, f32, f32, u32) -> CustomFrame,
     input: Input,
 ) -> Fired {
     deck_stage(ctx, ui, size, input, |renderer, state, delta_ms, _now| {
         let (width, height) = (size.width() as f32, size.layout_height());
-        let animating = render(
+        let drawn = render(
             renderer,
             &mut state.walk.interaction,
             width,
             height,
             delta_ms,
         );
-        ((width, height), animating)
+        state.touch_regions = drawn.touch_regions;
+        ((width, height), drawn.animating)
     })
+}
+
+/// Lay a widget over each region a touch can land on, named
+/// by its touch key, so a play finds it as it finds any egui widget.
+///
+/// It only senses hover, leaving the press to
+/// the stage under it, which hands it to the tree.
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "a stage's shown size is a few thousand pixels at most"
+)]
+fn publish_touch_regions(
+    ui: &Ui,
+    response: &egui::Response,
+    shown: [u32; 2],
+    regions: &[(String, Rect)],
+) {
+    let stage = response.rect;
+    let scale = stage.size() / egui::vec2(shown[0] as f32, shown[1] as f32);
+    for (key, region) in regions {
+        let rect = egui::Rect::from_min_size(
+            stage.min + egui::vec2(region.x, region.y) * scale,
+            egui::vec2(region.w, region.h) * scale,
+        )
+        .intersect(stage);
+        let id = response.id.with(key);
+        ui.interact(rect, id, Sense::hover());
+        ui.ctx().accesskit_node_builder(id, |node| {
+            node.set_role(egui::accesskit::Role::Button);
+            node.set_label(key.as_str());
+        });
+    }
 }
 
 /// The shared flow: gallery's staged offscreen owns the target and its chrome;
@@ -604,6 +670,14 @@ fn deck_stage(
     let Some(ImageInput { response, pointers }) = staged else {
         return fired;
     };
+
+    if input == Input::Yes {
+        FRAMES.with_borrow(|frames| {
+            if let Some(state) = frames.get(&key) {
+                publish_touch_regions(ui, &response, shown, &state.touch_regions);
+            }
+        });
+    }
 
     // Fed in after the draw, so the widgets under the pointer see them next
     // frame — the same one-frame trip the device's event loop gives them.

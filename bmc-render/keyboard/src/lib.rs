@@ -18,64 +18,38 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
-//! Modal on-screen keyboard rendered via [`bmc_render::renderer::Renderer`].
+//! Modal on-screen keyboard, built as a node tree the host renders — see [`KeyboardTree`].
 //!
-//! See `README.md` next to this crate for usage, theming, layout pipeline,
+//! See `README.md` next to this crate for theming, the layout pipeline,
 //! and the device-integration roadmap.
 
 mod icons;
 pub mod layout;
-mod render;
 pub mod theme;
+mod tree;
 
 pub mod sound;
 
 pub use layout::{Key, KeyCode, KeyboardLayout, LayerId};
-pub use render::render_keyboard;
 pub use sound::{AudioSink, KeySound, SoundTag};
 pub use theme::{InputStyle, KeyDefaults, KeyOverride, KeyStyle, KeyboardTheme, PopupStyle};
+pub use tree::{Applied, KeyboardIcons, KeyboardInput, KeyboardTree, letters_touch_key};
 
-use bmc_render::interaction::InteractionState;
-use bmc_render::renderer::Renderer;
+use crate::tree::{FieldDrag, FieldView, KeyRepeat, LongPressState, ReleaseFade, Thumb};
 
-/// All mutable context needed by [`render_keyboard`].
-///
-/// Bundles the renderer, interaction state, keyboard state, and timing
-/// to avoid a long parameter list on the render function.
-///
-/// **Single-touch assumption.** Long-press transitions key off `key_id`
-/// (which key the press started on), not a touch identifier. On multi-touch
-/// hardware a lift-and-retouch on a different key could abort `Waiting`
-/// based on a stale signal. The Deck is single-touch, so this is fine —
-/// revisit if the keyboard ever ships on multi-touch hardware.
-#[expect(missing_debug_implementations, reason = "dyn Renderer is not Debug")]
-pub struct KeyboardCtx<'a> {
-    pub renderer: &'a mut dyn Renderer,
-    pub interaction: &'a mut InteractionState,
-    pub state: &'a mut KeyboardState,
-    pub audio: &'a mut dyn AudioSink,
-    pub theme: &'a KeyboardTheme,
-    pub width: f32,
-    pub height: f32,
-    pub delta_ms: u32,
-}
+/// How long the blinking cursor stays shown, and then hidden.
+const CURSOR_BLINK_MS: u32 = 600;
 
-/// What the in-grid Enter key does on tap.
-///
-/// The default is [`Disabled`](Self::Disabled): the key still renders but
-/// does nothing on tap and is drawn dimmed so the user can see it's inert.
-/// The host opts in to a real behavior.
+/// What the in-grid Enter slot is, and so where the keyboard confirms.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum EnterBehavior {
-    /// Tap is a no-op; key is drawn dimmed. Suits hosts whose only confirm
-    /// affordance is the OK button (e.g. password input today).
+    /// The slot is the confirm key, in the confirm style and labelled
+    /// [`KeyboardState::confirm_label`], and the bar has no OK beside the field.
     #[default]
-    Disabled,
-    /// Tap inserts a newline at the cursor. Suits multi-line text input.
-    InsertNewline,
-    /// Tap signals confirmation; `render_keyboard` returns
-    /// [`KeyboardResult::Confirmed`] like the OK button.
     Confirm,
+    /// The slot is Return, inserting a newline at the cursor,
+    /// and OK in the bar confirms. Suits multi-line text input.
+    InsertNewline,
 }
 
 /// Persistent state for an active keyboard session.
@@ -92,35 +66,128 @@ pub struct KeyboardState {
     pub cursor: usize,
     /// Currently active layout layer.
     pub active_layer: LayerId,
-    /// Whether shift is active (single press, not caps lock).
-    pub shift_active: bool,
-    /// Whether caps lock is engaged.
-    pub caps_lock: bool,
-    /// Monotonic time accumulator for cursor blink (ms). Reset on key press.
-    pub blink_ms: u32,
-    /// Monotonic clock that never resets (ms). Used for double-tap detection.
+    /// Shift on the letters layer.
+    /// Caps lock survives a trip to the symbols
+    /// layer, and a one-letter shift does not.
+    pub shift: Shift,
+    /// The symbols layer's page, back
+    /// to the first whenever the layer changes.
+    pub symbols_page: SymbolsPage,
+    /// Monotonic clock that never resets (ms), timing the double tap,
+    /// the release fade, the long press and the cursor's blink.
     monotonic_ms: u32,
-    /// Timestamp (monotonic_ms) of the last shift press, for double-tap
-    /// caps lock detection. `None` means "no prior tap on record" — distinct
-    /// from a tap at `monotonic_ms == 0` which would otherwise be a sentinel
-    /// collision at startup.
-    last_shift_ms: Option<u32>,
-    /// Last pressed key position (row, col), or `None` on fresh construction.
-    /// Drives the post-release highlight decay.
-    pub(crate) last_pressed_key: Option<(u8, u8)>,
-    /// Monotonic timestamp when the last key was released.
-    pub(crate) last_release_ms: u32,
+    /// When the text last changed, which starts the cursor's blink over, shown.
+    cursor_since_ms: u32,
+    /// The highlight of the last key tapped, fading out.
+    pub(crate) release_fade: Option<ReleaseFade>,
     /// Long-press popup state.
     pub(crate) long_press: LongPressState,
+    /// The text field's measured widths and scroll.
+    pub(crate) field: FieldView,
+    /// A finger on the field, apart from `field`,
+    /// so its moves within the tap slop redraw nothing.
+    pub(crate) field_drag: Option<FieldDrag>,
+    pub(crate) thumb: Option<Thumb>,
+    pub(crate) key_repeat: Option<KeyRepeat>,
     /// What the in-grid Enter key does on tap.
     pub enter_behavior: EnterBehavior,
-    /// Set by `handle_key_press` when Enter is tapped under
-    /// `EnterBehavior::Confirm`. Drained by `render_keyboard` to emit
-    /// [`KeyboardResult::Confirmed`].
-    pub(crate) confirm_requested: bool,
+    /// What the confirm key says, such as "Connect".
+    pub confirm_label: String,
+    /// What the cancel key says, translated by the host.
+    pub cancel_label: String,
 }
 
-use crate::render::LongPressState;
+/// What a tap on a key did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Press {
+    /// It typed, deleted, or switched shift or the layer.
+    Acted,
+    /// The confirm key.
+    Confirm,
+    /// An arrow at its end of the text, which does nothing and stays unlit.
+    Inert,
+}
+
+/// The letters layer's shift: off, for the next letter, or locked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shift {
+    /// Off. `last_tap_ms` is the tap a quick second one would lock with.
+    /// Releasing caps lock leaves none, so the next tap starts afresh.
+    Off { last_tap_ms: Option<u32> },
+    /// On for the next character only, tapped at `tapped_ms`.
+    Once { tapped_ms: u32 },
+    /// Caps lock: on until the key is tapped again.
+    Locked,
+}
+
+impl Default for Shift {
+    fn default() -> Self {
+        Self::Off { last_tap_ms: None }
+    }
+}
+
+impl Shift {
+    /// Two taps closer than this lock the shift.
+    const DOUBLE_TAP_MS: u32 = 400;
+
+    /// Whether the letters show shifted, for one letter or locked.
+    #[must_use]
+    pub fn is_on(self) -> bool {
+        !matches!(self, Self::Off { .. })
+    }
+
+    /// A tap on the key at `now_ms`.
+    ///
+    /// Two quick taps lock it, whatever lay between them.
+    /// A tap on a locked shift releases it, and any other toggles it.
+    #[must_use]
+    pub fn tapped(self, now_ms: u32) -> Self {
+        match self {
+            Self::Locked => Self::default(),
+            Self::Once { tapped_ms: last }
+            | Self::Off {
+                last_tap_ms: Some(last),
+            } if now_ms.wrapping_sub(last) < Self::DOUBLE_TAP_MS => Self::Locked,
+            Self::Once { .. } => Self::Off {
+                last_tap_ms: Some(now_ms),
+            },
+            Self::Off { .. } => Self::Once { tapped_ms: now_ms },
+        }
+    }
+
+    /// A one-letter shift is spent, by any character typed or a change of layer.
+    /// Its tap still counts towards a double tap.
+    #[must_use]
+    pub fn spend_once(self) -> Self {
+        match self {
+            Self::Once { tapped_ms } => Self::Off {
+                last_tap_ms: Some(tapped_ms),
+            },
+            Self::Off { .. } | Self::Locked => self,
+        }
+    }
+}
+
+/// Which of the symbols layer's two pages is up.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SymbolsPage {
+    /// The page the symbols layer opens on.
+    #[default]
+    First,
+    /// The other one, behind the page key.
+    Second,
+}
+
+impl SymbolsPage {
+    /// The other page, as a tap on the page key turns to.
+    #[must_use]
+    pub fn turned(self) -> Self {
+        match self {
+            Self::First => Self::Second,
+            Self::Second => Self::First,
+        }
+    }
+}
 
 impl KeyboardState {
     #[must_use]
@@ -131,16 +198,19 @@ impl KeyboardState {
             cursor: initial_text.len(),
             text: initial_text.to_owned(),
             active_layer: LayerId::Letters,
-            shift_active: false,
-            caps_lock: false,
-            blink_ms: 0,
+            shift: Shift::default(),
+            symbols_page: SymbolsPage::default(),
             monotonic_ms: 0,
-            last_shift_ms: None,
-            last_pressed_key: None,
-            last_release_ms: 0,
+            cursor_since_ms: 0,
+            release_fade: None,
             long_press: LongPressState::default(),
+            field: FieldView::default(),
+            field_drag: None,
+            thumb: None,
+            key_repeat: None,
             enter_behavior: EnterBehavior::default(),
-            confirm_requested: false,
+            confirm_label: "OK".to_owned(),
+            cancel_label: "Cancel".to_owned(),
         }
     }
 
@@ -151,26 +221,53 @@ impl KeyboardState {
         self
     }
 
-    /// Advance clocks by frame delta. Called once per frame before processing input.
+    /// Builder: word the confirm key,
+    /// "OK" unless a screen names its own action.
+    #[must_use]
+    pub fn with_confirm_label(mut self, label: &str) -> Self {
+        label.clone_into(&mut self.confirm_label);
+        self
+    }
+
+    /// Builder: word the cancel key,
+    /// "Cancel" unless the host translates it.
+    #[must_use]
+    pub fn with_cancel_label(mut self, label: &str) -> Self {
+        label.clone_into(&mut self.cancel_label);
+        self
+    }
+
+    /// Advance the clock by frame delta. Called once per frame before processing input.
     pub fn tick(&mut self, delta_ms: u32) {
-        self.blink_ms = self.blink_ms.wrapping_add(delta_ms);
         self.monotonic_ms = self.monotonic_ms.wrapping_add(delta_ms);
     }
 
     /// Insert a character at the cursor position and advance cursor.
+    /// It spends a one-letter shift and hides the thumb, as typing does.
     pub fn insert_char(&mut self, ch: char) {
         self.text.insert(self.cursor, ch);
         self.cursor += ch.len_utf8();
-        // Auto-disable shift after typing a letter (unless caps lock).
-        // Don't touch shift in Symbols layer — it controls sub-layer toggle.
-        if self.active_layer == LayerId::Letters && !self.caps_lock {
-            self.shift_active = false;
-        }
-        self.blink_ms = 0;
+        self.shift = self.shift.spend_once();
+        self.cursor_since_ms = self.monotonic_ms;
+        self.thumb = None;
     }
 
-    /// Delete the character before the cursor (backspace).
+    /// Whether the blinking cursor is shown now.
+    #[must_use]
+    pub(crate) fn cursor_shown(&self) -> bool {
+        self.monotonic_ms.wrapping_sub(self.cursor_since_ms) % (2 * CURSOR_BLINK_MS)
+            < CURSOR_BLINK_MS
+    }
+
+    /// How long until the cursor next shows or hides.
+    #[must_use]
+    pub(crate) fn cursor_blink_due_in_ms(&self) -> u32 {
+        CURSOR_BLINK_MS - self.monotonic_ms.wrapping_sub(self.cursor_since_ms) % CURSOR_BLINK_MS
+    }
+
+    /// Delete the character before the cursor (backspace), which hides the thumb.
     pub fn backspace(&mut self) {
+        self.thumb = None;
         if self.cursor > 0 {
             // Find the previous char boundary
             // cursor is always on a char boundary (maintained by insert_char)
@@ -181,47 +278,100 @@ impl KeyboardState {
                 .map_or(0, |(i, _)| i);
             self.text.drain(prev..self.cursor);
             self.cursor = prev;
-            self.blink_ms = 0;
+            self.cursor_since_ms = self.monotonic_ms;
         }
     }
 
-    /// Whether shift should be applied to character output.
+    /// Put the cursor at the char boundary `at`, shown.
+    pub(crate) fn place_cursor(&mut self, at: usize) {
+        debug_assert!(
+            self.text.is_char_boundary(at),
+            "BUG: the cursor goes on a char boundary"
+        );
+        self.cursor = at;
+        self.cursor_since_ms = self.monotonic_ms;
+    }
+
+    /// Move the cursor one character back;
+    /// `false` at the start of the text.
+    pub fn cursor_left(&mut self) -> bool {
+        #[expect(clippy::string_slice, reason = "cursor tracks char boundaries")]
+        let Some((before, _)) = self.text[..self.cursor].char_indices().next_back() else {
+            return false;
+        };
+        self.cursor = before;
+        self.cursor_since_ms = self.monotonic_ms;
+        true
+    }
+
+    /// Move the cursor one character on;
+    /// `false` at the end of the text.
+    pub fn cursor_right(&mut self) -> bool {
+        #[expect(clippy::string_slice, reason = "cursor tracks char boundaries")]
+        let Some(next) = self.text[self.cursor..].chars().next() else {
+            return false;
+        };
+        self.cursor += next.len_utf8();
+        self.cursor_since_ms = self.monotonic_ms;
+        true
+    }
+
+    /// Act on a tap of the key `code` and play its sound.
+    pub(crate) fn press(&mut self, code: KeyCode, audio: &mut dyn AudioSink) -> Press {
+        let sound = match code {
+            KeyCode::Char(ch) => {
+                self.insert_char(ch);
+                KeySound::Standard
+            }
+            KeyCode::Backspace => {
+                self.backspace();
+                KeySound::Delete
+            }
+            KeyCode::Space => {
+                self.insert_char(' ');
+                KeySound::Spacebar
+            }
+            KeyCode::CursorLeft if self.cursor_left() => KeySound::Standard,
+            KeyCode::CursorRight if self.cursor_right() => KeySound::Standard,
+            KeyCode::CursorLeft | KeyCode::CursorRight => return Press::Inert,
+            KeyCode::Enter => match self.enter_behavior {
+                EnterBehavior::InsertNewline => {
+                    self.insert_char('\n');
+                    KeySound::Return
+                }
+                EnterBehavior::Confirm => {
+                    sound::play(audio, KeySound::Return);
+                    return Press::Confirm;
+                }
+            },
+            KeyCode::Shift => {
+                self.shift = self.shift.tapped(self.monotonic_ms);
+                KeySound::Standard
+            }
+            KeyCode::TurnSymbolsPage => {
+                self.symbols_page = self.symbols_page.turned();
+                KeySound::Standard
+            }
+            KeyCode::SwitchLayer(layer) => {
+                self.active_layer = layer;
+                self.symbols_page = SymbolsPage::First;
+                self.shift = self.shift.spend_once();
+                KeySound::Standard
+            }
+        };
+        sound::play(audio, sound);
+        Press::Acted
+    }
+
+    /// The rows `layout` shows: letters as shift
+    /// leaves them, symbols on their page.
     #[must_use]
-    pub fn is_shifted(&self) -> bool {
-        self.shift_active || self.caps_lock
-    }
-
-    /// Caps lock double-tap window (ms).
-    const DOUBLE_TAP_MS: u32 = 400;
-
-    /// Handle shift key press.
-    ///
-    /// Two rapid presses (within [`DOUBLE_TAP_MS`](Self::DOUBLE_TAP_MS)) →
-    /// caps lock, regardless of the intermediate on→off transition.
-    /// Single press toggles on/off. Caps lock + press → everything off.
-    pub fn toggle_shift(&mut self) {
-        let now = self.monotonic_ms;
-
-        if self.caps_lock {
-            self.caps_lock = false;
-            self.shift_active = false;
-            self.last_shift_ms = None;
-            return;
-        }
-
-        // Check for double-tap → caps lock (two presses within the window)
-        if let Some(last) = self.last_shift_ms
-            && now.wrapping_sub(last) < Self::DOUBLE_TAP_MS
-        {
-            self.caps_lock = true;
-            self.shift_active = false;
-            self.last_shift_ms = None;
-            return;
-        }
-
-        // Single toggle
-        self.shift_active = !self.shift_active;
-        self.last_shift_ms = Some(now);
+    pub fn active_rows<'l>(&self, layout: &'l KeyboardLayout) -> &'l [&'l [Key]] {
+        let second = match self.active_layer {
+            LayerId::Letters => self.shift.is_on(),
+            LayerId::Symbols => self.symbols_page == SymbolsPage::Second,
+        };
+        layout.active_rows(self.active_layer, second)
     }
 }
 
@@ -239,10 +389,7 @@ pub enum KeyboardResult {
 #[cfg(test)]
 mod tests {
     //! Pure-state unit tests for `KeyboardState`.
-    //!
-    //! Long-press transitions live in `render::update_long_press` and are
-    //! interleaved with `InteractionState` / audio sinks; they're exercised
-    //! by the gallery's keyboard scene rather than unit-tested here.
+    //! Taps and the long press are tested through the tree, in `tree::tests`.
 
     use super::*;
 
@@ -279,37 +426,136 @@ mod tests {
     }
 
     #[test]
-    fn insert_char_disables_shift_in_letters_layer() {
+    fn a_letter_spends_a_one_letter_shift_but_keeps_its_tap() {
         let mut s = fresh();
-        s.shift_active = true;
-        s.active_layer = LayerId::Letters;
+        s.shift = Shift::Once { tapped_ms: 0 };
         s.insert_char('A');
-        assert!(
-            !s.shift_active,
-            "shift should auto-disable after a letter tap"
+        assert_eq!(
+            s.shift,
+            Shift::Off {
+                last_tap_ms: Some(0)
+            },
+            "the shift ends, and its tap still counts towards a double tap"
         );
     }
 
     #[test]
-    fn insert_char_keeps_shift_in_symbols_layer() {
+    fn a_letter_leaves_caps_lock_on() {
         let mut s = fresh();
-        s.shift_active = true;
+        s.shift = Shift::Locked;
+        s.insert_char('A');
+        assert_eq!(s.shift, Shift::Locked);
+    }
+
+    #[test]
+    fn the_symbols_open_on_their_first_page_whichever_was_left_up() {
+        let mut s = fresh();
         s.active_layer = LayerId::Symbols;
-        s.insert_char('!');
+        s.symbols_page = SymbolsPage::Second;
+
+        s.press(
+            KeyCode::SwitchLayer(LayerId::Letters),
+            &mut sound::SilentSink,
+        );
+        s.press(
+            KeyCode::SwitchLayer(LayerId::Symbols),
+            &mut sound::SilentSink,
+        );
+        assert_eq!(s.symbols_page, SymbolsPage::First);
+    }
+
+    #[test]
+    fn the_page_key_turns_the_symbols_to_their_second_page_and_back() {
+        let layout = layout::ALL_LAYOUTS[0];
+        let mut s = fresh();
+        s.press(
+            KeyCode::SwitchLayer(LayerId::Symbols),
+            &mut sound::SilentSink,
+        );
+
+        s.press(KeyCode::TurnSymbolsPage, &mut sound::SilentSink);
         assert!(
-            s.shift_active,
-            "Symbols layer uses shift for sub-layer toggle"
+            std::ptr::eq(s.active_rows(layout), layout.symbols_second),
+            "the page key shows the second page"
+        );
+
+        s.press(KeyCode::TurnSymbolsPage, &mut sound::SilentSink);
+        assert!(
+            std::ptr::eq(s.active_rows(layout), layout.symbols),
+            "and again the first"
         );
     }
 
     #[test]
-    fn insert_char_keeps_shift_when_caps_lock() {
+    fn a_one_letter_shift_shows_the_shifted_letters() {
+        let layout = layout::ALL_LAYOUTS[0];
         let mut s = fresh();
-        s.shift_active = true;
-        s.caps_lock = true;
-        s.active_layer = LayerId::Letters;
-        s.insert_char('A');
-        assert!(s.shift_active, "caps lock holds shift across letter taps");
+
+        s.press(KeyCode::Shift, &mut sound::SilentSink);
+        assert!(std::ptr::eq(s.active_rows(layout), layout.letters_shifted));
+    }
+
+    #[test]
+    fn a_trip_to_the_symbols_spends_a_one_letter_shift() {
+        let layout = layout::ALL_LAYOUTS[0];
+        let mut s = fresh();
+        s.shift = Shift::Once { tapped_ms: 0 };
+
+        s.press(
+            KeyCode::SwitchLayer(LayerId::Symbols),
+            &mut sound::SilentSink,
+        );
+        s.press(
+            KeyCode::SwitchLayer(LayerId::Letters),
+            &mut sound::SilentSink,
+        );
+        assert!(
+            std::ptr::eq(s.active_rows(layout), layout.letters),
+            "the letters come back unshifted"
+        );
+        assert_eq!(
+            s.shift,
+            Shift::Off {
+                last_tap_ms: Some(0)
+            },
+            "the spent shift's tap still counts towards a double tap"
+        );
+    }
+
+    #[test]
+    fn caps_lock_waits_on_the_letters_while_the_symbols_open_on_their_first_page() {
+        let layout = layout::ALL_LAYOUTS[0];
+        let mut s = fresh();
+        s.shift = Shift::Locked;
+
+        s.press(
+            KeyCode::SwitchLayer(LayerId::Symbols),
+            &mut sound::SilentSink,
+        );
+        assert!(
+            std::ptr::eq(s.active_rows(layout), layout.symbols),
+            "caps lock must not turn the symbols page"
+        );
+
+        s.press(KeyCode::TurnSymbolsPage, &mut sound::SilentSink);
+        assert!(
+            std::ptr::eq(s.active_rows(layout), layout.symbols_second),
+            "the page key works under caps lock"
+        );
+        assert_eq!(
+            s.shift,
+            Shift::Locked,
+            "turning the page leaves caps lock on"
+        );
+
+        s.press(
+            KeyCode::SwitchLayer(LayerId::Letters),
+            &mut sound::SilentSink,
+        );
+        assert!(
+            std::ptr::eq(s.active_rows(layout), layout.letters_shifted),
+            "back on the letters, caps lock is still on"
+        );
     }
 
     // ── backspace ──────────────────────────────────────────────────────
@@ -341,86 +587,107 @@ mod tests {
         assert_eq!(s.cursor, 0);
     }
 
+    // ── cursor movement and editing mid-text ───────────────────────────
+
+    #[test]
+    fn the_arrows_step_over_whole_multi_byte_chars() {
+        let mut s = KeyboardState::new("aé🎹", "Title", "Placeholder");
+        let mut stops = vec![s.cursor];
+        while s.cursor_left() {
+            stops.push(s.cursor);
+        }
+        while s.cursor_right() {
+            stops.push(s.cursor);
+        }
+        assert_eq!(stops, [7, 3, 1, 0, 1, 3, 7], "one char boundary per tap");
+    }
+
+    #[test]
+    fn an_arrow_at_its_end_of_the_text_is_inert() {
+        let mut s = KeyboardState::new("ab", "Title", "Placeholder");
+        let at_end = s.press(KeyCode::CursorRight, &mut sound::SilentSink);
+        s.cursor = 0;
+        let at_start = s.press(KeyCode::CursorLeft, &mut sound::SilentSink);
+        assert_eq!((at_end, at_start), (Press::Inert, Press::Inert));
+    }
+
+    #[test]
+    fn typing_mid_text_goes_in_at_the_cursor() {
+        let mut s = KeyboardState::new("aé🎹", "Title", "Placeholder");
+        s.press(KeyCode::CursorLeft, &mut sound::SilentSink);
+        s.press(KeyCode::Char('x'), &mut sound::SilentSink);
+        assert_eq!((s.text.as_str(), s.cursor), ("aéx🎹", 4));
+    }
+
+    #[test]
+    fn backspace_mid_text_erases_the_char_before_the_cursor() {
+        let mut s = KeyboardState::new("aé🎹", "Title", "Placeholder");
+        s.press(KeyCode::CursorLeft, &mut sound::SilentSink);
+        s.press(KeyCode::Backspace, &mut sound::SilentSink);
+        assert_eq!((s.text.as_str(), s.cursor), ("a🎹", 1));
+    }
+
     // ── shift state machine ────────────────────────────────────────────
 
     #[test]
-    fn toggle_shift_first_tap_activates_shift() {
-        let mut s = fresh();
-        s.toggle_shift();
-        assert!(s.shift_active);
-        assert!(!s.caps_lock);
+    fn a_first_tap_shifts_the_next_letter() {
+        assert_eq!(Shift::default().tapped(0), Shift::Once { tapped_ms: 0 });
     }
 
     #[test]
-    fn toggle_shift_double_tap_within_window_engages_caps_lock() {
-        let mut s = fresh();
-        s.toggle_shift();
-        s.tick(KeyboardState::DOUBLE_TAP_MS - 1);
-        s.toggle_shift();
-        assert!(
-            s.caps_lock,
-            "second tap inside the window must engage caps lock"
+    fn a_second_tap_inside_the_window_locks() {
+        let once = Shift::default().tapped(0);
+        assert_eq!(once.tapped(Shift::DOUBLE_TAP_MS - 1), Shift::Locked);
+    }
+
+    #[test]
+    fn a_slow_second_tap_turns_shift_off() {
+        let once = Shift::default().tapped(0);
+        // Exactly at the boundary counts as out of the window.
+        assert_eq!(
+            once.tapped(Shift::DOUBLE_TAP_MS),
+            Shift::Off {
+                last_tap_ms: Some(Shift::DOUBLE_TAP_MS)
+            }
         );
-        assert!(!s.shift_active);
     }
 
     #[test]
-    fn toggle_shift_slow_second_tap_does_not_caps_lock() {
-        let mut s = fresh();
-        s.toggle_shift();
-        s.tick(KeyboardState::DOUBLE_TAP_MS); // exactly at the boundary — counts as out of window
-        s.toggle_shift();
-        assert!(!s.caps_lock);
-        assert!(!s.shift_active, "shift toggles off on slow second tap");
+    fn a_quick_tap_after_turning_shift_off_still_locks() {
+        let off = Shift::default().tapped(0).tapped(Shift::DOUBLE_TAP_MS);
+        assert_eq!(
+            off.tapped(Shift::DOUBLE_TAP_MS + 1),
+            Shift::Locked,
+            "two quick taps lock whatever lay between them"
+        );
     }
 
     #[test]
-    fn toggle_shift_with_caps_lock_clears_everything() {
-        let mut s = fresh();
-        s.caps_lock = true;
-        s.toggle_shift();
-        assert!(!s.caps_lock);
-        assert!(!s.shift_active);
-        assert_eq!(s.last_shift_ms, None);
-    }
-
-    // ── is_shifted ────────────────────────────────────────────────────
-
-    #[test]
-    fn is_shifted_reflects_either_shift_or_caps_lock() {
-        let mut s = fresh();
-        assert!(!s.is_shifted());
-        s.shift_active = true;
-        assert!(s.is_shifted());
-        s.shift_active = false;
-        s.caps_lock = true;
-        assert!(s.is_shifted());
-        s.shift_active = true;
-        assert!(s.is_shifted());
+    fn a_tap_releases_caps_lock() {
+        assert_eq!(Shift::Locked.tapped(0), Shift::default());
     }
 
     // ── tick + clock wrap ─────────────────────────────────────────────
 
     #[test]
-    fn tick_advances_both_clocks() {
+    fn tick_advances_the_clock() {
         let mut s = fresh();
         s.tick(50);
-        assert_eq!(s.blink_ms, 50);
         assert_eq!(s.monotonic_ms, 50);
     }
 
     #[test]
-    fn double_tap_detection_works_across_u32_wrap() {
-        // Park monotonic_ms near the u32 wrap boundary so the second
-        // tap straddles the rollover and `wrapping_sub` is exercised.
+    fn a_double_tap_on_the_shift_key_locks_across_the_clock_wrap() {
+        // The second tap lands after the keyboard's clock wraps past zero.
         let mut s = fresh();
         s.monotonic_ms = u32::MAX - 100;
-        s.toggle_shift(); // first tap
-        s.tick(200); // wraps past zero to monotonic_ms ≈ 99
-        s.toggle_shift(); // second tap
-        assert!(
-            s.caps_lock,
-            "elapsed across wrap must register as a small positive interval"
+        s.press(KeyCode::Shift, &mut sound::SilentSink);
+        s.tick(200);
+        s.press(KeyCode::Shift, &mut sound::SilentSink);
+        assert_eq!(
+            s.shift,
+            Shift::Locked,
+            "elapsed across the wrap must register as a small positive interval"
         );
     }
 
