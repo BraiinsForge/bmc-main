@@ -60,6 +60,9 @@ export function paramDef(
         case 'paramTimezone':
             kind = { case: 'paramTimezone', value: pb.create(pb.ParamTimezoneSchema, overrides) };
             break;
+        case 'paramFile':
+            kind = { case: 'paramFile', value: pb.create(pb.ParamFileSchema, overrides) };
+            break;
         case 'paramArray':
             kind = { case: 'paramArray', value: pb.create(pb.ParamArraySchema, overrides) };
             break;

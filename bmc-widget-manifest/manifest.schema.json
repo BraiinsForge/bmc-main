@@ -200,6 +200,16 @@
         }
       ]
     },
+    "FileFormat": {
+      "description": "What a file param accepts.",
+      "oneOf": [
+        {
+          "description": "A picture.",
+          "type": "string",
+          "const": "image"
+        }
+      ]
+    },
     "IntegerOption": {
       "description": "A single entry in a `ParamKind::Integer` `enum_values` list.",
       "type": "object",
@@ -482,6 +492,24 @@
           },
           "required": [
             "type"
+          ]
+        },
+        {
+          "description": "A file the operator uploads.",
+          "type": "object",
+          "properties": {
+            "format": {
+              "description": "What the upload must be.",
+              "$ref": "#/$defs/FileFormat"
+            },
+            "type": {
+              "type": "string",
+              "const": "file"
+            }
+          },
+          "required": [
+            "type",
+            "format"
           ]
         },
         {
@@ -800,6 +828,24 @@
           },
           "required": [
             "type"
+          ]
+        },
+        {
+          "description": "A file the operator uploads; its value is the upload's [`FileHash`].",
+          "type": "object",
+          "properties": {
+            "format": {
+              "description": "What the upload must be.",
+              "$ref": "#/$defs/FileFormat"
+            },
+            "type": {
+              "type": "string",
+              "const": "file"
+            }
+          },
+          "required": [
+            "type",
+            "format"
           ]
         },
         {
@@ -1219,6 +1265,24 @@
           },
           "required": [
             "type"
+          ]
+        },
+        {
+          "description": "A file the operator uploads.",
+          "type": "object",
+          "properties": {
+            "format": {
+              "description": "What the upload must be.",
+              "$ref": "#/$defs/FileFormat"
+            },
+            "type": {
+              "type": "string",
+              "const": "file"
+            }
+          },
+          "required": [
+            "type",
+            "format"
           ]
         }
       ],

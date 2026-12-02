@@ -37,7 +37,10 @@ use serde::{Deserialize, Deserializer, Serialize};
 use thiserror::Error;
 
 pub mod credential;
+mod file;
 mod validate;
+
+pub use file::{FileFormat, FileHash, FileParam, InvalidFileHash, file_hashes, file_refs};
 
 pub use validate::{
     Bound, MissingValues, UnreadableValue, Violation, ViolationKind, validate_values,
@@ -511,7 +514,7 @@ pub struct ParamDefinition {
 
 /// Tagged enum carrying the value-type-specific shape of a [`ParamDefinition`].
 /// The discriminator field is `type`; variant names are lowercased on the wire
-/// (`"string"`, `"double"`, `"integer"`, `"boolean"`, `"timezone"`, `"array"`).
+/// (`"string"`, `"double"`, `"integer"`, `"boolean"`, `"timezone"`, `"file"`, `"array"`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum ParamKind {
@@ -526,6 +529,8 @@ pub enum ParamKind {
     /// An IANA timezone identifier. Wire form is a string;
     /// the dedicated variant lets the operator UI render a zone picker instead of a free-form text input.
     Timezone(TimezoneParam),
+    /// A file the operator uploads; its value is the upload's [`FileHash`].
+    File(FileParam),
     /// An ordered list the operator can add to, remove from and reorder.
     Array(#[schemars(with = "ArrayParamRepr")] ArrayParam),
 }
@@ -578,6 +583,7 @@ impl TryFrom<ArrayParamRepr> for ArrayParam {
             ItemKind::Integer(p) => ListItems::scalar(ScalarKind::Integer(p), &unique),
             ItemKind::Boolean(p) => ListItems::scalar(ScalarKind::Boolean(p), &unique),
             ItemKind::Timezone(p) => ListItems::scalar(ScalarKind::Timezone(p), &unique),
+            ItemKind::File(p) => ListItems::scalar(ScalarKind::File(p), &unique),
             ItemKind::Object(object) => ListItems::object(object, unique),
         }?;
         Ok(Self {
@@ -693,6 +699,8 @@ enum ItemKind {
     Boolean(BooleanParam),
     /// An IANA timezone identifier.
     Timezone(TimezoneParam),
+    /// A file the operator uploads.
+    File(FileParam),
     /// A row of named scalar fields.
     Object(ObjectParam),
 }
@@ -749,6 +757,8 @@ pub enum ScalarKind {
     Boolean(BooleanParam),
     /// An IANA timezone identifier.
     Timezone(TimezoneParam),
+    /// A file the operator uploads.
+    File(FileParam),
 }
 
 /// A scalar field's options, borrowed from whichever kind holds them.
@@ -759,6 +769,7 @@ pub enum Scalar<'a> {
     Integer(&'a IntegerParam),
     Boolean(&'a BooleanParam),
     Timezone(&'a TimezoneParam),
+    File(&'a FileParam),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -918,6 +929,11 @@ impl ParamDefinition {
                 "array params cannot be optional; min_items: 0 allows an empty list".into(),
             ));
         }
+        if !self.is_optional && matches!(self.kind, ParamKind::File(_)) {
+            return Err(invalid(
+                "file params must be optional: a manifest cannot ship an upload".into(),
+            ));
+        }
         if !self.is_optional && !self.kind.has_default_value() {
             return Err(invalid("required param needs default_value".into()));
         }
@@ -934,6 +950,7 @@ impl ParamKind {
             ParamKind::Integer(p) => Shape::Scalar(Scalar::Integer(p)),
             ParamKind::Boolean(p) => Shape::Scalar(Scalar::Boolean(p)),
             ParamKind::Timezone(p) => Shape::Scalar(Scalar::Timezone(p)),
+            ParamKind::File(p) => Shape::Scalar(Scalar::File(p)),
             ParamKind::Array(p) => Shape::Array(p),
         }
     }
@@ -945,6 +962,7 @@ impl ParamKind {
             ParamKind::Double(DoubleParam { default_value, .. }) => default_value.is_some(),
             ParamKind::Integer(IntegerParam { default_value, .. }) => default_value.is_some(),
             ParamKind::Boolean(BooleanParam { default_value }) => default_value.is_some(),
+            ParamKind::File(_) => false,
             ParamKind::Array(_) => true,
         }
     }
@@ -1021,6 +1039,7 @@ impl From<ScalarKind> for ItemKind {
             ScalarKind::Integer(p) => ItemKind::Integer(p),
             ScalarKind::Boolean(p) => ItemKind::Boolean(p),
             ScalarKind::Timezone(p) => ItemKind::Timezone(p),
+            ScalarKind::File(p) => ItemKind::File(p),
         }
     }
 }
@@ -1034,6 +1053,7 @@ impl ScalarKind {
             ScalarKind::Integer(p) => Scalar::Integer(p),
             ScalarKind::Boolean(p) => Scalar::Boolean(p),
             ScalarKind::Timezone(p) => Scalar::Timezone(p),
+            ScalarKind::File(p) => Scalar::File(p),
         }
     }
 }
@@ -1083,6 +1103,7 @@ impl<'a> Scalar<'a> {
             Scalar::Boolean(BooleanParam { default_value }) => {
                 default_value.map_or(ParamValue::Null, ParamValue::Boolean)
             }
+            Scalar::File(_) => ParamValue::Null,
         }
     }
 
@@ -1093,7 +1114,7 @@ impl<'a> Scalar<'a> {
             Scalar::Double(p) => p.placeholder.as_deref(),
             Scalar::Integer(p) => p.placeholder.as_deref(),
             Scalar::Timezone(p) => p.placeholder.as_deref(),
-            Scalar::Boolean(_) => None,
+            Scalar::Boolean(_) | Scalar::File(_) => None,
         }
     }
 
@@ -1102,7 +1123,7 @@ impl<'a> Scalar<'a> {
             Scalar::String(p) => p.validate(),
             Scalar::Double(p) => p.validate(),
             Scalar::Integer(p) => p.validate(),
-            Scalar::Boolean(_) | Scalar::Timezone(_) => Ok(()),
+            Scalar::Boolean(_) | Scalar::Timezone(_) | Scalar::File(_) => Ok(()),
         }?;
         let default = self.default_value();
         if empty_default == EmptyDefault::Refused
@@ -1141,6 +1162,12 @@ impl ArrayParam {
         self.items
             .validate()
             .map_err(|reason| format!("items: {reason}"))?;
+        if self.items.hold_files() && !self.default_value.is_empty() {
+            return Err(
+                "a list of files cannot have a default_value: a manifest cannot ship an upload"
+                    .into(),
+            );
+        }
         if !(1..=MAX_ARRAY_ITEMS).contains(&self.max_items) {
             return Err(format!(
                 "max_items must be within 1..={MAX_ARRAY_ITEMS} (got {})",

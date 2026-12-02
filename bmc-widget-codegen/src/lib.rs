@@ -653,6 +653,7 @@ fn scalar_ty(
         Scalar::Integer(_) => (quote! { i32 }, None),
         Scalar::Double(_) => (quote! { f64 }, None),
         Scalar::Boolean(_) => (quote! { bool }, None),
+        Scalar::File(_) => (quote! { bmc_wasm_sdk::FileRef }, None),
     };
     helpers.extend(decl.as_ref().map(emit_enum_decl));
     Ok(ty)

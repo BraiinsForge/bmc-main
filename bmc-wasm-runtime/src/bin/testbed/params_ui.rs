@@ -333,7 +333,7 @@ fn null_toggle(ui: &mut egui::Ui, label: &str) -> bool {
 /// A value to edit in an input without a default, which the validator passes:
 /// an enum's first option, a number's zero clamped into its bounds,
 /// [`SEED_TIMEZONE`] for a timezone, or `false`.
-/// Free text starts empty, which it refuses until the operator types.
+/// Free text and a file's hash start empty, which it refuses until the operator types.
 fn seed_without_default(scalar: Scalar<'_>) -> ParamValue {
     match scalar {
         Scalar::String(p) => ParamValue::String(
@@ -351,6 +351,7 @@ fn seed_without_default(scalar: Scalar<'_>) -> ParamValue {
             |option| option.value,
         )),
         Scalar::Boolean(_) => ParamValue::Boolean(false),
+        Scalar::File(_) => ParamValue::String(String::new()),
     }
 }
 
@@ -724,7 +725,7 @@ fn paint_typed_input(
                 combo_cell(ui, key, cell_w, combo_label, populate)
             }
         }
-        (Scalar::String(_) | Scalar::Timezone(_), ParamValue::String(s)) => {
+        (Scalar::String(_) | Scalar::Timezone(_) | Scalar::File(_), ParamValue::String(s)) => {
             let resp = ui.add(
                 egui::TextEdit::singleline(s)
                     .hint_text(scalar.placeholder().unwrap_or_default())

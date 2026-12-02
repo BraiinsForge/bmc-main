@@ -536,6 +536,9 @@ function ScalarField(props: ScalarFieldProps) {
             );
         }
 
+        case 'paramFile':
+            return null;
+
         case undefined:
             return null;
 

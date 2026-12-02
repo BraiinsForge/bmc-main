@@ -64,6 +64,8 @@ export function defaultScalarValue(kind: ScalarKind): ScalarValue {
             return kind.value.defaultValue !== undefined ? String(kind.value.defaultValue) : null;
         case 'paramBoolean':
             return kind.value.defaultValue ?? false;
+        case 'paramFile':
+            return null;
         case undefined:
             return null;
         default:

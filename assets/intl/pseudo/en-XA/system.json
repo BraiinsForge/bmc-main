@@ -1904,6 +1904,11 @@
     "translation": "[Ḿŭŭşŧ ƀḗḗ ȧȧŧ ḿǿǿşŧ {max}]",
     "description": "Error under a numeric widget setting; max is a number"
   },
+  "ygnB6mZJZV": {
+    "source": "Must be an uploaded file",
+    "translation": "[Ḿŭŭşŧ ƀḗḗ ȧȧƞ ŭŭƥŀǿǿȧȧḓḗḗḓ ƒīŀḗḗ]",
+    "description": "Error under a picture widget setting that holds no upload"
+  },
   "yxOMHDEIqG": {
     "source": "WPA / WPA2",
     "translation": "[ẆƤȦ / ẆƤȦ2]",

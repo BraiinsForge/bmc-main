@@ -30,9 +30,9 @@ use bmc_grpc::web;
 use bmc_grpc::web::SceneManagementService as GrpcSceneManagementService;
 use bmc_intl::{Intl, format_message};
 use bmc_widget_manifest::{
-    ArrayParam, BooleanParam, CredentialKey, DoubleParam, EnumControl, IntegerParam, ListItems,
-    ObjectParam, ParamDefinition, ParamKind, RowUniqueness, ScalarField, ScalarKind, StringParam,
-    TimezoneParam,
+    ArrayParam, BooleanParam, CredentialKey, DoubleParam, EnumControl, FileFormat, FileParam,
+    IntegerParam, ListItems, ObjectParam, ParamDefinition, ParamKind, RowUniqueness, ScalarField,
+    ScalarKind, StringParam, TimezoneParam,
 };
 use buffa::EnumValue;
 use buffa_types::google::protobuf::{Empty, StringValue};
@@ -904,6 +904,7 @@ pub(crate) fn param_definition_to_proto(
         ParamKind::Integer(p) => PK::ParamInteger(integer_param_to_proto(p)),
         ParamKind::Boolean(p) => PK::ParamBoolean(boolean_param_to_proto(p)),
         ParamKind::Timezone(p) => PK::ParamTimezone(timezone_param_to_proto(p)),
+        ParamKind::File(p) => PK::ParamFile(file_param_to_proto(*p)),
         ParamKind::Array(p) => PK::ParamArray(array_param_to_proto(p)),
     };
     web::ManifestParamDefinition {
@@ -927,6 +928,7 @@ pub(crate) fn scalar_field_to_proto(
         ScalarKind::Integer(p) => PK::ParamInteger(integer_param_to_proto(p)),
         ScalarKind::Boolean(p) => PK::ParamBoolean(boolean_param_to_proto(p)),
         ScalarKind::Timezone(p) => PK::ParamTimezone(timezone_param_to_proto(p)),
+        ScalarKind::File(p) => PK::ParamFile(file_param_to_proto(*p)),
     };
     web::ManifestParamDefinition {
         key: key.to_owned(),
@@ -953,6 +955,7 @@ fn array_param_to_proto(
             ScalarKind::Integer(p) => IK::ParamInteger(integer_param_to_proto(p)),
             ScalarKind::Boolean(p) => IK::ParamBoolean(boolean_param_to_proto(p)),
             ScalarKind::Timezone(p) => IK::ParamTimezone(timezone_param_to_proto(p)),
+            ScalarKind::File(p) => IK::ParamFile(file_param_to_proto(*p)),
         },
         ListItems::Object { object, .. } => IK::ParamObject(object_param_to_proto(object)),
     };
@@ -1006,6 +1009,7 @@ fn object_param_to_proto(ObjectParam { fields }: &ObjectParam) -> web::ParamObje
                     ScalarKind::Integer(p) => FK::ParamInteger(integer_param_to_proto(p)),
                     ScalarKind::Boolean(p) => FK::ParamBoolean(boolean_param_to_proto(p)),
                     ScalarKind::Timezone(p) => FK::ParamTimezone(timezone_param_to_proto(p)),
+                    ScalarKind::File(p) => FK::ParamFile(file_param_to_proto(*p)),
                 }),
             })
             .collect(),
@@ -1106,6 +1110,15 @@ fn integer_param_to_proto(
 fn boolean_param_to_proto(BooleanParam { default_value }: &BooleanParam) -> web::ParamBoolean {
     web::ParamBoolean {
         default_value: *default_value,
+    }
+}
+
+fn file_param_to_proto(FileParam { format }: FileParam) -> web::ParamFile {
+    web::ParamFile {
+        format: match format {
+            FileFormat::Image => web::FileFormat::Image,
+        }
+        .into(),
     }
 }
 
@@ -4104,6 +4117,7 @@ mod tests {
                     Some(Kind::ParamInteger(_)) => "integer",
                     Some(Kind::ParamBoolean(_)) => "boolean",
                     Some(Kind::ParamTimezone(_)) => "timezone",
+                    Some(Kind::ParamFile(_)) => "file",
                     other @ (Some(Kind::ParamArray(_)) | None) => {
                         panic!("BUG: {key:?} reached the web as {other:?}")
                     }

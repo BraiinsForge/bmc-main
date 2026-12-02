@@ -203,6 +203,11 @@ pub(crate) fn violation_message(intl: &Intl, kind: &ViolationKind) -> String {
             default_message: "Must be a valid timezone",
             description: "Error under a timezone widget setting naming an unknown one",
         ),
+        ViolationKind::NotFileHash => format_message!(
+            intl,
+            default_message: "Must be an uploaded file",
+            description: "Error under a picture widget setting that holds no upload",
+        ),
         ViolationKind::NotFinite => format_message!(
             intl,
             default_message: "Must be a finite number",
@@ -407,6 +412,7 @@ mod tests {
             KindName::NotTrueOrFalse => vec![ViolationKind::NotTrueOrFalse],
             KindName::NotTimezone => vec![ViolationKind::NotTimezone],
             KindName::InvalidTimezone => vec![ViolationKind::InvalidTimezone],
+            KindName::NotFileHash => vec![ViolationKind::NotFileHash],
             KindName::NotFinite => vec![ViolationKind::NotFinite],
             KindName::NotListed => vec![ViolationKind::NotListed],
             KindName::TooFewItems => vec![

@@ -46,12 +46,12 @@ use std::str::FromStr;
 
 pub use bmc_field_schema::credential;
 pub use bmc_field_schema::{
-    ArrayParam, BooleanParam, DoubleOption, DoubleParam, EnumControl, FieldSchemaError,
-    IntegerOption, IntegerParam, ItemShape, ListItems, MAX_ARRAY_ITEMS, MAX_PARAM_KEY_LENGTH,
-    MAX_PARAM_STRING_LENGTH, MissingValues, ObjectParam, ParamDefinition, ParamKey, ParamKind,
-    ParamValue, ParamValueConversionError, RowUniqueness, Scalar, ScalarField, ScalarKind, Shape,
-    StringFormat, StringOption, StringParam, TimezoneParam, Violation, f64_canonical_bits,
-    validate_values,
+    ArrayParam, BooleanParam, DoubleOption, DoubleParam, EnumControl, FieldSchemaError, FileFormat,
+    FileHash, FileParam, IntegerOption, IntegerParam, ItemShape, ListItems, MAX_ARRAY_ITEMS,
+    MAX_PARAM_KEY_LENGTH, MAX_PARAM_STRING_LENGTH, MissingValues, ObjectParam, ParamDefinition,
+    ParamKey, ParamKind, ParamValue, ParamValueConversionError, RowUniqueness, Scalar, ScalarField,
+    ScalarKind, Shape, StringFormat, StringOption, StringParam, TimezoneParam, Violation,
+    f64_canonical_bits, validate_values,
 };
 use indexmap::IndexMap;
 use schemars::JsonSchema;
@@ -1053,6 +1053,7 @@ mod tests {
             | ParamKind::Integer(_)
             | ParamKind::Boolean(_)
             | ParamKind::Timezone(_)
+            | ParamKind::File(_)
             | ParamKind::Array(_) => panic!("BUG: expected String variant"),
         }
     }
@@ -1185,6 +1186,7 @@ mod tests {
             | ParamKind::Double(_)
             | ParamKind::Boolean(_)
             | ParamKind::Timezone(_)
+            | ParamKind::File(_)
             | ParamKind::Array(_) => panic!("BUG: expected Integer variant"),
         }
     }

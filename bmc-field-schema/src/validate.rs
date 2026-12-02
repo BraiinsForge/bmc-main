@@ -24,9 +24,9 @@ use bmc_shared_time::time::Timezone;
 use indexmap::IndexMap;
 
 use crate::{
-    ArrayParam, DoubleParam, IntegerParam, ListItems, MAX_PARAM_STRING_LENGTH, ObjectParam,
-    ParamDefinition, ParamKey, ParamKind, ParamValue, ParamValueConversionError, RowUniqueness,
-    Scalar, Shape, StringParam, f64_canonical_bits,
+    ArrayParam, DoubleParam, FileHash, IntegerParam, ListItems, MAX_PARAM_STRING_LENGTH,
+    ObjectParam, ParamDefinition, ParamKey, ParamKind, ParamValue, ParamValueConversionError,
+    RowUniqueness, Scalar, Shape, StringParam, f64_canonical_bits,
 };
 
 /// What a schema key the input omits turns into.
@@ -79,6 +79,7 @@ pub enum ViolationKind {
     NotTrueOrFalse,
     NotTimezone,
     InvalidTimezone,
+    NotFileHash,
     NotFinite,
     NotListed,
     TooFewItems {
@@ -123,6 +124,7 @@ impl std::fmt::Display for ViolationKind {
             Self::NotTrueOrFalse => f.write_str("Must be true or false"),
             Self::NotTimezone => f.write_str("Must be a timezone"),
             Self::InvalidTimezone => f.write_str("Must be a valid timezone"),
+            Self::NotFileHash => f.write_str("Must be an uploaded file"),
             Self::NotFinite => f.write_str("Must be a finite number"),
             Self::NotListed => f.write_str("Must be one of the listed options"),
             Self::TooFewItems { min } => write!(f, "Must have at least {}", item_count(*min)),
@@ -309,7 +311,7 @@ fn lacks_value(value: &ParamValue) -> bool {
 
 /// Debug-formats the key, so a client-supplied key
 /// with quotes, newlines, etc. cannot break the path.
-fn key_path(key: &str) -> String {
+pub(crate) fn key_path(key: &str) -> String {
     format!("[{key:?}]")
 }
 
@@ -320,6 +322,7 @@ fn type_mismatch(scalar: Scalar<'_>) -> ViolationKind {
         Scalar::Double(_) => ViolationKind::NotNumber,
         Scalar::Boolean(_) => ViolationKind::NotTrueOrFalse,
         Scalar::Timezone(_) => ViolationKind::NotTimezone,
+        Scalar::File(_) => ViolationKind::NotFileHash,
     }
 }
 
@@ -603,6 +606,13 @@ pub(crate) fn validate_scalar(
         (Scalar::Timezone(_), ParamValue::String(s)) => {
             if Timezone::lookup(s).is_none() {
                 violations.push(Violation::new(path, ViolationKind::InvalidTimezone));
+                return None;
+            }
+            Some(ParamValue::String(s.clone()))
+        }
+        (Scalar::File(_), ParamValue::String(s)) => {
+            if FileHash::parse(s).is_err() {
+                violations.push(Violation::new(path, ViolationKind::NotFileHash));
                 return None;
             }
             Some(ParamValue::String(s.clone()))

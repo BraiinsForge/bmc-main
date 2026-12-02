@@ -1904,6 +1904,11 @@
     "translation": "不能大于 {max}",
     "description": "Error under a numeric widget setting; max is a number"
   },
+  "ygnB6mZJZV": {
+    "source": "Must be an uploaded file",
+    "translation": "必须是已上传的文件",
+    "description": "Error under a picture widget setting that holds no upload"
+  },
   "yxOMHDEIqG": {
     "source": "WPA / WPA2",
     "translation": "WPA / WPA2",

@@ -5396,6 +5396,56 @@ impl ::buffa::Enumeration for StringFormat {
         ]
     }
 }
+#[allow(non_camel_case_types)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[repr(i32)]
+pub enum FileFormat {
+    FILE_FORMAT_UNSPECIFIED = 0i32,
+    FILE_FORMAT_IMAGE = 1i32,
+}
+impl FileFormat {
+    ///Idiomatic alias for [`Self::FILE_FORMAT_UNSPECIFIED`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Unspecified: Self = Self::FILE_FORMAT_UNSPECIFIED;
+    ///Idiomatic alias for [`Self::FILE_FORMAT_IMAGE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const Image: Self = Self::FILE_FORMAT_IMAGE;
+}
+impl ::core::default::Default for FileFormat {
+    fn default() -> Self {
+        Self::FILE_FORMAT_UNSPECIFIED
+    }
+}
+impl ::buffa::Enumeration for FileFormat {
+    fn from_i32(value: i32) -> ::core::option::Option<Self> {
+        match value {
+            0i32 => ::core::option::Option::Some(Self::FILE_FORMAT_UNSPECIFIED),
+            1i32 => ::core::option::Option::Some(Self::FILE_FORMAT_IMAGE),
+            _ => ::core::option::Option::None,
+        }
+    }
+    fn to_i32(&self) -> i32 {
+        *self as i32
+    }
+    fn proto_name(&self) -> &'static str {
+        match self {
+            Self::FILE_FORMAT_UNSPECIFIED => "FILE_FORMAT_UNSPECIFIED",
+            Self::FILE_FORMAT_IMAGE => "FILE_FORMAT_IMAGE",
+        }
+    }
+    fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
+        match name {
+            "FILE_FORMAT_UNSPECIFIED" => {
+                ::core::option::Option::Some(Self::FILE_FORMAT_UNSPECIFIED)
+            }
+            "FILE_FORMAT_IMAGE" => ::core::option::Option::Some(Self::FILE_FORMAT_IMAGE),
+            _ => ::core::option::Option::None,
+        }
+    }
+    fn values() -> &'static [Self] {
+        &[Self::FILE_FORMAT_UNSPECIFIED, Self::FILE_FORMAT_IMAGE]
+    }
+}
 /// Shared schema-driven form field vocabulary — the wire mirror of the Rust `bmc-field-schema` crate.
 /// Reused by every schema that wants the same declarative form rendering: widget manifest params and
 /// credential-type fields.
@@ -5533,6 +5583,14 @@ impl ::buffa::Message for ManifestParamDefinition {
                         += 1u64 + ::buffa::encoding::varint_len(inner as u64) as u64
                             + inner as u64;
                 }
+                __buffa::oneof::manifest_param_definition::Kind::ParamFile(x) => {
+                    let __slot = __cache.reserve();
+                    let inner = x.compute_size(__cache);
+                    __cache.set(__slot, inner);
+                    size
+                        += 1u64 + ::buffa::encoding::varint_len(inner as u64) as u64
+                            + inner as u64;
+                }
             }
         }
         ::buffa::saturate_size(size)
@@ -5601,6 +5659,14 @@ impl ::buffa::Message for ManifestParamDefinition {
                 __buffa::oneof::manifest_param_definition::Kind::ParamArray(x) => {
                     ::buffa::types::put_len_delimited_header(
                         10u32,
+                        u64::from(__cache.consume_next()),
+                        buf,
+                    );
+                    x.write_to(__cache, buf);
+                }
+                __buffa::oneof::manifest_param_definition::Kind::ParamFile(x) => {
+                    ::buffa::types::put_len_delimited_header(
+                        11u32,
                         u64::from(__cache.consume_next()),
                         buf,
                     );
@@ -5776,6 +5842,26 @@ impl ::buffa::Message for ManifestParamDefinition {
                     ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
                     self.kind = ::core::option::Option::Some(
                         __buffa::oneof::manifest_param_definition::Kind::ParamArray(val),
+                    );
+                }
+            }
+            11u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                if let ::core::option::Option::Some(
+                    __buffa::oneof::manifest_param_definition::Kind::ParamFile(
+                        ref mut existing,
+                    ),
+                ) = self.kind
+                {
+                    ::buffa::Message::merge_length_delimited(existing, buf, ctx)?;
+                } else {
+                    let mut val = ::core::default::Default::default();
+                    ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
+                    self.kind = ::core::option::Option::Some(
+                        __buffa::oneof::manifest_param_definition::Kind::ParamFile(val),
                     );
                 }
             }
@@ -6224,6 +6310,14 @@ impl ::buffa::Message for ArrayItemKind {
                         += 1u64 + ::buffa::encoding::varint_len(inner as u64) as u64
                             + inner as u64;
                 }
+                __buffa::oneof::array_item_kind::Kind::ParamFile(x) => {
+                    let __slot = __cache.reserve();
+                    let inner = x.compute_size(__cache);
+                    __cache.set(__slot, inner);
+                    size
+                        += 1u64 + ::buffa::encoding::varint_len(inner as u64) as u64
+                            + inner as u64;
+                }
             }
         }
         ::buffa::saturate_size(size)
@@ -6280,6 +6374,14 @@ impl ::buffa::Message for ArrayItemKind {
                 __buffa::oneof::array_item_kind::Kind::ParamObject(x) => {
                     ::buffa::types::put_len_delimited_header(
                         6u32,
+                        u64::from(__cache.consume_next()),
+                        buf,
+                    );
+                    x.write_to(__cache, buf);
+                }
+                __buffa::oneof::array_item_kind::Kind::ParamFile(x) => {
+                    ::buffa::types::put_len_delimited_header(
+                        7u32,
                         u64::from(__cache.consume_next()),
                         buf,
                     );
@@ -6406,6 +6508,24 @@ impl ::buffa::Message for ArrayItemKind {
                     ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
                     self.kind = ::core::option::Option::Some(
                         __buffa::oneof::array_item_kind::Kind::ParamObject(val),
+                    );
+                }
+            }
+            7u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                if let ::core::option::Option::Some(
+                    __buffa::oneof::array_item_kind::Kind::ParamFile(ref mut existing),
+                ) = self.kind
+                {
+                    ::buffa::Message::merge_length_delimited(existing, buf, ctx)?;
+                } else {
+                    let mut val = ::core::default::Default::default();
+                    ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
+                    self.kind = ::core::option::Option::Some(
+                        __buffa::oneof::array_item_kind::Kind::ParamFile(val),
                     );
                 }
             }
@@ -6640,6 +6760,14 @@ impl ::buffa::Message for ObjectFieldDefinition {
                         += 1u64 + ::buffa::encoding::varint_len(inner as u64) as u64
                             + inner as u64;
                 }
+                __buffa::oneof::object_field_definition::Kind::ParamFile(x) => {
+                    let __slot = __cache.reserve();
+                    let inner = x.compute_size(__cache);
+                    __cache.set(__slot, inner);
+                    size
+                        += 1u64 + ::buffa::encoding::varint_len(inner as u64) as u64
+                            + inner as u64;
+                }
             }
         }
         ::buffa::saturate_size(size)
@@ -6700,6 +6828,14 @@ impl ::buffa::Message for ObjectFieldDefinition {
                 __buffa::oneof::object_field_definition::Kind::ParamTimezone(x) => {
                     ::buffa::types::put_len_delimited_header(
                         9u32,
+                        u64::from(__cache.consume_next()),
+                        buf,
+                    );
+                    x.write_to(__cache, buf);
+                }
+                __buffa::oneof::object_field_definition::Kind::ParamFile(x) => {
+                    ::buffa::types::put_len_delimited_header(
+                        10u32,
                         u64::from(__cache.consume_next()),
                         buf,
                     );
@@ -6849,6 +6985,26 @@ impl ::buffa::Message for ObjectFieldDefinition {
                     ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
                     self.kind = ::core::option::Option::Some(
                         __buffa::oneof::object_field_definition::Kind::ParamTimezone(val),
+                    );
+                }
+            }
+            10u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::LengthDelimited,
+                )?;
+                if let ::core::option::Option::Some(
+                    __buffa::oneof::object_field_definition::Kind::ParamFile(
+                        ref mut existing,
+                    ),
+                ) = self.kind
+                {
+                    ::buffa::Message::merge_length_delimited(existing, buf, ctx)?;
+                } else {
+                    let mut val = ::core::default::Default::default();
+                    ::buffa::Message::merge_length_delimited(&mut val, buf, ctx)?;
+                    self.kind = ::core::option::Option::Some(
+                        __buffa::oneof::object_field_definition::Kind::ParamFile(val),
                     );
                 }
             }
@@ -8268,6 +8424,98 @@ impl ::buffa::Message for ParamTimezone {
     fn clear(&mut self) {
         self.default_value = ::core::option::Option::None;
         self.placeholder = ::core::option::Option::None;
+    }
+}
+/// A file the operator uploads. Its value is a string FieldValue:
+/// the SHA-256 of the picked file in 64 lowercase hex digits.
+/// It names the stored upload, a re-encode, and is no checksum of its bytes.
+#[derive(Clone, PartialEq, Default)]
+pub struct ParamFile {
+    /// Field 1: `format`
+    pub format: ::buffa::EnumValue<FileFormat>,
+}
+impl ::core::fmt::Debug for ParamFile {
+    fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+        f.debug_struct("ParamFile").field("format", &self.format).finish()
+    }
+}
+impl ParamFile {
+    /// Protobuf type URL for this message, for use with `Any::pack` and
+    /// `Any::unpack_if`.
+    ///
+    /// Format: `type.googleapis.com/<fully.qualified.TypeName>`
+    pub const TYPE_URL: &'static str = "type.googleapis.com/braiins.bmc.web.ParamFile";
+}
+::buffa::impl_default_instance!(ParamFile);
+impl ::buffa::MessageName for ParamFile {
+    const PACKAGE: &'static str = "braiins.bmc.web";
+    const NAME: &'static str = "ParamFile";
+    const FULL_NAME: &'static str = "braiins.bmc.web.ParamFile";
+    const TYPE_URL: &'static str = "type.googleapis.com/braiins.bmc.web.ParamFile";
+}
+impl ::buffa::Message for ParamFile {
+    /// Returns the total encoded size in bytes.
+    ///
+    /// Accumulates in `u64` (which cannot overflow for in-memory
+    /// data) and saturates to `u32` at return, so a message whose
+    /// encoded size exceeds the 2 GiB protobuf limit yields a value
+    /// above [`::buffa::MAX_MESSAGE_BYTES`] that the encode entry
+    /// points reject, never a silently wrapped size.
+    #[allow(clippy::let_and_return)]
+    fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        let mut size = 0u64;
+        {
+            let val = self.format.to_i32();
+            if val != 0 {
+                size += 1u64 + ::buffa::types::int32_encoded_len(val) as u64;
+            }
+        }
+        ::buffa::saturate_size(size)
+    }
+    fn write_to(
+        &self,
+        _cache: &mut ::buffa::SizeCache,
+        buf: &mut impl ::buffa::EncodeSink,
+    ) {
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        {
+            let val = self.format.to_i32();
+            if val != 0 {
+                ::buffa::types::put_int32_field(1u32, val, buf);
+            }
+        }
+    }
+    fn merge_field(
+        &mut self,
+        tag: ::buffa::encoding::Tag,
+        buf: &mut impl ::buffa::bytes::Buf,
+        ctx: ::buffa::DecodeContext<'_>,
+    ) -> ::core::result::Result<(), ::buffa::DecodeError> {
+        #[allow(unused_imports)]
+        use ::buffa::bytes::Buf as _;
+        #[allow(unused_imports)]
+        use ::buffa::Enumeration as _;
+        match tag.field_number() {
+            1u32 => {
+                ::buffa::encoding::check_wire_type(
+                    tag,
+                    ::buffa::encoding::WireType::Varint,
+                )?;
+                self.format = ::buffa::EnumValue::from(
+                    ::buffa::types::decode_int32(buf)?,
+                );
+            }
+            _ => {
+                ::buffa::encoding::skip_field_depth(tag, buf, ctx.depth())?;
+            }
+        }
+        ::core::result::Result::Ok(())
+    }
+    fn clear(&mut self) {
+        self.format = ::buffa::EnumValue::from(0);
     }
 }
 /// A value for a field declared by a ManifestParamDefinition.
@@ -29725,6 +29973,37 @@ pub mod __buffa {
                             );
                         }
                     }
+                    11u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        if let Some(
+                            super::super::__buffa::view::oneof::manifest_param_definition::Kind::ParamFile(
+                                ref mut existing,
+                            ),
+                        ) = view.kind
+                        {
+                            ::buffa::MessageView::merge_into_view(
+                                &mut **existing,
+                                sub,
+                                __sub_ctx,
+                            )?;
+                        } else {
+                            view.kind = Some(
+                                super::super::__buffa::view::oneof::manifest_param_definition::Kind::ParamFile(
+                                    ::buffa::alloc::boxed::Box::new(
+                                        <super::super::__buffa::view::ParamFileView as ::buffa::MessageView>::decode_view_ctx(
+                                            sub,
+                                            __sub_ctx,
+                                        )?,
+                                    ),
+                                ),
+                            );
+                        }
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                     }
@@ -29798,6 +30077,13 @@ pub mod __buffa {
                                         v,
                                     ) => {
                                         super::super::__buffa::oneof::manifest_param_definition::Kind::ParamArray(
+                                            v.to_owned_from_source(__buffa_src)?,
+                                        )
+                                    }
+                                    super::super::__buffa::view::oneof::manifest_param_definition::Kind::ParamFile(
+                                        v,
+                                    ) => {
+                                        super::super::__buffa::oneof::manifest_param_definition::Kind::ParamFile(
                                             v.to_owned_from_source(__buffa_src)?,
                                         )
                                     }
@@ -29890,6 +30176,16 @@ pub mod __buffa {
                                 += 1u64 + ::buffa::encoding::varint_len(inner as u64) as u64
                                     + inner as u64;
                         }
+                        super::super::__buffa::view::oneof::manifest_param_definition::Kind::ParamFile(
+                            x,
+                        ) => {
+                            let __slot = __cache.reserve();
+                            let inner = x.compute_size(__cache);
+                            __cache.set(__slot, inner);
+                            size
+                                += 1u64 + ::buffa::encoding::varint_len(inner as u64) as u64
+                                    + inner as u64;
+                        }
                     }
                 }
                 ::buffa::saturate_size(size)
@@ -29971,6 +30267,16 @@ pub mod __buffa {
                         ) => {
                             ::buffa::types::put_len_delimited_header(
                                 10u32,
+                                u64::from(__cache.consume_next()),
+                                buf,
+                            );
+                            x.write_to(__cache, buf);
+                        }
+                        super::super::__buffa::view::oneof::manifest_param_definition::Kind::ParamFile(
+                            x,
+                        ) => {
+                            ::buffa::types::put_len_delimited_header(
+                                11u32,
                                 u64::from(__cache.consume_next()),
                                 buf,
                             );
@@ -31085,6 +31391,37 @@ pub mod __buffa {
                             );
                         }
                     }
+                    7u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        if let Some(
+                            super::super::__buffa::view::oneof::array_item_kind::Kind::ParamFile(
+                                ref mut existing,
+                            ),
+                        ) = view.kind
+                        {
+                            ::buffa::MessageView::merge_into_view(
+                                &mut **existing,
+                                sub,
+                                __sub_ctx,
+                            )?;
+                        } else {
+                            view.kind = Some(
+                                super::super::__buffa::view::oneof::array_item_kind::Kind::ParamFile(
+                                    ::buffa::alloc::boxed::Box::new(
+                                        <super::super::__buffa::view::ParamFileView as ::buffa::MessageView>::decode_view_ctx(
+                                            sub,
+                                            __sub_ctx,
+                                        )?,
+                                    ),
+                                ),
+                            );
+                        }
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                     }
@@ -31154,6 +31491,13 @@ pub mod __buffa {
                                         v,
                                     ) => {
                                         super::super::__buffa::oneof::array_item_kind::Kind::ParamObject(
+                                            v.to_owned_from_source(__buffa_src)?,
+                                        )
+                                    }
+                                    super::super::__buffa::view::oneof::array_item_kind::Kind::ParamFile(
+                                        v,
+                                    ) => {
+                                        super::super::__buffa::oneof::array_item_kind::Kind::ParamFile(
                                             v.to_owned_from_source(__buffa_src)?,
                                         )
                                     }
@@ -31234,6 +31578,16 @@ pub mod __buffa {
                                 += 1u64 + ::buffa::encoding::varint_len(inner as u64) as u64
                                     + inner as u64;
                         }
+                        super::super::__buffa::view::oneof::array_item_kind::Kind::ParamFile(
+                            x,
+                        ) => {
+                            let __slot = __cache.reserve();
+                            let inner = x.compute_size(__cache);
+                            __cache.set(__slot, inner);
+                            size
+                                += 1u64 + ::buffa::encoding::varint_len(inner as u64) as u64
+                                    + inner as u64;
+                        }
                     }
                 }
                 ::buffa::saturate_size(size)
@@ -31303,6 +31657,16 @@ pub mod __buffa {
                         ) => {
                             ::buffa::types::put_len_delimited_header(
                                 6u32,
+                                u64::from(__cache.consume_next()),
+                                buf,
+                            );
+                            x.write_to(__cache, buf);
+                        }
+                        super::super::__buffa::view::oneof::array_item_kind::Kind::ParamFile(
+                            x,
+                        ) => {
+                            ::buffa::types::put_len_delimited_header(
+                                7u32,
                                 u64::from(__cache.consume_next()),
                                 buf,
                             );
@@ -31926,6 +32290,37 @@ pub mod __buffa {
                             );
                         }
                     }
+                    10u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::LengthDelimited,
+                        )?;
+                        let __sub_ctx = ctx.descend()?;
+                        let sub = ::buffa::types::borrow_bytes(&mut cur)?;
+                        if let Some(
+                            super::super::__buffa::view::oneof::object_field_definition::Kind::ParamFile(
+                                ref mut existing,
+                            ),
+                        ) = view.kind
+                        {
+                            ::buffa::MessageView::merge_into_view(
+                                &mut **existing,
+                                sub,
+                                __sub_ctx,
+                            )?;
+                        } else {
+                            view.kind = Some(
+                                super::super::__buffa::view::oneof::object_field_definition::Kind::ParamFile(
+                                    ::buffa::alloc::boxed::Box::new(
+                                        <super::super::__buffa::view::ParamFileView as ::buffa::MessageView>::decode_view_ctx(
+                                            sub,
+                                            __sub_ctx,
+                                        )?,
+                                    ),
+                                ),
+                            );
+                        }
+                    }
                     _ => {
                         ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
                     }
@@ -31992,6 +32387,13 @@ pub mod __buffa {
                                         v,
                                     ) => {
                                         super::super::__buffa::oneof::object_field_definition::Kind::ParamTimezone(
+                                            v.to_owned_from_source(__buffa_src)?,
+                                        )
+                                    }
+                                    super::super::__buffa::view::oneof::object_field_definition::Kind::ParamFile(
+                                        v,
+                                    ) => {
+                                        super::super::__buffa::oneof::object_field_definition::Kind::ParamFile(
                                             v.to_owned_from_source(__buffa_src)?,
                                         )
                                     }
@@ -32074,6 +32476,16 @@ pub mod __buffa {
                                 += 1u64 + ::buffa::encoding::varint_len(inner as u64) as u64
                                     + inner as u64;
                         }
+                        super::super::__buffa::view::oneof::object_field_definition::Kind::ParamFile(
+                            x,
+                        ) => {
+                            let __slot = __cache.reserve();
+                            let inner = x.compute_size(__cache);
+                            __cache.set(__slot, inner);
+                            size
+                                += 1u64 + ::buffa::encoding::varint_len(inner as u64) as u64
+                                    + inner as u64;
+                        }
                     }
                 }
                 ::buffa::saturate_size(size)
@@ -32145,6 +32557,16 @@ pub mod __buffa {
                         ) => {
                             ::buffa::types::put_len_delimited_header(
                                 9u32,
+                                u64::from(__cache.consume_next()),
+                                buf,
+                            );
+                            x.write_to(__cache, buf);
+                        }
+                        super::super::__buffa::view::oneof::object_field_definition::Kind::ParamFile(
+                            x,
+                        ) => {
+                            ::buffa::types::put_len_delimited_header(
+                                10u32,
                                 u64::from(__cache.consume_next()),
                                 buf,
                             );
@@ -34738,6 +35160,234 @@ pub mod __buffa {
         impl ::buffa::HasMessageView for super::super::ParamTimezone {
             type View<'a> = ParamTimezoneView<'a>;
             type ViewHandle = ParamTimezoneOwnedView;
+        }
+        /// A file the operator uploads. Its value is a string FieldValue:
+        /// the SHA-256 of the picked file in 64 lowercase hex digits.
+        /// It names the stored upload, a re-encode, and is no checksum of its bytes.
+        #[derive(Clone, Debug, Default)]
+        pub struct ParamFileView<'a> {
+            /// Field 1: `format`
+            pub format: ::buffa::EnumValue<super::super::FileFormat>,
+            #[doc(hidden)]
+            pub __buffa_phantom: ::core::marker::PhantomData<&'a ()>,
+        }
+        impl<'a> ::buffa::MessageView<'a> for ParamFileView<'a> {
+            type Owned = super::super::ParamFile;
+            fn decode_view(
+                buf: &'a [u8],
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                let __limit = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_UNKNOWN_FIELD_LIMIT,
+                );
+                let __elem = ::core::cell::Cell::new(
+                    ::buffa::DEFAULT_ELEMENT_MEMORY_LIMIT,
+                );
+                <Self as ::buffa::MessageView>::decode_view_ctx(
+                    buf,
+                    ::buffa::DecodeContext::new(::buffa::RECURSION_LIMIT, &__limit)
+                        .with_element_memory(&__elem),
+                )
+            }
+            fn decode_view_with_ctx(
+                buf: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                <Self as ::buffa::MessageView>::decode_view_ctx(buf, ctx)
+            }
+            #[inline]
+            fn merge_view_field(
+                &mut self,
+                tag: ::buffa::encoding::Tag,
+                cur: &'a [u8],
+                _before_tag: &'a [u8],
+                ctx: ::buffa::DecodeContext<'_>,
+            ) -> ::core::result::Result<&'a [u8], ::buffa::DecodeError> {
+                let _ = ctx;
+                #[allow(unused_variables)]
+                let view = self;
+                let mut cur = cur;
+                match tag.field_number() {
+                    1u32 => {
+                        ::buffa::encoding::check_wire_type(
+                            tag,
+                            ::buffa::encoding::WireType::Varint,
+                        )?;
+                        view.format = ::buffa::EnumValue::from(
+                            ::buffa::types::decode_int32(&mut cur)?,
+                        );
+                    }
+                    _ => {
+                        ::buffa::encoding::skip_field_depth(tag, &mut cur, ctx.depth())?;
+                    }
+                }
+                ::core::result::Result::Ok(cur)
+            }
+            fn to_owned_message(
+                &self,
+            ) -> ::core::result::Result<super::super::ParamFile, ::buffa::DecodeError> {
+                self.to_owned_from_source(None)
+            }
+            #[allow(clippy::useless_conversion, clippy::needless_update)]
+            fn to_owned_from_source(
+                &self,
+                __buffa_src: ::core::option::Option<&::buffa::bytes::Bytes>,
+            ) -> ::core::result::Result<super::super::ParamFile, ::buffa::DecodeError> {
+                #[allow(unused_imports)]
+                use ::buffa::alloc::string::ToString as _;
+                let _ = __buffa_src;
+                ::core::result::Result::Ok(super::super::ParamFile {
+                    format: self.format,
+                    ..::core::default::Default::default()
+                })
+            }
+        }
+        impl<'a> ::buffa::ViewEncode<'a> for ParamFileView<'a> {
+            #[allow(clippy::needless_borrow, clippy::let_and_return)]
+            fn compute_size(&self, _cache: &mut ::buffa::SizeCache) -> u32 {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                let mut size = 0u64;
+                {
+                    let val = self.format.to_i32();
+                    if val != 0 {
+                        size += 1u64 + ::buffa::types::int32_encoded_len(val) as u64;
+                    }
+                }
+                ::buffa::saturate_size(size)
+            }
+            #[allow(clippy::needless_borrow)]
+            fn write_to(
+                &self,
+                _cache: &mut ::buffa::SizeCache,
+                buf: &mut impl ::buffa::EncodeSink,
+            ) {
+                #[allow(unused_imports)]
+                use ::buffa::Enumeration as _;
+                {
+                    let val = self.format.to_i32();
+                    if val != 0 {
+                        ::buffa::types::put_int32_field(1u32, val, buf);
+                    }
+                }
+            }
+        }
+        impl<'a> ::buffa::MessageName for ParamFileView<'a> {
+            const PACKAGE: &'static str = "braiins.bmc.web";
+            const NAME: &'static str = "ParamFile";
+            const FULL_NAME: &'static str = "braiins.bmc.web.ParamFile";
+            const TYPE_URL: &'static str = "type.googleapis.com/braiins.bmc.web.ParamFile";
+        }
+        ::buffa::impl_default_view_instance!(ParamFileView);
+        ::buffa::impl_view_reborrow!(ParamFileView);
+        /** Self-contained, `'static` owned view of a `ParamFile` message.
+
+ Wraps [`::buffa::OwnedView`]`<`[`ParamFileView`]`<'static>>`: the decoded view and the [`::buffa::bytes::Bytes`] buffer it borrows from travel together, so the handle is `'static` and `Send + Sync` — suitable for async handlers, spawned tasks, and anywhere a `'static` bound is required.
+
+ Field accessors return borrows tied to `&self`. Use [`Self::view`] to get the full [`ParamFileView`] when you need struct patterns, iteration helpers, or to pass the view to lifetime-parameterised code.*/
+        #[derive(Clone, Debug)]
+        pub struct ParamFileOwnedView(::buffa::OwnedView<ParamFileView<'static>>);
+        impl ParamFileOwnedView {
+            /// Decode an owned view from a [`::buffa::bytes::Bytes`] buffer.
+            ///
+            /// The view borrows directly from the buffer's data; the buffer is
+            /// retained inside the returned handle.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer contains invalid
+            /// protobuf data.
+            pub fn decode(
+                bytes: ::buffa::bytes::Bytes,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    ParamFileOwnedView(::buffa::OwnedView::decode(bytes)?),
+                )
+            }
+            /// Decode with custom [`::buffa::DecodeOptions`] (recursion limit,
+            /// max message size).
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError`] if the buffer is invalid or
+            /// exceeds the configured limits.
+            pub fn decode_with_options(
+                bytes: ::buffa::bytes::Bytes,
+                opts: &::buffa::DecodeOptions,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    ParamFileOwnedView(
+                        ::buffa::OwnedView::decode_with_options(bytes, opts)?,
+                    ),
+                )
+            }
+            /// Build from an owned message via an encode → decode round-trip.
+            ///
+            /// # Errors
+            ///
+            /// Returns [`::buffa::DecodeError::MessageTooLarge`] if the
+            /// message's encoded size exceeds the 2 GiB protobuf limit, or
+            /// another [`::buffa::DecodeError`] if the re-encoded bytes are
+            /// somehow invalid (should not happen for well-formed messages).
+            pub fn from_owned(
+                msg: &super::super::ParamFile,
+            ) -> ::core::result::Result<Self, ::buffa::DecodeError> {
+                ::core::result::Result::Ok(
+                    ParamFileOwnedView(::buffa::OwnedView::from_owned(msg)?),
+                )
+            }
+            /// Borrow the full [`ParamFileView`] with its lifetime tied to `&self`.
+            #[must_use]
+            pub fn view(&self) -> &ParamFileView<'_> {
+                self.0.reborrow()
+            }
+            /// Convert to the owned message type.
+            ///
+            /// Infallible: this type's constructors wire-decode their
+            /// buffer, and a view produced by wire decoding always
+            /// converts. Delegates to [`::buffa::OwnedView::to_owned_message`],
+            /// whose contract also governs handles converted from a raw
+            /// [`::buffa::OwnedView`].
+            #[must_use]
+            pub fn to_owned_message(&self) -> super::super::ParamFile {
+                self.0.to_owned_message()
+            }
+            /// The underlying bytes buffer.
+            #[must_use]
+            pub fn bytes(&self) -> &::buffa::bytes::Bytes {
+                self.0.bytes()
+            }
+            /// Consume the handle, returning the underlying bytes buffer.
+            #[must_use]
+            pub fn into_bytes(self) -> ::buffa::bytes::Bytes {
+                self.0.into_bytes()
+            }
+            /// Field 1: `format`
+            #[must_use]
+            pub fn format(&self) -> ::buffa::EnumValue<super::super::FileFormat> {
+                self.0.reborrow().format
+            }
+        }
+        impl ::core::convert::From<::buffa::OwnedView<ParamFileView<'static>>>
+        for ParamFileOwnedView {
+            fn from(inner: ::buffa::OwnedView<ParamFileView<'static>>) -> Self {
+                ParamFileOwnedView(inner)
+            }
+        }
+        impl ::core::convert::From<ParamFileOwnedView>
+        for ::buffa::OwnedView<ParamFileView<'static>> {
+            fn from(wrapper: ParamFileOwnedView) -> Self {
+                wrapper.0
+            }
+        }
+        impl ::core::convert::AsRef<::buffa::OwnedView<ParamFileView<'static>>>
+        for ParamFileOwnedView {
+            fn as_ref(&self) -> &::buffa::OwnedView<ParamFileView<'static>> {
+                &self.0
+            }
+        }
+        impl ::buffa::HasMessageView for super::super::ParamFile {
+            type View<'a> = ParamFileView<'a>;
+            type ViewHandle = ParamFileOwnedView;
         }
         /// A value for a field declared by a ManifestParamDefinition.
         #[derive(Clone, Debug, Default)]
@@ -57443,6 +58093,11 @@ pub mod __buffa {
                             super::super::super::super::__buffa::view::ParamArrayView<'a>,
                         >,
                     ),
+                    ParamFile(
+                        ::buffa::alloc::boxed::Box<
+                            super::super::super::super::__buffa::view::ParamFileView<'a>,
+                        >,
+                    ),
                 }
             }
             pub mod param_array {
@@ -57509,6 +58164,11 @@ pub mod __buffa {
                             >,
                         >,
                     ),
+                    ParamFile(
+                        ::buffa::alloc::boxed::Box<
+                            super::super::super::super::__buffa::view::ParamFileView<'a>,
+                        >,
+                    ),
                 }
             }
             pub mod object_field_definition {
@@ -57549,6 +58209,11 @@ pub mod __buffa {
                             super::super::super::super::__buffa::view::ParamTimezoneView<
                                 'a,
                             >,
+                        >,
+                    ),
+                    ParamFile(
+                        ::buffa::alloc::boxed::Box<
+                            super::super::super::super::__buffa::view::ParamFileView<'a>,
                         >,
                     ),
                 }
@@ -57718,6 +58383,7 @@ pub mod __buffa {
                 ParamBoolean(super::super::super::ParamBoolean),
                 ParamTimezone(super::super::super::ParamTimezone),
                 ParamArray(super::super::super::ParamArray),
+                ParamFile(super::super::super::ParamFile),
             }
             impl ::buffa::Oneof for Kind {}
             impl From<super::super::super::ParamString> for Kind {
@@ -57785,6 +58451,16 @@ pub mod __buffa {
                     Self::Some(Kind::from(v))
                 }
             }
+            impl From<super::super::super::ParamFile> for Kind {
+                fn from(v: super::super::super::ParamFile) -> Self {
+                    Self::ParamFile(v)
+                }
+            }
+            impl From<super::super::super::ParamFile> for ::core::option::Option<Kind> {
+                fn from(v: super::super::super::ParamFile) -> Self {
+                    Self::Some(Kind::from(v))
+                }
+            }
         }
         pub mod param_array {
             #[allow(unused_imports)]
@@ -57826,6 +58502,7 @@ pub mod __buffa {
                 ParamBoolean(super::super::super::ParamBoolean),
                 ParamTimezone(super::super::super::ParamTimezone),
                 ParamObject(super::super::super::ParamObject),
+                ParamFile(super::super::super::ParamFile),
             }
             impl ::buffa::Oneof for Kind {}
             impl From<super::super::super::ParamString> for Kind {
@@ -57894,6 +58571,16 @@ pub mod __buffa {
                     Self::Some(Kind::from(v))
                 }
             }
+            impl From<super::super::super::ParamFile> for Kind {
+                fn from(v: super::super::super::ParamFile) -> Self {
+                    Self::ParamFile(v)
+                }
+            }
+            impl From<super::super::super::ParamFile> for ::core::option::Option<Kind> {
+                fn from(v: super::super::super::ParamFile) -> Self {
+                    Self::Some(Kind::from(v))
+                }
+            }
         }
         pub mod object_field_definition {
             #[allow(unused_imports)]
@@ -57906,6 +58593,7 @@ pub mod __buffa {
                 ParamInteger(super::super::super::ParamInteger),
                 ParamBoolean(super::super::super::ParamBoolean),
                 ParamTimezone(super::super::super::ParamTimezone),
+                ParamFile(super::super::super::ParamFile),
             }
             impl ::buffa::Oneof for Kind {}
             impl From<super::super::super::ParamString> for Kind {
@@ -57960,6 +58648,16 @@ pub mod __buffa {
             impl From<super::super::super::ParamTimezone>
             for ::core::option::Option<Kind> {
                 fn from(v: super::super::super::ParamTimezone) -> Self {
+                    Self::Some(Kind::from(v))
+                }
+            }
+            impl From<super::super::super::ParamFile> for Kind {
+                fn from(v: super::super::super::ParamFile) -> Self {
+                    Self::ParamFile(v)
+                }
+            }
+            impl From<super::super::super::ParamFile> for ::core::option::Option<Kind> {
+                fn from(v: super::super::super::ParamFile) -> Self {
                     Self::Some(Kind::from(v))
                 }
             }
@@ -58325,6 +59023,10 @@ pub use self::__buffa::view::ParamBooleanOwnedView;
 pub use self::__buffa::view::ParamTimezoneView;
 #[doc(inline)]
 pub use self::__buffa::view::ParamTimezoneOwnedView;
+#[doc(inline)]
+pub use self::__buffa::view::ParamFileView;
+#[doc(inline)]
+pub use self::__buffa::view::ParamFileOwnedView;
 #[doc(inline)]
 pub use self::__buffa::view::FieldValueView;
 #[doc(inline)]

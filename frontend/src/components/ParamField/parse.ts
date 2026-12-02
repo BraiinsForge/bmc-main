@@ -109,6 +109,7 @@ function parseScalar(intl: IntlShape, kind: ScalarKind, raw: ScalarValue, isOpti
     switch (kind.case) {
         case 'paramString':
         case 'paramTimezone':
+        case 'paramFile':
             if (typeof raw !== 'string' || raw === '') return emptyResult(intl, isOptional);
             return { ok: true, value: stringValue(raw) };
         case 'paramInteger':

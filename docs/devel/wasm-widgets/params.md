@@ -48,8 +48,8 @@ name.
 }
 ```
 
-Supported param kinds are `string`, `integer`, `double`, `boolean`, `timezone`, and `array`. Strings, integers, and
-doubles may also declare `enum_values`; generated code turns those enum values into Rust enum wrappers. Their
+Supported param kinds are `string`, `integer`, `double`, `boolean`, `timezone`, `file`, and `array`. Strings, integers,
+and doubles may also declare `enum_values`; generated code turns those enum values into Rust enum wrappers. Their
 `enum_control` picks how the operator UI offers them: `dropdown`, the default, or `radio`, a radio group that suits a
 few short options. Numeric params may declare `min`, `max`, `step`, and a `unit` such as "s" or "%", which the operator
 UI shows with the field's name. String params may declare UI `format` hints, and `min_length` / `max_length` counted in
@@ -63,8 +63,14 @@ saves a required string empty, as the operator UI reads empty text as no value, 
 is an optional param. A required string may still default to `""`, as 26.09 manifests do. A new instance then starts
 with `""` and the widget receives it until the operator saves a value, so the widget must handle it.
 
-Use `widgets-wasm-examples/params-demo/manifest.json` as the reference example. It exercises every `ParamKind`, enum
-values, ranges, string formats, optional-without-default params, and a list of every item kind.
+A `file` param holds a file the operator uploads in the web app, and declares its `format`: `image` for a picture. A
+manifest cannot ship an upload, so a file param is optional and declares no `default_value`, and a list whose items are
+or contain a file has an empty default. A required file field of an object row starts blank. The widget receives the
+SHA-256 of the file the operator picked as a `bmc_wasm_sdk::FileRef`. It names the stored upload, a re-encode, and is no
+checksum of its bytes.
+
+Use `widgets-wasm-examples/params-demo/manifest.json` as the reference example. It exercises every `ParamKind` but
+`file`, enum values, ranges, string formats, optional-without-default params, and a list of every other item kind.
 
 ### Lists
 

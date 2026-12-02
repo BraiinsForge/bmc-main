@@ -525,6 +525,7 @@ function readWireScalar(kind: ScalarKind, v: pb.FieldValue): ScalarValue {
     switch (kind.case) {
         case 'paramString':
         case 'paramTimezone':
+        case 'paramFile':
             return v.kind.case === 'stringValue' ? v.kind.value : defaultScalarValue(kind);
         case 'paramInteger':
             return v.kind.case === 'integerValue' ? String(v.kind.value) : defaultScalarValue(kind);
