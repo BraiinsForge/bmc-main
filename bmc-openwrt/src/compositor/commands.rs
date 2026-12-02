@@ -25,6 +25,8 @@ use bmc::compositor::{
 };
 use bmc::manager::BmcState;
 use bmc_widget_protocol::SettingUpdate;
+use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 #[derive(Debug)]
 pub enum CompositorCommand {
@@ -99,6 +101,7 @@ pub enum CompositorCommand {
     UpdateWidgetParams {
         key: WidgetInstanceKey,
         params: serde_json::Map<String, serde_json::Value>,
+        files: BTreeMap<String, PathBuf>,
     },
     /// Push a re-resolved credential set to a retained widget registration.
     UpdateWidgetCredentials {

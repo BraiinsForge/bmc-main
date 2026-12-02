@@ -23,7 +23,8 @@
 //! The compositor runs in a separate thread (using calloop) while the main application runs
 //! on tokio. Communication happens via channels.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use bmc_net_types::wifi::EncryptionType;
@@ -655,6 +656,8 @@ pub trait Compositor: Send + Sync {
     /// callers route through `unregister_widget` + `register_widget`
     /// for size changes since the widget's EGL surface and Slint scene
     /// are sized at the initial configure.
+    /// `files` is the id-to-path map for the same params;
+    /// implementations store it with them.
     ///
     /// Implementations must also refresh the instance's stored initial config.
     /// A crash respawn re-execs the binary without re-reading any configuration,
@@ -663,6 +666,7 @@ pub trait Compositor: Send + Sync {
         &self,
         key: WidgetInstanceKey,
         params: serde_json::Map<String, serde_json::Value>,
+        files: BTreeMap<String, PathBuf>,
     ) -> Result<(), CompositorError>;
 
     /// Enqueue a re-resolved credential set for one retained widget.

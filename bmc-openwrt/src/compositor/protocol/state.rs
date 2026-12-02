@@ -21,15 +21,16 @@
 //! Protocol state management for deck_widget.
 
 use bmc::compositor::{InstanceId, WidgetConnectionMode, WidgetInstanceKey, WidgetRegistration};
-use bmc_widget_protocol::server::deck_widget_surface_v2::DeckWidgetSurfaceV2;
+use bmc_widget_protocol::server::deck_widget_surface_v2::{self, DeckWidgetSurfaceV2};
 use bmc_widget_protocol::{
     ActionPayload, LedRequestId, LedRequestStatus, SettingUpdate, WidgetInitialConfig,
 };
 use smithay::reexports::wayland_server::Resource;
 use smithay::reexports::wayland_server::backend::{ClientId, ObjectId};
 use smithay::reexports::wayland_server::protocol::wl_surface::WlSurface;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::os::fd::AsFd;
+use std::path::PathBuf;
 
 use super::conversions::{
     date_format_to_protocol, night_mode_to_protocol, number_format_to_protocol,
@@ -91,6 +92,8 @@ trait WidgetSurface {
         shape: bmc_widget_protocol::server::deck_widget_surface_v2::DisplayShape,
         dpi: u32,
     );
+    /// Dropped below `since="3"`: an older client cannot decode it.
+    fn files_json(&self, files_json: String);
     fn params_json(&self, params_json: String);
     /// The guest-visible view and the secrets, delivered together or not at all.
     fn credentials_json(&self, credentials_json: String, secrets_json: String);
@@ -124,6 +127,15 @@ impl WidgetSurface for DeckWidgetSurfaceV2 {
         dpi: u32,
     ) {
         self.display_info(width, height, shape, dpi);
+    }
+
+    fn files_json(&self, files_json: String) {
+        if self.version() < deck_widget_surface_v2::EVT_FILES_SINCE {
+            return;
+        }
+        if let Some(payload) = json_payload("files", &files_json) {
+            self.files(payload.fd.as_fd(), payload.size);
+        }
     }
 
     fn params_json(&self, params_json: String) {
@@ -379,25 +391,32 @@ impl DeckWidgetProtocolState {
     }
 
     /// Push fresh params to a running widget by re-emitting the
-    /// `params` event on its surface. Also refreshes the stored
-    /// initial config so a reconnect (e.g. crash + respawn) sees the
-    /// current values.
+    /// `params` event on its surface, preceded by `files` when the set
+    /// changed, so the ids in the new params already resolve.
+    /// Also refreshes the stored initial config so a reconnect
+    /// (e.g. crash + respawn) sees the current values.
     pub fn update_widget_params(
         &mut self,
         key: WidgetInstanceKey,
         params: serde_json::Map<String, serde_json::Value>,
+        files: BTreeMap<String, PathBuf>,
     ) {
         let Some(widget_data) = self.widgets.get_mut(&key) else {
             tracing::warn!("update_widget_params: no widget record for {key}");
             return;
         };
+        let files_changed = widget_data.config.files != files;
         widget_data.config.params = params;
+        widget_data.config.files = files;
 
         let Some(surface) = widget_data.protocol_surface.as_ref() else {
             tracing::warn!("update_widget_params: widget {key} has no surface yet");
             return;
         };
 
+        if files_changed {
+            emit_files(surface, &widget_data.config.files);
+        }
         let params_json = serde_json::Value::Object(widget_data.config.params.clone()).to_string();
         surface.params_json(params_json);
     }
@@ -434,8 +453,8 @@ impl DeckWidgetProtocolState {
     }
 
     /// Emit the initial configure batch on the given surface for the
-    /// given instance: `configure` → `display_info` → `params` → setting events →
-    /// `configure_done`.
+    /// given instance: `configure` → `display_info` → `files` → `params` →
+    /// setting events → `configure_done`.
     pub fn emit_initial_state(&self, instance_id: &InstanceId, surface: &DeckWidgetSurfaceV2) {
         self.emit_initial_state_into(instance_id, surface);
     }
@@ -464,6 +483,7 @@ impl DeckWidgetProtocolState {
             config.display.dpi,
         );
 
+        emit_files(surface, &config.files);
         let params_json = serde_json::Value::Object(config.params.clone()).to_string();
         surface.params_json(params_json);
 
@@ -604,6 +624,13 @@ fn credentials_changed(
     &stored.credentials != credentials || &stored.credential_secrets != secrets
 }
 
+fn emit_files<S: WidgetSurface>(surface: &S, files: &BTreeMap<String, PathBuf>) {
+    match serde_json::to_string(files) {
+        Ok(json) => surface.files_json(json),
+        Err(e) => tracing::error!("cannot deliver the files event: {e}"),
+    }
+}
+
 /// Emit the guest-visible view and then the secrets, always as a pair:
 /// a widget that saw a slot appear must be able to spend it.
 fn emit_credentials<S: WidgetSurface>(surface: &S, config: &WidgetInitialConfig) {
@@ -706,6 +733,7 @@ enum RecordedEvent {
         shape: bmc_widget_protocol::server::deck_widget_surface_v2::DisplayShape,
         dpi: u32,
     },
+    Files,
     Params,
     Credentials(String),
     CredentialSecrets(String),
@@ -746,6 +774,10 @@ impl WidgetSurface for RecordingSurface {
             shape,
             dpi,
         });
+    }
+
+    fn files_json(&self, _files_json: String) {
+        self.events.borrow_mut().push(RecordedEvent::Files);
     }
 
     fn params_json(&self, _params_json: String) {
@@ -789,6 +821,7 @@ impl RecordedEvents {
                 }
                 RecordedEvent::Configure(..)
                 | RecordedEvent::DisplayInfo { .. }
+                | RecordedEvent::Files
                 | RecordedEvent::Params
                 | RecordedEvent::Setting
                 | RecordedEvent::ConfigureDone => None,
@@ -802,6 +835,7 @@ impl RecordedEvents {
             .map(|e| match e {
                 RecordedEvent::Configure(..) => "configure",
                 RecordedEvent::DisplayInfo { .. } => "display_info",
+                RecordedEvent::Files => "files",
                 RecordedEvent::Params => "params",
                 RecordedEvent::Credentials(_) => "credentials",
                 RecordedEvent::CredentialSecrets(_) => "credential_secrets",
@@ -916,6 +950,7 @@ mod tests {
             params: serde_json::Map::new(),
             credentials: serde_json::Map::new(),
             credential_secrets: bmc_widget_protocol::CredentialSecrets::default(),
+            files: BTreeMap::new(),
             token: "test-instance-2x1".to_owned(),
         }
     }
@@ -1363,6 +1398,7 @@ mod tests {
             [
                 "configure",
                 "display_info",
+                "files",
                 "params",
                 "credentials",
                 "credential_secrets",

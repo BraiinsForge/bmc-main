@@ -1557,6 +1557,7 @@ mod tests {
 
 #[cfg(test)]
 pub(super) mod compositor_protocol_test {
+    use std::collections::BTreeMap;
     use std::os::unix::net::UnixStream;
     use std::sync::Arc;
 
@@ -1978,6 +1979,7 @@ pub(super) mod compositor_protocol_test {
                     params: serde_json::Map::new(),
                     credentials: serde_json::Map::new(),
                     credential_secrets: CredentialSecrets::new(serde_json::Map::new()),
+                    files: BTreeMap::new(),
                     token: "language-test".to_owned(),
                 },
             );
@@ -2104,6 +2106,7 @@ pub(super) mod compositor_protocol_test {
             params,
             credentials: serde_json::Map::new(),
             credential_secrets: CredentialSecrets::default(),
+            files: BTreeMap::new(),
             token: "payload-test".to_owned(),
         }
     }
@@ -2337,6 +2340,7 @@ pub(super) mod compositor_protocol_test {
                         .expect("BUG: credential secrets fixture must be an object")
                         .clone(),
                 ),
+                files: BTreeMap::new(),
                 token: "keyed-v2-test".to_owned(),
             },
         );
@@ -2401,6 +2405,7 @@ pub(super) mod compositor_protocol_test {
                 params: serde_json::Map::new(),
                 credentials: serde_json::Map::new(),
                 credential_secrets: CredentialSecrets::default(),
+                files: BTreeMap::new(),
                 token: "replacement-test".to_owned(),
             },
         );

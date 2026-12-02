@@ -22,7 +22,8 @@
 //!
 //! Logs all compositor operations instead of rendering to a display.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::PathBuf;
 
 use bmc::compositor::{
     ActiveScene, AlarmCommand, Compositor, CompositorError, CompositorEvent, CompositorReceipt,
@@ -332,10 +333,12 @@ impl Compositor for MockCompositor {
         &self,
         key: WidgetInstanceKey,
         params: serde_json::Map<String, serde_json::Value>,
+        files: BTreeMap<String, PathBuf>,
     ) -> Result<(), CompositorError> {
         tracing::info!(
-            "MockCompositor: update_widget_params {key}: {}",
-            serde_json::Value::Object(params.clone())
+            "MockCompositor: update_widget_params {key}: {} ({} files)",
+            serde_json::Value::Object(params.clone()),
+            files.len()
         );
         if let Some(registration) = self
             .registrations
@@ -344,6 +347,7 @@ impl Compositor for MockCompositor {
             .get_mut(&key)
         {
             registration.initial_config.params = params;
+            registration.initial_config.files = files;
         }
         Ok(())
     }

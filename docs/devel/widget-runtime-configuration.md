@@ -53,6 +53,7 @@ On `get_widget_surface` the compositor emits a batch of events terminated by `co
 ```
 configure(width, height, viewport_shape, token)
 display_info(width, height, shape, dpi)
+files(fd, size), from version 3
 params(fd, size)
 credentials(fd, size) / credential_secrets(fd, size)
 timezone / night_mode / date_format / time_format /
@@ -61,11 +62,11 @@ timezone / night_mode / date_format / time_format /
 configure_done
 ```
 
-The three JSON payloads travel as a sealed memfd plus its byte length rather than a string argument. libwayland caps a
-message at 4096 bytes, header included, so a string argument holds at most 4083 bytes. A larger event is not dropped:
-the server logs `Data too big for buffer` and disconnects the client. This was measured against libwayland 1.24, with
-system libwayland on both ends and no override of its buffer size. Raising the buffer would not help, as the wire
-header's 16-bit size field caps any message at 64 KiB.
+The JSON payloads travel as a sealed memfd plus its byte length rather than a string argument. libwayland caps a message
+at 4096 bytes, header included, so a string argument holds at most 4083 bytes. A larger event is not dropped: the server
+logs `Data too big for buffer` and disconnects the client. This was measured against libwayland 1.24, with system
+libwayland on both ends and no override of its buffer size. Raising the buffer would not help, as the wire header's
+16-bit size field caps any message at 64 KiB.
 
 Changing an event's arguments is a breaking change that interface versions cannot express, which is why both interfaces
 took new names (`deck_widget_manager_v3`, `deck_widget_surface_v2`) rather than a version bump.
@@ -74,6 +75,9 @@ took new names (`deck_widget_manager_v3`, `deck_widget_surface_v2`) rather than 
   namespacing resources such as caches.
 - `display_info` carries the active logical display's pixel dimensions, display shape, and DPI. DPI is each platform's
   real display density and is advisory for layout.
+- `files` carries the stored files the widget may read, as a JSON object mapping each file id a file-typed param holds
+  to the stored file's absolute path, `{}` when no param names a file. It comes before `params`, so a param naming a
+  file always finds it. The widget process opens no file outside the map and never forwards it to guest WASM.
 - `params` carries the widget's per-instance params as a JSON-encoded object, exactly as stored in the scene config. The
   compositor passes it through as-is; the widget owns its manifest and is authoritative on what values are valid.
 - `credentials` carries the resolved slot-to-account view, while `credential_secrets` carries the corresponding native
@@ -95,6 +99,9 @@ state in place — plain Rust state plus a needs-render flag for the flip-clock,
 
 Changes that *do* affect viewport size or shape still respawn — the widget only receives `configure(...)` and
 `display_info(...)` once, during the initial batch, so a new geometry needs a fresh process to size its renderer for.
+
+A `files` event comes before such a `params` event only when the set of stored files the params name changes; the last
+map received stays current until then.
 
 Runtime param pushes are full replacements of the widget params map (not partial patches). Widgets should treat every
 `params` event as a complete snapshot and re-bind state from that snapshot.

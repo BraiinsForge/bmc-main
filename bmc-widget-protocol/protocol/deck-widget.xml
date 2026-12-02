@@ -5,7 +5,7 @@
     SPDX-License-Identifier: MIT
   </copyright>
 
-  <interface name="deck_widget_manager_v3" version="2">
+  <interface name="deck_widget_manager_v3" version="3">
     <description summary="keyed Deck widget manager">
       Global interface for creating a widget surface identified by its
       configured widget instance key.
@@ -38,7 +38,7 @@
     </enum>
   </interface>
 
-  <interface name="deck_widget_surface_v2" version="2">
+  <interface name="deck_widget_surface_v2" version="3">
     <description summary="Deck widget surface">
       Interface for a widget surface. On surface creation, the compositor
       emits initial configuration as a sequence of events, terminated by
@@ -46,6 +46,7 @@
 
         configure(width, height, viewport_shape, token)
         display_info(width, height, shape, dpi)
+        files(fd, size), from version 3
         params(fd, size)
         credentials(fd, size) / credential_secrets(fd, size)
         timezone / night_mode / date_format / ... (setting events)
@@ -56,7 +57,7 @@
       whenever system settings change. Widget readiness is detected when
       the first buffer is committed.
 
-      JSON payloads (params, credentials, credential_secrets) travel
+      JSON payloads (files, params, credentials, credential_secrets) travel
       as a file descriptor, not a string argument:
       libwayland caps a message at 4096 bytes
       and disconnects a client sent a larger event.
@@ -393,6 +394,25 @@
         only by a compositor of a device that offers its languages.
       </description>
       <arg name="value" type="string" allow-null="true" summary="BCP-47 language tag"/>
+    </event>
+
+    <event name="files" since="3">
+      <description summary="the stored files the widget's params name">
+        The files this widget may read, as a JSON-encoded object mapping
+        each file id that a file-typed param holds to the absolute path of
+        the stored file: {"FILE-ID": "PATH"}. Only ids in file-typed params
+        are listed; the same string in any other param names no file.
+
+        For the widget process alone: it opens no file outside this map,
+        and never forwards the map to guest WASM.
+
+        Emitted on surface creation as part of the initial configure batch,
+        and re-emitted whenever the set changes, each time before the params
+        event that names the ids. An empty JSON object ("{}") is sent when
+        no param names a file.
+      </description>
+      <arg name="fd" type="fd" summary="sealed memfd holding the JSON-encoded id-to-path object"/>
+      <arg name="size" type="uint" summary="byte length of the JSON"/>
     </event>
 
     <!-- Touch input is handled via standard wl_seat/wl_touch rather than

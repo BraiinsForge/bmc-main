@@ -97,6 +97,10 @@ pub(super) async fn fixture_with(
     let widget_manager =
         crate::widget::WidgetManager::init(vec![temp.path().to_path_buf()], false).await;
     let registry = widget_manager.registry();
+    let upload_store = Arc::new(crate::uploads::UploadStore::new(
+        uploads_dir.clone(),
+        crate::uploads::UPLOADS_BUDGET_BYTES,
+    ));
     let compositor: Arc<dyn crate::compositor::Compositor> =
         Arc::new(RecordingCompositor::default());
     let capabilities = bmc100_caps(Some(SlotGrid {
@@ -110,6 +114,7 @@ pub(super) async fn fixture_with(
         Arc::clone(&registry),
         capabilities,
         empty_secret_store().await,
+        Arc::clone(&upload_store),
     ));
 
     let (led_tx, _led_rx) = tokio::sync::mpsc::channel(16);
@@ -121,10 +126,7 @@ pub(super) async fn fixture_with(
         Arc::clone(&coordinator),
         capabilities,
         led_coordinator,
-        Arc::new(crate::uploads::UploadStore::new(
-            uploads_dir.clone(),
-            crate::uploads::UPLOADS_BUDGET_BYTES,
-        )),
+        upload_store,
     );
 
     let scene = scene::Scene::combined();

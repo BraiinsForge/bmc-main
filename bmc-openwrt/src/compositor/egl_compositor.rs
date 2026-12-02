@@ -74,7 +74,7 @@ use smithay::reexports::{
 };
 use smithay::utils::{Logical, Point};
 use std::{
-    collections::{BTreeSet, HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     num::NonZeroU64,
     os::fd::AsFd,
     path::{Path, PathBuf},
@@ -2673,12 +2673,12 @@ fn handle_command(state: &mut AppState, cmd: CompositorCommand) {
         CompositorCommand::RestartDeclined { reason } => {
             state.compositor.settings.restart_declined(reason);
         }
-        CompositorCommand::UpdateWidgetParams { key, params } => {
+        CompositorCommand::UpdateWidgetParams { key, params, files } => {
             tracing::debug!("Updating widget params: {key}");
             state
                 .compositor
                 .deck_widget_state
-                .update_widget_params(key, params);
+                .update_widget_params(key, params, files);
         }
         CompositorCommand::UpdateWidgetCredentials {
             key,
@@ -3227,9 +3227,10 @@ impl Compositor for EglCompositor {
         &self,
         key: WidgetInstanceKey,
         params: serde_json::Map<String, serde_json::Value>,
+        files: BTreeMap<String, PathBuf>,
     ) -> Result<(), CompositorError> {
         self.command_tx
-            .send(CompositorCommand::UpdateWidgetParams { key, params })
+            .send(CompositorCommand::UpdateWidgetParams { key, params, files })
             .map_err(|e| CompositorError::SendError(e.to_string()))
     }
 

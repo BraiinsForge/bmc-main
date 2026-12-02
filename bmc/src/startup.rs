@@ -911,6 +911,7 @@ where
             widget_registry.clone(),
             hardware_capabilities,
             secret_store.clone(),
+            Arc::clone(&upload_store),
         ));
         // Subscribe before the poller starts, so the first read's change
         // signal waits in the channel instead of firing into no receiver.

@@ -1111,7 +1111,7 @@ impl Dispatch<DeckWidgetSurfaceV2, ()> for DeckWidgetSurfaceState {
             deck_widget_surface_v2::Event::LedRequestStatus { request_id, status } => {
                 tracing::debug!("Received led_request_status: req={request_id} status={status:?}");
             }
-            _ => {}
+            deck_widget_surface_v2::Event::Files { .. } | _ => {}
         }
     }
 }

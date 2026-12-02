@@ -507,6 +507,7 @@ impl Compositor for RecordingCompositor {
         &self,
         key: WidgetInstanceKey,
         params: serde_json::Map<String, serde_json::Value>,
+        _files: BTreeMap<String, std::path::PathBuf>,
     ) -> Result<(), CompositorError> {
         if let Some(error) = self
             .next_parameter_error
@@ -631,7 +632,7 @@ impl Compositor for RecordingCompositor {
 #[cfg(test)]
 mod tests {
     use super::{
-        Compositor, CredentialSecrets, RecordingCompositor, WidgetConnectionMode,
+        BTreeMap, Compositor, CredentialSecrets, RecordingCompositor, WidgetConnectionMode,
         WidgetInitialConfig, WidgetInstanceKey, WidgetRegistration,
     };
 
@@ -647,6 +648,7 @@ mod tests {
                 params: serde_json::Map::new(),
                 credentials: serde_json::Map::new(),
                 credential_secrets: CredentialSecrets::default(),
+                files: BTreeMap::new(),
                 token: key.to_string(),
             },
         }

@@ -54,7 +54,7 @@ use smithay::reexports::{
     wayland_server::{Display, ListeningSocket, Resource},
 };
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     os::unix::net::UnixStream,
     path::PathBuf,
     sync::{
@@ -116,6 +116,7 @@ fn make_widget_config() -> WidgetInitialConfig {
         params: serde_json::Map::new(),
         credentials: serde_json::Map::new(),
         credential_secrets: bmc_widget_protocol::CredentialSecrets::default(),
+        files: BTreeMap::new(),
         token: "test-instance-2x1".to_owned(),
     }
 }

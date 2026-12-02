@@ -20,7 +20,7 @@
 // the grant above.
 
 use bmc_shared_time::time::Timezone;
-use bmc_widget_manifest::{Manifest, ParamKey, ParamValue};
+use bmc_widget_manifest::{Manifest, ParamDefinition, ParamKey, ParamValue};
 use bmc_widget_protocol::{
     Localization, NextAlarm, SettingUpdate, ViewportShape, WidgetInitialConfig,
 };
@@ -29,6 +29,7 @@ use futures::future::join_all;
 use indexmap::IndexMap;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::future::Future;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{Mutex, RwLock, broadcast, watch};
@@ -47,6 +48,7 @@ use crate::data::{Account, AccountId};
 use crate::file_token::FileTokenCache;
 use crate::scene::{Scene, SceneId, Widget, WidgetPosition};
 use crate::secret_store::SecretStoreHandle;
+use crate::uploads::UploadStore;
 use bmc_net::NetworkManager;
 
 use super::manager::{
@@ -282,6 +284,7 @@ pub struct Coordinator {
     /// Lock order: config before secrets. A spawner takes the config lock
     /// first or not at all, and never takes it while holding this one.
     secret_store: Arc<RwLock<SecretStoreHandle>>,
+    upload_store: Arc<UploadStore>,
     file_tokens: FileTokenCache,
     /// Write-held through a package reload and the boot gate; a scene edit
     /// takes it for read so it never interleaves with the params migration
@@ -661,13 +664,14 @@ impl Coordinator {
         self.widget_manager.shutdown().await;
     }
 
-    pub fn new(
+    pub(crate) fn new(
         widget_manager: WidgetManager,
         compositor: Arc<dyn Compositor>,
         wayland_display: Option<String>,
         widget_registry: Arc<WidgetRegistry>,
         hardware_capabilities: HardwareCapabilities,
         secret_store: Arc<RwLock<SecretStoreHandle>>,
+        upload_store: Arc<UploadStore>,
     ) -> Self {
         Self {
             widget_manager,
@@ -677,6 +681,7 @@ impl Coordinator {
             hardware_capabilities,
             preview_scene_id: Arc::default(),
             secret_store,
+            upload_store,
             file_tokens: FileTokenCache::new(),
             scene_edits: RwLock::new(()),
         }
@@ -936,10 +941,7 @@ impl Coordinator {
                 else {
                     continue;
                 };
-                self.update_widget_params(
-                    WidgetInstanceKey::new(widget_id.as_uuid()),
-                    &widget.params,
-                )
+                self.update_widget_params(widget)
             };
             if let Err(error) = pushed {
                 warn!(%widget_id, %error, "failed to push migrated params to the running widget");
@@ -1398,6 +1400,9 @@ impl Coordinator {
     ) -> WidgetRegistration {
         let resolved = self.resolve_credentials_for(widget, manifest, accounts);
         let geometry = self.widget_viewport(widget, viewport);
+        let launch = params_migration::launch_params(widget, manifest);
+        let files = widget_files(&manifest.params, &launch, &self.upload_store);
+        let params = params_to_json_map(&launch);
         WidgetRegistration {
             key: WidgetInstanceKey::new(widget.id.as_uuid()),
             connection_mode: WidgetConnectionMode::Inactive,
@@ -1406,9 +1411,10 @@ impl Coordinator {
                 height: geometry.height,
                 viewport_shape: geometry.viewport_shape,
                 display: geometry.display,
-                params: params_to_json_map(&params_migration::launch_params(widget, manifest)),
+                params,
                 credentials: resolved.view,
                 credential_secrets: resolved.secrets,
+                files,
                 token: format!(
                     "{}-{}",
                     widget.id.as_uuid(),
@@ -1569,13 +1575,25 @@ impl Coordinator {
             .await;
     }
 
-    pub fn update_widget_params(
-        &self,
-        key: WidgetInstanceKey,
-        params: &BTreeMap<ParamKey, ParamValue>,
-    ) -> Result<(), CompositorError> {
-        self.compositor
-            .update_widget_params(key, params_to_json_map(params))
+    pub fn update_widget_params(&self, widget: &Widget) -> Result<(), CompositorError> {
+        let params = params_to_json_map(&widget.params);
+        // A type no longer installed runs no widget, so it is granted no file.
+        let files = self
+            .widget_registry
+            .get(&widget.widget_type_id)
+            .map(|installed| {
+                widget_files(
+                    &installed.manifest.params,
+                    &widget.params,
+                    &self.upload_store,
+                )
+            })
+            .unwrap_or_default();
+        self.compositor.update_widget_params(
+            WidgetInstanceKey::new(widget.id.as_uuid()),
+            params,
+            files,
+        )
     }
 
     /// Ask a crash-looping widget to try the configuration just pushed to it,
@@ -2090,6 +2108,19 @@ impl crate::system_upgrade::WidgetLifecycle for UpgradeWidgetLifecycle {
     }
 }
 
+/// The stored file behind each file id a file-typed param of `params` holds.
+/// The same id in any other param resolves to nothing.
+pub(crate) fn widget_files(
+    definitions: &IndexMap<ParamKey, ParamDefinition>,
+    params: &BTreeMap<ParamKey, ParamValue>,
+    uploads: &UploadStore,
+) -> BTreeMap<String, PathBuf> {
+    bmc_field_schema::file_hashes(definitions, params)
+        .into_iter()
+        .map(|hash| (hash.as_str().to_owned(), uploads.path_of(&hash)))
+        .collect()
+}
+
 pub(crate) fn params_to_json_map(
     params: &BTreeMap<ParamKey, ParamValue>,
 ) -> serde_json::Map<String, serde_json::Value> {
@@ -2207,6 +2238,10 @@ mod tests {
             registry,
             bmc100_capabilities(),
             secret_store,
+            Arc::new(crate::uploads::UploadStore::new(
+                std::path::PathBuf::from("/nonexistent/uploads"),
+                crate::uploads::UPLOADS_BUDGET_BYTES,
+            )),
         );
         let scene = Scene::fullscreen(WIDGET_UID, BTreeMap::new());
         (temp, coordinator, compositor, scene)
@@ -2881,16 +2916,16 @@ mod tests {
         )]);
         {
             let mut config = config.write().await;
-            config
+            let stored = config
                 .scenes_mut()
                 .get_mut(&scene.id)
                 .expect("BUG: test scene")
                 .widgets
                 .get_mut(&widget.id)
-                .expect("BUG: test widget")
-                .params = params.clone();
+                .expect("BUG: test widget");
+            stored.params = params.clone();
             coordinator
-                .update_widget_params(WidgetInstanceKey::new(widget.id.as_uuid()), &params)
+                .update_widget_params(stored)
                 .expect("parameter update must enqueue");
         }
         compositor.release_widget_receipts();

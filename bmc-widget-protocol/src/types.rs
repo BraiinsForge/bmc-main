@@ -19,6 +19,9 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
 use bmc_shared_time::time::{DateFormat, TimeSystem, WeekDay};
 use bmc_shared_utils::number_format::NumberFormat;
 use bmc_shared_utils::temperature::TemperatureUnit;
@@ -290,6 +293,11 @@ pub struct WidgetInitialConfig {
     /// through JSON must not be able to carry a secret.
     #[serde(skip)]
     pub credential_secrets: CredentialSecrets,
+    /// The stored file behind each file id a file-typed param holds.
+    /// The widget process opens these paths and no others;
+    /// the map never reaches its guest.
+    #[serde(default)]
+    pub files: BTreeMap<String, PathBuf>,
     /// Opaque, stable per-instance token the compositor mints; keys
     /// per-instance resources (e.g. the asset cache), stable across
     /// dormancy and restart.
@@ -703,6 +711,7 @@ mod tests {
             params: serde_json::Map::new(),
             credentials: serde_json::Map::new(),
             credential_secrets: secrets_of("pool", "token", "s3cr3t"),
+            files: BTreeMap::new(),
             token: "t".to_owned(),
         };
 

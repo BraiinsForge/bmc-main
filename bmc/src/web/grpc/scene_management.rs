@@ -829,10 +829,7 @@ impl SceneManagementService {
             };
             let mut response_error = None;
             let retry_params = if replacement.is_none() && params_changed {
-                match self.coordinator.update_widget_params(
-                    WidgetInstanceKey::new(widget.id.as_uuid()),
-                    &widget.params,
-                ) {
+                match self.coordinator.update_widget_params(&widget) {
                     Ok(()) => true,
                     Err(error) => {
                         response_error = Some(live_params_status(&intl, &error));
@@ -3339,6 +3336,7 @@ mod tests {
                 registry,
                 bmc100_caps(None),
                 secret_store,
+                empty_upload_store(),
             ),
             compositor,
         )
@@ -4583,6 +4581,7 @@ mod tests {
             Arc::clone(&widget_registry),
             capabilities,
             empty_secret_store().await,
+            empty_upload_store(),
         ));
         let (led_tx, _led_rx) = tokio::sync::mpsc::channel(16);
         let led_coordinator = crate::led_coordinator::spawn_led_coordinator(led_tx);
@@ -4652,6 +4651,7 @@ mod tests {
             Arc::clone(&widget_registry),
             capabilities,
             empty_secret_store().await,
+            empty_upload_store(),
         ));
         let (led_tx, _led_rx) = tokio::sync::mpsc::channel(16);
         let led_coordinator = crate::led_coordinator::spawn_led_coordinator(led_tx);
@@ -4714,6 +4714,7 @@ mod tests {
             Arc::clone(&widget_registry),
             capabilities,
             empty_secret_store().await,
+            empty_upload_store(),
         ));
         let (led_tx, _led_rx) = tokio::sync::mpsc::channel(16);
         let led_coordinator = crate::led_coordinator::spawn_led_coordinator(led_tx);
@@ -4810,6 +4811,7 @@ mod tests {
             Arc::clone(&widget_registry),
             capabilities,
             empty_secret_store().await,
+            empty_upload_store(),
         ));
         let (led_tx, _led_rx) = tokio::sync::mpsc::channel(16);
         let led_coordinator = crate::led_coordinator::spawn_led_coordinator(led_tx);
@@ -5517,12 +5519,8 @@ mod tests {
         account_id: AccountId,
     }
 
-    async fn preview_lifecycle_fixture(
-        enabled: bool,
-        with_widget: bool,
-    ) -> PreviewLifecycleFixture {
-        let temp = tempfile::tempdir().expect("BUG: preview lifecycle tempdir");
-        let package = temp.path().join("widget-package");
+    fn write_preview_package(dir: &std::path::Path) -> Uuid {
+        let package = dir.join("widget-package");
         std::fs::create_dir(&package).expect("BUG: create widget package");
         let widget_uid = Uuid::new_v4();
         std::fs::write(
@@ -5536,6 +5534,15 @@ mod tests {
             &package.join("widget"),
             crate::test_support::SLEEPING_WIDGET,
         );
+        widget_uid
+    }
+
+    async fn preview_lifecycle_fixture(
+        enabled: bool,
+        with_widget: bool,
+    ) -> PreviewLifecycleFixture {
+        let temp = tempfile::tempdir().expect("BUG: preview lifecycle tempdir");
+        let widget_uid = write_preview_package(temp.path());
 
         let manager =
             crate::widget::WidgetManager::init(vec![temp.path().to_path_buf()], false).await;
@@ -5554,6 +5561,7 @@ mod tests {
             Arc::clone(&registry),
             capabilities,
             Arc::clone(&secret_store),
+            empty_upload_store(),
         ));
         let config_path = temp.path().join("settings.json");
         let config = Arc::new(RwLock::new(

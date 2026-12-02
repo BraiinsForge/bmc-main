@@ -1187,6 +1187,7 @@ mod tests {
                         params: serde_json::Map::new(),
                         credentials: serde_json::Map::new(),
                         credential_secrets: CredentialSecrets::default(),
+                        files: BTreeMap::new(),
                         token: widget.id.to_string(),
                     },
                 })
@@ -1353,6 +1354,10 @@ mod tests {
                     .capabilities()
             },
             Arc::clone(&secret_store),
+            Arc::new(crate::uploads::UploadStore::new(
+                std::path::PathBuf::from("/nonexistent/uploads"),
+                crate::uploads::UPLOADS_BUDGET_BYTES,
+            )),
         ));
         prime_retained_credentials(&widget_coordinator, &compositor, &widgets).await;
 
