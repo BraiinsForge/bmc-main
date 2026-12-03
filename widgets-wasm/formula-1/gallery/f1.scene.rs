@@ -117,7 +117,7 @@ fn seed_images() {
 fn only_size(ctx: &mut SceneCtx) -> Option<usize> {
     let mut labels = vec!["All"];
     labels.extend(viewports().map(|viewport| viewport.label));
-    ctx.select("Size", &labels, 0).checked_sub(1)
+    ctx.select("Size", &labels, 0).get().checked_sub(1)
 }
 
 /// The viewports [`only_size`] lets through.

@@ -57,12 +57,12 @@ const NAMES: [(&str, &str); 2] = [
 
 fn select<T: Copy>(ctx: &mut SceneCtx, name: &str, options: &[(T, &str)]) -> T {
     let labels: Vec<&str> = options.iter().map(|(_, label)| *label).collect();
-    options[ctx.select(name, &labels, 0)].0
+    options[ctx.select(name, &labels, 0).get()].0
 }
 
 fn select_size(ctx: &mut SceneCtx) -> (u32, u32) {
     let labels = fixtures::SIZES.map(|(_, label)| label);
-    fixtures::SIZES[ctx.select("Size", &labels, fixtures::DEFAULT_SIZE)].0
+    fixtures::SIZES[ctx.select("Size", &labels, fixtures::DEFAULT_SIZE).get()].0
 }
 
 #[scene(default)]
@@ -73,11 +73,11 @@ fn switch(ctx: &mut SceneCtx, ui: &mut Ui) {
     let device_class = select(ctx, "Device class", &DEVICE_CLASSES);
     let reach = select(ctx, "Readiness", &READINESS);
     let (tap, hold_ms) = select(ctx, "Settings", &fixtures::SETTINGS);
-    let held = ctx.toggle("Held", false);
-    let flipping = ctx.toggle("Flip on its way", false);
+    let held = ctx.toggle("Held", false).get();
+    let flipping = ctx.toggle("Flip on its way", false).get();
     let name = select(ctx, "Name", &NAMES);
     let told = select(ctx, "Line", &fixtures::LINES).over(reach);
-    let card_pressed = ctx.toggle("Card pressed", false);
+    let card_pressed = ctx.toggle("Card pressed", false).get();
     let size = select_size(ctx);
 
     let mut gesture = Gesture::new(tap, hold_ms);

@@ -24,8 +24,10 @@ scene_meta! { title: "Components / Feedback / Notification" }
 
 #[scene(default)]
 fn notification_kinds(ctx: &mut SceneCtx, ui: &mut Ui) {
-    let title = ctx.text("Title", "Something happened");
-    let subtitle = ctx.text("Subtitle", "Additional details about this event");
+    let title = ctx.text("Title", "Something happened").get();
+    let subtitle = ctx
+        .text("Subtitle", "Additional details about this event")
+        .get();
 
     ctx.node_stage(ui, Page, || {
         col(

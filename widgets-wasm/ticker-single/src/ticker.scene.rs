@@ -96,9 +96,9 @@ fn widget_size(viewport: Viewport) -> WidgetSize {
 
 #[scene(default)]
 fn ticker_single(ctx: &mut SceneCtx, ui: &mut Ui) {
-    let market_open = ctx.toggle("Market open", true);
-    let candlestick = ctx.radio("View", &["Sparkline", "Candlestick"], 0) == 1;
-    let falling = ctx.radio("Trend", &["Rising", "Falling"], 0) == 1;
+    let market_open = ctx.toggle("Market open", true).get();
+    let candlestick = ctx.radio("View", &["Sparkline", "Candlestick"], 0).get() == 1;
+    let falling = ctx.radio("Trend", &["Rising", "Falling"], 0).get() == 1;
     ctx.wrapping_flow(
         ui,
         VIEWPORTS.into_iter().map(|(viewport, label)| {

@@ -35,11 +35,14 @@ const BUCKETS: [(SizeBucket, &str); 5] = [
 const BMM100_VIEWPORT: (u32, u32) = (320, 240);
 
 fn only_size(ctx: &mut SceneCtx) -> Option<SizeBucket> {
-    match ctx.select(
-        "Size",
-        &["All", "Fullscreen", "Large", "Medium", "Small", "BMM101"],
-        0,
-    ) {
+    match ctx
+        .select(
+            "Size",
+            &["All", "Fullscreen", "Large", "Medium", "Small", "BMM101"],
+            0,
+        )
+        .get()
+    {
         1 => Some(SizeBucket::Full),
         2 => Some(SizeBucket::Large),
         3 => Some(SizeBucket::Medium),
@@ -84,7 +87,7 @@ const BMM100_STATES: [(&str, StateFixture); 8] = [
 #[scene("BMM100")]
 fn bmm100(ctx: &mut SceneCtx, ui: &mut Ui) {
     let state_labels: Vec<&str> = BMM100_STATES.iter().map(|(label, _)| *label).collect();
-    let state = ctx.select("State", &state_labels, 0);
+    let state = ctx.select("State", &state_labels, 0).get();
     let build_state = BMM100_STATES[state].1;
     system_settings(ctx);
     let (width, height) = BMM100_VIEWPORT;

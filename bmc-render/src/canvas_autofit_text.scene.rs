@@ -56,7 +56,7 @@ fn text_length_slider(ctx: &mut SceneCtx, default: f32) -> usize {
         EXAMPLE_TEXT_CZ.chars().count(),
     );
     let max = max_len as f32;
-    ctx.slider("Text length", default, 1.0, max, 1.0) as usize
+    ctx.slider("Text length", default, 1.0, max, 1.0).get() as usize
 }
 
 /// One labeled autofit demo: `label` above a dark box that scales `content`
@@ -205,10 +205,10 @@ fn text_positioning(ctx: &mut SceneCtx, ui: &mut Ui) {
     ui.heading("Text Positioning");
     ui.label("Showcase of text positioning");
 
-    let x = ctx.slider("X", 0.0, 0.0, DIV_WIDTH, 1.0);
-    let y = ctx.slider("Y", 0.0, 0.0, DIV_HEIGHT, 1.0);
-    let box_width = ctx.slider("Box width", 60.0, 60.0, 100.0, 1.0);
-    let box_height = ctx.slider("Box height", 60.0, 60.0, 100.0, 1.0);
+    let x = ctx.slider("X", 0.0, 0.0, DIV_WIDTH, 1.0).get();
+    let y = ctx.slider("Y", 0.0, 0.0, DIV_HEIGHT, 1.0).get();
+    let box_width = ctx.slider("Box width", 60.0, 60.0, 100.0, 1.0).get();
+    let box_height = ctx.slider("Box height", 60.0, 60.0, 100.0, 1.0).get();
 
     ctx.node_stage(ui, (DIV_WIDTH, DIV_HEIGHT), || {
         canvas(
@@ -281,8 +281,8 @@ fn explicit_bounds(ctx: &mut SceneCtx, ui: &mut Ui) {
     ui.label("ShrinkAndGrow clamped to an explicit min/max font size");
 
     let text_length = text_length_slider(ctx, 40.0);
-    let min_size = ctx.slider("Min size", 16.0, 4.0, 80.0, 1.0) as u16;
-    let max_size = ctx.slider("Max size", 72.0, 4.0, 160.0, 1.0) as u16;
+    let min_size = ctx.slider("Min size", 16.0, 4.0, 80.0, 1.0).get() as u16;
+    let max_size = ctx.slider("Max size", 72.0, 4.0, 160.0, 1.0).get() as u16;
 
     ctx.node_stage(ui, (W, H), || {
         canvas(

@@ -51,15 +51,21 @@ const NEXT_ALARM_UTC_MS: i64 = 1_789_446_600_000;
 pub fn system_settings(ctx: &mut SceneCtx) -> Snapshot {
     ctx.group("System settings");
 
-    let units = ctx.radio("Units", &["Metric", "Imperial"], 0);
-    let clock = ctx.radio("Clock", &["24-hour", "12-hour"], 0);
-    let temperature = ctx.radio("Temperature", &["Celsius", "Fahrenheit"], 0);
-    let numbers = ctx.select("Numbers", &["1 234,5", "1,234.5", "1.234,5", "1 234.5"], 0);
-    let dates = ctx.radio("Dates", &["31.12.2026", "31/12/2026", "12/31/2026"], 0);
+    let units = ctx.radio("Units", &["Metric", "Imperial"], 0).get();
+    let clock = ctx.radio("Clock", &["24-hour", "12-hour"], 0).get();
+    let temperature = ctx
+        .radio("Temperature", &["Celsius", "Fahrenheit"], 0)
+        .get();
+    let numbers = ctx
+        .select("Numbers", &["1 234,5", "1,234.5", "1.234,5", "1 234.5"], 0)
+        .get();
+    let dates = ctx
+        .radio("Dates", &["31.12.2026", "31/12/2026", "12/31/2026"], 0)
+        .get();
     let zone_labels: Vec<&str> = TIMEZONES.iter().map(|(label, _)| *label).collect();
-    let timezone = ctx.select("Timezone", &zone_labels, 0);
-    let night_mode = ctx.toggle("Night mode", false);
-    let next_alarm = ctx.toggle("Next alarm", false);
+    let timezone = ctx.select("Timezone", &zone_labels, 0).get();
+    let night_mode = ctx.toggle("Night mode", false).get();
+    let next_alarm = ctx.toggle("Next alarm", false).get();
 
     let snapshot = SnapshotBuilder::new()
         .unit_system(match units {

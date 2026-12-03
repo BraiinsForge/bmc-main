@@ -65,11 +65,14 @@ fn round_size() -> RenderSize {
 }
 
 fn reported(ctx: &mut SceneCtx) -> Reported {
-    match ctx.select(
-        "Data",
-        &["Populated", "Without board readings", "Unavailable"],
-        0,
-    ) {
+    match ctx
+        .select(
+            "Data",
+            &["Populated", "Without board readings", "Unavailable"],
+            0,
+        )
+        .get()
+    {
         1 => Reported::WithoutBoards,
         2 => Reported::Nothing,
         _ => Reported::All,
@@ -78,7 +81,7 @@ fn reported(ctx: &mut SceneCtx) -> Reported {
 
 fn price_move(ctx: &mut SceneCtx) -> PriceMove {
     let labels: Vec<&str> = PRICE_MOVES.iter().map(|(label, _)| *label).collect();
-    PRICE_MOVES[ctx.select("Price", &labels, 0)].1
+    PRICE_MOVES[ctx.select("Price", &labels, 0).get()].1
 }
 
 /// Which of the three widgets to draw; the same pick serves every panel.
@@ -90,7 +93,10 @@ enum Face {
 }
 
 fn face_pick(ctx: &mut SceneCtx) -> Face {
-    match ctx.select("Face", &["Mining", "Geek", "Info Overload"], 0) {
+    match ctx
+        .select("Face", &["Mining", "Geek", "Info Overload"], 0)
+        .get()
+    {
         1 => Face::Geek,
         2 => Face::InfoOverload,
         _ => Face::Mining,
@@ -101,7 +107,7 @@ fn face_pick(ctx: &mut SceneCtx) -> Face {
 fn rectangular(ctx: &mut SceneCtx, ui: &mut Ui) {
     let mut labels = vec!["All"];
     labels.extend(SMALL_VIEWPORTS.iter().map(|(.., label)| *label));
-    let selected = ctx.select("Viewport", &labels, 0);
+    let selected = ctx.select("Viewport", &labels, 0).get();
     let face = face_pick(ctx);
     let shown = reported(ctx);
     let price = price_move(ctx);
@@ -150,7 +156,7 @@ fn bmm101(ctx: &mut SceneCtx, ui: &mut Ui) {
 /// which is the one thing the rectangular faces cannot show at all.
 #[scene]
 fn round_gauge(ctx: &mut SceneCtx, ui: &mut Ui) {
-    let geek = ctx.select("Face", &["Mining", "Geek"], 0) == 1;
+    let geek = ctx.select("Face", &["Mining", "Geek"], 0).get() == 1;
     // The gauge states vary only the hashrate, so the quadrants stay populated
     // even where the ring reads nothing; this drops them too.
     let shown = reported(ctx);

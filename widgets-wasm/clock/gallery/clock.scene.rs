@@ -61,21 +61,23 @@ fn only_size(ctx: &mut SceneCtx) -> Option<SizeBucket> {
         .into_iter()
         .chain(BUCKETS.iter().map(|(_, label)| *label))
         .collect();
-    let choice = ctx.select("Size", &labels, 0);
+    let choice = ctx.select("Size", &labels, 0).get();
     choice.checked_sub(1).map(|at| BUCKETS[at].0)
 }
 
 /// The widget's own params and the moment shown, as a knob group.
 fn clock_knobs(ctx: &mut SceneCtx, style: ClockStyle) -> (Params, SystemTime) {
     ctx.group("Widget settings");
-    let numerals = ctx.select("Numerals", &["Regular", "Semi-bold", "Bold"], 1);
-    let show_date = ctx.toggle("Show date", true);
-    let show_seconds = ctx.toggle("Show seconds", true);
-    let show_timezone = ctx.toggle("Show timezone", true);
+    let numerals = ctx
+        .select("Numerals", &["Regular", "Semi-bold", "Bold"], 1)
+        .get();
+    let show_date = ctx.toggle("Show date", true).get();
+    let show_seconds = ctx.toggle("Show seconds", true).get();
+    let show_timezone = ctx.toggle("Show timezone", true).get();
     let override_labels: Vec<&str> = OVERRIDES.iter().map(|(_, label)| *label).collect();
-    let timezone_override = OVERRIDES[ctx.select("Timezone override", &override_labels, 0)].0;
+    let timezone_override = OVERRIDES[ctx.select("Timezone override", &override_labels, 0).get()].0;
     let moment_labels: Vec<&str> = MOMENTS.iter().map(|(_, label)| *label).collect();
-    let now = MOMENTS[ctx.select("Moment", &moment_labels, 0)].0;
+    let now = MOMENTS[ctx.select("Moment", &moment_labels, 0).get()].0;
     let params = Params {
         clock_style: style,
         numbers_font_style: match numerals {
@@ -128,7 +130,10 @@ fn analog_round(ctx: &mut SceneCtx, ui: &mut Ui) {
 /// The 320×240 panel, which has no bucket: it draws the Small layout scaled down.
 #[scene("BMM100")]
 fn bmm100(ctx: &mut SceneCtx, ui: &mut Ui) {
-    let style = match ctx.select("Face", &["Digital", "Analog Rect", "Analog Round"], 0) {
+    let style = match ctx
+        .select("Face", &["Digital", "Analog Rect", "Analog Round"], 0)
+        .get()
+    {
         1 => ClockStyle::AnalogRect,
         2 => ClockStyle::AnalogRound,
         _ => ClockStyle::Digital,

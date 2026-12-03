@@ -24,8 +24,10 @@ scene_meta! { title: "Components / Feedback / Modal" }
 
 #[scene(default)]
 fn examples(ctx: &mut SceneCtx, ui: &mut Ui) {
-    let v = ctx.radio("Variant", &["Basic", "With footer", "Danger"], 0);
-    let long_body = ctx.toggle("Long body (scrolling)", false);
+    let v = ctx
+        .radio("Variant", &["Basic", "With footer", "Danger"], 0)
+        .get();
+    let long_body = ctx.toggle("Long body (scrolling)", false).get();
 
     // Realistic prose content (3 paragraphs, repeated) used when the
     // "Long body (scrolling)" toggle is on. Crafted so the scroll

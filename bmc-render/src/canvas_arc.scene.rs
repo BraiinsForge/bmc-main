@@ -31,8 +31,8 @@ const YELLOW: Color = Color::from_rgb(0xF5, 0xD9, 0x0A);
 #[scene(default)]
 fn rings(ctx: &mut SceneCtx, ui: &mut Ui) {
     let (cx, cy) = (160.0, 160.0);
-    let a0 = ctx.slider("Start angle", 2.35, 0.0, TAU, 0.01);
-    let portion = ctx.slider("Circle portion", 0.75, 0.05, 1.0, 0.01);
+    let a0 = ctx.slider("Start angle", 2.35, 0.0, TAU, 0.01).get();
+    let portion = ctx.slider("Circle portion", 0.75, 0.05, 1.0, 0.01).get();
     let a1 = a0 + TAU * portion;
 
     ctx.node_stage(ui, (320_u32, 320_u32), || {

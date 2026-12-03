@@ -49,13 +49,16 @@ fn pill(kind: TagKind, icon: TagIcon, label: &str) -> Node {
 
 #[scene(default)]
 fn tag_pill(ctx: &mut SceneCtx, ui: &mut Ui) {
-    let kind = tag_kind(ctx.select("Kind", &["Info", "Warning", "Error"], 1));
-    let icon = match ctx.select("Icon", &["Default", "Hidden", "Custom"], 0) {
+    let kind = tag_kind(ctx.select("Kind", &["Info", "Warning", "Error"], 1).get());
+    let icon = match ctx
+        .select("Icon", &["Default", "Hidden", "Custom"], 0)
+        .get()
+    {
         1 => TagIcon::Hidden,
         2 => TagIcon::Custom(ICON_WARN_FILLED),
         _ => TagIcon::Default,
     };
-    let label = ctx.text("Label", "Last refresh 2m ago");
+    let label = ctx.text("Label", "Last refresh 2m ago").get();
 
     ctx.node_stage(ui, DeckSize::Custom(320, AutoH), || {
         col(

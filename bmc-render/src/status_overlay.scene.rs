@@ -28,22 +28,30 @@ scene_meta! { title: "Components / Feedback / StatusOverlay" }
     reason = "slider seconds are small whole numbers"
 )]
 fn status_overlay(ctx: &mut SceneCtx, ui: &mut Ui) {
-    let error = ctx.radio("Variant", &["Stale (age)", "Error (reason)"], 0) == 1;
-    let age = ctx.slider("Last refresh age (s)", 120.0, 0.0, 200_000.0, 1.0);
-    let reason = match ctx.radio(
-        "Error reason",
-        &[
-            "Image too large",
-            "Unsupported image",
-            "Failed to load image",
-        ],
-        0,
-    ) {
+    let error = ctx
+        .radio("Variant", &["Stale (age)", "Error (reason)"], 0)
+        .get()
+        == 1;
+    let age = ctx
+        .slider("Last refresh age (s)", 120.0, 0.0, 200_000.0, 1.0)
+        .get();
+    let reason = match ctx
+        .radio(
+            "Error reason",
+            &[
+                "Image too large",
+                "Unsupported image",
+                "Failed to load image",
+            ],
+            0,
+        )
+        .get()
+    {
         1 => "Unsupported image",
         2 => "Failed to load image",
         _ => "Image too large",
     };
-    let round = ctx.toggle("Round face", false);
+    let round = ctx.toggle("Round face", false).get();
 
     let secs = age as i64;
     // The gallery clock ticks up from 0, so the anchor sits `secs` in the past.

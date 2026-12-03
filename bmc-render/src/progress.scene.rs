@@ -29,9 +29,10 @@ scene_meta! { title: "Components / Feedback / ProgressBar" }
 
 #[scene(default)]
 fn progress_bar_variants(ctx: &mut SceneCtx, ui: &mut Ui) {
-    let fraction = ctx.slider("Progress", 0.6, 0.0, 1.0, 0.01);
+    let progress = ctx.slider("Progress", 0.6, 0.0, 1.0, 0.01);
+    let fraction = progress.get();
     // Whole pixels: the track is a thickness, and the squiggle's amplitude follows it.
-    let track_h = ctx.slider("Track height", 4.0, 2.0, 16.0, 1.0);
+    let track_h = ctx.slider("Track height", 4.0, 2.0, 16.0, 1.0).get();
 
     let fired = ctx.node_stage_input(ui, Page, || {
         // Registered in here, where the registrars are live: a scene rendered
@@ -84,7 +85,7 @@ fn progress_bar_variants(ctx: &mut SceneCtx, ui: &mut Ui) {
     // and the other follows — which is the comparison the pair is here to make.
     for key in [DRAG_KEY, SKIN_DRAG_KEY] {
         if let Some(fraction) = fired.dragged(key) {
-            ctx.set_slider("Progress", fraction);
+            progress.set(fraction);
         }
     }
 }

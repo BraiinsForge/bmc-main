@@ -164,7 +164,7 @@ const CHANGED_AGO: i64 = 180;
 
 fn select<T: Copy>(ctx: &mut SceneCtx, name: &str, options: &[(T, &str)]) -> T {
     let labels: Vec<&str> = options.iter().map(|(_, label)| *label).collect();
-    options[ctx.select(name, &labels, 0)].0
+    options[ctx.select(name, &labels, 0).get()].0
 }
 
 fn entity(sample: &Sample, reach: Reach) -> Entity {
@@ -190,16 +190,19 @@ fn entity(sample: &Sample, reach: Reach) -> Entity {
 fn reading(ctx: &mut SceneCtx, ui: &mut Ui) {
     ctx.group("Reading");
     let labels: Vec<&str> = SAMPLES.iter().map(|(_, label)| *label).collect();
-    let sample = &SAMPLES[ctx.select("Sample", &labels, 0)].0;
+    let sample = &SAMPLES[ctx.select("Sample", &labels, 0).get()].0;
     let reach = select(ctx, "Readiness", &READINESS);
-    let precision = if ctx.toggle("Precision on its way", false) {
+    let precision = if ctx.toggle("Precision on its way", false).get() {
         Precision::Awaiting
     } else {
         Precision::Known(sample.precision)
     };
     let name = select(ctx, "Name", &NAMES);
     let size_labels = fixtures::SIZES.map(|(_, label)| label);
-    let size = fixtures::SIZES[ctx.select("Size", &size_labels, fixtures::DEFAULT_SIZE)].0;
+    let size = fixtures::SIZES[ctx
+        .select("Size", &size_labels, fixtures::DEFAULT_SIZE)
+        .get()]
+    .0;
 
     let state = State::read(sample.kind, &entity(sample, reach), precision);
     ctx.wrapping_flow(

@@ -37,7 +37,7 @@ fn log_clicks(fired: &Fired) {
 
 #[scene(default)]
 fn examples(ctx: &mut SceneCtx, ui: &mut Ui) {
-    let label = ctx.text("Label", "Click me");
+    let label = ctx.text("Label", "Click me").get();
 
     ui.heading("Styles");
     let styles = ctx.node_stage_input(ui, (500_usize, AutoH), || {
@@ -88,7 +88,7 @@ fn examples(ctx: &mut SceneCtx, ui: &mut Ui) {
 
 #[scene]
 fn icons(ctx: &mut SceneCtx, ui: &mut Ui) {
-    let label = ctx.text("Label", "Click me");
+    let label = ctx.text("Label", "Click me").get();
 
     ui.heading("With icons");
     ui.label("Label + built-in icon");

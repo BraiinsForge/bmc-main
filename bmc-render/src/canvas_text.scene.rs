@@ -71,7 +71,7 @@ fn styles(ctx: &mut SceneCtx, ui: &mut Ui) {
     reason = "the slider is a whole-pixel font size"
 )]
 fn glyph_cache(ctx: &mut SceneCtx, ui: &mut Ui) {
-    let headline = ctx.slider("Headline size", 40.0, 8.0, 120.0, 1.0) as u32;
+    let headline = ctx.slider("Headline size", 40.0, 8.0, 120.0, 1.0).get() as u32;
 
     ui.heading("Glyph Cache Text");
     ui.label("Paragraph, decorations, outline, scissor, overlap and curve");

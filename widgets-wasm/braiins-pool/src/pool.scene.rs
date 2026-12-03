@@ -46,7 +46,7 @@ fn viewports() -> impl Iterator<Item = DeviceViewport> {
 fn only_size(ctx: &mut SceneCtx) -> Option<usize> {
     let mut labels = vec!["All"];
     labels.extend(viewports().map(|viewport| viewport.label));
-    ctx.select("Size", &labels, 0).checked_sub(1)
+    ctx.select("Size", &labels, 0).get().checked_sub(1)
 }
 
 /// Each device frame on its own stage, its size handed to the callback:
@@ -85,18 +85,21 @@ fn size_stages<Build: FnOnce() -> Node>(
 /// few-hundred-PH/s scale, 9 = ends in ZH/s), stress-testing the axis when
 /// one range crosses many SI prefixes.
 fn spread_knob(ctx: &mut SceneCtx) -> f64 {
-    f64::from(ctx.slider("Hashrate climb (decades)", 5.0, 0.0, 9.0, 0.1))
+    f64::from(
+        ctx.slider("Hashrate climb (decades)", 5.0, 0.0, 9.0, 0.1)
+            .get(),
+    )
 }
 
 /// The bind URL the unbound hint shows: the one run in its prose
 /// that cannot wrap, so its width is what the column has to seat.
 fn bind_url_knob(ctx: &mut SceneCtx) -> String {
-    fixtures::BIND_URLS[ctx.select("Bind URL", &fixtures::BIND_URLS, 0)].to_owned()
+    fixtures::BIND_URLS[ctx.select("Bind URL", &fixtures::BIND_URLS, 0).get()].to_owned()
 }
 
 #[scene(default)]
 fn overview(ctx: &mut SceneCtx, ui: &mut Ui) {
-    let worker_states = ctx.toggle("Worker states", true);
+    let worker_states = ctx.toggle("Worker states", true).get();
     let spread = spread_knob(ctx);
     size_stages(ctx, ui, |bucket, width, height| {
         let view = OverviewViewData {
@@ -110,7 +113,7 @@ fn overview(ctx: &mut SceneCtx, ui: &mut Ui) {
 
 #[scene]
 fn big_chart(ctx: &mut SceneCtx, ui: &mut Ui) {
-    let worker_states = ctx.toggle("Worker states", true);
+    let worker_states = ctx.toggle("Worker states", true).get();
     let spread = spread_knob(ctx);
     size_stages(ctx, ui, |bucket, width, height| {
         let view = BigChartViewData {

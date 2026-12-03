@@ -56,7 +56,7 @@ fn only_size(ctx: &mut SceneCtx) -> Option<SizeBucket> {
         .into_iter()
         .chain(BUCKETS.iter().map(|(_, label)| *label))
         .collect();
-    let choice = ctx.select("Size", &labels, 0);
+    let choice = ctx.select("Size", &labels, 0).get();
     choice.checked_sub(1).map(|at| BUCKETS[at].0)
 }
 
@@ -67,7 +67,7 @@ fn widget_params(ctx: &mut SceneCtx) -> Params {
         .iter()
         .map(|zone| zone.as_manifest_label())
         .collect();
-    let zone = ctx.select("Time zone", &labels, 0);
+    let zone = ctx.select("Time zone", &labels, 0).get();
     Params {
         time_zone: TimeZone::ALL[zone],
         ..fixtures::default_params()
@@ -76,7 +76,7 @@ fn widget_params(ctx: &mut SceneCtx) -> Params {
 
 fn pick_state(ctx: &mut SceneCtx) -> StateFixture {
     let labels: Vec<&str> = STATES.iter().map(|(label, _)| *label).collect();
-    STATES[ctx.select("State", &labels, 0)].1
+    STATES[ctx.select("State", &labels, 0).get()].1
 }
 
 /// One stage per bucket, each at its design size.

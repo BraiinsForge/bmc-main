@@ -80,12 +80,12 @@ const NAMES: [(&str, &str); 2] = [
 
 fn select<T: Copy>(ctx: &mut SceneCtx, name: &str, options: &[(T, &str)]) -> T {
     let labels: Vec<&str> = options.iter().map(|(_, label)| *label).collect();
-    options[ctx.select(name, &labels, 0)].0
+    options[ctx.select(name, &labels, 0).get()].0
 }
 
 fn select_size(ctx: &mut SceneCtx) -> (u32, u32) {
     let labels = fixtures::SIZES.map(|(_, label)| label);
-    fixtures::SIZES[ctx.select("Size", &labels, fixtures::DEFAULT_SIZE)].0
+    fixtures::SIZES[ctx.select("Size", &labels, fixtures::DEFAULT_SIZE).get()].0
 }
 
 #[scene(default)]
@@ -96,13 +96,13 @@ fn cover(ctx: &mut SceneCtx, ui: &mut Ui) {
     let status = select(ctx, "State", &STATES);
     let position = select(ctx, "Position", &POSITIONS);
     let features = select(ctx, "Features", &FEATURES);
-    let assumed = ctx.toggle("Assumed state", false);
-    let stepping = ctx.toggle("Position from taps on its way", false);
+    let assumed = ctx.toggle("Assumed state", false).get();
+    let stepping = ctx.toggle("Position from taps on its way", false).get();
     let reach = select(ctx, "Readiness", &READINESS);
     let (tap, hold_ms) = select(ctx, "Settings", &fixtures::SETTINGS);
     let name = select(ctx, "Name", &NAMES);
     let told = select(ctx, "Line", &fixtures::LINES).over(reach);
-    let card_pressed = ctx.toggle("Card pressed", false);
+    let card_pressed = ctx.toggle("Card pressed", false).get();
     let size = select_size(ctx);
 
     let mut attributes = vec![

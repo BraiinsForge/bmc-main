@@ -26,15 +26,15 @@ scene_meta! { title: "Components / Canvas / Curved Text" }
 
 #[scene(default)]
 fn interactive(ctx: &mut SceneCtx, ui: &mut Ui) {
-    let label = ctx.text("Text", "BRAIINS DECK");
-    let angle = ctx.slider("Angle", 0.0, -PI, PI, 0.01);
-    let radius = ctx.slider("Radius", 126.0, 64.0, 154.0, 1.0);
-    let anchor = match ctx.radio("Anchor", &["Start", "Center", "End"], 1) {
+    let label = ctx.text("Text", "BRAIINS DECK").get();
+    let angle = ctx.slider("Angle", 0.0, -PI, PI, 0.01).get();
+    let radius = ctx.slider("Radius", 126.0, 64.0, 154.0, 1.0).get();
+    let anchor = match ctx.radio("Anchor", &["Start", "Center", "End"], 1).get() {
         0 => ArcAnchor::Start,
         2 => ArcAnchor::End,
         _ => ArcAnchor::Center,
     };
-    let facing = match ctx.radio("Facing", &["Outward", "Inward"], 0) {
+    let facing = match ctx.radio("Facing", &["Outward", "Inward"], 0).get() {
         1 => ArcTextFacing::Inward,
         _ => ArcTextFacing::Outward,
     };

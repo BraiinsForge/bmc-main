@@ -11,45 +11,67 @@ set allow-duplicate-variables
 
 # A tree of its own: a widget crate is a cdylib too, so its rlib's name carries no hash,
 # and the widgets workspace's build of it without `scene` would overwrite the gallery's.
-export CARGO_TARGET_DIR := CARGO_TARGET_ROOT / "gallery"
+# A recipe calling `gl` through a nested `just` inherits the tree already, so it is not nested twice.
+export CARGO_TARGET_DIR := if CARGO_TARGET_ROOT =~ '/gallery$' { CARGO_TARGET_ROOT } else { CARGO_TARGET_ROOT / "gallery" }
 
-# Run CMD, on mesa's software EGL when GALLERY_SOFTWARE_GL=1.
+# Run CMD on mesa's EGL when GALLERY_SOFTWARE_GL=1 or a Nix toolchain cannot reach the host's driver.
 [private]
 gl +cmd:
     #!/usr/bin/env bash
     set -euo pipefail
     # Headless capture wants an EGL device, which a machine with no GPU or display server
-    # (CI, a sandbox) hasn't got — mesa renders in software instead. Opt-in, since the
-    # software device has no window configs and forcing it would override a real GPU.
+    # (CI, a sandbox) hasn't got — mesa renders in software instead.
+    # A Nix toolchain's GL loader looks for drivers only where NixOS keeps them, in
+    # /run/opengl-driver, so on any other host it finds none and eframe opens no window.
+    # mesa is then the driver it can reach: in hardware where mesa has one, else in software.
+    # Elsewhere the host's own driver is left in charge, so a real GPU is not overridden.
     # mesa comes from the flake's own nixpkgs, so the rasteriser is the pinned one rather
     # than whatever the registry resolves to today, and the dev shell supplies the rpath
     # (see build.rs) for the compositor libraries the scenes dylib links.
-    if [ "${GALLERY_SOFTWARE_GL:-0}" = "1" ]; then
+    nix_without_driver=0
+    case "$(command -v cc)" in
+        /nix/store/*) [ -e /run/opengl-driver ] || nix_without_driver=1 ;;
+    esac
+    if [ "${GALLERY_SOFTWARE_GL:-0}" = "1" ] || [ "$nix_without_driver" = "1" ]; then
         mesa="$(nix build --no-link --print-out-paths .#pkgs.mesa)"
         libgl="$(nix build --no-link --print-out-paths .#pkgs.libGL)"
+        pipewire="$(nix build --no-link --print-out-paths '.#pkgs.pipewire^out')"
+        # NVIDIA's own kernel module leaves mesa no driver for the card,
+        # so probing it only fills the output with `pci id … driver (null)` warnings.
+        if [ -e /proc/driver/nvidia ]; then
+            export LIBGL_ALWAYS_SOFTWARE=1
+        fi
+        # Nix's alsa-lib reads the host's ALSA config, which routes sound to PipeWire,
+        # but looks for that plugin among its own and finds none.
         # Set from inside the shell, which exports an LD_LIBRARY_PATH of its own
         # and resets CARGO_TARGET_DIR to its own tree, so the gallery subtree goes back on here.
         exec nix develop --command bash -c '
             export __EGL_VENDOR_LIBRARY_FILENAMES="$1"
             export LD_LIBRARY_PATH="$2${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+            export ALSA_PLUGIN_DIR="$3"
             export GALLERY_CAPTURE_RENDERER=llvmpipe
             export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:?the dev shell sets the target root}/gallery"
-            shift 2
+            shift 3
             exec "$@"
-        ' _ "$mesa/share/glvnd/egl_vendor.d/50_mesa.json" "$mesa/lib:$libgl/lib" "$@"
+        ' _ "$mesa/share/glvnd/egl_vendor.d/50_mesa.json" "$mesa/lib:$libgl/lib" \
+            "$pipewire/lib/alsa-lib" "$@"
     fi
-    # Otherwise the ambient toolchain and the machine's own GL driver, which is what a
-    # window needs: inside `nix develop` the driver is off the search path and eframe
-    # finds no config to open one with.
+    # Otherwise the ambient toolchain and the machine's own GL driver.
+    # A terminal can carry the dev shell's variables (direnv) and still link with the system cc.
+    # Its build runs on the system glibc, so the scenes dylib must not reach the shell's libraries,
+    # built for Nix's newer glibc: neither through the runpath build.rs bakes from BMC_TEST_RPATH,
+    # nor through LD_LIBRARY_PATH. A load would fail on `libudev.so.1: undefined symbol: fchmodat2`.
+    case "$(command -v cc)" in
+        /nix/store/*) ;;
+        *) unset BMC_TEST_RPATH LD_LIBRARY_PATH ;;
+    esac
     exec "$@"
 
 # Run the Deck widget gallery.
-run:
-    cargo run --manifest-path bmc-gallery/Cargo.toml
+run: (gl "cargo" "run" "--manifest-path" "bmc-gallery/Cargo.toml")
 
 # Run the gallery with live scene hot-reload.
-hot:
-    cargo run --manifest-path bmc-gallery/Cargo.toml -- --hot
+hot: (gl "cargo" "run" "--manifest-path" "bmc-gallery/Cargo.toml" "--" "--hot")
 
 # Report whether a newer `gallery` framework is out and what changed since our pinned rev.
 update:
@@ -66,10 +88,10 @@ check:
 build:
     cargo build --locked --manifest-path bmc-gallery/Cargo.toml
 
-# Run the gallery's tests, on the same headless GL `capture` renders through.
-test:
+# Run the gallery's tests, every scene and play among them, on the GL `capture` renders through; ARGS filter, e.g. `play::`.
+test *ARGS:
     @just --justfile {{ source_file() }} gl \
-        cargo test --locked --manifest-path bmc-gallery/Cargo.toml
+        cargo test --locked --manifest-path bmc-gallery/Cargo.toml -- "$@"
 
 # Check the gallery's separate lockfile against the workspace's source policy.
 deny:
@@ -78,7 +100,7 @@ deny:
     # cargo-deny would be dead weight in the dev shell — nothing else uses it,
     # so it comes from this flake's own pkgs at the one place that runs it.
     nix run .#pkgs.cargo-deny -- --locked \
-        --manifest-path bmc-gallery/Cargo.toml check --config deny.toml sources
+        --manifest-path bmc-gallery/Cargo.toml --config deny.toml check sources
 
 # Assert the restated lint set still matches the workspace root's.
 lints:
@@ -111,6 +133,16 @@ preview SCENE NAME SIZE="1280x720" FRAMES="4":
             --render "{{ justfile_directory() }}/.tmp/gallery-preview/{{ NAME }}.png" \
             --size {{ SIZE }} \
             --frames {{ FRAMES }}
+
+# Run SCENE's PLAY and render where it ends to `.tmp/gallery-play/NAME.png`; a failing one keeps a shot per step.
+play SCENE PLAY NAME SIZE="1280x720":
+    mkdir -p "{{ justfile_directory() }}/.tmp/gallery-play"
+    @just --justfile {{ source_file() }} gl \
+        cargo run --quiet --manifest-path bmc-gallery/Cargo.toml -- \
+            --scene "{{ SCENE }}" \
+            --play "{{ PLAY }}" \
+            --render "{{ justfile_directory() }}/.tmp/gallery-play/{{ NAME }}.png" \
+            --size {{ SIZE }}
 
 # Render every shot in a capture recipe into `.tmp/OUT`; ARGS go on to gallery, such as `--global Language=en-XA`.
 capture FILE="capture.toml" OUT="gallery-renders" *ARGS:

@@ -493,9 +493,9 @@ fn settings_tray_cell(
 /// so the backdrop stands in for one by default.
 #[scene(default)]
 fn offline(ctx: &mut SceneCtx, ui: &mut Ui) {
-    let flat = ctx.toggle("Flat backdrop", true);
-    let offline = ctx.toggle("Offline", false);
-    let mining = ctx.radio("Mining", &["Tuning", "Ok", "Low"], 0);
+    let flat = ctx.toggle("Flat backdrop", true).get();
+    let offline = ctx.toggle("Offline", false).get();
+    let mining = ctx.radio("Mining", &["Tuning", "Ok", "Low"], 0).get();
     let status = match mining {
         0 => Status::Tuning,
         1 => Status::Ok,
@@ -624,13 +624,13 @@ const RECONFIGURATION_SCREENS: &[&str] = &[
               across helpers than listed in flow order"
 )]
 fn device_info_screens(ctx: &mut SceneCtx, ui: &mut Ui, product: Product) {
-    let flat = ctx.toggle("Flat backdrop", false);
-    let flow_kind = if ctx.toggle("Wi-Fi reconfiguration", false) {
+    let flat = ctx.toggle("Flat backdrop", false).get();
+    let flow_kind = if ctx.toggle("Wi-Fi reconfiguration", false).get() {
         FlowKind::WifiReconfiguration
     } else {
         FlowKind::FirstBoot
     };
-    let picked = DEVICE_INFO_SCREENS[ctx.select("Screen", DEVICE_INFO_SCREENS, 0)];
+    let picked = DEVICE_INFO_SCREENS[ctx.select("Screen", DEVICE_INFO_SCREENS, 0).get()];
     let board = board(product);
     let Uplinks { wifi, ethernet } = board.uplinks;
     let ap = Some(AccessPoint {
@@ -898,13 +898,17 @@ mod device_info_bmm100 {
               split across helpers than listed in one place"
 )]
 fn settings_tray_screens(ctx: &mut SceneCtx, ui: &mut Ui, stage: TrayStage) {
-    let flat = ctx.toggle("Flat backdrop", false);
+    let flat = ctx.toggle("Flat backdrop", false).get();
     let caps = SettingsCaps {
-        brightness: ctx.toggle("Brightness capability", stage.caps.brightness),
+        brightness: ctx
+            .toggle("Brightness capability", stage.caps.brightness)
+            .get(),
         // Only a stage with a speaker offers the knob: the compact layout
         // draws no volume control, so on BMM101 it would change nothing.
-        sound: stage.caps.sound && ctx.toggle("Sound capability", true),
-        wifi_setup: ctx.toggle("Wi-Fi setup capability", stage.caps.wifi_setup),
+        sound: stage.caps.sound && ctx.toggle("Sound capability", true).get(),
+        wifi_setup: ctx
+            .toggle("Wi-Fi setup capability", stage.caps.wifi_setup)
+            .get(),
     };
     let resting = tray_view(stage, caps);
     let size = stage.viewport.size();
@@ -1070,8 +1074,8 @@ fn settings_tray_screens(ctx: &mut SceneCtx, ui: &mut Ui, stage: TrayStage) {
 
 #[scene]
 fn alarm(ctx: &mut SceneCtx, ui: &mut Ui) {
-    let flat = ctx.toggle("Flat backdrop", false);
-    let rings = if ctx.toggle("Animated rings", false) {
+    let flat = ctx.toggle("Flat backdrop", false).get();
+    let rings = if ctx.toggle("Animated rings", false).get() {
         RingMotion::Ripple
     } else {
         RingMotion::Still
@@ -1141,7 +1145,7 @@ fn alarm(ctx: &mut SceneCtx, ui: &mut Ui) {
               once here beats hiding them behind a builder"
 )]
 fn upgrade_screens(ctx: &mut SceneCtx, ui: &mut Ui, product: Product) {
-    let flat = ctx.toggle("Flat backdrop", false);
+    let flat = ctx.toggle("Flat backdrop", false).get();
     let display = HardwareProfile::for_product(product).display;
     let fullscreen = (display.logical_width, display.logical_height);
     let firmware_surface = Section {

@@ -30,8 +30,9 @@ scene_meta! { title: "Components / Controls / Switcher" }
 
 #[scene(default)]
 fn interactive(ctx: &mut SceneCtx, ui: &mut Ui) {
-    let list_active = ctx.toggle("List view", false);
-    let disabled = ctx.toggle("Disabled", false);
+    let list_view = ctx.toggle("List view", false);
+    let list_active = list_view.get();
+    let disabled = ctx.toggle("Disabled", false).get();
 
     let tabs = [
         Tab {
@@ -55,7 +56,7 @@ fn interactive(ctx: &mut SceneCtx, ui: &mut Ui) {
         (LIST_KEY, true, "List selected"),
     ] {
         if fired.clicked(key) {
-            ctx.set_toggle("List view", active);
+            list_view.set(active);
             action(what);
         }
     }

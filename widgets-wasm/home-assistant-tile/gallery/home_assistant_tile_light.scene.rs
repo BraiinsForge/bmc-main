@@ -66,7 +66,7 @@ const NAMES: [(&str, &str); 2] = [
 
 fn select<T: Copy>(ctx: &mut SceneCtx, name: &str, options: &[(T, &str)]) -> T {
     let labels: Vec<&str> = options.iter().map(|(_, label)| *label).collect();
-    options[ctx.select(name, &labels, 0)].0
+    options[ctx.select(name, &labels, 0).get()].0
 }
 
 #[scene(default)]
@@ -76,15 +76,18 @@ fn light(ctx: &mut SceneCtx, ui: &mut Ui) {
     let position = select(ctx, "Position", &POSITIONS);
     let on = position == Position::On;
     let brightness = select(ctx, "Brightness", &BRIGHTNESSES);
-    let showing_colour = ctx.toggle("Showing a colour", false);
-    let pale = ctx.toggle("Pale colour", false);
-    let asked = ctx.toggle("Brightness on its way", false);
+    let showing_colour = ctx.toggle("Showing a colour", false).get();
+    let pale = ctx.toggle("Pale colour", false).get();
+    let asked = ctx.toggle("Brightness on its way", false).get();
     let reach = select(ctx, "Readiness", &READINESS);
     let tap = select(ctx, "Settings", &SETTINGS);
     let name = select(ctx, "Name", &NAMES);
-    let card_pressed = ctx.toggle("Card pressed", false);
+    let card_pressed = ctx.toggle("Card pressed", false).get();
     let size_labels = fixtures::SIZES.map(|(_, label)| label);
-    let size = fixtures::SIZES[ctx.select("Size", &size_labels, fixtures::DEFAULT_SIZE)].0;
+    let size = fixtures::SIZES[ctx
+        .select("Size", &size_labels, fixtures::DEFAULT_SIZE)
+        .get()]
+    .0;
 
     let look = if colours && showing_colour {
         Look::Colour(HueSaturation {

@@ -99,41 +99,45 @@ fn sphere(ctx: &mut SceneCtx, ui: &mut Ui) {
     // 2-axis pad bundles longitude+latitude so the user drags one control
     // for the sphere centre instead of two orthogonal sliders. X = lon,
     // Y = lat (lat positive up, matching the map convention).
-    let Pad2D { x: lon, y: lat } = ctx.pad2d(
-        "Sphere centre",
-        Pad2DSpec {
-            default_x: -45.0,
-            default_y: 20.0,
-            min_x: -180.0,
-            max_x: 180.0,
-            min_y: -90.0,
-            max_y: 90.0,
-            invert_y: false,
-        },
-    );
+    let Pad2D { x: lon, y: lat } = ctx
+        .pad2d(
+            "Sphere centre",
+            Pad2DSpec {
+                default_x: -45.0,
+                default_y: 20.0,
+                min_x: -180.0,
+                max_x: 180.0,
+                min_y: -90.0,
+                max_y: 90.0,
+                invert_y: false,
+            },
+        )
+        .get();
     // `zoom` is camera-distance-with-auto-fit-FOV (Google-Earth altitude
     // semantics): the sphere's apparent size on screen stays roughly
     // constant; what changes is texture detail and the visible region.
     // Below ~1.5 the camera sits on the surface and the projection
     // degenerates into a flat-looking texture region — clamp the lower
     // bound to keep the demo recognisable as a sphere.
-    let zoom = ctx.slider("Zoom", 3.0, 1.5, 6.0, 0.1);
-    let atmosphere = ctx.toggle("Atmosphere", true);
+    let zoom = ctx.slider("Zoom", 3.0, 1.5, 6.0, 0.1).get();
+    let atmosphere = ctx.toggle("Atmosphere", true).get();
     let Pad2D {
         x: light_lon,
         y: light_lat,
-    } = ctx.pad2d(
-        "Light direction",
-        Pad2DSpec {
-            default_x: -60.0,
-            default_y: 30.0,
-            min_x: -180.0,
-            max_x: 180.0,
-            min_y: -90.0,
-            max_y: 90.0,
-            invert_y: true,
-        },
-    );
+    } = ctx
+        .pad2d(
+            "Light direction",
+            Pad2DSpec {
+                default_x: -60.0,
+                default_y: 30.0,
+                min_x: -180.0,
+                max_x: 180.0,
+                min_y: -90.0,
+                max_y: 90.0,
+                invert_y: true,
+            },
+        )
+        .get();
 
     // Render at 480×480 so the silhouette aliasing in the sphere shader
     // (a hard `disc < 0` boundary) is below perceptual threshold — same

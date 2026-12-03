@@ -105,6 +105,7 @@ in
         libxkbcommon
         libdrm
         libinput
+        udev
         libGL
       ];
       rustCrossTarget = ciPkgs.stdenv.hostPlatform.rust.rustcTarget;

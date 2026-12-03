@@ -188,7 +188,7 @@ fn in_the_line(width: f32) -> [Node; 3] {
 
 #[scene(default)]
 fn examples(ctx: &mut SceneCtx, ui: &mut Ui) {
-    let width = ctx.slider("Box width", 160.0, 16.0, 360.0, 1.0);
+    let width = ctx.slider("Box width", 160.0, 16.0, 360.0, 1.0).get();
     ui.label("Every example is squeezed into the box width");
     ctx.node_stage(ui, Page, || {
         col(

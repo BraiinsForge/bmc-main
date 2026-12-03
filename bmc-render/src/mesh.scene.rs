@@ -32,43 +32,49 @@ fn meshes(ctx: &mut SceneCtx, ui: &mut Ui) {
     // because the pad is an absolute-position control, screen-Y matching
     // axis-Y reads more naturally than a camera-style invert. Roll stays
     // as a single 1-D slider — orthogonal to the pad.
-    let Pad2D { x: yaw, y: pitch } = ctx.pad2d(
-        "Pitch / Yaw",
-        Pad2DSpec {
-            default_x: 30.0,
-            default_y: 0.0,
-            min_x: -180.0,
-            max_x: 180.0,
-            min_y: -180.0,
-            max_y: 180.0,
-            invert_y: false,
-        },
-    );
-    let roll = ctx.slider("Roll", 0.0, -180.0, 180.0, 1.0);
+    let Pad2D { x: yaw, y: pitch } = ctx
+        .pad2d(
+            "Pitch / Yaw",
+            Pad2DSpec {
+                default_x: 30.0,
+                default_y: 0.0,
+                min_x: -180.0,
+                max_x: 180.0,
+                min_y: -180.0,
+                max_y: 180.0,
+                invert_y: false,
+            },
+        )
+        .get();
+    let roll = ctx.slider("Roll", 0.0, -180.0, 180.0, 1.0).get();
     ctx.group("Camera");
-    let fov = ctx.slider("FOV", 35.0, 10.0, 120.0, 1.0);
-    let distance = ctx.slider("Distance", 3.0, 0.5, 10.0, 0.1);
+    let fov = ctx.slider("FOV", 35.0, 10.0, 120.0, 1.0).get();
+    let distance = ctx.slider("Distance", 3.0, 0.5, 10.0, 0.1).get();
     // `Scale` only affects the water bottle (its source glTF is tiny);
     // Suzanne ships in a unit cube and renders well at scale 1.0.
-    let bottle_scale = ctx.slider("Scale (water bottle)", 3.5, 0.5, 20.0, 0.1);
+    let bottle_scale = ctx
+        .slider("Scale (water bottle)", 3.5, 0.5, 20.0, 0.1)
+        .get();
     ctx.group("Lighting");
     let Pad2D {
         x: light_yaw,
         y: light_pitch,
-    } = ctx.pad2d(
-        "Light direction",
-        Pad2DSpec {
-            default_x: -30.0,
-            default_y: 45.0,
-            min_x: -180.0,
-            max_x: 180.0,
-            min_y: -90.0,
-            max_y: 90.0,
-            invert_y: true,
-        },
-    );
-    let ambient = ctx.slider("Ambient", 0.3, 0.0, 1.0, 0.01);
-    let specular = ctx.slider("Specular", 0.45, 0.0, 1.0, 0.01);
+    } = ctx
+        .pad2d(
+            "Light direction",
+            Pad2DSpec {
+                default_x: -30.0,
+                default_y: 45.0,
+                min_x: -180.0,
+                max_x: 180.0,
+                min_y: -90.0,
+                max_y: 90.0,
+                invert_y: true,
+            },
+        )
+        .get();
+    let ambient = ctx.slider("Ambient", 0.3, 0.0, 1.0, 0.01).get();
+    let specular = ctx.slider("Specular", 0.45, 0.0, 1.0, 0.01).get();
 
     let orientation = Orientation::from_euler(pitch, yaw, roll);
     let light = Some(LightAngles {

@@ -128,7 +128,7 @@ const STATUS_SIZE: u32 = 22;
 
 fn select<T: Copy>(ctx: &mut SceneCtx, name: &str, options: &[(T, &str)]) -> T {
     let labels: Vec<&str> = options.iter().map(|(_, label)| *label).collect();
-    options[ctx.select(name, &labels, 0)].0
+    options[ctx.select(name, &labels, 0).get()].0
 }
 
 fn accent(ctx: &mut SceneCtx) -> Color {
@@ -162,12 +162,12 @@ fn stages(ui: &mut Ui, ctx: &mut SceneCtx, height: u32, block: impl Fn(f32) -> N
 #[scene(default)]
 fn button(ctx: &mut SceneCtx, ui: &mut Ui) {
     ctx.group("Button");
-    let face = ctx.select("Face", &FACES, 0);
-    let look = ctx.select("Look", &LOOKS, 0);
+    let face = ctx.select("Face", &FACES, 0).get();
+    let look = ctx.select("Look", &LOOKS, 0).get();
     let color = accent(ctx);
-    let enabled = ctx.toggle("Enabled", true);
-    let pressed = ctx.toggle("Pressed", false);
-    let tall = ctx.toggle("Tall", false);
+    let enabled = ctx.toggle("Enabled", true).get();
+    let pressed = ctx.toggle("Pressed", false).get();
+    let tall = ctx.toggle("Tall", false).get();
 
     let height = if tall { 2 } else { 1 } * px_height();
     let look = match LOOKS[look] {
@@ -231,15 +231,15 @@ fn px_height() -> u32 {
 #[scene]
 fn stepper(ctx: &mut SceneCtx, ui: &mut Ui) {
     ctx.group("Stepper");
-    let arrows = ctx.toggle("Arrows", false);
+    let arrows = ctx.toggle("Arrows", false).get();
     let value = select(ctx, "Value", &VALUES);
-    let track = ctx.select("Track", &TRACKS, 0);
+    let track = ctx.select("Track", &TRACKS, 0).get();
     let share = select(ctx, "Share", &SHARES);
     let hues = gradient::hues();
     let color = accent(ctx);
-    let down = ctx.toggle("Down", true);
-    let up = ctx.toggle("Up", true);
-    let pending = ctx.toggle("Pending", false);
+    let down = ctx.toggle("Down", true).get();
+    let up = ctx.toggle("Up", true).get();
+    let pending = ctx.toggle("Pending", false).get();
     let held = held(
         ctx,
         &[
@@ -281,11 +281,11 @@ fn stepper(ctx: &mut SceneCtx, ui: &mut Ui) {
 #[scene]
 fn switch(ctx: &mut SceneCtx, ui: &mut Ui) {
     ctx.group("Switch");
-    let on = ctx.toggle("On", true);
-    let icons = ctx.toggle("Icons", false);
-    let enabled = ctx.toggle("Enabled", true);
+    let on = ctx.toggle("On", true).get();
+    let icons = ctx.toggle("Icons", false).get();
+    let enabled = ctx.toggle("Enabled", true).get();
     let color = accent(ctx);
-    let tall = ctx.toggle("Tall", false);
+    let tall = ctx.toggle("Tall", false).get();
 
     let height = if tall { 2 } else { 1 } * px_height();
     stages(ui, ctx, height, |width| {
@@ -305,17 +305,17 @@ fn switch(ctx: &mut SceneCtx, ui: &mut Ui) {
 #[scene]
 fn chips(ctx: &mut SceneCtx, ui: &mut Ui) {
     ctx.group("Chips");
-    let with_icons = ctx.toggle("Icons", false);
+    let with_icons = ctx.toggle("Icons", false).get();
     let count = select(ctx, "Count", &COUNTS);
-    let selected = ctx.select("Selected", &["First", "Last", "None"], 0);
-    let role = if ctx.toggle("Commands", false) {
+    let selected = ctx.select("Selected", &["First", "Last", "None"], 0).get();
+    let role = if ctx.toggle("Commands", false).get() {
         Role::Commands
     } else {
         Role::Options
     };
-    let accented = ctx.toggle("Accented", true);
+    let accented = ctx.toggle("Accented", true).get();
     let color = accent(ctx);
-    let dimmed = ctx.toggle("Second dimmed", false);
+    let dimmed = ctx.toggle("Second dimmed", false).get();
     let held = held(
         ctx,
         &[(None, "None"), (Some(0), "First"), (Some(2), "Third")],
@@ -356,9 +356,9 @@ fn chips(ctx: &mut SceneCtx, ui: &mut Ui) {
 #[scene]
 fn page_button(ctx: &mut SceneCtx, ui: &mut Ui) {
     ctx.group("Page button");
-    let count = 2 + ctx.select("Pages", &["2", "3", "4"], 1);
-    let page = ctx.select("Page", &["First", "Second", "Last"], 0);
-    let pressed = ctx.toggle("Pressed", false);
+    let count = 2 + ctx.select("Pages", &["2", "3", "4"], 1).get();
+    let page = ctx.select("Page", &["First", "Second", "Last"], 0).get();
+    let pressed = ctx.toggle("Pressed", false).get();
     let page = match page {
         0 => 0,
         1 => 1,
@@ -396,7 +396,7 @@ const DISCS: [(Disc, &str); 2] = [(Disc::Tinted, "Tinted"), (Disc::Bare, "Bare")
 fn badge(ctx: &mut SceneCtx, ui: &mut Ui) {
     ctx.group("Badge");
     let color = accent(ctx);
-    let pressed = ctx.toggle("Pressed", false);
+    let pressed = ctx.toggle("Pressed", false).get();
     let ring = select(ctx, "Hold progress", &RINGS);
     let mark = select(ctx, "Mark", &MARKS);
     let disc = select(ctx, "Disc", &DISCS);
@@ -432,7 +432,7 @@ fn badge(ctx: &mut SceneCtx, ui: &mut Ui) {
 #[scene]
 fn keypad(ctx: &mut SceneCtx, ui: &mut Ui) {
     ctx.group("Keypad");
-    let digits = [0, 1, 4, 8][ctx.select("Digits", &["0", "1", "4", "8"], 0)];
+    let digits = [0, 1, 4, 8][ctx.select("Digits", &["0", "1", "4", "8"], 0).get()];
     let color = accent(ctx);
     let held = held(
         ctx,

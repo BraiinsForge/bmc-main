@@ -53,10 +53,10 @@ fn shadow(dx: f32, dy: f32, blur: f32, alpha: f32) -> DropShadow {
 /// hands the frame's target back. Nothing else in the gallery draws one.
 #[scene(default)]
 fn shapes(ctx: &mut SceneCtx, ui: &mut Ui) {
-    let dx = ctx.slider("Offset X", 4.0, -16.0, 16.0, 1.0);
-    let dy = ctx.slider("Offset Y", 4.0, -16.0, 16.0, 1.0);
-    let blur = ctx.slider("Blur", 6.0, 0.0, 24.0, 1.0);
-    let alpha = ctx.slider("Shadow alpha", 0.5, 0.0, 1.0, 0.05);
+    let dx = ctx.slider("Offset X", 4.0, -16.0, 16.0, 1.0).get();
+    let dy = ctx.slider("Offset Y", 4.0, -16.0, 16.0, 1.0).get();
+    let blur = ctx.slider("Blur", 6.0, 0.0, 24.0, 1.0).get();
+    let alpha = ctx.slider("Shadow alpha", 0.5, 0.0, 1.0, 0.05).get();
 
     ctx.node_stage(ui, (W, H), || {
         canvas(

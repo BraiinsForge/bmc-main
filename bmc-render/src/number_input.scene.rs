@@ -26,13 +26,18 @@ scene_meta! { title: "Components / Controls / NumberInput" }
 /// same knob; the widget suffixes it per button.
 const KEY: &str = "number";
 
+/// The value knob's range.
+const VALUE_MIN: f32 = 0.0;
+const VALUE_MAX: f32 = 100.0;
+
 #[scene(default)]
 #[expect(
     clippy::cast_possible_truncation,
     reason = "a whole-step slider bounded to the inputs' own 0..=100 range"
 )]
 fn examples(ctx: &mut SceneCtx, ui: &mut Ui) {
-    let value = ctx.slider("Value", 25.0, 0.0, 100.0, 1.0);
+    let knob = ctx.slider("Value", 25.0, VALUE_MIN, VALUE_MAX, 1.0);
+    let value = knob.get();
 
     let fired = ctx.node_stage_input(ui,Page, || {
         col(
@@ -51,7 +56,9 @@ fn examples(ctx: &mut SceneCtx, ui: &mut Ui) {
     // rendered value stay the same number.
     for (sub, step) in [("_plus", 1.0), ("_minus", -1.0)] {
         if fired.clicked(&format!("{KEY}{sub}")) {
-            ctx.set_slider("Value", value + step);
+            // `set` snaps to the step but, unlike
+            // the slider itself, does not clamp to its range.
+            knob.set((value + step).clamp(VALUE_MIN, VALUE_MAX));
             action(format!("Change {step:+}"));
         }
     }

@@ -46,12 +46,15 @@ fn screens(ctx: &mut SceneCtx, ui: &mut Ui) {
     ctx.group("Screens");
     let labels = screen_labels();
     let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
-    let screen = ctx.select("Screen", &labels, 0);
-    let name = NAMES[ctx.select("Name", &NAMES, 0)];
+    let screen = ctx.select("Screen", &labels, 0).get();
+    let name = NAMES[ctx.select("Name", &NAMES, 0).get()];
     let group_labels = GROUPS.map(|(_, label)| label);
-    let group = GROUPS[ctx.select("Group", &group_labels, 0)].0;
+    let group = GROUPS[ctx.select("Group", &group_labels, 0).get()].0;
     let size_labels = fixtures::SIZES.map(|(_, label)| label);
-    let size = fixtures::SIZES[ctx.select("Size", &size_labels, fixtures::DEFAULT_SIZE)].0;
+    let size = fixtures::SIZES[ctx
+        .select("Size", &size_labels, fixtures::DEFAULT_SIZE)
+        .get()]
+    .0;
     let room = fixtures::room(size);
     let card = match screen.checked_sub(1) {
         None => present::loading(group, name, room),

@@ -24,7 +24,7 @@ scene_meta! { title: "Components / Animation / Transitions" }
 
 #[scene(default)]
 fn position(ctx: &mut SceneCtx, ui: &mut Ui) {
-    let x = ctx.slider("X position", 0.0, 0.0, 250.0, 1.0);
+    let x = ctx.slider("X position", 0.0, 0.0, 250.0, 1.0).get();
 
     ui.heading("Position Transition");
     ui.label("Drag the slider — the rect smoothly follows");
@@ -43,7 +43,7 @@ fn position(ctx: &mut SceneCtx, ui: &mut Ui) {
 
 #[scene]
 fn color(ctx: &mut SceneCtx, ui: &mut Ui) {
-    let toggle = ctx.toggle("Alternate color", false);
+    let toggle = ctx.toggle("Alternate color", false).get();
     let color = if toggle { GREEN_50 } else { RED_50 };
 
     ui.heading("Color Transition");
@@ -65,7 +65,7 @@ fn color(ctx: &mut SceneCtx, ui: &mut Ui) {
 
 #[scene]
 fn size(ctx: &mut SceneCtx, ui: &mut Ui) {
-    let s = ctx.slider("Size", 32.0, 16.0, 80.0, 1.0);
+    let s = ctx.slider("Size", 32.0, 16.0, 80.0, 1.0).get();
 
     ui.heading("Size Transition");
     ui.label("Drag the slider — smooth resize");

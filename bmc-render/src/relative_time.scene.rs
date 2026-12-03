@@ -28,15 +28,15 @@ scene_meta! { title: "Components / Typography / Relative Time" }
     reason = "slider seconds are small whole numbers"
 )]
 fn relative_time(ctx: &mut SceneCtx, ui: &mut Ui) {
-    let age = ctx.slider("Age (s)", 90.0, 0.0, 200_000.0, 1.0);
-    let future = ctx.toggle("Countdown (in …)", false);
+    let age = ctx.slider("Age (s)", 90.0, 0.0, 200_000.0, 1.0).get();
+    let future = ctx.toggle("Countdown (in …)", false).get();
 
-    let length = match ctx.radio("Length", &["Short", "Long"], 0) {
+    let length = match ctx.radio("Length", &["Short", "Long"], 0).get() {
         1 => RelTimeLength::Long,
         _ => RelTimeLength::Short,
     };
 
-    let segments = match ctx.radio("Segments", &["Single", "Double"], 0) {
+    let segments = match ctx.radio("Segments", &["Single", "Double"], 0).get() {
         1 => RelTimeSegments::Double,
         _ => RelTimeSegments::Single,
     };

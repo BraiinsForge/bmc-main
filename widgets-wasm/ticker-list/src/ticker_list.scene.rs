@@ -41,7 +41,7 @@ fn viewports() -> impl Iterator<Item = DeviceViewport> {
 fn only_size(ctx: &mut SceneCtx) -> Option<usize> {
     let mut labels = vec!["All"];
     labels.extend(viewports().map(|viewport| viewport.label));
-    ctx.select("Size", &labels, 0).checked_sub(1)
+    ctx.select("Size", &labels, 0).get().checked_sub(1)
 }
 
 fn list_stages(ctx: &mut SceneCtx, ui: &mut Ui, list: impl Fn() -> List + Copy + 'static) {
@@ -110,16 +110,18 @@ fn one_symbol(ctx: &mut SceneCtx, ui: &mut Ui) {
 #[scene]
 fn extremes(ctx: &mut SceneCtx, ui: &mut Ui) {
     let price_labels: Vec<&str> = fixtures::PRICES.iter().map(|(label, ..)| *label).collect();
-    let price_at = ctx.select("Price", &price_labels, fixtures::PRICES.len() - 1);
+    let price_at = ctx
+        .select("Price", &price_labels, fixtures::PRICES.len() - 1)
+        .get();
     let (_, symbol, price) = fixtures::PRICES[price_at];
     let change_labels: Vec<&str> = fixtures::CHANGES.iter().map(|(label, _)| *label).collect();
     let first = fixtures::Extremes {
         symbol,
         price,
-        change_pct: fixtures::CHANGES[ctx.select("Change", &change_labels, 0)].1,
-        long_strings: ctx.toggle("Long strings", true),
-        closed: ctx.toggle("Closed", true),
-        stale: ctx.toggle("Stale", false),
+        change_pct: fixtures::CHANGES[ctx.select("Change", &change_labels, 0).get()].1,
+        long_strings: ctx.toggle("Long strings", true).get(),
+        closed: ctx.toggle("Closed", true).get(),
+        stale: ctx.toggle("Stale", false).get(),
     };
     list_stages(ctx, ui, move || fixtures::extremes(first));
 }

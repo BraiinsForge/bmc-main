@@ -58,7 +58,7 @@ fn builtin(ctx: &mut SceneCtx, ui: &mut Ui) {
 
 #[scene]
 fn custom(ctx: &mut SceneCtx, ui: &mut Ui) {
-    let size = ctx.slider("Size", 32.0, 32.0, 64.0, 1.0);
+    let size = ctx.slider("Size", 32.0, 32.0, 64.0, 1.0).get();
 
     ui.heading("Custom SVG Icon");
     ui.label("Draw::svg with include_svg! + ensure_registered");
