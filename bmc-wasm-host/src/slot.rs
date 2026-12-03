@@ -412,6 +412,7 @@ impl WidgetSlot {
                 fetch_agent: shared.fetch_agent.clone(),
                 credentials: credentials.clone(),
                 credential_secrets: credential_secrets.clone(),
+                files: bmc_wasm_runtime::parse_files_json(&initial.files),
                 led_request_sender: Some(led_tx),
                 image_decode_lock_path: Some(shared.image_decode_lock_path.clone()),
                 asset_cache: Some(DiskCache::new(cache_dir, WIDGET_CACHE_BUCKET_MAX_BYTES)),
@@ -582,6 +583,7 @@ impl<S: SlotSurface> WidgetSlot<S> {
         let mut latest_params: Option<serde_json::Map<String, Value>> = None;
         let mut latest_credentials: Option<serde_json::Map<String, Value>> = None;
         let mut latest_secrets: Option<bmc_widget_protocol::CredentialSecrets> = None;
+        let mut latest_files: Option<serde_json::Map<String, Value>> = None;
         // Touch is coalesced like Setting/ParamUpdate: every event is queued for
         // the next render during the drain, and `on_touch` fires once afterwards.
         // A widget without an `on_touch` export is non-interactive — the host no
@@ -639,12 +641,18 @@ impl<S: SlotSurface> WidgetSlot<S> {
                 }
                 WidgetEvent::CredentialsUpdate(view) => latest_credentials = Some(view),
                 WidgetEvent::SecretsUpdate(secrets) => latest_secrets = Some(secrets),
+                WidgetEvent::FilesUpdate(files) => latest_files = Some(files),
                 event @ (WidgetEvent::Lifecycle(_)
                 | WidgetEvent::TransitionIncoming
                 | WidgetEvent::Shutdown) => {
                     self.on_wayland_event(&event);
                 }
             }
+        }
+        // Ahead of the params, so a hook sees every file they name.
+        if let Some(files) = latest_files {
+            self.runtime
+                .set_files(bmc_wasm_runtime::parse_files_json(&files));
         }
         self.deliver_coalesced_snapshots(system_dirty, latest_params);
         self.deliver_credentials(latest_credentials, latest_secrets);
@@ -1251,12 +1259,13 @@ impl<S: SlotSurface> WidgetSlot<S> {
             | WidgetEvent::ParamUpdate(_)
             | WidgetEvent::CredentialsUpdate(_)
             | WidgetEvent::SecretsUpdate(_)
+            | WidgetEvent::FilesUpdate(_)
             | WidgetEvent::TouchDown { .. }
             | WidgetEvent::TouchMotion { .. }
             | WidgetEvent::TouchUp { .. }
             | WidgetEvent::TouchCancel => {
                 // The drain loop in `dispatch_wayland_events` filters Setting,
-                // ParamUpdate, credential and touch events into their coalescing
+                // ParamUpdate, credential, file and touch events into their coalescing
                 // paths and never dispatches them here.
                 unreachable!("coalesced events are handled in dispatch_wayland_events drain");
             }

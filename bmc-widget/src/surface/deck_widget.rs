@@ -68,6 +68,7 @@ pub enum DeckWidgetEvent {
     ParamUpdate(serde_json::Map<String, serde_json::Value>),
     CredentialsUpdate(serde_json::Map<String, serde_json::Value>),
     SecretsUpdate(bmc_widget_protocol::CredentialSecrets),
+    FilesUpdate(serde_json::Map<String, serde_json::Value>),
     /// Compositor requested graceful shutdown.
     Shutdown,
     /// Touch down from standard `wl_touch`.
@@ -101,6 +102,7 @@ impl From<DeckWidgetEvent> for WidgetEvent {
             DeckWidgetEvent::ParamUpdate(params) => Self::ParamUpdate(params),
             DeckWidgetEvent::CredentialsUpdate(view) => Self::CredentialsUpdate(view),
             DeckWidgetEvent::SecretsUpdate(secrets) => Self::SecretsUpdate(secrets),
+            DeckWidgetEvent::FilesUpdate(files) => Self::FilesUpdate(files),
             DeckWidgetEvent::Shutdown => Self::Shutdown,
             DeckWidgetEvent::TouchDown { id, x, y } => Self::TouchDown { id, x, y },
             DeckWidgetEvent::TouchMotion { id, x, y } => Self::TouchMotion { id, x, y },
@@ -132,6 +134,7 @@ pub struct InitialState {
     /// For this process to spend on the widget's behalf,
     /// never forwarded to the widget itself.
     pub credential_secrets: bmc_widget_protocol::CredentialSecrets,
+    pub files: serde_json::Map<String, serde_json::Value>,
     pub settings: Vec<SettingUpdate>,
     /// Opaque, stable per-instance token delivered on the handshake (via
     /// `configure`); keys per-instance resources such as the asset cache.
@@ -180,6 +183,8 @@ pub struct DeckWidgetSurfaceState {
     pending_credentials: serde_json::Map<String, serde_json::Value>,
     /// Accumulated `credential_secrets` event.
     pending_secrets: serde_json::Map<String, serde_json::Value>,
+    /// Accumulated `files` event (empty when no param names a file).
+    pending_files: serde_json::Map<String, serde_json::Value>,
     /// Accumulated setting events emitted before `configure_done`.
     pending_initial_settings: Vec<SettingUpdate>,
 
@@ -245,6 +250,7 @@ impl DeckWidgetSurfaceState {
             pending_params: serde_json::Map::new(),
             pending_credentials: serde_json::Map::new(),
             pending_secrets: serde_json::Map::new(),
+            pending_files: serde_json::Map::new(),
             pending_initial_settings: Vec::new(),
             pending_events: Vec::new(),
             buffer_slots: BufferSlotMap::new(),
@@ -873,8 +879,8 @@ impl Dispatch<wl_registry::WlRegistry, ()> for DeckWidgetSurfaceState {
                     state.compositor = Some(compositor);
                 }
                 "deck_widget_manager_v3" => {
-                    // Version 2 adds the `language` event.
-                    let version = version.min(2);
+                    // Version 3 adds the `files` event.
+                    let version = version.min(3);
                     let widget_manager =
                         registry.bind::<DeckWidgetManagerV3, _, _>(name, version, qh, ());
                     tracing::debug!("Bound deck_widget_manager_v3 v{version}");
@@ -1082,7 +1088,7 @@ impl Dispatch<DeckWidgetSurfaceV2, ()> for DeckWidgetSurfaceState {
             }
             deck_widget_surface_v2::Event::Credentials { fd, size } => {
                 if let Some(json) = read_payload(fd, size, "credentials") {
-                    handle_credential_json(
+                    handle_object_json(
                         &mut state.pending_credentials,
                         &mut state.pending_events,
                         state.configure_done,
@@ -1094,7 +1100,7 @@ impl Dispatch<DeckWidgetSurfaceV2, ()> for DeckWidgetSurfaceState {
             }
             deck_widget_surface_v2::Event::CredentialSecrets { fd, size } => {
                 if let Some(json) = read_payload(fd, size, "credential_secrets") {
-                    handle_credential_json(
+                    handle_object_json(
                         &mut state.pending_secrets,
                         &mut state.pending_events,
                         state.configure_done,
@@ -1111,7 +1117,12 @@ impl Dispatch<DeckWidgetSurfaceV2, ()> for DeckWidgetSurfaceState {
             deck_widget_surface_v2::Event::LedRequestStatus { request_id, status } => {
                 tracing::debug!("Received led_request_status: req={request_id} status={status:?}");
             }
-            deck_widget_surface_v2::Event::Files { .. } | _ => {}
+            deck_widget_surface_v2::Event::Files { fd, size } => {
+                if let Some(json) = read_payload(fd, size, "files") {
+                    apply_files_json(state, &json);
+                }
+            }
+            _ => {}
         }
     }
 }
@@ -1157,6 +1168,7 @@ fn take_initial_state(
         credential_secrets: bmc_widget_protocol::CredentialSecrets::new(std::mem::take(
             &mut state.pending_secrets,
         )),
+        files: std::mem::take(&mut state.pending_files),
         settings: std::mem::take(&mut state.pending_initial_settings),
         token,
     }
@@ -1170,11 +1182,22 @@ fn read_payload(fd: std::os::fd::OwnedFd, size: u32, event: &str) -> Option<Stri
         .ok()
 }
 
-/// Decode one credential event into the initial batch or the runtime queue.
+fn apply_files_json(state: &mut DeckWidgetSurfaceState, json: &str) {
+    handle_object_json(
+        &mut state.pending_files,
+        &mut state.pending_events,
+        state.configure_done,
+        json,
+        DeckWidgetEvent::FilesUpdate,
+        "files",
+    );
+}
+
+/// Decode one JSON-object payload event into the initial batch or the runtime queue.
 ///
 /// `what` names the event for the decode-failure log; the payload is never
 /// logged, since the secrets variant flows through here too.
-fn handle_credential_json(
+fn handle_object_json(
     pending: &mut serde_json::Map<String, serde_json::Value>,
     pending_events: &mut Vec<DeckWidgetEvent>,
     configure_done: bool,
@@ -1338,6 +1361,7 @@ mod tests {
             pending_params: serde_json::Map::new(),
             pending_credentials: serde_json::Map::new(),
             pending_secrets: serde_json::Map::new(),
+            pending_files: serde_json::Map::new(),
             pending_initial_settings: Vec::new(),
             pending_events: Vec::new(),
             buffer_slots: super::BufferSlotMap::new(),
@@ -1487,6 +1511,7 @@ mod tests {
             pending_params: serde_json::Map::new(),
             pending_credentials: serde_json::Map::new(),
             pending_secrets: serde_json::Map::new(),
+            pending_files: serde_json::Map::new(),
             pending_initial_settings: Vec::new(),
             pending_events: Vec::new(),
             buffer_slots: super::BufferSlotMap::new(),
@@ -1523,6 +1548,7 @@ mod tests {
             pending_params: serde_json::Map::new(),
             pending_credentials: serde_json::Map::new(),
             pending_secrets: serde_json::Map::new(),
+            pending_files: serde_json::Map::new(),
             pending_initial_settings: Vec::new(),
             pending_events: Vec::new(),
             buffer_slots: super::BufferSlotMap::new(),

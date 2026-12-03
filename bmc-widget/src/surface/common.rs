@@ -268,6 +268,8 @@ pub enum WidgetEvent {
     /// Secret values held by this process on the widget's behalf,
     /// never handed to the widget itself.
     SecretsUpdate(bmc_widget_protocol::CredentialSecrets),
+    /// The stored files the params name, by id; for the widget process alone.
+    FilesUpdate(serde_json::Map<String, serde_json::Value>),
     /// The compositor requests graceful shutdown.
     Shutdown,
     /// Touch point down (standard Wayland `wl_touch`).
