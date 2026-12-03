@@ -156,6 +156,31 @@ render timestamp, and the slot also exposes a monotonic millisecond clock to the
 If rendering returns `RenderStatus::Dead`, if the render closure errors, or if it panics, the slot is torn down. If the
 EGL context is lost, the whole host exits with a fatal error.
 
+## Repainting Only What Changed
+
+A guest tree's static half is drawn into a static layer, an offscreen texture the frame blits back under its dynamic
+draws. `host_submit_tree` decodes the guest's bytes once and takes from that decode both the layer's key and a hash of
+each node, its dynamic bytes left out (`bmc_render::partition::subtree`). A tree whose static half is unchanged reuses
+the layer without diffing; one that changed in a few nodes patches it: the walk diffs the tree against the nodes the
+layer was drawn from, clears the changed nodes' rects in the layer and re-renders only them. The layer is captured whole
+instead when a drag scrolls the tree, when the widget's size or its restored assets changed since the layer was drawn,
+and when the walk finds more than half the surface or more than four rects changed, a node outside the damage changed
+bands, or a scroll offset it had to clamp. A change in dynamic bytes alone, such as an animation's speed, leaves the
+layer as it is. The cached tree keeps its hashes, so a replay that captures the layer anew still records the nodes the
+next guest frame patches against.
+
+Over a kept export buffer, a frame that patches the layer blits back only the patched rects and the regions the last two
+walks moved, and one that reuses it only those regions; the dynamic draws repaint wherever they land. Each reports just
+what it blitted as repainted. A target is kept only while the damage history describes every buffer. A frame that
+captures the layer after all repaints the whole buffer. One that draws no tree or whose walk fails clears it, and so
+does an immediate-mode draw made before anything else in the render. A render that draws outside the tree or submits
+more than one tree owes every buffer a full repaint. The same rules drive the system overlays; see
+[`../system-overlays/framework.md`](../system-overlays/framework.md).
+
+With the `profiling` feature, the `wasm host render frame` line carries `static_layer` (what the frame did with its
+layer), `repainted_px` (how much of the buffer it repainted) and `patched_px` (how much of the layer it re-rendered in
+place).
+
 ## Poll Timeout Sources
 
 `compute_poll_timeout` folds each slot into a single timeout for `poll(2)`.

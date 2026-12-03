@@ -115,6 +115,14 @@ row(props!(cross_align: CrossAlign::Center, justify_content: Justify::SpaceBetwe
 ])
 ```
 
+## Put what changes in nodes of its own
+
+The host re-renders only the nodes whose bytes changed since the last tree, as long as they cover less than half the
+widget in at most four rects; past that it renders the widget whole. A canvas is one node, so a canvas that draws the
+whole widget is re-rendered whole whenever any of its draws changes. Split a widget into a canvas per part that changes
+on its own, such as one per card of a flip clock, and a change re-renders only that part. Position each part on whole
+pixels: layout snaps a node there, so move a fractional offset into its draws to keep the pixels as they were.
+
 ## Model missing data explicitly
 
 Represent each field as available-or-not (an `Availability`/`Option`-style type), never a sentinel like `0` or an empty
