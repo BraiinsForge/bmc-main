@@ -108,6 +108,17 @@ enum FetchResponseBody {
     Host { len: u32 },
 }
 
+#[cfg(all(test, target_arch = "wasm32"))]
+impl FetchResponse {
+    pub(crate) fn with_host_body(request_id: FetchRequestId, len: u32) -> Self {
+        Self {
+            status: 200,
+            request_id,
+            body: FetchResponseBody::Host { len },
+        }
+    }
+}
+
 /// A response body kept in host memory for the duration of its fetch callback.
 #[derive(Debug, PartialEq, Eq)]
 pub struct FetchBodyRef<'a> {

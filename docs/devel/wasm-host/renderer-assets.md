@@ -137,11 +137,31 @@ the host does not create an unrestorable resident bitmap.
 The cache layout, lifetime, and cross-host garbage collection are documented in
 [`asset-cache-gc.md`](asset-cache-gc.md).
 
+## Unsaved picture
+
+`Picture::decode` decodes a callback-scoped fetch body as `BitmapSlot::set_fit_ref_on` does, but writes no cache entry:
+a picture refreshed every few seconds would otherwise rewrite flash each time. Its backing is `Unsaved`.
+
+The widget gets a `Picture` instead of a bare ID, and dropping it frees the texture. Each picture has its own tag under
+`__picture:`, a prefix the widget's own tags stay out of, so a drop frees exactly its own texture.
+
+The host cannot rebuild an unsaved picture, and it does not keep one asleep either. On the dormant edge it suspends the
+bitmap with the other assets, keeping the reservation so the ID cannot draw another bitmap, and calls
+`__on_bitmap_released` with the ID. From then on `Picture::id` returns `None`, and the widget decodes again after
+`on_wake`. A coalesced `SleepThenWake` suspends nothing, so the picture keeps drawing.
+
+Nothing can leak. A result whose part is gone becomes a `Picture` that is dropped at once. A decode that lands while
+dormant uploads nothing and reports `PictureOutcome::WhileDormant`, and teardown evicts the namespace.
+
+The drop calls `host_evict_prefix`, which never traps. Without a renderer, as in `on_params_update` or `unload`, or when
+GPU access is refused, it evicts audio at once and queues the rest, counting only the audio. The queue asks the host for
+a render scope, which evicts it before anything uploads.
+
 ## Host-loop GPU scope
 
 The host stages CPU-side delivery readiness for every slot. It enters the cross-process GPU lock and completion-fence
-scope only when staged lifecycle or delivery work can access the renderer. Dormant reservations alone therefore add no
-GPU lock or fence to an idle loop iteration.
+scope only when staged lifecycle or delivery work can access the renderer, or a widget evicted assets outside a render
+scope. Dormant reservations alone therefore add no GPU lock or fence to an idle loop iteration.
 
 ## Observability
 

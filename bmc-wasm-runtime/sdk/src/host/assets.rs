@@ -128,6 +128,18 @@ pub fn register_bitmap_fit_ref<'a>(
     Platform::register_bitmap_fit_ref(tag, body, max_w, max_h, cover, identity)
 }
 
+/// [`register_bitmap_fit_ref`] that writes no cache entry.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn register_bitmap_fit_ref_unsaved<'a>(
+    tag: &str,
+    body: FetchBodyRef<'a>,
+    max_w: u32,
+    max_h: u32,
+    cover: bool,
+) -> Result<ImageJobId, FetchBodyRef<'a>> {
+    Platform::register_bitmap_fit_ref_unsaved(tag, body, max_w, max_h, cover)
+}
+
 /// Restore a bitmap from its per-instance cache entry
 /// (host-side mmap → texture; no bytes cross into wasm).
 /// `None` on a miss.
@@ -142,6 +154,9 @@ pub fn register_bitmap_from_cache(tag: &str) -> Option<BitmapId> {
 /// so the prefix only sees this widget's own registrations.
 /// IDs for evicted assets become invalid and must be discarded.
 /// Returns the number of entries evicted across all four registries.
+///
+/// Safe in any hook. Audio goes at once; without a renderer, as in `on_params_update` or `unload`,
+/// the host evicts the rest at its next render scope and counts only the audio.
 #[expect(
     clippy::must_use_candidate,
     reason = "evicting is the effect; callers may ignore the count"
@@ -154,6 +169,8 @@ pub fn evict_prefix(prefix: &str) -> u32 {
 /// Evict everything this widget registered — its whole namespace.
 /// All previously returned asset IDs become invalid and must be discarded.
 /// Returns the number of entries evicted.
+///
+/// Needs a renderer: in a hook without one, such as `on_params_update` or `unload`, it traps.
 #[expect(
     clippy::must_use_candidate,
     reason = "evicting is the effect; callers may ignore the count"
@@ -236,6 +253,13 @@ trait AssetRegistry {
         cover: bool,
         identity: &[u8],
     ) -> Result<ImageJobId, FetchBodyRef<'a>>;
+    fn register_bitmap_fit_ref_unsaved<'a>(
+        tag: &str,
+        body: FetchBodyRef<'a>,
+        max_w: u32,
+        max_h: u32,
+        cover: bool,
+    ) -> Result<ImageJobId, FetchBodyRef<'a>>;
     fn register_bitmap_from_cache(tag: &str) -> Option<BitmapId>;
     fn evict_prefix(prefix: &str) -> u32;
     fn evict_all() -> u32;
@@ -309,6 +333,14 @@ mod wasm {
             cover: u32,
             identity_ptr: *const u8,
             identity_len: u32,
+        ) -> u32;
+        fn host_register_bitmap_fit_ref_unsaved(
+            tag_ptr: *const u8,
+            tag_len: u32,
+            request_id: u32,
+            max_w: u32,
+            max_h: u32,
+            cover: u32,
         ) -> u32;
         fn host_register_bitmap_from_cache(tag_ptr: *const u8, tag_len: u32) -> u32;
 
@@ -510,6 +542,26 @@ mod wasm {
                     u32::from(cover),
                     identity.as_ptr(),
                     crate::ffi_u32(identity.len()),
+                )
+            });
+            job_id.ok_or(body)
+        }
+
+        fn register_bitmap_fit_ref_unsaved<'a>(
+            tag: &str,
+            body: FetchBodyRef<'a>,
+            max_w: u32,
+            max_h: u32,
+            cover: bool,
+        ) -> Result<ImageJobId, FetchBodyRef<'a>> {
+            let job_id = ImageJobId::from_wire(unsafe {
+                host_register_bitmap_fit_ref_unsaved(
+                    tag.as_ptr(),
+                    crate::ffi_u32(tag.len()),
+                    body.request_id_wire(),
+                    max_w,
+                    max_h,
+                    u32::from(cover),
                 )
             });
             job_id.ok_or(body)

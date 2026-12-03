@@ -404,6 +404,8 @@ pub mod network;
 #[cfg(any(target_arch = "wasm32", test))]
 pub mod notify;
 pub mod params;
+#[cfg(target_arch = "wasm32")]
+pub mod picture;
 pub mod poll;
 pub mod profile;
 #[cfg(target_arch = "wasm32")]

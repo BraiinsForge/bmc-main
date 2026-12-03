@@ -38,6 +38,8 @@
 //!   and GPU resources before registering the new one — without a Slot
 //!   (or an equivalent manual `evict_prefix`), each variant would
 //!   accumulate forever.
+//! - **Picture refreshed too often to save** (a camera snapshot):
+//!   use [`crate::picture::Picture`].
 //!
 //! Slot names participate in the host's segment-delimited namespace, so
 //! `BitmapSlot::new("album_art")` and `BitmapSlot::new("album_art_thumb")`
@@ -124,7 +126,7 @@ impl Fit {
     }
 
     /// The host's box and `cover` flag for this fit.
-    fn to_host(self) -> (u32, u32, bool) {
+    pub(crate) fn to_host(self) -> (u32, u32, bool) {
         match self {
             Fit::Within { w, h } => (w, h, false),
             Fit::Cover { w, h } => (w, h, true),
@@ -222,7 +224,7 @@ impl BitmapSlot {
     }
 }
 
-fn remember_image_callback(job_id: ImageJobId, awaiting: Awaiting) {
+pub(crate) fn remember_image_callback(job_id: ImageJobId, awaiting: Awaiting) {
     IMAGE_PENDING.with(|p| p.borrow_mut().insert(job_id, awaiting));
 }
 
@@ -310,7 +312,7 @@ pub enum DecodeOutcome {
 }
 
 /// What a pending decode reports to.
-enum Awaiting {
+pub(crate) enum Awaiting {
     /// A free callback, which hears nothing of a decode that finished while dormant.
     Callback(ImageReadyCallback),
     Method(Rc<dyn Fn(ImageJobId, DecodeOutcome)>),
@@ -354,7 +356,7 @@ pub fn image_decode_is_pending(job_id: ImageJobId) -> bool {
 }
 
 #[cfg(target_arch = "wasm32")]
-mod wasm {
+pub(crate) mod wasm {
     use bmc_ui::BitmapId;
     use bmc_wasm_protocol::ImageJobId;
 

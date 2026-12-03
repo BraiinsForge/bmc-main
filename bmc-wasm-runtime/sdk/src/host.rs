@@ -25,6 +25,8 @@ pub use bmc_ui::{ButtonSize, ButtonStyle};
 mod assets;
 pub use assets::RetainedImageDimensions;
 #[cfg(target_arch = "wasm32")]
+pub(crate) use assets::register_bitmap_fit_ref_unsaved;
+#[cfg(target_arch = "wasm32")]
 pub use assets::{
     decode_image, evict_all, evict_prefix, image_dimensions, image_dimensions_ref,
     max_image_pixels, register_audio, register_audio_package, register_bitmap, register_bitmap_fit,
