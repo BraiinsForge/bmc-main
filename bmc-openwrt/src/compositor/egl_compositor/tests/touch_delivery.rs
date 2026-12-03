@@ -743,6 +743,120 @@ fn a_libinput_cancel_reaches_the_widget_once() {
 }
 
 #[test]
+fn a_finger_landing_on_an_overlay_takes_its_touch_over_from_the_last() {
+    let mut state = make_cycling_app_state();
+    let mut overlay = connect_overlay(&mut state);
+    let second_finger = 1;
+
+    batch(&mut state, [down(1, 240.0, 100.0)]);
+    batch(
+        &mut state,
+        [InputEvent::TouchDown {
+            event: FakeTouchEvent::at(second_finger, 5, 300.0, 100.0),
+        }],
+    );
+    batch(&mut state, [up(10)]);
+    batch(
+        &mut state,
+        [InputEvent::TouchUp {
+            event: FakeTouchEvent::new(second_finger, 20),
+        }],
+    );
+
+    assert_eq!(
+        overlay.received(&mut state),
+        [
+            Received::Down,
+            Received::Frame,
+            Received::Up,
+            Received::Down,
+            Received::Frame,
+            Received::Up,
+            Received::Frame
+        ],
+        "rolled typing lifts the last key as the next lands, and the last finger's own lift adds nothing"
+    );
+}
+
+#[test]
+fn a_finger_landing_on_an_overlay_after_the_newer_one_lifted_still_reaches_it() {
+    let mut state = make_cycling_app_state();
+    let mut overlay = connect_overlay(&mut state);
+    let newer = 1;
+    batch(&mut state, [down(1, 240.0, 100.0)]);
+    batch(
+        &mut state,
+        [InputEvent::TouchDown {
+            event: FakeTouchEvent::at(newer, 5, 300.0, 100.0),
+        }],
+    );
+    batch(
+        &mut state,
+        [InputEvent::TouchUp {
+            event: FakeTouchEvent::new(newer, 10),
+        }],
+    );
+    overlay.received(&mut state);
+
+    batch(
+        &mut state,
+        [InputEvent::TouchDown {
+            event: FakeTouchEvent::at(newer, 15, 300.0, 100.0),
+        }],
+    );
+
+    assert_eq!(
+        overlay.received(&mut state),
+        [Received::Down, Received::Frame],
+        "the first finger still resting on the glass holds no touch, so it must not block the next key"
+    );
+}
+
+#[test]
+fn a_finger_landing_on_an_overlay_leaves_a_widgets_held_touch_alone() {
+    let mut state = make_cycling_app_state();
+    let mut widget = connect_widget(&mut state);
+    batch(&mut state, [down(1, 400.0, 600.0)]);
+    widget.received(&mut state);
+    let mut overlay = connect_overlay(&mut state);
+
+    batch(
+        &mut state,
+        [InputEvent::TouchDown {
+            event: FakeTouchEvent::at(1, 5, 300.0, 100.0),
+        }],
+    );
+
+    assert_eq!(
+        (widget.received(&mut state), overlay.received(&mut state)),
+        (vec![], vec![]),
+        "lifting the widget's touch would turn its hold into a tap"
+    );
+}
+
+#[test]
+fn a_finger_landing_on_an_overlay_during_a_scene_drag_is_still_ignored() {
+    let mut state = make_cycling_app_state();
+    let mut overlay = connect_overlay(&mut state);
+
+    batch(&mut state, [down(1, 240.0, 100.0)]);
+    let landed = overlay.received(&mut state);
+    state.touch_owner = TouchOwner::SceneStrip;
+    batch(
+        &mut state,
+        [InputEvent::TouchDown {
+            event: FakeTouchEvent::at(1, 5, 300.0, 100.0),
+        }],
+    );
+
+    assert_eq!(
+        (landed, overlay.received(&mut state)),
+        (vec![Received::Down, Received::Frame], vec![]),
+        "a second finger must not end a swipe in progress"
+    );
+}
+
+#[test]
 fn a_two_finger_libinput_cancel_reaches_the_widget_once() {
     let mut state = make_cycling_app_state();
     let mut widget = connect_widget(&mut state);

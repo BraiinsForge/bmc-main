@@ -1023,7 +1023,7 @@ fn frame_in_flight(
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TouchOwner {
     /// The surface under the finger, through `wl_touch`; after a landing only an overlay qualifies.
-    Surface(Landing),
+    Surface(Landing, Holder),
     /// No surface: none under the finger, or a widget the landed motion may have carried there.
     Nobody(Landing),
     /// The scene strip, following the finger until the lift.
@@ -1045,16 +1045,27 @@ enum Landing {
     LandedMotion,
 }
 
+/// What kind of surface a touch reaches: an overlay hands its touch to a newer finger, a widget never does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Holder {
+    Overlay,
+    Widget,
+}
+
 impl TouchOwner {
     fn may_reveal_edge(self) -> bool {
         matches!(
             self,
-            Self::Surface(Landing::Plain) | Self::Nobody(Landing::Plain)
+            Self::Surface(Landing::Plain, _) | Self::Nobody(Landing::Plain)
         )
     }
 
+    fn held_by_overlay(self) -> bool {
+        matches!(self, Self::Surface(_, Holder::Overlay))
+    }
+
     fn reaches_surface(self) -> bool {
-        matches!(self, Self::Surface(_))
+        matches!(self, Self::Surface(..))
     }
 }
 
@@ -1875,14 +1886,29 @@ impl AppState {
         // Rework point for future multi-touch support: introduce
         // per-slot wl_touch lifecycle tracking here rather than
         // papering over the state machine downstream.
+        //
+        // A finger landing on a system overlay while a surface holds the primary touch takes it over:
+        // fast typing on the keyboard lands the next key before the last one lifts,
+        // so the old touch ends with its lift here and the new one starts as a sequence of its own.
+        // The old finger's own motion and lift then miss `gesture_slot` and are dropped.
+        // It starts a sequence too when no primary is left, the newer finger having lifted first.
+        // A widget keeps its single touch, so a second finger never lifts the first into a tap.
         if !sequence_was_idle {
-            tracing::warn!(
-                ?slot,
-                primary_slot = ?self.gesture_slot,
-                active_slots = ?self.active_touch_slots,
-                "ignoring non-primary touch slot: single-touch policy"
-            );
-            return;
+            let lands_on_overlay = self
+                .compositor
+                .touch_focus_at(location.x, location.y)
+                .is_some_and(|(surface, _)| self.compositor.surface_has_layer_role(&surface));
+            let primary_yields = self.gesture_slot.is_none() || self.touch_owner.held_by_overlay();
+            if !(lands_on_overlay && primary_yields) {
+                tracing::warn!(
+                    ?slot,
+                    primary_slot = ?self.gesture_slot,
+                    active_slots = ?self.active_touch_slots,
+                    "ignoring non-primary touch slot: single-touch policy"
+                );
+                return;
+            }
+            self.lift_primary(time);
         }
 
         // Read the panel before `handle_input_event` reports the sequence start and wakes it.
@@ -1918,10 +1944,17 @@ impl AppState {
         let touch_handle = self.compositor.touch_handle.clone();
         let focus = self.compositor.touch_focus_at(location.x, location.y);
         self.touch_owner = match (landed_motion, &focus) {
-            (false, Some(_)) => TouchOwner::Surface(Landing::Plain),
+            (false, Some((surface, _))) => {
+                let holder = if self.compositor.surface_has_layer_role(surface) {
+                    Holder::Overlay
+                } else {
+                    Holder::Widget
+                };
+                TouchOwner::Surface(Landing::Plain, holder)
+            }
             (false, None) => TouchOwner::Nobody(Landing::Plain),
             (true, Some((surface, _))) if self.compositor.surface_has_layer_role(surface) => {
-                TouchOwner::Surface(Landing::LandedMotion)
+                TouchOwner::Surface(Landing::LandedMotion, Holder::Overlay)
             }
             (true, _) => TouchOwner::Nobody(Landing::LandedMotion),
         };
@@ -2048,9 +2081,6 @@ impl AppState {
     }
 
     fn on_touch_up<B: InputBackend>(&mut self, event: &impl TouchEventTrait<B>) {
-        use smithay::input::touch::UpEvent;
-        use smithay::utils::SERIAL_COUNTER;
-
         let time = event.time_msec();
         let slot = event.slot();
         self.active_touch_slots.remove(&slot);
@@ -2066,9 +2096,6 @@ impl AppState {
             return;
         }
 
-        self.gesture_slot = None;
-        self.widget_touch_position = None;
-        let owner = std::mem::take(&mut self.touch_owner);
         if !touch_sequence_finished {
             // Legitimate for a multi-finger hold, but also the moment a
             // leaked slot (up/cancel never delivered) becomes observable.
@@ -2077,6 +2104,22 @@ impl AppState {
                 "primary touch lifted with other slots still active"
             );
         }
+        self.lift_primary(time);
+        if touch_sequence_finished {
+            self.reset_automatic_waiting(Instant::now());
+        }
+    }
+
+    /// End the primary touch at `time` as its lift does, whether or not its finger left the glass.
+    fn lift_primary(&mut self, time: u32) {
+        use smithay::input::touch::UpEvent;
+        use smithay::utils::SERIAL_COUNTER;
+
+        let Some(slot) = self.gesture_slot.take() else {
+            return;
+        };
+        self.widget_touch_position = None;
+        let owner = std::mem::take(&mut self.touch_owner);
         let gesture_result = self.gesture.on_up(time);
 
         match owner {
@@ -2091,7 +2134,7 @@ impl AppState {
                     self.cancel_scene_drag();
                 }
             },
-            TouchOwner::Surface(_) => {
+            TouchOwner::Surface(..) => {
                 let touch_handle = self.compositor.touch_handle.clone();
                 touch_handle.up(
                     &mut self.compositor,
@@ -2106,9 +2149,6 @@ impl AppState {
                     tracing::debug!("Tap detected");
                 }
             }
-        }
-        if touch_sequence_finished {
-            self.reset_automatic_waiting(Instant::now());
         }
     }
 
@@ -2139,7 +2179,7 @@ impl AppState {
         match std::mem::take(&mut self.touch_owner) {
             TouchOwner::ScreenEdge | TouchOwner::Nobody(_) => {}
             TouchOwner::SceneStrip => self.cancel_scene_drag(),
-            TouchOwner::Surface(_) => self.cancel_widget_touch(),
+            TouchOwner::Surface(..) => self.cancel_widget_touch(),
         }
         self.reset_automatic_waiting(Instant::now());
     }
