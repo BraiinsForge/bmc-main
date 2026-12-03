@@ -32,21 +32,17 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::SystemTime;
 
-use bmc_field_schema::{FileFormat, FileHash};
+use bmc_field_schema::{FILE_HEADER_BYTES, FileFormat, FileHash};
 use bmc_upgrade::widget_package::ArchiveStream;
 use tracing::warn;
 
 pub(crate) use format::media_type;
 pub(crate) use gc::UploadCollector;
 
-pub(crate) const MAX_UPLOAD_BYTES: usize = 4 * 1024 * 1024;
+pub(crate) const MAX_UPLOAD_BYTES: usize = bmc_field_schema::MAX_FILE_BYTES;
 pub(crate) const UPLOADS_BUDGET_BYTES: u64 = 256 * 1024 * 1024;
 /// Free space an upload must leave on its partition, which the Nix store, the widget cache and language packs share.
 pub(crate) const DISK_RESERVE_BYTES: u64 = 100 * 1024 * 1024;
-
-/// The format check reads no further, as the widget runtime probes a file;
-/// a header past it is refused, and the web app's re-encode puts its header well within it.
-const FORMAT_HEADER_BYTES: u64 = 64 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub(crate) enum UploadRefusal {
@@ -158,7 +154,7 @@ impl UploadStore {
             return Err(UploadRefusal::TooLarge.into());
         }
         let mut header = Vec::new();
-        file.take(FORMAT_HEADER_BYTES).read_to_end(&mut header)?;
+        file.take(FILE_HEADER_BYTES).read_to_end(&mut header)?;
         format::check(format, &header)?;
         if self.used_bytes()?.saturating_add(size) > self.budget_bytes {
             return Err(UploadRefusal::NoSpace.into());

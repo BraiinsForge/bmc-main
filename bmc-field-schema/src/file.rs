@@ -58,6 +58,13 @@ pub struct FileHash(String);
 #[error("not a SHA-256 in 64 lowercase hex digits")]
 pub struct InvalidFileHash;
 
+/// The largest stored file a file param may name, in bytes.
+pub const MAX_FILE_BYTES: usize = 4 * 1024 * 1024;
+
+/// How far into a stored file its header is read; a header past it is refused.
+/// The web app's re-encode carries no EXIF or thumbnail, so its header ends well within this.
+pub const FILE_HEADER_BYTES: u64 = 64 * 1024;
+
 impl FileHash {
     const LEN: usize = 64;
 

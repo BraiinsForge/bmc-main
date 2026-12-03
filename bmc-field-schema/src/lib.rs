@@ -40,7 +40,10 @@ pub mod credential;
 mod file;
 mod validate;
 
-pub use file::{FileFormat, FileHash, FileParam, InvalidFileHash, file_hashes, file_refs};
+pub use file::{
+    FILE_HEADER_BYTES, FileFormat, FileHash, FileParam, InvalidFileHash, MAX_FILE_BYTES,
+    file_hashes, file_refs,
+};
 
 pub use validate::{
     Bound, MissingValues, UnreadableValue, Violation, ViolationKind, validate_values,
