@@ -36,11 +36,16 @@ pub(crate) fn cached_bitmap_dimensions(blob: &crate::disk_cache::CachedBlob) -> 
 pub(crate) enum AssetBacking {
     Package(PackageAssetId),
     FlashCache(String),
+    Unsaved,
     Pinned,
 }
 
 impl AssetBacking {
     pub(crate) fn is_restorable(&self) -> bool {
+        matches!(self, Self::Package(_) | Self::FlashCache(_))
+    }
+
+    pub(crate) fn is_released_on_sleep(&self) -> bool {
         !matches!(self, Self::Pinned)
     }
 
@@ -167,10 +172,10 @@ impl RendererAssetLedger {
         Ok(())
     }
 
-    pub(crate) fn restorable(&self) -> Vec<(String, RendererAssetRecord)> {
+    pub(crate) fn released_on_sleep(&self) -> Vec<(String, RendererAssetRecord)> {
         self.records
             .iter()
-            .filter(|(_, record)| record.backing.is_restorable())
+            .filter(|(_, record)| record.backing.is_released_on_sleep())
             .map(|(tag, record)| (tag.clone(), record.clone()))
             .collect()
     }
@@ -201,7 +206,13 @@ impl RendererAssetLedger {
     }
 
     pub(crate) fn mark_pending(&mut self, tag: &str) {
-        self.set_demand_restoration(tag, DemandRestoration::Pending);
+        if self
+            .records
+            .get(tag)
+            .is_some_and(|record| record.backing.is_restorable())
+        {
+            self.set_demand_restoration(tag, DemandRestoration::Pending);
+        }
     }
 
     pub(crate) fn mark_resident(&mut self, tag: &str) {
@@ -289,10 +300,15 @@ mod tests {
         assert!(cache_a.can_transition_to(&cache_b));
         assert!(cache_a.can_transition_to(&pinned));
         assert!(pinned.can_transition_to(&cache_a));
+        let unsaved = AssetBacking::Unsaved;
+        assert!(unsaved.can_transition_to(&unsaved));
+        assert!(!unsaved.can_transition_to(&pinned));
+        assert!(!pinned.can_transition_to(&unsaved));
+        assert!(!cache_a.can_transition_to(&unsaved));
     }
 
     #[test]
-    fn restorable_records_exclude_pinned_assets_and_keep_tag_order() {
+    fn sleep_releases_every_backing_but_pinned_and_keeps_tag_order() {
         let mut ledger = RendererAssetLedger::default();
         ledger
             .record("pinned".to_owned(), svg_record(1, AssetBacking::Pinned))
@@ -304,19 +320,45 @@ mod tests {
             )
             .expect("first record must be accepted");
         ledger
+            .record("unsaved".to_owned(), svg_record(3, AssetBacking::Unsaved))
+            .expect("first record must be accepted");
+        ledger
             .record(
                 "cache-a".to_owned(),
-                svg_record(3, AssetBacking::FlashCache("a".into())),
+                svg_record(4, AssetBacking::FlashCache("a".into())),
             )
             .expect("first record must be accepted");
 
         assert_eq!(
             ledger
-                .restorable()
+                .released_on_sleep()
                 .into_iter()
                 .map(|(tag, _)| tag)
                 .collect::<Vec<_>>(),
-            ["cache-a", "cache-b"]
+            ["cache-a", "cache-b", "unsaved"],
+            "an unsaved picture is released on sleep too; only a pinned one stays"
+        );
+    }
+
+    #[test]
+    fn a_suspended_unsaved_record_is_never_restored() {
+        let mut ledger = RendererAssetLedger::default();
+        let record = RendererAssetRecord {
+            demand_restoration: DemandRestoration::Unavailable,
+            ..svg_record(1, AssetBacking::Unsaved)
+        };
+        ledger
+            .record("unsaved".to_owned(), record)
+            .expect("first record must be accepted");
+
+        ledger.mark_pending("unsaved");
+
+        assert_eq!(
+            ledger
+                .get("unsaved")
+                .map(|record| record.demand_restoration),
+            Some(DemandRestoration::Unavailable),
+            "nothing can rebuild an unsaved picture, so a draw must not try"
         );
     }
 

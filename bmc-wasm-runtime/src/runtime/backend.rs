@@ -745,7 +745,7 @@ fn restore_renderer_asset(
                 .register_bitmap_rgba(&tag, blob.bytes(), width, height)
                 .map(RendererAssetId::Bitmap)
         }
-        AssetBacking::Pinned => return Ok(RendererAssetRestore::Skipped),
+        AssetBacking::Pinned | AssetBacking::Unsaved => return Ok(RendererAssetRestore::Skipped),
     };
     let Some(restored) = restored else {
         return Err(format!(
@@ -1818,7 +1818,7 @@ impl WasmWidgetRuntime {
             return;
         }
         match self.suspend_renderer_assets() {
-            Ok(observation) => {
+            Ok((observation, released)) => {
                 self.last_asset_suspension = Some(observation);
                 #[cfg(feature = "profiling")]
                 tracing::info!(
@@ -1839,6 +1839,7 @@ impl WasmWidgetRuntime {
                     mesh_bytes_resident_total_after = observation.mesh_bytes_resident_total_after,
                     "widget renderer assets suspended"
                 );
+                self.notify_released_bitmaps(&released);
             }
             Err(error) => {
                 tracing::error!(
@@ -1851,8 +1852,38 @@ impl WasmWidgetRuntime {
         }
     }
 
-    fn suspend_renderer_assets(&mut self) -> Result<RendererAssetSuspensionObservation, String> {
-        let records = self.store.data().renderer_assets.restorable();
+    /// Tell the widget which unsaved bitmaps sleep released; the host cannot rebuild them.
+    fn notify_released_bitmaps(&mut self, released: &[BitmapId]) {
+        if released.is_empty() {
+            return;
+        }
+        let Ok(on_released) = self
+            .instance
+            .get_typed_func::<u32, ()>(&self.store, "__on_bitmap_released")
+        else {
+            return;
+        };
+        for id in released {
+            if !self.call_hook(
+                on_released,
+                id.to_ffi(),
+                "__on_bitmap_released",
+                Lifecycle::Sleep,
+            ) {
+                return;
+            }
+        }
+    }
+
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one pass over every asset kind shares the renderer reborrow, \
+                  the observation and the reservation check"
+    )]
+    fn suspend_renderer_assets(
+        &mut self,
+    ) -> Result<(RendererAssetSuspensionObservation, Vec<BitmapId>), String> {
+        let records = self.store.data().renderer_assets.released_on_sleep();
         let Some(mut pointer) = self.store.data().renderer_ptr else {
             return Err("renderer unavailable during asset suspension".to_owned());
         };
@@ -1860,6 +1891,7 @@ impl WasmWidgetRuntime {
         // active while this exact-tag pass owns the renderer reborrow.
         let renderer: &mut dyn Renderer = unsafe { pointer.as_mut() };
         let mut observation = RendererAssetSuspensionObservation::start(renderer);
+        let mut released_unsaved = Vec::new();
         for (raw_tag, record) in records {
             let tag = self.store.data().namespaced_tag(&raw_tag);
             let mut newly_suspended = false;
@@ -1938,6 +1970,11 @@ impl WasmWidgetRuntime {
                     RendererAssetKind::Bitmap(_) => observation.bitmap_suspended += 1,
                     RendererAssetKind::Mesh => observation.mesh_suspended += 1,
                 }
+                if let (AssetBacking::Unsaved, RendererAssetId::Bitmap(id)) =
+                    (&record.backing, record.id)
+                {
+                    released_unsaved.push(id);
+                }
             }
             #[cfg(feature = "profiling")]
             tracing::info!(
@@ -1950,7 +1987,7 @@ impl WasmWidgetRuntime {
                 "widget renderer asset suspension observed"
             );
         }
-        Ok(observation.finish(renderer))
+        Ok((observation.finish(renderer), released_unsaved))
     }
 
     /// Invoke the named guest export with a fresh fuel budget under the matching lifecycle phase.
@@ -1964,6 +2001,17 @@ impl WasmWidgetRuntime {
         let Some(hook) = hook else {
             return false;
         };
+        self.call_hook(hook, (), hook_name, phase)
+    }
+
+    /// Invoke a guest export with a fresh fuel budget under `phase`; a trap or a fuel failure ends the widget.
+    fn call_hook<Params: wasmi::WasmParams>(
+        &mut self,
+        hook: wasmi::TypedFunc<Params, ()>,
+        params: Params,
+        hook_name: &'static str,
+        phase: Lifecycle,
+    ) -> bool {
         if self.guest_trap.is_some() {
             return false;
         }
@@ -1976,7 +2024,7 @@ impl WasmWidgetRuntime {
             }
             return false;
         }
-        let call_result = in_lifecycle(&mut self.store, phase, |s| hook.call(s, ()));
+        let call_result = in_lifecycle(&mut self.store, phase, |s| hook.call(s, params));
         match call_result {
             Ok(()) => true,
             Err(e) => {

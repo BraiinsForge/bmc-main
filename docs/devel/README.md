@@ -176,6 +176,6 @@ Implementation notes for the multi-widget WASM runtime:
   startup, the thin/host control protocol, and teardown behavior.
 - [Render Loop](wasm-host/render-loop.md) - slot lifecycle states, render-target ownership, render gating, frame
   scheduling, runtime delivery polling, and compositor lifecycle emission.
-- [Renderer Asset Lifecycle](wasm-host/renderer-assets.md) - static package extraction, package/flash-cache/pinned
-  backing, stable renderer reservations, selective dormancy suspension, wake restoration, and image-widget cache
-  behavior.
+- [Renderer Asset Lifecycle](wasm-host/renderer-assets.md) - static package extraction,
+  package/flash-cache/unsaved/pinned backing, stable renderer reservations, selective dormancy suspension, wake
+  restoration, and image-widget cache behavior.

@@ -31,7 +31,7 @@
 /// - Host function signatures (names, parameter types, return types)
 /// - Binary tree serialization format (node types, field layout)
 /// - Host-side behavioral contracts (e.g. button click reporting)
-pub const PROTOCOL_VERSION: (u16, u16, u16) = (0, 10, 0);
+pub const PROTOCOL_VERSION: (u16, u16, u16) = (0, 11, 0);
 
 /// The first protocol whose widgets read the host's closes of a WebSocket as events of their own.
 /// The host closes an older widget's sockets with a close code instead,

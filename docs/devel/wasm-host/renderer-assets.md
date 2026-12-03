@@ -1,7 +1,7 @@
 # WASM Renderer Asset Lifecycle
 
 WASM widgets register SVGs, bitmaps, and meshes under stable tags. The runtime keeps the tag-to-ID reservation separate
-from the resident renderer payload, so a dormant widget can release restorable data without invalidating the IDs held in
+from the resident renderer payload, so a dormant widget can release renderer data without invalidating the IDs held in
 guest state.
 
 This document covers renderer assets. Audio uses the same package mechanism for static files, but remains eager and
@@ -13,14 +13,15 @@ The runtime records one backing class for every renderer registration. Two separ
 behaves across sleep: whether its renderer payload is released on sleep, and whether the host can rebuild that payload
 without the widget.
 
-| Backing      | Source                                                           | Released on sleep | Host can rebuild it                 | Draws after wake because                                                                    |
-| ------------ | ---------------------------------------------------------------- | ----------------- | ----------------------------------- | ------------------------------------------------------------------------------------------- |
-| `Package`    | immutable file installed beside the widget                       | yes               | yes, from the verified package file | the first draw that uses it restores it                                                     |
-| `FlashCache` | decoded RGBA in the widget instance's flash cache                | yes               | on a cache hit, by mmap and upload  | the first draw restores it; after a miss it draws nothing until the widget decodes it again |
-| `Pinned`     | bytes supplied through a pointer into the widget's linear memory | no                | no                                  | its payload never left the renderer                                                         |
+| Backing      | Source                                                                                                           | Released on sleep | Host can rebuild it                 | Draws after wake because                                                                    |
+| ------------ | ---------------------------------------------------------------------------------------------------------------- | ----------------- | ----------------------------------- | ------------------------------------------------------------------------------------------- |
+| `Package`    | immutable file installed beside the widget                                                                       | yes               | yes, from the verified package file | the first draw that uses it restores it                                                     |
+| `FlashCache` | decoded RGBA in the widget instance's flash cache                                                                | yes               | on a cache hit, by mmap and upload  | the first draw restores it; after a miss it draws nothing until the widget decodes it again |
+| `Unsaved`    | an unsaved decode of a fetch body                                                                                | yes               | no                                  | it does not: the widget hears `__on_bitmap_released` and decodes again                      |
+| `Pinned`     | bytes supplied through a pointer into the widget's linear memory, or a decode whose cache write is off or failed | no                | no                                  | its payload never left the renderer                                                         |
 
 A backing is *restorable* when the host can rebuild its payload: `Package` and `FlashCache` are, because the host owns a
-source outside WASM linear memory. Only restorable payloads are released on sleep.
+source outside WASM linear memory. Every payload but a pinned one is released on sleep; an unsaved one cannot come back.
 
 A pinned asset is never restored; it draws after wake because it was never released. This preserves the SDK 0.2
 pointer-registration contract, under which a widget may discard the bytes once it has the ID and is never asked for them
@@ -90,9 +91,10 @@ Slots start dormant. The normal renderable states are `Prepared`, `Entering`, `V
 On a renderable-to-dormant edge, the host:
 
 1. invokes `on_sleep` while current assets remain usable;
-2. suspends every package- and cache-backed SVG, bitmap, and mesh;
-3. leaves pinned assets resident;
-4. releases the slot's render target.
+2. suspends every package- and cache-backed SVG, bitmap, and mesh, and every unsaved bitmap;
+3. calls `__on_bitmap_released` with each unsaved bitmap it newly suspended;
+4. leaves pinned assets resident;
+5. releases the slot's render target.
 
 Widgets do not need to evict restorable assets in `on_sleep`. `Slot::evict()` and `evict_all()` remain explicit,
 destructive operations for assets the widget no longer intends to reuse.

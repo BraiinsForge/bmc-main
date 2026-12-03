@@ -63,6 +63,7 @@ pub(super) fn register(linker: &mut Linker<HostState>) -> Result<()> {
     )?;
     register_bitmap_fit_import(linker)?;
     register_bitmap_fit_ref_import(linker)?;
+    register_bitmap_fit_ref_unsaved_import(linker)?;
     register_mesh_import(linker)?;
     register_package_renderer_import(
         linker,
@@ -550,6 +551,11 @@ enum BitmapFitSource {
     Retained(FetchRequestId),
 }
 
+enum CacheWrite {
+    Save { identity: Vec<u8> },
+    Unsaved,
+}
+
 /// Start a fitted bitmap decode off the render thread.
 /// Successful jobs notify the guest through `__on_image_ready`.
 fn start_bitmap_fit(
@@ -559,7 +565,7 @@ fn start_bitmap_fit(
     max_w: u32,
     max_h: u32,
     cover: bool,
-    identity: Vec<u8>,
+    write: CacheWrite,
 ) -> Option<ImageJobId> {
     // Zero max dimensions divide by zero in the cover crop.
     if max_w == 0 || max_h == 0 {
@@ -587,7 +593,7 @@ fn start_bitmap_fit(
             let Some(data) = state.active_fetch_bodies.remove(&request_id) else {
                 tracing::warn!(
                     request_id = request_id.to_wire(),
-                    "host_register_bitmap_fit_ref rejected: retained body missing"
+                    "retained bitmap fit rejected: retained body missing"
                 );
                 return None;
             };
@@ -609,16 +615,20 @@ fn start_bitmap_fit(
             cover,
             image_decode_lock_path.as_deref(),
         );
-        // Write-at-decode, off the render thread; the first draw restores from it.
-        let cache_write = if let (Ok(decoded), Some(cache)) = (&result, &cache) {
-            let (rgba, width, height) = decoded.into();
-            let meta = encode_image_meta(width, height, &identity);
-            match cache.put(&raw_tag, saved_at, &meta, rgba) {
-                Ok(()) => CacheWriteOutcome::Stored,
-                Err(error) => CacheWriteOutcome::Failed(error.to_string()),
+        let cache_write = match (write, &result, &cache) {
+            (CacheWrite::Unsaved, _, _) => CacheWriteOutcome::Unsaved,
+            // Write-at-decode, off the render thread, so the host can rebuild the bitmap from flash.
+            (CacheWrite::Save { identity }, Ok(decoded), Some(cache)) => {
+                let (rgba, width, height) = decoded.into();
+                let meta = encode_image_meta(width, height, &identity);
+                match cache.put(&raw_tag, saved_at, &meta, rgba) {
+                    Ok(()) => CacheWriteOutcome::Stored,
+                    Err(error) => CacheWriteOutcome::Failed(error.to_string()),
+                }
             }
-        } else {
-            CacheWriteOutcome::Disabled
+            (CacheWrite::Save { .. }, Err(_), _) | (CacheWrite::Save { .. }, _, None) => {
+                CacheWriteOutcome::Disabled
+            }
         };
         let _ = tx.send(CompletedImageDecode {
             job_id,
@@ -669,7 +679,7 @@ fn register_bitmap_fit_import(linker: &mut Linker<HostState>) -> Result<()> {
                 max_w,
                 max_h,
                 cover != 0,
-                identity,
+                CacheWrite::Save { identity },
             )
             .map_or(0, ImageJobId::to_wire)
         },
@@ -694,28 +704,78 @@ fn register_bitmap_fit_ref_import(linker: &mut Linker<HostState>) -> Result<()> 
             let Some(raw_tag) = read_tag(&caller, tag_ptr, tag_len) else {
                 return 0;
             };
-            let Some(request_id) = FetchRequestId::from_wire(request_id) else {
-                return 0;
-            };
-            let kind = RendererAssetKind::Bitmap(BitmapSampling::Linear);
-            if !caller.data().renderer_asset_registration_matches(
-                &raw_tag,
-                kind,
-                &AssetBacking::Pinned,
-            ) {
-                return 0;
-            }
             let identity = read_bytes(&caller, identity_ptr, identity_len).unwrap_or_default();
-            start_bitmap_fit(
+            start_retained_bitmap_fit(
                 caller.data_mut(),
                 raw_tag,
-                BitmapFitSource::Retained(request_id),
+                request_id,
                 max_w,
                 max_h,
-                cover != 0,
-                identity,
+                cover,
+                CacheWrite::Save { identity },
             )
-            .map_or(0, ImageJobId::to_wire)
+        },
+    )?;
+    Ok(())
+}
+
+/// Fits a fetch body the host still holds; returns the job ID, or 0 when refused.
+fn start_retained_bitmap_fit(
+    state: &mut HostState,
+    raw_tag: String,
+    request_id: u32,
+    max_w: u32,
+    max_h: u32,
+    cover: u32,
+    write: CacheWrite,
+) -> u32 {
+    let Some(request_id) = FetchRequestId::from_wire(request_id) else {
+        return 0;
+    };
+    let kind = RendererAssetKind::Bitmap(BitmapSampling::Linear);
+    let backing = match write {
+        CacheWrite::Save { .. } => AssetBacking::Pinned,
+        CacheWrite::Unsaved => AssetBacking::Unsaved,
+    };
+    if !state.renderer_asset_registration_matches(&raw_tag, kind, &backing) {
+        return 0;
+    }
+    start_bitmap_fit(
+        state,
+        raw_tag,
+        BitmapFitSource::Retained(request_id),
+        max_w,
+        max_h,
+        cover != 0,
+        write,
+    )
+    .map_or(0, ImageJobId::to_wire)
+}
+
+fn register_bitmap_fit_ref_unsaved_import(linker: &mut Linker<HostState>) -> Result<()> {
+    linker.func_wrap(
+        "env",
+        "host_register_bitmap_fit_ref_unsaved",
+        |mut caller: Caller<'_, HostState>,
+         tag_ptr: u32,
+         tag_len: u32,
+         request_id: u32,
+         max_w: u32,
+         max_h: u32,
+         cover: u32|
+         -> u32 {
+            let Some(raw_tag) = read_tag(&caller, tag_ptr, tag_len) else {
+                return 0;
+            };
+            start_retained_bitmap_fit(
+                caller.data_mut(),
+                raw_tag,
+                request_id,
+                max_w,
+                max_h,
+                cover,
+                CacheWrite::Unsaved,
+            )
         },
     )?;
     Ok(())

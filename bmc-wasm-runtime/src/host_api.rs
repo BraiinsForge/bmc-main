@@ -371,6 +371,8 @@ pub enum CacheWriteOutcome {
     Stored,
     Failed(String),
     Disabled,
+    /// The widget asked for no cache entry.
+    Unsaved,
 }
 
 pub struct CompletedImageDecode {

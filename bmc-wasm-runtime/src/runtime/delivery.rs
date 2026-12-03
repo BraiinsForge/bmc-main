@@ -461,6 +461,9 @@ impl WasmWidgetRuntime {
                 crate::host_api::CacheWriteOutcome::Disabled => {
                     crate::renderer_assets::AssetBacking::Pinned
                 }
+                crate::host_api::CacheWriteOutcome::Unsaved => {
+                    crate::renderer_assets::AssetBacking::Unsaved
+                }
             };
             let cache_backed = matches!(
                 &backing,
