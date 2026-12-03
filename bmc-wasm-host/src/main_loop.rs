@@ -898,9 +898,11 @@ fn run_loop(
                 }
                 continue;
             }
-            if overlay.needs_render(now)
-                && let Err(e) =
-                    crate::overlays::render_hosted_overlay(overlay, renderer_ptr, shared, now)
+            if !overlay.needs_render(now) {
+                #[cfg(feature = "profiling")]
+                overlay.touch_latency_held(now);
+            } else if let Err(e) =
+                crate::overlays::render_hosted_overlay(overlay, renderer_ptr, shared, now)
             {
                 // Mirror the slot render-error path: a lost EGL context is
                 // fatal and must propagate, not be swallowed until the next

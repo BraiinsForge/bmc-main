@@ -522,16 +522,7 @@ fn render_tree(
         interaction,
         scroll_states,
     };
-    let static_layer = match static_layer {
-        LayerUse::Reuse(owner) | LayerUse::Patch(owner, _)
-            if renderer.static_layer_stale(owner) =>
-        {
-            LayerUse::Capture(owner)
-        }
-        LayerUse::Ignore | LayerUse::Capture(_) | LayerUse::Reuse(_) | LayerUse::Patch(..) => {
-            static_layer
-        }
-    };
+    let static_layer = checked_layer_use(static_layer, renderer);
     match (anim_ctx.emit, static_layer) {
         (EmitMode::All, LayerUse::Capture(owner)) => {
             capture_layer(owner, renderer, &mut walk, result, timings, anim_ctx);
@@ -697,6 +688,38 @@ fn capture_layer(
     }
 }
 
+/// `static_layer`, turned into a capture when
+/// the renderer has dropped the layer it would use.
+fn checked_layer_use<'a>(
+    static_layer: LayerUse<'a>,
+    renderer: &RenderTarget<'_, '_, '_>,
+) -> LayerUse<'a> {
+    match static_layer {
+        LayerUse::Reuse(owner) | LayerUse::Patch(owner, _)
+            if renderer.static_layer_stale(owner) =>
+        {
+            log_capture("layer stale");
+            LayerUse::Capture(owner)
+        }
+        LayerUse::Capture(_) => {
+            log_capture("planned");
+            static_layer
+        }
+        LayerUse::Ignore | LayerUse::Reuse(_) | LayerUse::Patch(..) => static_layer,
+    }
+}
+
+/// Why a frame re-records its whole static layer
+/// rather than patching or reusing it.
+#[cfg_attr(
+    not(feature = "profiling"),
+    expect(unused_variables, reason = "logged when profiling")
+)]
+fn log_capture(reason: &str) {
+    #[cfg(feature = "profiling")]
+    tracing::info!(target: crate::profile::TARGET, reason, "static layer captured whole");
+}
+
 /// Repaint the parts of `owner`'s layer whose subtrees changed since it held `held`,
 /// walking the static half once per part, scissored to it.
 ///
@@ -711,9 +734,19 @@ fn patch_layer(
     result: &mut TreeResult,
     anim_ctx: &mut AnimationContext<'_>,
 ) -> Option<Vec<Rect>> {
-    let layer_walk = anim_ctx.layer_walk.as_mut()?;
+    let Some(layer_walk) = anim_ctx.layer_walk.as_mut() else {
+        log_capture("no nodes to diff");
+        return None;
+    };
     let diff = subtree::diff(held, &layer_walk.nodes);
-    let rects = subtree::patch_rects(&diff.damage, walk.size.0, walk.size.1)?;
+    let Some(rects) = subtree::patch_rects(&diff.damage, walk.size.0, walk.size.1) else {
+        #[cfg(feature = "profiling")]
+        tracing::info!(target: crate::profile::TARGET, reason = "too much changed",
+            damage_rects = diff.damage.len(),
+            damage_px = diff.damage.iter().map(|rect| rect.w * rect.h).sum::<f32>(),
+            "static layer captured whole");
+        return None;
+    };
     if rects.is_empty() {
         // No static walk runs to band the nodes, so they keep the bands the layer was drawn with,
         // as a reused layer does. A dynamic draw that comes or goes can still re-band a later node.
@@ -740,6 +773,7 @@ fn patch_layer(
         // Cleared just before its own walk: cleared ahead of an earlier rect's walk,
         // the part the two share would be painted twice.
         if !renderer.begin_static_layer_patch(owner, width, height, rect) {
+            log_capture("layer cannot be patched");
             patched = false;
             break;
         }
@@ -758,7 +792,13 @@ fn patch_layer(
     result.dynamic_node_count = count_before;
     let layer_walk = anim_ctx.layer_walk.as_mut()?;
     layer_walk.clip = None;
-    (patched && layer_walk.nodes.bands_match(held, &diff)).then_some(rects)
+    let bands_match = layer_walk.nodes.bands_match(held, &diff);
+    #[cfg(feature = "profiling")]
+    if patched && !bands_match {
+        tracing::info!(target: crate::profile::TARGET, reason = "untouched nodes moved bands",
+            patch_rects = rects.len(), "static layer captured whole");
+    }
+    (patched && bands_match).then_some(rects)
 }
 
 /// Restart the positional counters, so the pass after a capture walks the tree

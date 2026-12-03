@@ -220,6 +220,8 @@ pub fn render_hosted_overlay(
         overlay.mark_moved(Instant::now());
         return Ok(());
     }
+    #[cfg(feature = "profiling")]
+    overlay.touch_latency_render_started(bmc_system_overlay::monotonic_ms());
     let frame = overlay.frame_kind();
     let outcome = crate::slot::stage_frame_under_gpu_lock(
         shared,
@@ -241,11 +243,16 @@ pub fn render_hosted_overlay(
         overlay.stage_vertical_offset(offset)?;
     }
     overlay.submit()?;
+    // Taken in every build, as taking a report is what empties the touch samples.
+    let touch_report =
+        overlay.touch_latency_committed(bmc_system_overlay::monotonic_ms(), Instant::now());
     #[cfg(feature = "profiling")]
-    if let Some(report) = overlay.touch_latency_committed(monotonic_ms(), Instant::now()) {
+    if let Some(report) = touch_report {
         tracing::info!(target: bmc_render::profile::TARGET,
             overlay = overlay.namespace(), "touch to commit: {report}");
     }
+    #[cfg(not(feature = "profiling"))]
+    let _ = touch_report;
     // The cadence counts from `now`, taken before this overlay's tick and render,
     // so a frame slower than the cadence leaves the next one due. The ramps anchor
     // at a fresh timestamp instead: anchoring them before the tick and render
@@ -277,26 +284,6 @@ pub fn render_hosted_overlay(
             "system overlay buffer frame submitted");
     }
     Ok(())
-}
-
-/// Now on the clock a `wl_touch` event's time is read on,
-/// wrapped to `u32` milliseconds the same way libinput wraps it.
-#[cfg(feature = "profiling")]
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "touch times wrap to u32 milliseconds, and the gap is taken with wrapping_sub"
-)]
-fn monotonic_ms() -> u32 {
-    let mut now = libc::timespec {
-        tv_sec: 0,
-        tv_nsec: 0,
-    };
-    // SAFETY: `now` is a live, writable timespec for the duration of the call.
-    let status = unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &raw mut now) };
-    assert_eq!(status, 0, "BUG: Linux always has CLOCK_MONOTONIC");
-    let secs = u64::try_from(now.tv_sec).expect("BUG: CLOCK_MONOTONIC never reads negative");
-    let nanos = u32::try_from(now.tv_nsec).expect("BUG: tv_nsec is always within 0..1e9");
-    std::time::Duration::new(secs, nanos).as_millis() as u32
 }
 
 #[cfg(test)]

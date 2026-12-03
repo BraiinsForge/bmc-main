@@ -35,7 +35,7 @@ use crate::overlay::{
     whole_millis_up,
 };
 use crate::surface::LayerSurfaceClient;
-use crate::touch_latency::{TouchLatency, TouchLatencyReport};
+use crate::touch_latency::{Hold, TouchLatency, TouchLatencyReport, monotonic_ms};
 
 /// Bound on how long `HostedOverlay::hide` waits for its presentation fence
 /// before unmapping anyway. Covers a repaint under cross-process GPU-lock
@@ -165,7 +165,7 @@ impl HostedOverlay {
             self.overlay.on_touch(ev);
         }
         if let Some(stamp) = self.client.take_touch_stamp() {
-            self.touch_latency.touched(stamp);
+            self.touch_latency.touched(stamp, monotonic_ms());
         }
     }
 
@@ -319,10 +319,30 @@ impl HostedOverlay {
     /// (visible but not yet mapped) always renders, even without a wanted frame.
     #[must_use]
     pub fn needs_render(&self, now: Instant) -> bool {
+        overlay_needs_render(self.render_gate(now))
+    }
+
+    /// Tell the touch latency which gate held back the frame a touch
+    /// waits for, on a pass where [`Self::needs_render`] declined.
+    pub fn touch_latency_held(&mut self, now: Instant) {
+        let gate = self.render_gate(now);
+        let hold = if !gate.wants_render {
+            Hold::Unwanted
+        } else if !gate.inter_frame_ok {
+            Hold::InterFrame
+        } else if !gate.target_available {
+            Hold::Target
+        } else {
+            Hold::Other
+        };
+        self.touch_latency.held(hold);
+    }
+
+    fn render_gate(&self, now: Instant) -> RenderGate {
         let inter_frame_ok = self
             .last_render
             .is_none_or(|t| now.duration_since(t) >= MIN_INTER_FRAME);
-        overlay_needs_render(RenderGate {
+        RenderGate {
             failed: self.failed,
             visible: self.visible,
             mapped: self.mapped,
@@ -330,7 +350,7 @@ impl HostedOverlay {
             inter_frame_ok,
             client_running: self.client.running(),
             target_available: self.target.available(),
-        })
+        }
     }
 
     /// Whether the overlay is mapped but no longer wants to be — the host must
@@ -597,6 +617,12 @@ impl HostedOverlay {
         now: Instant,
     ) -> Option<TouchLatencyReport> {
         self.touch_latency.committed(now_ms, now)
+    }
+
+    /// Note a frame starting at `now_ms`, on the touches'
+    /// clock, which ends a touch's wait.
+    pub fn touch_latency_render_started(&mut self, now_ms: u32) {
+        self.touch_latency.render_started(now_ms);
     }
 
     /// The kind of frame the next render draws: fresh when the overlay's tick,

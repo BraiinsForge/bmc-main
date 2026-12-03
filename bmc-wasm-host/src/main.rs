@@ -31,6 +31,11 @@ use clap::Parser;
 static GLOBAL_ALLOCATOR: bmc_render::profile::DeallocationTrackingAllocator =
     bmc_render::profile::DeallocationTrackingAllocator;
 
+/// The compositor spawns the host with its own environment, so a profiling build
+/// times its GPU passes while this file exists, which a measurement can touch and remove.
+#[cfg(feature = "profiling")]
+const GPU_PASS_TIMING_MARKER: &str = "/tmp/bmc-gpu-pass-timing";
+
 // Fixed Deck-maximum staging FBO size. This intentionally stays a process-startup
 // constant for now; BMM/BFM viewports fit inside it and render into a sub-region.
 const STAGING_MAX_WIDTH: u32 = 1280;
@@ -51,6 +56,10 @@ fn main() -> Result<()> {
         .with_context(|| format!("initialize host file logging at {}", log_path.display()))?;
 
     bmc_render::tree::init_debug_flags();
+    #[cfg(feature = "profiling")]
+    if std::path::Path::new(GPU_PASS_TIMING_MARKER).exists() {
+        bmc_render::tree::enable_gpu_pass_timing();
+    }
 
     tracing::info!(
         socket = %socket_path.display(),

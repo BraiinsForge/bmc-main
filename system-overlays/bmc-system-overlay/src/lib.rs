@@ -52,7 +52,7 @@ pub use overlay::{
 };
 pub use standalone::run_standalone;
 pub use surface::{LayerSurfaceClient, TouchStamp, TouchStampKind};
-pub use touch_latency::TouchLatencyReport;
+pub use touch_latency::{HeldTally, TouchLatencyReport, monotonic_ms};
 pub use tree::{Layering, OverlayFrame, TouchInput, TreeFrame, TreeUi};
 
 // Re-export the layer-shell client enums so overlays can build a LayerConfig

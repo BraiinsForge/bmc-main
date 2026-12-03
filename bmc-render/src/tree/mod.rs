@@ -48,6 +48,12 @@ pub fn gpu_pass_timing_enabled() -> bool {
     GPU_PASS_TIMING.load(Ordering::Relaxed)
 }
 
+/// Turn the per-pass GPU fences on, for a host
+/// that cannot be handed `BMC_GPU_PASS_TIMING`.
+pub fn enable_gpu_pass_timing() {
+    GPU_PASS_TIMING.store(true, Ordering::Relaxed);
+}
+
 /// Returns whether debug layout outlines are enabled.
 pub fn debug_layout_enabled() -> bool {
     DEBUG_LAYOUT.load(Ordering::Relaxed)
