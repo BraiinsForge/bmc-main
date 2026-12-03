@@ -30,11 +30,13 @@
 use std::f32::consts::PI;
 
 use bmc_render::gpu::FemtoVgRenderer;
+use bmc_render::interaction::TouchEvent;
 use bmc_render::renderer::FrameBackground;
 use bmc_render::renderer::prelude::*;
 use bmc_render::test_harness::RotatingTarget;
 use bmc_ui::{
-    AnimProperty, ArcCap, ArcSegments, Color, Draw, Easing, LoopMode, PropsData, canvas, encode,
+    AnimProperty, ArcCap, ArcSegments, Color, Draw, Easing, LoopMode, Node, PropsData, TextStyle,
+    canvas, col, encode, row, scroll, text,
 };
 use bmc_wasm_runtime::{RenderStatus, RuntimeConfig, TargetContents, WasmWidgetRuntime};
 
@@ -63,50 +65,82 @@ const BACKGROUND: Color = Color::from_rgb(40, 60, 80);
 const HAND: Color = Color::from_rgb(240, 240, 240);
 const GAUGE: Color = Color::from_rgb(250, 160, 30);
 
-/// Submits `trees[n]` on the `n`th render and the last one after,
-/// asking for a frame only after the first,
-/// so the frames past the second replay the cached tree while anything animates.
-fn two_tree_wat(trees: &[Vec<u8>; 2]) -> String {
-    let mut table = Vec::new();
-    let mut ptr = trees.len() * 8;
+/// When a guest built from [`trees_wat`] asks the host for its next frame.
+#[derive(Clone, Copy)]
+enum Requests {
+    /// After the first render only, so the frames past the second replay the cached tree
+    /// while anything animates.
+    AfterFirst,
+    /// On every render, so every frame runs the guest and submits a tree.
+    EveryRender,
+}
+
+/// Submits `trees[sequence[n]]` on the `n`th render and the last one's after,
+/// asking for frames as `requests` says.
+fn trees_wat(trees: &[Vec<u8>], sequence: &[usize], requests: Requests) -> String {
+    let word = |value: usize| {
+        u32::try_from(value)
+            .expect("BUG: fixture trees fit in the guest's memory")
+            .to_le_bytes()
+    };
+    let mut entries = Vec::new();
+    let mut ptr = (sequence.len() + trees.len()) * 4 + trees.len() * 4;
+    let mut lens = Vec::new();
     for tree in trees {
-        for word in [ptr, tree.len()] {
-            let word = u32::try_from(word).expect("BUG: fixture trees fit in one wasm page");
-            table.extend_from_slice(&word.to_le_bytes());
-        }
+        entries.extend_from_slice(&word(ptr));
+        lens.extend_from_slice(&word(tree.len()));
         ptr += tree.len();
     }
-    let data: Vec<u8> = table.into_iter().chain(trees.concat()).collect();
+    // Each sequence slot holds the byte offset of its tree's entry.
+    let slots: Vec<u8> = sequence
+        .iter()
+        .flat_map(|&tree| {
+            assert!(tree < trees.len(), "BUG: the sequence names a fixture tree");
+            word(sequence.len() * 4 + tree * 4)
+        })
+        .collect();
+    let data: Vec<u8> = slots
+        .into_iter()
+        .chain(entries)
+        .chain(lens)
+        .chain(trees.concat())
+        .collect();
+    let pages = data.len().div_ceil(65_536).max(1);
+    let lens_offset = trees.len() * 4;
+    let request = match requests {
+        Requests::AfterFirst => "global.get $frame\n i32.eqz",
+        Requests::EveryRender => "i32.const 1",
+    };
     format!(
         r#"
         (module
           (import "env" "host_submit_tree"
             (func $submit_tree (param i32 i32 i32 i32)))
           (import "env" "host_request_frame" (func $request_frame))
-          (memory (export "memory") 1)
+          (memory (export "memory") {pages})
           (data (i32.const 0) "{data}")
           (global $frame (mut i32) (i32.const 0))
           (func (export "__bmc_sdk_init") (result i64) i64.const {protocol})
           (func (export "render") (param i32)
             (local $entry i32)
             global.get $frame
-            i32.const 1
+            i32.const {last}
             global.get $frame
-            i32.const 1
+            i32.const {last}
             i32.lt_u
             select
-            i32.const 8
+            i32.const 4
             i32.mul
+            i32.load
             local.set $entry
             local.get $entry
             i32.load
             local.get $entry
-            i32.load offset=4
+            i32.load offset={lens_offset}
             i32.const {W}
             i32.const {H}
             call $submit_tree
-            global.get $frame
-            i32.eqz
+            {request}
             if
               call $request_frame
             end
@@ -116,6 +150,7 @@ fn two_tree_wat(trees: &[Vec<u8>; 2]) -> String {
             global.set $frame))
         "#,
         data = wat_string_literal(&data),
+        last = sequence.len() - 1,
         protocol = bmc_wasm_protocol::version_pack(bmc_wasm_protocol::PROTOCOL_VERSION),
     )
 }
@@ -152,6 +187,14 @@ impl Painter {
         }
     }
 
+    /// Paint a frame that captures the static layer whole, as no earlier frame left one:
+    /// the full paint a damage-tracked or patched frame has to match.
+    fn paint_in_full(&mut self) {
+        self.runtime
+            .release_static_layer(renderer_ptr(&mut self.renderer));
+        self.paint(TargetContents::Cleared);
+    }
+
     fn paint(&mut self, contents: TargetContents) {
         contents.begin_frame(
             &mut self.renderer,
@@ -172,6 +215,39 @@ impl Painter {
     }
 }
 
+/// Require `tracked`'s target to hold what `reference`'s does after `frame`.
+fn assert_same_pixels(
+    gl: &headless_egl::HeadlessGl,
+    reference: &Painter,
+    tracked: &Painter,
+    frame: usize,
+    contents: TargetContents,
+) {
+    let expected = reference.target.read(gl.as_ref());
+    let actual = tracked.target.read(gl.as_ref());
+    let width = usize::from(W);
+    let differing: Vec<(usize, usize, &[u8; 4], &[u8; 4])> = expected
+        .chunks_exact(width)
+        .zip(actual.chunks_exact(width))
+        .enumerate()
+        .flat_map(|(y, (want, got))| {
+            want.iter()
+                .zip(got)
+                .enumerate()
+                .filter(|(_, (want, got))| want != got)
+                .map(move |(x, (want, got))| (x, y, want, got))
+        })
+        .collect();
+    if let Some(&(x, y, want, got)) = differing.first() {
+        panic!(
+            "frame {frame} ({contents:?}, buffer {}) differs from a full repaint \
+             in {} px, first at ({x}, {y}): expected {want:?}, got {got:?}",
+            frame % 2,
+            differing.len(),
+        );
+    }
+}
+
 /// Paint `trees` both ways and require identical pixels after every frame.
 fn assert_damage_tracking_matches_full_repaints(trees: &[Vec<u8>; 2]) {
     let Some(gl) = headless_egl::try_init(u32::from(W), u32::from(H)) else {
@@ -179,16 +255,16 @@ fn assert_damage_tracking_matches_full_repaints(trees: &[Vec<u8>; 2]) {
     };
     // Both painters bring their own framebuffer rather than the harness's.
     let _force_use = gl.fbo_id;
-    let wasm = wat::parse_str(two_tree_wat(trees)).expect("BUG: WAT must parse");
+    let wasm = wat::parse_str(trees_wat(trees, &[0, 1], Requests::AfterFirst))
+        .expect("BUG: WAT must parse");
     let mut reference = Painter::new(&gl, &wasm);
     let mut tracked = Painter::new(&gl, &wasm);
 
     let mut frames = Vec::with_capacity(2 + REPLAYED_FRAMES);
     for frame in 0..2 + REPLAYED_FRAMES {
-        reference.paint(TargetContents::Cleared);
+        reference.paint_in_full();
 
-        let buffer = frame % 2;
-        tracked.target.attach(gl.as_ref(), buffer);
+        tracked.target.attach(gl.as_ref(), frame % 2);
         let asked_for = tracked.runtime.wants_next_frame();
         let contents = tracked
             .runtime
@@ -196,30 +272,77 @@ fn assert_damage_tracking_matches_full_repaints(trees: &[Vec<u8>; 2]) {
         frames.push((asked_for, contents == TargetContents::Preserved));
         tracked.paint(contents);
 
-        let expected = reference.target.read(gl.as_ref());
-        let actual = tracked.target.read(gl.as_ref());
-        let width = usize::from(W);
-        let differing: Vec<(usize, usize, &[u8; 4], &[u8; 4])> = expected
-            .chunks_exact(width)
-            .zip(actual.chunks_exact(width))
-            .enumerate()
-            .flat_map(|(y, (want, got))| {
-                want.iter()
-                    .zip(got)
-                    .enumerate()
-                    .filter(|(_, (want, got))| want != got)
-                    .map(move |(x, (want, got))| (x, y, want, got))
-            })
-            .collect();
-        if let Some(&(x, y, want, got)) = differing.first() {
-            panic!(
-                "frame {frame} ({contents:?}, buffer {buffer}) differs from a full repaint \
-                 in {} px, first at ({x}, {y}): expected {want:?}, got {got:?}",
-                differing.len(),
-            );
-        }
+        assert_same_pixels(&gl, &reference, &tracked, frame, contents);
     }
     assert_every_animating_frame_took_the_damage_path(&frames);
+}
+
+/// One frame of a guest that submits a tree on every render:
+/// the tree it submits, and the touches the host delivers before it.
+struct GuestFrame {
+    tree: Vec<u8>,
+    touches: Vec<TouchEvent>,
+}
+
+impl GuestFrame {
+    fn of(tree: &[u8]) -> Self {
+        Self {
+            tree: tree.to_vec(),
+            touches: Vec::new(),
+        }
+    }
+
+    fn touched(tree: &[u8], touches: impl IntoIterator<Item = TouchEvent>) -> Self {
+        Self {
+            tree: tree.to_vec(),
+            touches: touches.into_iter().collect(),
+        }
+    }
+}
+
+/// Run `frames` through a guest that submits each one's tree,
+/// painting each over the target the runtime asks for,
+/// and require the pixels a full repaint of the same frames leaves after every one.
+///
+/// Returns those pixels frame by frame, or `None` without a GL context to paint in.
+fn assert_guest_frames_match_full_repaints(frames: &[GuestFrame]) -> Option<Vec<Vec<[u8; 4]>>> {
+    let gl = headless_egl::try_init(u32::from(W), u32::from(H))?;
+    let _force_use = gl.fbo_id;
+    let mut trees: Vec<Vec<u8>> = Vec::new();
+    let sequence: Vec<usize> = frames
+        .iter()
+        .map(|frame| {
+            trees
+                .iter()
+                .position(|tree| *tree == frame.tree)
+                .unwrap_or_else(|| {
+                    trees.push(frame.tree.clone());
+                    trees.len() - 1
+                })
+        })
+        .collect();
+    let wasm = wat::parse_str(trees_wat(&trees, &sequence, Requests::EveryRender))
+        .expect("BUG: WAT must parse");
+    let mut reference = Painter::new(&gl, &wasm);
+    let mut tracked = Painter::new(&gl, &wasm);
+    let mut shots = Vec::with_capacity(frames.len());
+    for (index, frame) in frames.iter().enumerate() {
+        for &touch in &frame.touches {
+            reference.runtime.push_touch_event(touch);
+            tracked.runtime.push_touch_event(touch);
+        }
+        reference.paint_in_full();
+
+        tracked.target.attach(gl.as_ref(), index % 2);
+        let contents = tracked
+            .runtime
+            .next_frame_target(u32::from(W), u32::from(H));
+        tracked.paint(contents);
+
+        assert_same_pixels(&gl, &reference, &tracked, index, contents);
+        shots.push(reference.target.read(gl.as_ref()));
+    }
+    Some(shots)
 }
 
 /// The frames before the damage path can start: the two guest frames,
@@ -377,4 +500,129 @@ fn an_arc_growing_its_radius_repaints_like_a_full_frame() {
 #[test]
 fn a_shrinking_arc_repaints_like_a_full_frame() {
     assert_damage_tracking_matches_full_repaints(&[shrinking_arc(false), shrinking_arc(true)]);
+}
+
+const ENTITY_ROWS: usize = 20;
+
+/// An entity row as the Home Assistant widget lays one out: its name beside a gauge filled to `value`.
+fn entity_row(index: usize, value: f32) -> Node {
+    row(
+        PropsData {
+            height: 28.0,
+            gap: 8.0,
+            background: Color::from_rgb(20, 24, 28),
+            ..PropsData::default()
+        },
+        [
+            text(
+                format!("Sensor {index}"),
+                TextStyle {
+                    size: 14,
+                    color: HAND,
+                    ..TextStyle::default()
+                },
+            ),
+            canvas(
+                PropsData {
+                    width: 100.0,
+                    height: 20.0,
+                    ..PropsData::default()
+                },
+                [Draw::rect(0.0, 0.0, 100.0 * value, 20.0, GAUGE)],
+            ),
+        ],
+    )
+}
+
+/// The Home Assistant widget's screen: a header over a scroll list of `rows` entities,
+/// the one at `index` of them filled to `changed` and the rest half,
+/// or the waiting message while there are none.
+fn entities(rows: usize, (index, changed): (usize, f32)) -> Vec<u8> {
+    let style = TextStyle {
+        size: 16,
+        color: HAND,
+        ..TextStyle::default()
+    };
+    let body = if rows == 0 {
+        text("Waiting for state changes\u{2026}", style)
+    } else {
+        scroll(
+            "entities",
+            PropsData {
+                height: 180.0,
+                gap: 4.0,
+                ..PropsData::default()
+            },
+            (0..rows).map(|row| entity_row(row, if row == index { changed } else { 0.5 })),
+        )
+    };
+    encode(&col(
+        PropsData {
+            width: f32::from(W),
+            height: f32::from(H),
+            padding: 12.0,
+            gap: 8.0,
+            background: Color::from_rgb(0, 0, 0),
+            ..PropsData::default()
+        },
+        [text("Home", style), body],
+    ))
+}
+
+/// A finger drags the list up by `steps` moves of 30 px, one per frame, and lifts;
+/// each frame submits `tree`.
+fn drag_up(tree: &[u8], steps: usize) -> Vec<GuestFrame> {
+    let (x, mut y) = (160.0, 200.0);
+    let mut frames = vec![GuestFrame::touched(tree, [TouchEvent::Down { x, y }])];
+    for _ in 0..steps {
+        y -= 30.0;
+        frames.push(GuestFrame::touched(tree, [TouchEvent::Move { x, y }]));
+    }
+    frames.push(GuestFrame::touched(tree, [TouchEvent::Up]));
+    frames
+}
+
+/// The Home Assistant widget swaps its list for the waiting message on a reconnect,
+/// and the list comes back scrolled to the top: its scroll state went with it.
+#[test]
+fn a_scrolled_list_that_resets_to_the_top_repaints_like_a_full_frame() {
+    let list = entities(ENTITY_ROWS, (usize::MAX, 0.0));
+    let waiting = entities(0, (usize::MAX, 0.0));
+    let mut frames = vec![GuestFrame::of(&list)];
+    frames.extend(drag_up(&list, 4));
+    let settled = frames.len();
+    frames.extend([GuestFrame::of(&list), GuestFrame::of(&waiting)]);
+    frames.extend((0..4).map(|step| {
+        #[expect(clippy::cast_precision_loss, reason = "a handful of steps")]
+        let value = 0.2 * step as f32;
+        GuestFrame::of(&entities(ENTITY_ROWS, (1, value)))
+    }));
+    let Some(shots) = assert_guest_frames_match_full_repaints(&frames) else {
+        return;
+    };
+    assert_ne!(shots[settled], shots[0], "the drag scrolls the list");
+}
+
+/// A row scrolled into view changes on every frame after the drag settles.
+#[test]
+fn a_change_in_a_scrolled_list_repaints_like_a_full_frame() {
+    let list = entities(ENTITY_ROWS, (usize::MAX, 0.0));
+    let mut frames = vec![GuestFrame::of(&list)];
+    frames.extend(drag_up(&list, 4));
+    let settled = frames.len();
+    frames.push(GuestFrame::of(&list));
+    frames.extend((0..4).map(|step| {
+        #[expect(clippy::cast_precision_loss, reason = "a handful of steps")]
+        let value = 0.2 * step as f32;
+        GuestFrame::of(&entities(ENTITY_ROWS, (8, value)))
+    }));
+    let Some(shots) = assert_guest_frames_match_full_repaints(&frames) else {
+        return;
+    };
+    assert_ne!(shots[settled], shots[0], "the drag scrolls the list");
+    assert_ne!(
+        shots[settled + 1],
+        shots[settled + 2],
+        "the changed row is in view"
+    );
 }
