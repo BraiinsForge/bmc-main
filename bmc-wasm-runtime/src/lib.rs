@@ -142,7 +142,7 @@ pub mod unified_fixture;
 
 pub use bmc_led::data::{LedEffectKind as LedEffect, LedScope, Rgb};
 pub use bmc_render::repaint::FrameRepaint;
-pub use host_api::{FixtureEvent, FixtureEventKind, FixtureEventState};
+pub use host_api::{FixtureEvent, FixtureEventKind, FixtureEventState, LayerOutcome};
 pub use led_request::{LED_REQUEST_ID_ALL, LedRequest, LedRequestId, LedRequestIdAllocator};
 pub use network::NetworkInfo;
 pub use runtime::{

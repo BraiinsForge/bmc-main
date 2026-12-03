@@ -25,6 +25,7 @@ use std::time::{Duration, Instant};
 use bmc_render::gpu::FemtoVgRenderer;
 use bmc_render::renderer::AssetTagState;
 use bmc_render::renderer::prelude::*;
+use bmc_render::tree::StaticLayer;
 use bmc_ui::{BitmapId, MeshId, PackageAssetId, PackageAssetKind, PackageAssetRef, SvgId};
 use bmc_wasm_runtime::{
     DiskCache, PackageAssetStore, RenderStatus, RendererAssetSuspensionObservation, RuntimeConfig,
@@ -459,6 +460,190 @@ fn coalesced_sleep_cache_reregistration_restores_on_first_draw() {
         renderer.bitmap_tag_state(&renderer_tag),
         AssetTagState::Resident(bitmap_id),
         "first draw must restore the cache ID suspended by the sleep hook"
+    );
+}
+
+/// A 64×32 column: the cache-backed bitmap in its top half, over a bar `bar_x` px in.
+fn bitmap_over_bar(bar_x: f32) -> Vec<u8> {
+    let bitmap_id = BitmapId::from_ffi(1).expect("BUG: first bitmap registry ID must be valid");
+    let half = |draw: bmc_ui::Draw| {
+        bmc_ui::canvas(
+            bmc_ui::PropsData {
+                width: 64.0,
+                height: 16.0,
+                ..bmc_ui::PropsData::default()
+            },
+            [draw],
+        )
+    };
+    bmc_ui::encode(&bmc_ui::col(
+        bmc_ui::PropsData {
+            width: 64.0,
+            height: 64.0,
+            ..bmc_ui::PropsData::default()
+        },
+        [
+            half(bmc_ui::Draw::bitmap_id(
+                0.0,
+                0.0,
+                16.0,
+                16.0,
+                Some(bitmap_id),
+            )),
+            half(bmc_ui::Draw::rect(
+                bar_x,
+                0.0,
+                8.0,
+                16.0,
+                bmc_ui::Color::from_rgb(200, 40, 40),
+            )),
+        ],
+    ))
+}
+
+/// [`cache_bitmap_demand_wat`], submitting `trees[n]` on the `n`th render and the last one after.
+fn cache_bitmap_trees_wat(trees: &[Vec<u8>]) -> String {
+    let mut table = Vec::new();
+    let mut ptr = DORMANT_CACHE_TAG.len() + trees.len() * 8;
+    for tree in trees {
+        for word in [ptr, tree.len()] {
+            let word = u32::try_from(word).expect("BUG: fixture trees fit in one wasm page");
+            table.extend_from_slice(&word.to_le_bytes());
+        }
+        ptr += tree.len();
+    }
+    let mut data = Vec::from(DORMANT_CACHE_TAG.as_bytes());
+    data.extend(table);
+    data.extend(trees.concat());
+    format!(
+        r#"
+        (module
+          (import "env" "host_register_bitmap_from_cache"
+            (func $register_cache (param i32 i32) (result i32)))
+          (import "env" "host_submit_tree"
+            (func $submit_tree (param i32 i32 i32 i32)))
+          (memory (export "memory") 1)
+          (data (i32.const 0) "{data}")
+          (global $frame (mut i32) (i32.const 0))
+          (func (export "__bmc_sdk_init") (result i64) i64.const {protocol})
+          (func (export "render") (param i32)
+            (local $entry i32)
+            global.get $frame
+            i32.const {last}
+            global.get $frame
+            i32.const {last}
+            i32.lt_u
+            select
+            i32.const 8
+            i32.mul
+            i32.const {table}
+            i32.add
+            local.set $entry
+            local.get $entry
+            i32.load
+            local.get $entry
+            i32.load offset=4
+            i32.const 64
+            i32.const 64
+            call $submit_tree
+            global.get $frame
+            i32.const 1
+            i32.add
+            global.set $frame)
+          (func (export "on_sleep")
+            i32.const 0
+            i32.const {tag_len}
+            call $register_cache
+            drop)
+          (func (export "register_cache") (result i32)
+            i32.const 0
+            i32.const {tag_len}
+            call $register_cache))
+        "#,
+        data = wat_string_literal(&data),
+        last = trees.len() - 1,
+        table = DORMANT_CACHE_TAG.len(),
+        tag_len = DORMANT_CACHE_TAG.len(),
+        protocol = bmc_wasm_protocol::version_pack(bmc_wasm_protocol::PROTOCOL_VERSION),
+    )
+}
+
+/// A frame that restores a suspended asset captures its layer rather than patching it,
+/// though only a node beside the asset changed: the restore moved the layer's key.
+#[test]
+fn a_frame_that_restores_an_asset_captures_rather_than_patches() {
+    let Some(gl) = headless_egl::try_init(64, 64) else {
+        return;
+    };
+    let cache_dir = tempfile::tempdir().expect("BUG: cache tempdir must construct");
+    let cache = DiskCache::new(cache_dir.path().to_path_buf(), 1_048_576);
+    let metadata = [1_u32.to_le_bytes(), 1_u32.to_le_bytes()].concat();
+    cache
+        .put(DORMANT_CACHE_TAG, 1, &metadata, &[0x11, 0x22, 0x33, 0xFF])
+        .expect("BUG: cache fixture must be writable");
+    let trees = [
+        bitmap_over_bar(0.0),
+        bitmap_over_bar(20.0),
+        bitmap_over_bar(40.0),
+    ];
+    let wasm = wat::parse_str(cache_bitmap_trees_wat(&trees))
+        .expect("BUG: cache-backed trees WAT must parse");
+    let mut runtime = WasmWidgetRuntime::new(
+        &wasm,
+        64,
+        64,
+        bmc_ui::ViewportShape::Rectangular,
+        common::test_display(64, 64),
+        chrono::Local::now().fixed_offset(),
+        RuntimeConfig {
+            asset_cache: Some(cache),
+            ..RuntimeConfig::default()
+        },
+    )
+    .expect("BUG: runtime must construct");
+    let mut proc = gl.proc_address();
+    // SAFETY: HeadlessGl keeps the GL context current.
+    let mut renderer = unsafe { FemtoVgRenderer::new(&mut proc, 64, 64, gl.fbo_id, 0) }
+        .expect("BUG: renderer must construct");
+    let _ = call_export(&mut runtime, &mut renderer, "register_cache");
+    let render = |runtime: &mut WasmWidgetRuntime, renderer: &mut FemtoVgRenderer| {
+        assert_eq!(
+            runtime
+                .with_renderer(renderer_ptr(renderer), |runtime| runtime
+                    .render(16, TargetContents::Cleared))
+                .expect("BUG: a cache-backed frame must render"),
+            RenderStatus::Ok
+        );
+        runtime
+            .last_layer()
+            .expect("BUG: every frame submits a tree")
+            .static_layer
+    };
+    assert!(matches!(
+        render(&mut runtime, &mut renderer),
+        StaticLayer::Captured { .. }
+    ));
+    assert_eq!(
+        render(&mut runtime, &mut renderer),
+        StaticLayer::Patched,
+        "a moved bar alone patches the layer"
+    );
+
+    runtime.notify_dormant();
+    runtime.notify_wake();
+    runtime
+        .poll_deliveries_with_renderer(renderer_ptr(&mut renderer))
+        .expect("BUG: coalesced lifecycle delivery must not trap");
+    assert!(matches!(
+        render(&mut runtime, &mut renderer),
+        StaticLayer::Captured { .. }
+    ));
+    assert_eq!(
+        runtime
+            .last_asset_restoration_for_test()
+            .expect("BUG: the frame after the wake restores the bitmap")
+            .bitmap_restored,
+        1
     );
 }
 

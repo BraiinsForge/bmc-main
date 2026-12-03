@@ -32,7 +32,7 @@ use bmc_ui::Color;
 use wasmi::{Caller, Linker};
 
 use bmc_render::components::{ButtonSize, ButtonStyle, draw_button};
-use bmc_render::partition::static_layer::AssetGeneration;
+use bmc_render::partition::subtree::TreeHashes;
 use bmc_render::renderer::Renderer;
 use bmc_render::repaint::LayeredFrame;
 use bmc_render::tree;
@@ -246,8 +246,8 @@ fn submit_tree(
         }
         #[cfg(feature = "frame-timings")]
         let deserialize_started = Instant::now();
-        let (tree_node, static_bytes) = match tree::deserialize_tree_keyed(&data) {
-            Ok((node, hashes)) => (node, hashes.static_bytes),
+        let (tree_node, hashes) = match tree::deserialize_tree_keyed(&data) {
+            Ok(decoded) => decoded,
             Err(error) => {
                 tracing::error!("tree processing failed: {error}");
                 return;
@@ -257,7 +257,7 @@ fn submit_tree(
         let deserialize_us =
             u32::try_from(deserialize_started.elapsed().as_micros()).unwrap_or(u32::MAX);
         let now_unix_secs = state.system_time.timestamp();
-        let frame = state.layer_frame(&tree_node, static_bytes, true, now_unix_secs);
+        let frame = state.layer_frame(&tree_node, hashes.static_bytes, true, now_unix_secs);
         // A guest frame paints over a cleared target, so it scissors to no damage.
         let planned = state
             .layered
@@ -272,6 +272,7 @@ fn submit_tree(
         let mut ctx = bmc_render::ProcessContext {
             static_layer: state.layered.layer_use(&planned),
             target: planned.walk_target(),
+            node_hashes: Some(&hashes.nodes),
             layout_outlines: state.layout_outlines.is_some(),
             stroke_outlines: bmc_render::tree::debug_layout_enabled(),
             ..state
@@ -310,7 +311,7 @@ fn submit_tree(
                     tree_node,
                     w,
                     h,
-                    static_bytes,
+                    hashes,
                     planned,
                     timings,
                     has_active,
@@ -330,7 +331,7 @@ struct SubmittedFrame {
     tree_node: bmc_render::tree::Node,
     w: f32,
     h: f32,
-    static_bytes: bmc_render::partition::StaticBytesKey,
+    hashes: TreeHashes,
     planned: LayeredFrame,
     timings: bmc_render::FrameTimings,
     has_active: bool,
@@ -354,14 +355,10 @@ fn commit_submitted_frame(
         node: frame.tree_node,
         width: frame.w,
         height: frame.h,
-        static_bytes: frame.static_bytes,
+        hashes: frame.hashes,
     });
     state.guest_tree = crate::host_api::GuestTree::Committed;
-    let walked_assets = AssetGeneration::Ledger(state.renderer_assets.generation());
-    state.last_repaint =
-        state
-            .layered
-            .finish_walk(renderer, &frame.planned, &mut result, walked_assets);
+    state.finish_walk(renderer, &frame.planned, &mut result);
     state.keep_outlines(result.layout_outlines);
 }
 
@@ -407,9 +404,9 @@ fn register_tree_imports(linker: &mut Linker<HostState>) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{HostState, SubmittedFrame, commit_submitted_frame};
+    use super::{HostState, SubmittedFrame, TreeHashes, commit_submitted_frame};
     use bmc_render::partition::StaticBytesKey;
-    use bmc_render::partition::static_layer::{AssetGeneration, LayerPlan};
+    use bmc_render::partition::static_layer::LayerPlan;
     use bmc_render::renderer::test_support::ShapingRecorder;
     use bmc_render::repaint::LayeredFrame;
     use bmc_render::tree::{Node, StaticLayer, TreeResult};
@@ -482,7 +479,12 @@ mod tests {
                 tree_node: panel(),
                 w: 100.0,
                 h: 100.0,
-                static_bytes: bytes,
+                hashes: TreeHashes {
+                    static_bytes: bytes,
+                    nodes: bmc_render::partition::subtree::host_tree_key(&panel())
+                        .expect("BUG: the panel fits the wire format")
+                        .nodes,
+                },
                 planned,
                 timings: bmc_render::FrameTimings::default(),
                 has_active: true,
@@ -613,15 +615,13 @@ mod tests {
         state.walk.interaction.begin_frame();
         assert!(state.walk.dragging(), "the move must register as a drag");
         let captured = plan(&mut renderer, &mut state, tree, OTHER_BYTES);
-        let walked_assets = AssetGeneration::Ledger(state.renderer_assets.generation());
-        let _ = state.layered.finish_walk(
+        state.finish_walk(
             &mut renderer,
             &captured,
             &mut TreeResult {
                 static_layer: StaticLayer::Captured { empty: false },
                 ..TreeResult::default()
             },
-            walked_assets,
         );
         matches!(
             plan(&mut renderer, &mut state, tree, OTHER_BYTES).plan(),

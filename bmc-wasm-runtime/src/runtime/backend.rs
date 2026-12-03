@@ -33,7 +33,6 @@ use bmc_wasm_protocol::{ON_TIMER_EXPORT, PROTOCOL_VERSION, SDK_INIT_EXPORT, vers
 use chrono::{DateTime, FixedOffset};
 use wasmi::{Caller, Extern, Linker};
 
-use bmc_render::partition::static_layer::AssetGeneration;
 use bmc_render::renderer::{AssetSuspendResult, AssetTagState, Renderer};
 use bmc_render::repaint::FrameRepaint;
 pub use bmc_render::repaint::TargetContents;
@@ -42,7 +41,8 @@ use bmc_render::tree::TouchHit;
 use bmc_render::{FrameTimings, RendererAssetResolver, layout_and_render_with_asset_resolver};
 
 use crate::host_api::{
-    CachedTree, FixtureEvent, GuestTree, HermeticRun, HostState, Lifecycle, namespaced_tag,
+    CachedTree, FixtureEvent, GuestTree, HermeticRun, HostState, LayerOutcome, Lifecycle,
+    namespaced_tag,
 };
 use crate::network::NetworkInfo;
 use crate::renderer_assets::{
@@ -1246,6 +1246,7 @@ impl WasmWidgetRuntime {
         let state = self.store.data_mut();
         state.last_asset_restoration = None;
         state.last_repaint = FrameRepaint::NoTree;
+        state.last_layer = None;
         tracing::trace!(
             instance_id = %state.instance_id,
             delta_ms,
@@ -1438,7 +1439,7 @@ impl WasmWidgetRuntime {
             node: ref tree_node,
             width,
             height,
-            static_bytes,
+            ref hashes,
         }) = state.cached_tree
         else {
             return true;
@@ -1450,11 +1451,12 @@ impl WasmWidgetRuntime {
         // may show though the tree is unchanged, and with a `RelTime` label that changed width
         // and resized the static content around it.
         // The recapture is also the draw a suspended asset is restored on.
-        let tree = state.layer_frame(tree_node, static_bytes, false, now_unix_secs);
+        let tree = state.layer_frame(tree_node, hashes.static_bytes, false, now_unix_secs);
         let frame = state.layered.begin(renderer, tree, target, width, height);
         let mut ctx = bmc_render::ProcessContext {
             static_layer: state.layered.layer_use(&frame),
             target: frame.walk_target(),
+            node_hashes: Some(&hashes.nodes),
             layout_outlines: state.layout_outlines.is_some(),
             stroke_outlines: bmc_render::tree::debug_layout_enabled(),
             ..state
@@ -1494,11 +1496,7 @@ impl WasmWidgetRuntime {
         match render_result {
             Ok((mut result, has_active)) => {
                 state.last_timings = timings;
-                let walked_assets = AssetGeneration::Ledger(state.renderer_assets.generation());
-                state.last_repaint =
-                    state
-                        .layered
-                        .finish_walk(renderer, &frame, &mut result, walked_assets);
+                state.finish_walk(renderer, &frame, &mut result);
                 state.keep_outlines(result.layout_outlines);
                 let had_interaction = !result.clicks.is_empty() || !result.drags.is_empty();
                 // No WASM execution, no deserialization on cached frames
@@ -2141,6 +2139,12 @@ impl WasmWidgetRuntime {
     #[must_use]
     pub fn last_repaint(&self) -> &FrameRepaint {
         &self.store.data().last_repaint
+    }
+
+    /// What the last frame did with its static layer; `None` when it walked no tree.
+    #[must_use]
+    pub fn last_layer(&self) -> Option<LayerOutcome> {
+        self.store.data().last_layer
     }
 
     /// Start or stop collecting each walk's laid-out boxes for [`Self::layout_outlines`].
@@ -2974,12 +2978,11 @@ mod tests {
         let mut runtime = minimal_runtime();
         let state = runtime.store.data_mut();
         state.frame_schedule.has_active_animations = true;
-        state.cached_tree = Some(crate::host_api::CachedTree {
-            node: bmc_render::tree::Node::Spacer { flex: 1.0 },
-            width: 40.0,
-            height: 40.0,
-            static_bytes: bmc_render::partition::StaticBytesKey(0),
-        });
+        state.cached_tree = Some(crate::host_api::CachedTree::keyed(
+            bmc_render::tree::Node::Spacer { flex: 1.0 },
+            40.0,
+            40.0,
+        ));
         *state.layered.damage_mut() =
             bmc_render::repaint::DamageHistory::settled(&[Rect::new(0.0, 0.0, 40.0, 40.0)]);
         assert!(
@@ -3494,13 +3497,8 @@ mod tests {
                 Vec::new(),
             )
         };
-        let bytes = bmc_render::partition::StaticBytesKey(0);
-        runtime.store.data_mut().cached_tree = Some(crate::host_api::CachedTree {
-            node: panel(),
-            width: 100.0,
-            height: 100.0,
-            static_bytes: bytes,
-        });
+        runtime.store.data_mut().cached_tree =
+            Some(crate::host_api::CachedTree::keyed(panel(), 100.0, 100.0));
         let replay = |runtime: &mut WasmWidgetRuntime,
                       renderer: &mut bmc_render::renderer::test_support::ShapingRecorder,
                       fail| {
@@ -3523,6 +3521,12 @@ mod tests {
             bmc_render::repaint::EXPORT_BUFFERS,
             "a walk that failed may have left its target half painted"
         );
+        let bytes = state
+            .cached_tree
+            .as_ref()
+            .expect("BUG: the replays keep the tree")
+            .hashes
+            .static_bytes;
         let frame = state.layer_frame(&panel(), bytes, false, state.system_time.timestamp());
         assert!(matches!(
             state.layered.static_layer_mut().plan(&mut renderer, frame),
@@ -3545,12 +3549,8 @@ mod tests {
             },
             Vec::new(),
         );
-        runtime.store.data_mut().cached_tree = Some(crate::host_api::CachedTree {
-            node: panel,
-            width: 100.0,
-            height: 100.0,
-            static_bytes: bmc_render::partition::StaticBytesKey(0),
-        });
+        runtime.store.data_mut().cached_tree =
+            Some(crate::host_api::CachedTree::keyed(panel, 100.0, 100.0));
         assert!(runtime.replay_cached_tree_for_test(
             renderer_ptr(&mut renderer),
             16,
@@ -3571,6 +3571,39 @@ mod tests {
         );
     }
 
+    /// The next guest frame patches what a replay captured, from the nodes the replay recorded.
+    #[test]
+    fn a_replay_that_captures_the_layer_leaves_it_patchable() {
+        let mut runtime = minimal_runtime();
+        let mut renderer = bmc_render::renderer::test_support::ShapingRecorder::new(100.0, 100.0)
+            .with_static_layers();
+        let panel = bmc_render::tree::Node::Column(
+            bmc_ui::PropsData {
+                background: bmc_ui::Color::from_rgb(1, 2, 3),
+                ..bmc_ui::PropsData::default()
+            },
+            Vec::new(),
+        );
+        runtime.store.data_mut().cached_tree =
+            Some(crate::host_api::CachedTree::keyed(panel, 100.0, 100.0));
+        assert!(runtime.replay_cached_tree_for_test(
+            renderer_ptr(&mut renderer),
+            16,
+            crate::TargetContents::Cleared
+        ));
+        let state = runtime.store.data();
+        assert!(matches!(
+            state.last_layer.map(|layer| layer.static_layer),
+            Some(bmc_render::tree::StaticLayer::Captured { .. })
+        ));
+        assert!(
+            state
+                .layered
+                .static_layer()
+                .can_patch((state.widget_width, state.widget_height))
+        );
+    }
+
     /// A replay planned to reuse its layer, whose walk captured it again
     /// because the frame cleared to another background, owes the other buffers.
     #[test]
@@ -3586,12 +3619,8 @@ mod tests {
             },
             Vec::new(),
         );
-        runtime.store.data_mut().cached_tree = Some(crate::host_api::CachedTree {
-            node: panel,
-            width: 100.0,
-            height: 100.0,
-            static_bytes: bmc_render::partition::StaticBytesKey(0),
-        });
+        runtime.store.data_mut().cached_tree =
+            Some(crate::host_api::CachedTree::keyed(panel, 100.0, 100.0));
         assert!(runtime.replay_cached_tree_for_test(
             renderer_ptr(&mut renderer),
             16,
@@ -3635,12 +3664,7 @@ mod tests {
         );
         let state = runtime.store.data_mut();
         // Keyed, with nothing captured yet, so the first replay captures the layer.
-        state.cached_tree = Some(crate::host_api::CachedTree {
-            node: panel,
-            width: 100.0,
-            height: 100.0,
-            static_bytes: bmc_render::partition::StaticBytesKey(0),
-        });
+        state.cached_tree = Some(crate::host_api::CachedTree::keyed(panel, 100.0, 100.0));
         assert!(runtime.replay_cached_tree_for_test(
             renderer_ptr(&mut renderer),
             16,
@@ -3718,12 +3742,7 @@ mod tests {
         );
         let state = runtime.store.data_mut();
         // Keyed, with nothing captured yet, so the first replay captures the layer.
-        state.cached_tree = Some(crate::host_api::CachedTree {
-            node: panel,
-            width: 100.0,
-            height: 100.0,
-            static_bytes: bmc_render::partition::StaticBytesKey(0),
-        });
+        state.cached_tree = Some(crate::host_api::CachedTree::keyed(panel, 100.0, 100.0));
 
         let mut seen = Vec::new();
         for (frame, collect) in outlines.into_iter().enumerate() {

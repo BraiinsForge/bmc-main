@@ -42,13 +42,15 @@ use std::time::Duration;
 use serde_json::Value;
 use taffy::prelude::*;
 
+use bmc_render::interaction::Rect;
 use bmc_render::partition::StaticBytesKey;
 use bmc_render::partition::static_layer::{
     AssetGeneration, FrameTree, MissPolicy, StaticLayerCache,
 };
+use bmc_render::partition::subtree::TreeHashes;
 use bmc_render::renderer::Renderer;
-use bmc_render::repaint::{FrameRepaint, LayeredTree};
-use bmc_render::tree::WalkState;
+use bmc_render::repaint::{FrameRepaint, LayeredFrame, LayeredTree};
+use bmc_render::tree::{StaticLayer, TreeResult, WalkState};
 
 use bmc_ui::AudioId;
 use bmc_wasm_protocol::{
@@ -1017,8 +1019,35 @@ pub(crate) struct CachedTree {
     pub node: bmc_render::tree::Node,
     pub width: f32,
     pub height: f32,
-    /// The static key of the tree's wire bytes, which a replay keys its layer by.
-    pub static_bytes: StaticBytesKey,
+    /// The static key and node hashes of the tree's wire bytes,
+    /// which a replay keys its layer by and records its nodes from.
+    /// Without them, a replay that captures the layer anew
+    /// leaves the next guest frame nothing to patch.
+    pub hashes: TreeHashes,
+}
+
+#[cfg(test)]
+impl CachedTree {
+    /// `node` laid out at `width`×`height`, keyed as its wire bytes would be.
+    pub fn keyed(node: bmc_render::tree::Node, width: f32, height: f32) -> Self {
+        let hashes = bmc_render::partition::subtree::host_tree_key(&node)
+            .expect("BUG: test trees fit the wire format");
+        Self {
+            node,
+            width,
+            height,
+            hashes,
+        }
+    }
+}
+
+/// What a frame did with its static layer.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LayerOutcome {
+    pub static_layer: StaticLayer,
+    /// How much of the layer the frame re-rendered in place, in pixels;
+    /// zero unless it patched the layer.
+    pub patched_area: f32,
 }
 
 /// What a hook without a renderer asked to evict.
@@ -1070,6 +1099,9 @@ pub(crate) struct HostState {
 
     /// How the last frame repainted its target.
     pub last_repaint: FrameRepaint,
+
+    /// What the last frame did with its static layer; `None` when it walked no tree.
+    pub last_layer: Option<LayerOutcome>,
 
     /// The boxes the last walk laid out, while a host outlines them;
     /// `None` while it does not, so a walk collects nothing.
@@ -1601,6 +1633,7 @@ impl HostState {
             tree_drags: HashMap::new(),
             delta_ms: 0,
             last_repaint: FrameRepaint::NoTree,
+            last_layer: None,
             layout_outlines: None,
             cached_tree: None,
             guest_tree: GuestTree::Pending,
@@ -1836,15 +1869,36 @@ impl HostState {
         fresh: bool,
         now_unix_secs: i64,
     ) -> FrameTree {
-        self.walk.layer_frame(
-            tree_node,
-            Some(static_bytes),
-            (self.widget_width, self.widget_height),
-            AssetGeneration::Ledger(self.renderer_assets.generation()),
-            fresh,
-            now_unix_secs,
-            &self.host_intl,
-        )
+        FrameTree {
+            patchable: true,
+            ..self.walk.layer_frame(
+                tree_node,
+                Some(static_bytes),
+                (self.widget_width, self.widget_height),
+                AssetGeneration::Ledger(self.renderer_assets.generation()),
+                fresh,
+                now_unix_secs,
+                &self.host_intl,
+            )
+        }
+    }
+
+    /// Account for the walk of `frame`, which `result` describes:
+    /// commit the layer, keep the nodes it was drawn from, and note how the frame repainted.
+    pub(crate) fn finish_walk(
+        &mut self,
+        renderer: &mut dyn Renderer,
+        frame: &LayeredFrame,
+        result: &mut TreeResult,
+    ) {
+        let walked_assets = AssetGeneration::Ledger(self.renderer_assets.generation());
+        self.last_layer = Some(LayerOutcome {
+            static_layer: result.static_layer,
+            patched_area: result.patch_rects.iter().map(Rect::area).sum(),
+        });
+        self.last_repaint = self
+            .layered
+            .finish_walk(renderer, frame, result, walked_assets);
     }
 
     /// Name the widget `instance_id`, which also owns its static layer.
@@ -2394,12 +2448,11 @@ mod tests {
     fn state_that_would_replay() -> HostState {
         let mut state = state_with_damage();
         state.frame_schedule.has_active_animations = true;
-        state.cached_tree = Some(crate::host_api::CachedTree {
-            node: bmc_render::tree::Node::Spacer { flex: 1.0 },
-            width: 40.0,
-            height: 40.0,
-            static_bytes: bmc_render::partition::StaticBytesKey(0),
-        });
+        state.cached_tree = Some(crate::host_api::CachedTree::keyed(
+            bmc_render::tree::Node::Spacer { flex: 1.0 },
+            40.0,
+            40.0,
+        ));
         state
     }
 

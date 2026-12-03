@@ -34,6 +34,7 @@ use bmc_render::interaction::TouchEvent;
 use bmc_render::renderer::FrameBackground;
 use bmc_render::renderer::prelude::*;
 use bmc_render::test_harness::RotatingTarget;
+use bmc_render::tree::StaticLayer;
 use bmc_ui::{
     AnimProperty, ArcCap, ArcSegments, Color, Draw, Easing, LoopMode, Node, PropsData, TextStyle,
     canvas, col, encode, row, scroll, text,
@@ -304,8 +305,9 @@ impl GuestFrame {
 /// painting each over the target the runtime asks for,
 /// and require the pixels a full repaint of the same frames leaves after every one.
 ///
-/// Returns those pixels frame by frame, or `None` without a GL context to paint in.
-fn assert_guest_frames_match_full_repaints(frames: &[GuestFrame]) -> Option<Vec<Vec<[u8; 4]>>> {
+/// Returns those pixels and what each damage-tracked frame did with its layer,
+/// or `None` without a GL context to paint in.
+fn assert_guest_frames_match_full_repaints(frames: &[GuestFrame]) -> Option<GuestRun> {
     let gl = headless_egl::try_init(u32::from(W), u32::from(H))?;
     let _force_use = gl.fbo_id;
     let mut trees: Vec<Vec<u8>> = Vec::new();
@@ -325,7 +327,10 @@ fn assert_guest_frames_match_full_repaints(frames: &[GuestFrame]) -> Option<Vec<
         .expect("BUG: WAT must parse");
     let mut reference = Painter::new(&gl, &wasm);
     let mut tracked = Painter::new(&gl, &wasm);
-    let mut shots = Vec::with_capacity(frames.len());
+    let mut run = GuestRun {
+        shots: Vec::with_capacity(frames.len()),
+        layers: Vec::with_capacity(frames.len()),
+    };
     for (index, frame) in frames.iter().enumerate() {
         for &touch in &frame.touches {
             reference.runtime.push_touch_event(touch);
@@ -340,9 +345,17 @@ fn assert_guest_frames_match_full_repaints(frames: &[GuestFrame]) -> Option<Vec<
         tracked.paint(contents);
 
         assert_same_pixels(&gl, &reference, &tracked, index, contents);
-        shots.push(reference.target.read(gl.as_ref()));
+        run.shots.push(reference.target.read(gl.as_ref()));
+        run.layers
+            .push(tracked.runtime.last_layer().map(|layer| layer.static_layer));
     }
-    Some(shots)
+    Some(run)
+}
+
+/// What [`assert_guest_frames_match_full_repaints`] saw, frame by frame.
+struct GuestRun {
+    shots: Vec<Vec<[u8; 4]>>,
+    layers: Vec<Option<StaticLayer>>,
 }
 
 /// The frames before the damage path can start: the two guest frames,
@@ -549,7 +562,7 @@ fn entities(rows: usize, (index, changed): (usize, f32)) -> Vec<u8> {
         scroll(
             "entities",
             PropsData {
-                height: 180.0,
+                height: 100.0,
                 gap: 4.0,
                 ..PropsData::default()
             },
@@ -569,13 +582,13 @@ fn entities(rows: usize, (index, changed): (usize, f32)) -> Vec<u8> {
     ))
 }
 
-/// A finger drags the list up by `steps` moves of 30 px, one per frame, and lifts;
+/// A finger drags the list up by `steps` moves of 15 px, one per frame, and lifts;
 /// each frame submits `tree`.
 fn drag_up(tree: &[u8], steps: usize) -> Vec<GuestFrame> {
-    let (x, mut y) = (160.0, 200.0);
+    let (x, mut y) = (160.0, 120.0);
     let mut frames = vec![GuestFrame::touched(tree, [TouchEvent::Down { x, y }])];
     for _ in 0..steps {
-        y -= 30.0;
+        y -= 15.0;
         frames.push(GuestFrame::touched(tree, [TouchEvent::Move { x, y }]));
     }
     frames.push(GuestFrame::touched(tree, [TouchEvent::Up]));
@@ -597,10 +610,11 @@ fn a_scrolled_list_that_resets_to_the_top_repaints_like_a_full_frame() {
         let value = 0.2 * step as f32;
         GuestFrame::of(&entities(ENTITY_ROWS, (1, value)))
     }));
-    let Some(shots) = assert_guest_frames_match_full_repaints(&frames) else {
+    let Some(GuestRun { shots, layers }) = assert_guest_frames_match_full_repaints(&frames) else {
         return;
     };
     assert_ne!(shots[settled], shots[0], "the drag scrolls the list");
+    assert_patched_after(&layers, settled);
 }
 
 /// A row scrolled into view changes on every frame after the drag settles.
@@ -614,9 +628,9 @@ fn a_change_in_a_scrolled_list_repaints_like_a_full_frame() {
     frames.extend((0..4).map(|step| {
         #[expect(clippy::cast_precision_loss, reason = "a handful of steps")]
         let value = 0.2 * step as f32;
-        GuestFrame::of(&entities(ENTITY_ROWS, (8, value)))
+        GuestFrame::of(&entities(ENTITY_ROWS, (4, value)))
     }));
-    let Some(shots) = assert_guest_frames_match_full_repaints(&frames) else {
+    let Some(GuestRun { shots, layers }) = assert_guest_frames_match_full_repaints(&frames) else {
         return;
     };
     assert_ne!(shots[settled], shots[0], "the drag scrolls the list");
@@ -624,5 +638,132 @@ fn a_change_in_a_scrolled_list_repaints_like_a_full_frame() {
         shots[settled + 1],
         shots[settled + 2],
         "the changed row is in view"
+    );
+    assert_patched_after(&layers, settled);
+}
+
+/// Every frame after the drag settled at `settled` patched the layer,
+/// so the comparison checked the patches rather than captures.
+fn assert_patched_after(layers: &[Option<StaticLayer>], settled: usize) {
+    assert!(
+        layers[settled + 1..]
+            .iter()
+            .all(|layer| *layer == Some(StaticLayer::Patched)),
+        "{layers:?}"
+    );
+}
+
+/// A header over a column of entity rows, one per value.
+fn rows(values: &[f32]) -> Vec<u8> {
+    encode(&col(
+        PropsData {
+            width: f32::from(W),
+            height: f32::from(H),
+            padding: 12.0,
+            gap: 8.0,
+            background: Color::from_rgb(0, 0, 0),
+            ..PropsData::default()
+        },
+        [
+            text(
+                "Home",
+                TextStyle {
+                    size: 16,
+                    color: HAND,
+                    ..TextStyle::default()
+                },
+            ),
+            col(
+                PropsData {
+                    gap: 4.0,
+                    ..PropsData::default()
+                },
+                values
+                    .iter()
+                    .enumerate()
+                    .map(|(index, &value)| entity_row(index, value)),
+            ),
+        ],
+    ))
+}
+
+#[test]
+fn a_changed_row_patches_the_layer() {
+    let frames = [
+        GuestFrame::of(&rows(&[0.2, 0.4, 0.6])),
+        GuestFrame::of(&rows(&[0.2, 0.9, 0.6])),
+        GuestFrame::of(&rows(&[0.2, 0.9, 0.6])),
+    ];
+    let Some(GuestRun { layers, .. }) = assert_guest_frames_match_full_repaints(&frames) else {
+        return;
+    };
+    assert_eq!(layers[1], Some(StaticLayer::Patched), "{layers:?}");
+}
+
+#[test]
+fn an_inserted_row_patches_the_layer() {
+    let frames = [
+        GuestFrame::of(&rows(&[0.2, 0.6])),
+        GuestFrame::of(&rows(&[0.2, 0.4, 0.6])),
+        GuestFrame::of(&rows(&[0.2, 0.4, 0.6])),
+    ];
+    let Some(GuestRun { layers, .. }) = assert_guest_frames_match_full_repaints(&frames) else {
+        return;
+    };
+    assert_eq!(layers[1], Some(StaticLayer::Patched), "{layers:?}");
+}
+
+/// A spinner beside a label: a bar sliding along its canvas, `period_ms` per pass.
+fn spinner(period_ms: u32) -> Vec<u8> {
+    encode(&row(
+        PropsData {
+            width: f32::from(W),
+            height: f32::from(H),
+            padding: 12.0,
+            background: Color::from_rgb(0, 0, 0),
+            ..PropsData::default()
+        },
+        [
+            canvas(
+                PropsData {
+                    width: 40.0,
+                    height: 40.0,
+                    ..PropsData::default()
+                },
+                [Draw::rect(12.0, 4.0, 16.0, 32.0, HAND).animate(
+                    AnimProperty::TranslateX,
+                    0.0,
+                    8.0,
+                    period_ms,
+                    Easing::Linear,
+                    LoopMode::Forever,
+                )],
+            ),
+            text(
+                "Busy",
+                TextStyle {
+                    size: 16,
+                    color: HAND,
+                    ..TextStyle::default()
+                },
+            ),
+        ],
+    ))
+}
+
+#[test]
+fn a_dynamic_change_keeps_the_layer() {
+    let frames = [
+        GuestFrame::of(&spinner(900)),
+        GuestFrame::of(&spinner(300)),
+        GuestFrame::of(&spinner(900)),
+    ];
+    let Some(GuestRun { layers, .. }) = assert_guest_frames_match_full_repaints(&frames) else {
+        return;
+    };
+    assert_eq!(
+        layers[1],
+        Some(StaticLayer::Blitted),
+        "a changed animation leaves the layer as it is: {layers:?}"
     );
 }
