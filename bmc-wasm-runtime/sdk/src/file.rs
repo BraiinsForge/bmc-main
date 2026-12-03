@@ -60,3 +60,27 @@ impl FileRef {
 unsafe extern "C" {
     fn host_file_open(hash_ptr: *const u8, hash_len: u32) -> u32;
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::net::FetchResponse;
+    use crate::params::typed::FileRef;
+    use crate::wasm_test;
+    use crate::widget::Part;
+
+    struct Opener;
+
+    /// Never runs: the open is refused before anything can answer it.
+    fn on_opened(_opener: &mut Opener, _response: &FetchResponse) {}
+
+    #[wasm_test]
+    fn a_file_the_host_was_not_given_is_refused_on_the_spot() {
+        let part = Part::new(Opener);
+        let file = FileRef::from_hash("0".repeat(64));
+
+        assert!(
+            file.open(&part, on_opened).is_err(),
+            "the test host names no files, so an open must be refused, not left pending"
+        );
+    }
+}

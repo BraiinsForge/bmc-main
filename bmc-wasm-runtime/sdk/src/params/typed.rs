@@ -152,6 +152,11 @@ impl FileRef {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+
+    #[cfg(all(test, target_arch = "wasm32"))]
+    pub(crate) fn from_hash(hash: String) -> Self {
+        Self(hash)
+    }
 }
 
 impl ValueRead for FileRef {

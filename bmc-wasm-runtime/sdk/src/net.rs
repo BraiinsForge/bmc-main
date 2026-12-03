@@ -797,7 +797,9 @@ mod wasm {
         use bmc_wasm_protocol::FetchRequestId;
 
         use super::{__on_fetch_response, insert_pending};
-        use crate::net::{Fetch, FetchRequest, FetchResponse, ResponseBodyDelivery, on_target};
+        use crate::net::{
+            Fetch, FetchRequest, FetchResponse, ResponseBodyDelivery, await_host_kept, on_target,
+        };
         use crate::wasm_test;
         use crate::widget::Part;
 
@@ -934,6 +936,34 @@ mod wasm {
             drop(held);
 
             assert!(send().is_ok(), "dropping the fetches cancelled them");
+        }
+
+        struct Viewer {
+            kept_body_of: Option<FetchRequestId>,
+        }
+
+        impl Viewer {
+            fn on_opened(&mut self, response: &FetchResponse) {
+                self.kept_body_of = response.body_ref().map(|body| body.request_id);
+            }
+        }
+
+        #[wasm_test]
+        fn a_host_kept_answer_reaches_the_method_as_a_body_reference() {
+            let part = Part::new(Viewer { kept_body_of: None });
+            let scheduled = FetchRequest::get("http://example.com/")
+                .send_after_on(&part, 60_000, Viewer::on_opened)
+                .expect("BUG: the test host admits a scheduled fetch");
+            let id = scheduled.id();
+            let _kept = await_host_kept(id, part.target(), Viewer::on_opened);
+
+            crate::widget::as_host(|| __on_fetch_response(id.to_wire(), 200, 0, 5));
+
+            assert_eq!(
+                part.with(|value| value.kept_body_of),
+                Some(id),
+                "an opened file reaches Picture::decode only through body_ref"
+            );
         }
     }
 }
