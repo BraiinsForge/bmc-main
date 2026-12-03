@@ -766,7 +766,7 @@ pub(super) fn paint_view_damage(
     };
     match &damage.repaint {
         FrameRepaint::NoTree => border(NO_TREE),
-        FrameRepaint::Full => border(FULL),
+        FrameRepaint::Full | FrameRepaint::OutsideTree => border(FULL),
         FrameRepaint::Damage { blitted } => {
             for rect in blitted {
                 let rect = on_view(rect);

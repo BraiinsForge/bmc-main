@@ -64,7 +64,7 @@ fn register_primitives(linker: &mut Linker<HostState>) -> Result<()> {
          h: u32,
          color: u32|
          -> Result<(), wasmi::Error> {
-            super::with_renderer(&mut caller, |renderer| {
+            draw_outside_tree(&mut caller, |renderer| {
                 renderer.fill_rect(
                     x as f32,
                     y as f32,
@@ -87,7 +87,7 @@ fn register_primitives(linker: &mut Linker<HostState>) -> Result<()> {
          radius: u32,
          color: u32|
          -> Result<(), wasmi::Error> {
-            super::with_renderer(&mut caller, |renderer| {
+            draw_outside_tree(&mut caller, |renderer| {
                 renderer.fill_rounded_rect(
                     x as f32,
                     y as f32,
@@ -114,7 +114,7 @@ fn register_primitives(linker: &mut Linker<HostState>) -> Result<()> {
             let Some(text) = read_string(&caller, text_ptr, text_len) else {
                 return Ok(());
             };
-            super::with_renderer(&mut caller, |renderer| {
+            draw_outside_tree(&mut caller, |renderer| {
                 renderer.draw_text(
                     &text,
                     x as f32,
@@ -127,6 +127,20 @@ fn register_primitives(linker: &mut Linker<HostState>) -> Result<()> {
     )?;
 
     Ok(())
+}
+
+/// Draw with `f` straight onto the target, outside the tree,
+/// as [`HostState::draw_outside_tree`] accounts for.
+fn draw_outside_tree<R>(
+    caller: &mut Caller<'_, HostState>,
+    f: impl FnOnce(&mut dyn Renderer) -> R,
+) -> Result<R, wasmi::Error> {
+    super::with_renderer_and_state(caller, |renderer, state| {
+        super::require_renderer_gpu_access(state)?;
+        state.draw_outside_tree(renderer);
+        Ok(f(renderer))
+    })
+    .and_then(std::convert::identity)
 }
 
 fn register_frame_control(linker: &mut Linker<HostState>) -> Result<()> {
@@ -181,6 +195,7 @@ fn register_button_import(linker: &mut Linker<HostState>) -> Result<()> {
 
             super::with_renderer_and_state(&mut caller, |renderer, state| {
                 super::require_renderer_gpu_access(state)?;
+                state.draw_outside_tree(renderer);
                 let clicked = draw_button(
                     renderer,
                     &mut state.walk.interaction,
@@ -258,10 +273,8 @@ fn submit_tree(
             u32::try_from(deserialize_started.elapsed().as_micros()).unwrap_or(u32::MAX);
         let now_unix_secs = state.system_time.timestamp();
         let frame = state.layer_frame(&tree_node, hashes.static_bytes, true, now_unix_secs);
-        // A guest frame paints over a cleared target, so it scissors to no damage.
-        let planned = state
-            .layered
-            .begin(renderer, frame, crate::TargetContents::Cleared, w, h);
+        let target = state.take_frame_target();
+        let planned = state.layered.begin(renderer, frame, target, w, h);
         state.last_asset_restoration = None;
         let delta_ms = state.delta_ms;
         let mut timings = FrameTimings::default();
@@ -299,7 +312,7 @@ fn submit_tree(
             Ok(observation) => state.last_asset_restoration = observation,
             Err(error) => {
                 state.renderer_asset_failure = Some(error);
-                state.layered.fail();
+                state.fail_walk(renderer, &planned);
                 return;
             }
         }
@@ -320,7 +333,7 @@ fn submit_tree(
             ),
             Err(error) => {
                 tracing::error!("tree processing failed: {error}");
-                state.layered.fail();
+                state.fail_walk(renderer, &planned);
             }
         }
     })
@@ -627,6 +640,46 @@ mod tests {
             plan(&mut renderer, &mut state, tree, OTHER_BYTES).plan(),
             LayerPlan::Reuse(_)
         )
+    }
+
+    #[test]
+    fn a_draw_outside_the_tree_clears_a_kept_target_once() {
+        let (mut renderer, mut state) = (ShapingRecorder::default(), state());
+        state.frame_target = crate::TargetContents::Preserved;
+        state.draw_outside_tree(&mut renderer);
+        state.draw_outside_tree(&mut renderer);
+        assert_eq!(renderer.clears, 1, "a later draw finds the target cleared");
+        assert!(state.frame_extras.owe_every_buffer());
+    }
+
+    /// Whatever the render draws after a walk that failed partway over a kept target
+    /// would show the frame before last through, so the failure clears it.
+    #[test]
+    fn a_walk_failing_over_a_kept_target_clears_it() {
+        let (mut renderer, mut state) = (ShapingRecorder::default(), state());
+        commit(
+            &mut renderer,
+            &mut state,
+            OTHER_BYTES,
+            StaticLayer::Captured { empty: false },
+        );
+        let frame = state.layer_frame(&panel(), OTHER_BYTES, false, 0);
+        // As once the other buffer has caught up on the capture.
+        *state.layered.damage_mut() = bmc_render::repaint::DamageHistory::settled(&[]);
+        let kept = state.layered.begin(
+            &mut renderer,
+            frame,
+            crate::TargetContents::Preserved,
+            100.0,
+            100.0,
+        );
+        assert!(
+            matches!(kept.walk_target(), bmc_render::WalkTarget::Kept(_)),
+            "the held layer is reused over the kept target"
+        );
+        let clears = renderer.clears;
+        state.fail_walk(&mut renderer, &kept);
+        assert_eq!(renderer.clears, clears + 1);
     }
 
     #[test]

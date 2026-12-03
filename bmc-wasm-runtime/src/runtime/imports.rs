@@ -87,40 +87,6 @@ fn read_package_ref(
     (package_ref.kind() == expected_kind).then(|| package_ref.id())
 }
 
-/// Reborrow the renderer parked on `HostState::renderer_ptr` for the duration
-/// of `f`. Returns a wasmi trap if the pointer is absent — i.e. the host import
-/// was called from outside a `WasmWidgetRuntime::with_renderer` scope.
-///
-/// # Invariants
-/// Soundness depends on the parked pointer being valid and exclusively
-/// borrowed for the duration of this call. The upstream caller of
-/// `WasmWidgetRuntime::with_renderer` is on the hook for that via the
-/// documented `addr_of_mut!` contract, and every dereference falls within that call,
-/// the only time the pointer is parked. Single-threaded wasmi dispatch plus
-/// the no-async-yield-inside-host-fn rule ensure only one host import runs
-/// at a time on the parking thread, so no other `&mut Renderer` exists
-/// during this reborrow.
-pub(crate) fn with_renderer<R>(
-    caller: &mut Caller<'_, HostState>,
-    f: impl FnOnce(&mut dyn Renderer) -> R,
-) -> Result<R, wasmi::Error> {
-    let state = caller.data_mut();
-    let Some(mut ptr) = state.renderer_ptr else {
-        return Err(wasmi::Error::new(
-            "renderer accessed outside render scope (host import called from \
-             init or on_params_update?)",
-        ));
-    };
-    state
-        .require_renderer_gpu_access()
-        .map_err(|error| wasmi::Error::new(error.to_string()))?;
-    // SAFETY: `ptr` was installed by `WasmWidgetRuntime::with_renderer` on this
-    // same thread; the wasmi dispatch guarantees no other host fn runs
-    // concurrently, so no other `&mut Renderer` exists during this reborrow.
-    let renderer: &mut dyn Renderer = unsafe { ptr.as_mut() };
-    Ok(f(renderer))
-}
-
 /// Reborrow the parked renderer for a query that cannot issue GPU work.
 pub(crate) fn with_renderer_readonly<R>(
     caller: &mut Caller<'_, HostState>,
@@ -133,22 +99,27 @@ pub(crate) fn with_renderer_readonly<R>(
              init or on_params_update?)",
         ));
     };
-    // SAFETY: the same invariants as `with_renderer` apply. The shared
+    // SAFETY: the same invariants as `with_renderer_and_state` apply. The shared
     // reborrow prevents this helper's closure from mutating the renderer.
     let renderer: &dyn Renderer = unsafe { ptr.as_ref() };
     Ok(f(renderer))
 }
 
-/// Reborrow the parked renderer alongside the current `&mut HostState`.
-///
-/// Returns the same wasmi trap as [`with_renderer`] when called outside a
-/// render scope, with the same diagnostic string so the import author sees
-/// the same hint regardless of which helper they reach for.
+/// Reborrow the renderer parked on `HostState::renderer_ptr` alongside the current
+/// `&mut HostState` for the duration of `f`. Returns a wasmi trap if the pointer is
+/// absent — i.e. the host import was called from outside a
+/// `WasmWidgetRuntime::with_renderer` scope.
 ///
 /// # Invariants
-/// Same as [`with_renderer`]. The materialized `&mut dyn Renderer`
-/// originates from the caller-owned renderer (parked via
-/// `WasmWidgetRuntime::with_renderer`), so it shares no Tree-Borrows
+/// Soundness depends on the parked pointer being valid and exclusively
+/// borrowed for the duration of this call. The upstream caller of
+/// `WasmWidgetRuntime::with_renderer` is on the hook for that via the
+/// documented `addr_of_mut!` contract; the parked `NonNull` is dereferenced
+/// only while `with_renderer` has it parked. Single-threaded wasmi dispatch plus
+/// the no-async-yield-inside-host-fn rule ensure only one host import runs
+/// at a time on the parking thread, so no other `&mut Renderer` exists
+/// during this reborrow. The materialized `&mut dyn Renderer`
+/// originates from the caller-owned renderer, so it shares no Tree-Borrows
 /// ancestry with the returned `&mut HostState`.
 pub(crate) fn with_renderer_and_state<R>(
     caller: &mut Caller<'_, HostState>,

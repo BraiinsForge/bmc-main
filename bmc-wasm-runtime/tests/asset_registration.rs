@@ -23,8 +23,9 @@
 use std::time::{Duration, Instant};
 
 use bmc_render::gpu::FemtoVgRenderer;
-use bmc_render::renderer::AssetTagState;
 use bmc_render::renderer::prelude::*;
+use bmc_render::renderer::{AssetTagState, FrameBackground};
+use bmc_render::repaint::FrameRepaint;
 use bmc_render::tree::StaticLayer;
 use bmc_ui::{BitmapId, MeshId, PackageAssetId, PackageAssetKind, PackageAssetRef, SvgId};
 use bmc_wasm_runtime::{
@@ -570,6 +571,7 @@ fn cache_bitmap_trees_wat(trees: &[Vec<u8>]) -> String {
 
 /// A frame that restores a suspended asset captures its layer rather than patching it,
 /// though only a node beside the asset changed: the restore moved the layer's key.
+/// It may meet a target the host kept for a patch, which the capture clears.
 #[test]
 fn a_frame_that_restores_an_asset_captures_rather_than_patches() {
     let Some(gl) = headless_egl::try_init(64, 64) else {
@@ -582,6 +584,7 @@ fn a_frame_that_restores_an_asset_captures_rather_than_patches() {
         .put(DORMANT_CACHE_TAG, 1, &metadata, &[0x11, 0x22, 0x33, 0xFF])
         .expect("BUG: cache fixture must be writable");
     let trees = [
+        bitmap_over_bar(0.0),
         bitmap_over_bar(0.0),
         bitmap_over_bar(20.0),
         bitmap_over_bar(40.0),
@@ -607,25 +610,30 @@ fn a_frame_that_restores_an_asset_captures_rather_than_patches() {
         .expect("BUG: renderer must construct");
     let _ = call_export(&mut runtime, &mut renderer, "register_cache");
     let render = |runtime: &mut WasmWidgetRuntime, renderer: &mut FemtoVgRenderer| {
+        let contents = runtime.next_frame_target(64, 64);
+        contents.begin_frame(renderer, (64, 64), FrameBackground::OpaqueBlack);
         assert_eq!(
             runtime
                 .with_renderer(renderer_ptr(renderer), |runtime| runtime
-                    .render(16, TargetContents::Cleared))
+                    .render(16, contents))
                 .expect("BUG: a cache-backed frame must render"),
             RenderStatus::Ok
         );
-        runtime
+        renderer.flush();
+        let layer = runtime
             .last_layer()
             .expect("BUG: every frame submits a tree")
-            .static_layer
+            .static_layer;
+        (contents, layer)
     };
     assert!(matches!(
         render(&mut runtime, &mut renderer),
-        StaticLayer::Captured { .. }
+        (TargetContents::Cleared, StaticLayer::Captured { .. })
     ));
+    let _catch_up = render(&mut runtime, &mut renderer);
     assert_eq!(
         render(&mut runtime, &mut renderer),
-        StaticLayer::Patched,
+        (TargetContents::Preserved, StaticLayer::Patched),
         "a moved bar alone patches the layer"
     );
 
@@ -636,8 +644,12 @@ fn a_frame_that_restores_an_asset_captures_rather_than_patches() {
         .expect("BUG: coalesced lifecycle delivery must not trap");
     assert!(matches!(
         render(&mut runtime, &mut renderer),
-        StaticLayer::Captured { .. }
+        (TargetContents::Preserved, StaticLayer::Captured { .. })
     ));
+    assert!(
+        matches!(runtime.last_repaint(), FrameRepaint::Full),
+        "the capture repaints the kept target whole"
+    );
     assert_eq!(
         runtime
             .last_asset_restoration_for_test()

@@ -135,8 +135,9 @@ When a slot is eligible, `WidgetSlot::render` does the GPU work:
 
 01. Clear the surface dirty flag.
 02. Normalize GL state before handing control to the runtime renderer.
-03. Ask the runtime what the frame may find in its export buffer (`next_frame_target`): kept when it only replays damage
-    over its static layer, cleared otherwise.
+03. Ask the runtime what the frame may find in its export buffer (`next_frame_target`): kept when it replays damage over
+    its static layer, or when the guest's next tree may patch that layer, cleared otherwise. A guest frame that does not
+    patch after all repaints the whole buffer, and one that draws no tree clears it.
 04. Point the shared frame FBO at the slot's current export buffer (`SharedRenderScratch::bind_export_buffer`),
     allocating it if needed. A freshly allocated buffer the frame keeps is seeded from its sibling; one it doesn't keep
     is cleared.

@@ -87,6 +87,9 @@ pub enum FrameRepaint {
     NoTree,
     /// The tree was painted over the whole target.
     Full,
+    /// No tree was painted, but the frame drew outside one,
+    /// over a target cleared or holding what no damage history describes.
+    OutsideTree,
     /// The static layer was blitted back only under `blitted`,
     /// and the dynamic draws painted over the rest an earlier frame left.
     Damage { blitted: Vec<Rect> },
@@ -117,7 +120,7 @@ impl FrameRepaint {
     pub fn area(&self, width: f32, height: f32) -> f32 {
         match self {
             Self::NoTree => 0.0,
-            Self::Full => width * height,
+            Self::Full | Self::OutsideTree => width * height,
             Self::Damage { blitted } => blitted.iter().map(Rect::area).sum(),
         }
     }

@@ -66,7 +66,7 @@ const BACKGROUND: Color = Color::from_rgb(40, 60, 80);
 const HAND: Color = Color::from_rgb(240, 240, 240);
 const GAUGE: Color = Color::from_rgb(250, 160, 30);
 
-/// When a guest built from [`trees_wat`] asks the host for its next frame.
+/// When a guest built from [`frames_wat`] asks the host for its next frame.
 #[derive(Clone, Copy)]
 enum Requests {
     /// After the first render only, so the frames past the second replay the cached tree
@@ -76,38 +76,105 @@ enum Requests {
     EveryRender,
 }
 
-/// Submits `trees[sequence[n]]` on the `n`th render and the last one's after,
-/// asking for frames as `requests` says.
-fn trees_wat(trees: &[Vec<u8>], sequence: &[usize], requests: Requests) -> String {
+/// Where a guest built from [`frames_wat`] runs out of fuel in a render.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Spin {
+    Never = 0,
+    BeforeSubmitting = 1,
+    AfterSubmitting = 2,
+}
+
+/// Where a guest built from [`frames_wat`] fills [`FILL`] straight onto the target,
+/// outside its tree.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Fill {
+    Never = 0,
+    BeforeSubmitting = 1,
+    AfterSubmitting = 2,
+}
+
+/// The rect and colour a [`Fill`] paints.
+/// Below the rows, where no patch of them reaches.
+const FILL: (i32, i32, u32, u32, u32) = (40, 180, 80, 40, 0xFF20_C040);
+
+/// One render of a guest built from [`frames_wat`].
+#[derive(Clone, Copy)]
+struct Render {
+    /// The index of the tree it submits; `None` to submit nothing.
+    tree: Option<usize>,
+    /// The size it submits the tree at.
+    size: (u16, u16),
+    spin: Spin,
+    /// The index of a tree it submits after the first, in the same render.
+    second_tree: Option<usize>,
+    fill: Fill,
+}
+
+impl Render {
+    fn submitting(tree: usize) -> Self {
+        Self {
+            tree: Some(tree),
+            size: (W, H),
+            spin: Spin::Never,
+            second_tree: None,
+            fill: Fill::Never,
+        }
+    }
+}
+
+/// The words in each render's entry in the guest's memory.
+const ENTRY_WORDS: usize = 8;
+
+/// The guest's memory: an entry of [`ENTRY_WORDS`] words per render, then the trees.
+fn guest_memory(trees: &[Vec<u8>], renders: &[Render]) -> Vec<u8> {
     let word = |value: usize| {
         u32::try_from(value)
             .expect("BUG: fixture trees fit in the guest's memory")
             .to_le_bytes()
     };
-    let mut entries = Vec::new();
-    let mut ptr = (sequence.len() + trees.len()) * 4 + trees.len() * 4;
-    let mut lens = Vec::new();
+    let mut offsets = Vec::with_capacity(trees.len());
+    let mut ptr = renders.len() * ENTRY_WORDS * 4;
     for tree in trees {
-        entries.extend_from_slice(&word(ptr));
-        lens.extend_from_slice(&word(tree.len()));
+        offsets.push(ptr);
         ptr += tree.len();
     }
-    // Each sequence slot holds the byte offset of its tree's entry.
-    let slots: Vec<u8> = sequence
+    let table: Vec<u8> = renders
         .iter()
-        .flat_map(|&tree| {
-            assert!(tree < trees.len(), "BUG: the sequence names a fixture tree");
-            word(sequence.len() * 4 + tree * 4)
+        .flat_map(|render| {
+            let located = |tree: Option<usize>| {
+                tree.map_or((0, 0), |tree| {
+                    assert!(tree < trees.len(), "BUG: the render names a fixture tree");
+                    (offsets[tree], trees[tree].len())
+                })
+            };
+            let (ptr, len) = located(render.tree);
+            let (second_ptr, second_len) = located(render.second_tree);
+            [
+                ptr,
+                len,
+                usize::from(render.size.0),
+                usize::from(render.size.1),
+                render.spin as usize,
+                second_ptr,
+                second_len,
+                render.fill as usize,
+            ]
+            .into_iter()
+            .flat_map(word)
         })
         .collect();
-    let data: Vec<u8> = slots
-        .into_iter()
-        .chain(entries)
-        .chain(lens)
-        .chain(trees.concat())
-        .collect();
+    table.into_iter().chain(trees.concat()).collect()
+}
+
+/// Runs `renders[n]` on the `n`th render and the last one after,
+/// each submitting one of `trees`, and asks for frames as `requests` says.
+#[expect(
+    clippy::too_many_lines,
+    reason = "the guest's text format, one instruction per line"
+)]
+fn frames_wat(trees: &[Vec<u8>], renders: &[Render], requests: Requests) -> String {
+    let data = guest_memory(trees, renders);
     let pages = data.len().div_ceil(65_536).max(1);
-    let lens_offset = trees.len() * 4;
     let request = match requests {
         Requests::AfterFirst => "global.get $frame\n i32.eqz",
         Requests::EveryRender => "i32.const 1",
@@ -118,10 +185,35 @@ fn trees_wat(trees: &[Vec<u8>], sequence: &[usize], requests: Requests) -> Strin
           (import "env" "host_submit_tree"
             (func $submit_tree (param i32 i32 i32 i32)))
           (import "env" "host_request_frame" (func $request_frame))
+          (import "env" "host_fill_rect"
+            (func $fill_rect (param i32 i32 i32 i32 i32)))
           (memory (export "memory") {pages})
           (data (i32.const 0) "{data}")
           (global $frame (mut i32) (i32.const 0))
           (func (export "__bmc_sdk_init") (result i64) i64.const {protocol})
+          (func $spin_if (param $entry i32) (param $when i32)
+            local.get $entry
+            i32.load offset=16
+            local.get $when
+            i32.eq
+            if
+              loop $spin
+                br $spin
+              end
+            end)
+          (func $fill_if (param $entry i32) (param $when i32)
+            local.get $entry
+            i32.load offset=28
+            local.get $when
+            i32.eq
+            if
+              i32.const {fill_x}
+              i32.const {fill_y}
+              i32.const {fill_w}
+              i32.const {fill_h}
+              i32.const {fill_color}
+              call $fill_rect
+            end)
           (func (export "render") (param i32)
             (local $entry i32)
             global.get $frame
@@ -130,17 +222,45 @@ fn trees_wat(trees: &[Vec<u8>], sequence: &[usize], requests: Requests) -> Strin
             i32.const {last}
             i32.lt_u
             select
-            i32.const 4
+            i32.const {entry_bytes}
             i32.mul
-            i32.load
             local.set $entry
             local.get $entry
-            i32.load
+            i32.const 1
+            call $spin_if
             local.get $entry
-            i32.load offset={lens_offset}
-            i32.const {W}
-            i32.const {H}
-            call $submit_tree
+            i32.const 1
+            call $fill_if
+            local.get $entry
+            i32.load offset=4
+            if
+              local.get $entry
+              i32.load
+              local.get $entry
+              i32.load offset=4
+              local.get $entry
+              i32.load offset=8
+              local.get $entry
+              i32.load offset=12
+              call $submit_tree
+            end
+            local.get $entry
+            i32.load offset=24
+            if
+              local.get $entry
+              i32.load offset=20
+              local.get $entry
+              i32.load offset=24
+              i32.const {W}
+              i32.const {H}
+              call $submit_tree
+            end
+            local.get $entry
+            i32.const 2
+            call $fill_if
+            local.get $entry
+            i32.const 2
+            call $spin_if
             {request}
             if
               call $request_frame
@@ -151,7 +271,13 @@ fn trees_wat(trees: &[Vec<u8>], sequence: &[usize], requests: Requests) -> Strin
             global.set $frame))
         "#,
         data = wat_string_literal(&data),
-        last = sequence.len() - 1,
+        last = renders.len() - 1,
+        entry_bytes = ENTRY_WORDS * 4,
+        fill_x = FILL.0,
+        fill_y = FILL.1,
+        fill_w = FILL.2,
+        fill_h = FILL.3,
+        fill_color = FILL.4,
         protocol = bmc_wasm_protocol::version_pack(bmc_wasm_protocol::PROTOCOL_VERSION),
     )
 }
@@ -190,13 +316,13 @@ impl Painter {
 
     /// Paint a frame that captures the static layer whole, as no earlier frame left one:
     /// the full paint a damage-tracked or patched frame has to match.
-    fn paint_in_full(&mut self) {
+    fn paint_in_full(&mut self) -> RenderStatus {
         self.runtime
             .release_static_layer(renderer_ptr(&mut self.renderer));
-        self.paint(TargetContents::Cleared);
+        self.paint(TargetContents::Cleared)
     }
 
-    fn paint(&mut self, contents: TargetContents) {
+    fn paint(&mut self, contents: TargetContents) -> RenderStatus {
         contents.begin_frame(
             &mut self.renderer,
             (u32::from(W), u32::from(H)),
@@ -208,11 +334,8 @@ impl Painter {
                 runtime.render(FRAME_MS, contents)
             })
             .expect("BUG: render must not trap");
-        assert!(
-            matches!(status, RenderStatus::Ok),
-            "every frame must render"
-        );
         self.renderer.flush();
+        status
     }
 }
 
@@ -256,14 +379,15 @@ fn assert_damage_tracking_matches_full_repaints(trees: &[Vec<u8>; 2]) {
     };
     // Both painters bring their own framebuffer rather than the harness's.
     let _force_use = gl.fbo_id;
-    let wasm = wat::parse_str(trees_wat(trees, &[0, 1], Requests::AfterFirst))
+    let renders = [Render::submitting(0), Render::submitting(1)];
+    let wasm = wat::parse_str(frames_wat(trees, &renders, Requests::AfterFirst))
         .expect("BUG: WAT must parse");
     let mut reference = Painter::new(&gl, &wasm);
     let mut tracked = Painter::new(&gl, &wasm);
 
     let mut frames = Vec::with_capacity(2 + REPLAYED_FRAMES);
     for frame in 0..2 + REPLAYED_FRAMES {
-        reference.paint_in_full();
+        assert_eq!(reference.paint_in_full(), RenderStatus::Ok);
 
         tracked.target.attach(gl.as_ref(), frame % 2);
         let asked_for = tracked.runtime.wants_next_frame();
@@ -271,17 +395,23 @@ fn assert_damage_tracking_matches_full_repaints(trees: &[Vec<u8>; 2]) {
             .runtime
             .next_frame_target(u32::from(W), u32::from(H));
         frames.push((asked_for, contents == TargetContents::Preserved));
-        tracked.paint(contents);
+        assert_eq!(tracked.paint(contents), RenderStatus::Ok);
 
         assert_same_pixels(&gl, &reference, &tracked, frame, contents);
     }
     assert_every_animating_frame_took_the_damage_path(&frames);
 }
 
-/// One frame of a guest that submits a tree on every render:
-/// the tree it submits, and the touches the host delivers before it.
+/// One frame of a guest that runs on every render:
+/// the tree it submits, how, and the touches the host delivers before it.
 struct GuestFrame {
+    /// Empty to submit nothing.
     tree: Vec<u8>,
+    size: (u16, u16),
+    spin: Spin,
+    /// A tree submitted after `tree` in the same render; empty for none.
+    second_tree: Vec<u8>,
+    fill: Fill,
     touches: Vec<TouchEvent>,
 }
 
@@ -289,14 +419,55 @@ impl GuestFrame {
     fn of(tree: &[u8]) -> Self {
         Self {
             tree: tree.to_vec(),
+            size: (W, H),
+            spin: Spin::Never,
+            second_tree: Vec::new(),
+            fill: Fill::Never,
             touches: Vec::new(),
+        }
+    }
+
+    /// A render that submits `first` and then `second`.
+    fn twice(first: &[u8], second: &[u8]) -> Self {
+        Self {
+            second_tree: second.to_vec(),
+            ..Self::of(first)
+        }
+    }
+
+    /// `tree` with [`FILL`] drawn `fill` outside it.
+    fn filling(tree: &[u8], fill: Fill) -> Self {
+        Self {
+            fill,
+            ..Self::of(tree)
         }
     }
 
     fn touched(tree: &[u8], touches: impl IntoIterator<Item = TouchEvent>) -> Self {
         Self {
-            tree: tree.to_vec(),
             touches: touches.into_iter().collect(),
+            ..Self::of(tree)
+        }
+    }
+
+    /// A render that submits no tree.
+    fn nothing() -> Self {
+        Self::of(&[])
+    }
+
+    /// `tree` submitted at a size the surface does not have.
+    fn at_size(tree: &[u8], size: (u16, u16)) -> Self {
+        Self {
+            size,
+            ..Self::of(tree)
+        }
+    }
+
+    /// A render that runs out of fuel `spin`, submitting `tree` unless it spins before.
+    fn spinning(tree: &[u8], spin: Spin) -> Self {
+        Self {
+            spin,
+            ..Self::of(tree)
         }
     }
 }
@@ -311,40 +482,51 @@ fn assert_guest_frames_match_full_repaints(frames: &[GuestFrame]) -> Option<Gues
     let gl = headless_egl::try_init(u32::from(W), u32::from(H))?;
     let _force_use = gl.fbo_id;
     let mut trees: Vec<Vec<u8>> = Vec::new();
-    let sequence: Vec<usize> = frames
-        .iter()
-        .map(|frame| {
+    let mut index_of = |tree: &Vec<u8>| {
+        (!tree.is_empty()).then(|| {
             trees
                 .iter()
-                .position(|tree| *tree == frame.tree)
+                .position(|known| known == tree)
                 .unwrap_or_else(|| {
-                    trees.push(frame.tree.clone());
+                    trees.push(tree.clone());
                     trees.len() - 1
                 })
         })
+    };
+    let renders: Vec<Render> = frames
+        .iter()
+        .map(|frame| Render {
+            tree: index_of(&frame.tree),
+            size: frame.size,
+            spin: frame.spin,
+            second_tree: index_of(&frame.second_tree),
+            fill: frame.fill,
+        })
         .collect();
-    let wasm = wat::parse_str(trees_wat(&trees, &sequence, Requests::EveryRender))
+    let wasm = wat::parse_str(frames_wat(&trees, &renders, Requests::EveryRender))
         .expect("BUG: WAT must parse");
     let mut reference = Painter::new(&gl, &wasm);
     let mut tracked = Painter::new(&gl, &wasm);
     let mut run = GuestRun {
         shots: Vec::with_capacity(frames.len()),
         layers: Vec::with_capacity(frames.len()),
+        kept: Vec::with_capacity(frames.len()),
     };
     for (index, frame) in frames.iter().enumerate() {
         for &touch in &frame.touches {
             reference.runtime.push_touch_event(touch);
             tracked.runtime.push_touch_event(touch);
         }
-        reference.paint_in_full();
+        let status = reference.paint_in_full();
 
         tracked.target.attach(gl.as_ref(), index % 2);
         let contents = tracked
             .runtime
             .next_frame_target(u32::from(W), u32::from(H));
-        tracked.paint(contents);
+        assert_eq!(tracked.paint(contents), status, "frame {index}");
 
         assert_same_pixels(&gl, &reference, &tracked, index, contents);
+        run.kept.push(contents == TargetContents::Preserved);
         run.shots.push(reference.target.read(gl.as_ref()));
         run.layers
             .push(tracked.runtime.last_layer().map(|layer| layer.static_layer));
@@ -356,6 +538,8 @@ fn assert_guest_frames_match_full_repaints(frames: &[GuestFrame]) -> Option<Gues
 struct GuestRun {
     shots: Vec<Vec<[u8; 4]>>,
     layers: Vec<Option<StaticLayer>>,
+    /// Whether the damage-tracked frame was painted over the target the host kept.
+    kept: Vec<bool>,
 }
 
 /// The frames before the damage path can start: the two guest frames,
@@ -610,7 +794,8 @@ fn a_scrolled_list_that_resets_to_the_top_repaints_like_a_full_frame() {
         let value = 0.2 * step as f32;
         GuestFrame::of(&entities(ENTITY_ROWS, (1, value)))
     }));
-    let Some(GuestRun { shots, layers }) = assert_guest_frames_match_full_repaints(&frames) else {
+    let Some(GuestRun { shots, layers, .. }) = assert_guest_frames_match_full_repaints(&frames)
+    else {
         return;
     };
     assert_ne!(shots[settled], shots[0], "the drag scrolls the list");
@@ -630,7 +815,8 @@ fn a_change_in_a_scrolled_list_repaints_like_a_full_frame() {
         let value = 0.2 * step as f32;
         GuestFrame::of(&entities(ENTITY_ROWS, (4, value)))
     }));
-    let Some(GuestRun { shots, layers }) = assert_guest_frames_match_full_repaints(&frames) else {
+    let Some(GuestRun { shots, layers, .. }) = assert_guest_frames_match_full_repaints(&frames)
+    else {
         return;
     };
     assert_ne!(shots[settled], shots[0], "the drag scrolls the list");
@@ -691,13 +877,19 @@ fn rows(values: &[f32]) -> Vec<u8> {
 fn a_changed_row_patches_the_layer() {
     let frames = [
         GuestFrame::of(&rows(&[0.2, 0.4, 0.6])),
+        GuestFrame::of(&rows(&[0.2, 0.4, 0.6])),
         GuestFrame::of(&rows(&[0.2, 0.9, 0.6])),
         GuestFrame::of(&rows(&[0.2, 0.9, 0.6])),
     ];
-    let Some(GuestRun { layers, .. }) = assert_guest_frames_match_full_repaints(&frames) else {
+    let Some(GuestRun { layers, kept, .. }) = assert_guest_frames_match_full_repaints(&frames)
+    else {
         return;
     };
-    assert_eq!(layers[1], Some(StaticLayer::Patched), "{layers:?}");
+    assert_eq!(layers[2], Some(StaticLayer::Patched), "{layers:?}");
+    assert!(
+        kept[2] && kept[3],
+        "the patch, and the frame catching the other buffer up on it, paint over kept targets: {kept:?}"
+    );
 }
 
 /// A header over a switcher of `tabs` icon tabs, squeezed into a column shorter than its icons.
@@ -755,13 +947,19 @@ fn a_squeezed_switcher_losing_a_tab_patches_the_layer() {
 fn an_inserted_row_patches_the_layer() {
     let frames = [
         GuestFrame::of(&rows(&[0.2, 0.6])),
+        GuestFrame::of(&rows(&[0.2, 0.6])),
         GuestFrame::of(&rows(&[0.2, 0.4, 0.6])),
         GuestFrame::of(&rows(&[0.2, 0.4, 0.6])),
     ];
-    let Some(GuestRun { layers, .. }) = assert_guest_frames_match_full_repaints(&frames) else {
+    let Some(GuestRun { layers, kept, .. }) = assert_guest_frames_match_full_repaints(&frames)
+    else {
         return;
     };
-    assert_eq!(layers[1], Some(StaticLayer::Patched), "{layers:?}");
+    assert_eq!(layers[2], Some(StaticLayer::Patched), "{layers:?}");
+    assert!(
+        kept[2] && kept[3],
+        "the patch, and the frame catching the other buffer up on it, paint over kept targets: {kept:?}"
+    );
 }
 
 /// A spinner beside a label: a bar sliding along its canvas, `period_ms` per pass.
@@ -806,15 +1004,115 @@ fn spinner(period_ms: u32) -> Vec<u8> {
 fn a_dynamic_change_keeps_the_layer() {
     let frames = [
         GuestFrame::of(&spinner(900)),
+        GuestFrame::of(&spinner(900)),
         GuestFrame::of(&spinner(300)),
         GuestFrame::of(&spinner(900)),
     ];
-    let Some(GuestRun { layers, .. }) = assert_guest_frames_match_full_repaints(&frames) else {
+    let Some(GuestRun { layers, kept, .. }) = assert_guest_frames_match_full_repaints(&frames)
+    else {
         return;
     };
     assert_eq!(
-        layers[1],
+        layers[2],
         Some(StaticLayer::Blitted),
         "a changed animation leaves the layer as it is: {layers:?}"
     );
+    assert!(
+        kept[2],
+        "the new tree paints over the kept target: {kept:?}"
+    );
+}
+
+/// Frames that settle on `rows(&[0.2, 0.6])` until the target is kept,
+/// then `odd` and a frame patching in a third row.
+fn settled_then(odd: GuestFrame) -> [GuestFrame; 5] {
+    let settled = rows(&[0.2, 0.6]);
+    let patched = rows(&[0.2, 0.4, 0.6]);
+    [
+        GuestFrame::of(&settled),
+        GuestFrame::of(&settled),
+        odd,
+        GuestFrame::of(&patched),
+        GuestFrame::of(&patched),
+    ]
+}
+
+/// The odd frame of [`settled_then`] met the kept target it was asked for.
+fn assert_odd_frame_was_kept(run: Option<GuestRun>) {
+    if let Some(GuestRun { kept, .. }) = run {
+        assert!(kept[2], "the odd frame gets a kept target: {kept:?}");
+    }
+}
+
+#[test]
+fn a_render_that_submits_nothing_over_a_kept_target_repaints_like_a_full_frame() {
+    assert_odd_frame_was_kept(assert_guest_frames_match_full_repaints(&settled_then(
+        GuestFrame::nothing(),
+    )));
+}
+
+#[test]
+fn a_tree_at_the_wrong_size_over_a_kept_target_repaints_like_a_full_frame() {
+    assert_odd_frame_was_kept(assert_guest_frames_match_full_repaints(&settled_then(
+        GuestFrame::at_size(&rows(&[0.2, 0.4, 0.6]), (W - 1, H)),
+    )));
+}
+
+#[test]
+fn a_guest_out_of_fuel_before_submitting_repaints_like_a_full_frame() {
+    assert_odd_frame_was_kept(assert_guest_frames_match_full_repaints(&settled_then(
+        GuestFrame::spinning(&rows(&[0.2, 0.4, 0.6]), Spin::BeforeSubmitting),
+    )));
+}
+
+#[test]
+fn a_guest_out_of_fuel_after_submitting_repaints_like_a_full_frame() {
+    assert_odd_frame_was_kept(assert_guest_frames_match_full_repaints(&settled_then(
+        GuestFrame::spinning(&rows(&[0.2, 0.4, 0.6]), Spin::AfterSubmitting),
+    )));
+}
+
+#[test]
+fn a_tree_that_fails_to_decode_over_a_kept_target_repaints_like_a_full_frame() {
+    assert_odd_frame_was_kept(assert_guest_frames_match_full_repaints(&settled_then(
+        GuestFrame::of(&[0xFF; 16]),
+    )));
+}
+
+/// The first tree captures the layer anew, which owes the other buffer a repaint
+/// the second tree's walk must not settle: the frames after reuse the layer
+/// and blit only their damage over that buffer.
+#[test]
+fn two_trees_in_one_render_repaint_like_full_frames() {
+    let settled = rows(&[0.2, 0.6]);
+    let other = rows(&[0.9, 0.1, 0.5, 0.3]);
+    assert_odd_frame_was_kept(assert_guest_frames_match_full_repaints(&[
+        GuestFrame::of(&settled),
+        GuestFrame::of(&settled),
+        GuestFrame::twice(&other, &other),
+        GuestFrame::of(&other),
+        GuestFrame::of(&other),
+    ]));
+}
+
+#[test]
+fn a_fill_before_the_tree_repaints_like_a_full_frame() {
+    assert_odd_frame_was_kept(assert_guest_frames_match_full_repaints(&settled_then(
+        GuestFrame::filling(&rows(&[0.2, 0.6]), Fill::BeforeSubmitting),
+    )));
+}
+
+/// Nothing covers the fill, so the target under it must have been cleared.
+#[test]
+fn a_fill_without_a_tree_repaints_like_a_full_frame() {
+    assert_odd_frame_was_kept(assert_guest_frames_match_full_repaints(&settled_then(
+        GuestFrame::filling(&[], Fill::BeforeSubmitting),
+    )));
+}
+
+#[test]
+fn a_fill_over_the_tree_repaints_like_a_full_frame() {
+    assert_odd_frame_was_kept(assert_guest_frames_match_full_repaints(&settled_then(
+        GuestFrame::filling(&rows(&[0.2, 0.6]), Fill::AfterSubmitting),
+    )));
 }

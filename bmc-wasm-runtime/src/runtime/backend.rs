@@ -1225,9 +1225,25 @@ impl WasmWidgetRuntime {
     pub fn render(&mut self, delta_ms: u32, target: TargetContents) -> Result<RenderStatus> {
         let status = self.render_frame(delta_ms, target);
         // The host exports the buffer whatever the frame drew,
-        // so one that drew no tree holds nothing the damage history describes.
+        // so one that drew no tree holds nothing the damage history describes,
+        // and a kept one nothing drew over still shows the frame before last.
         let state = self.store.data_mut();
-        if matches!(state.last_repaint, FrameRepaint::NoTree) {
+        if state.frame_target == TargetContents::Preserved {
+            let mut ptr = state
+                .renderer_ptr
+                .expect("BUG: a frame over a kept target renders inside `with_renderer`");
+            // SAFETY: as in `render_cached_tree`.
+            state.clear_untaken_target(unsafe { ptr.as_mut() });
+        }
+        let extras = std::mem::take(&mut state.frame_extras);
+        if extras.owe_every_buffer() {
+            state.last_repaint = if extras.trees_walked == 0 {
+                FrameRepaint::OutsideTree
+            } else {
+                FrameRepaint::Full
+            };
+        }
+        if extras.owe_every_buffer() || matches!(state.last_repaint, FrameRepaint::NoTree) {
             state.layered.owe_every_buffer();
         }
         status
@@ -1247,6 +1263,7 @@ impl WasmWidgetRuntime {
         state.last_asset_restoration = None;
         state.last_repaint = FrameRepaint::NoTree;
         state.last_layer = None;
+        state.frame_target = target;
         tracing::trace!(
             instance_id = %state.instance_id,
             delta_ms,
@@ -1271,7 +1288,7 @@ impl WasmWidgetRuntime {
         if self.guest_trap.is_some() {
             state.walk.interaction.begin_frame();
             state.begin_render_frame();
-            Self::render_stopped_cached_tree(state, delta_ms, target);
+            Self::render_stopped_cached_tree(state, delta_ms);
             let background =
                 DeadOverlayBackground::for_stopped_widget(state.renderer_asset_failure.as_deref());
             Self::draw_dead_overlay(state, background);
@@ -1292,7 +1309,7 @@ impl WasmWidgetRuntime {
         state.delta_ms = delta_ms;
 
         if animation_only {
-            if !Self::render_cached_tree(state, delta_ms, target) {
+            if !Self::render_cached_tree(state, delta_ms) {
                 Self::draw_dead_overlay(state, DeadOverlayBackground::ReplaceFrame);
                 return Ok(RenderStatus::Dead);
             }
@@ -1392,7 +1409,7 @@ impl WasmWidgetRuntime {
                 if state.guest_tree == GuestTree::Committed {
                     state.begin_render_frame();
                 } else {
-                    Self::render_stopped_cached_tree(state, delta_ms, target);
+                    Self::render_stopped_cached_tree(state, delta_ms);
                 }
                 let background = DeadOverlayBackground::for_stopped_widget(
                     state.renderer_asset_failure.as_deref(),
@@ -1415,11 +1432,12 @@ impl WasmWidgetRuntime {
     /// Invariant: callers must be inside a [`Self::with_renderer`] scope so
     /// `HostState::renderer_ptr` is installed; the `expect` below asserts the
     /// host's own invariant, not the guest's.
-    fn render_cached_tree(state: &mut HostState, delta_ms: u32, target: TargetContents) -> bool {
+    fn render_cached_tree(state: &mut HostState, delta_ms: u32) -> bool {
         state.last_asset_restoration = None;
         if state.cached_tree.is_none() {
             return true;
         }
+        let target = state.take_frame_target();
         let mut ptr = state
             .renderer_ptr
             .expect("BUG: render_cached_tree called outside `with_renderer` scope");
@@ -1483,7 +1501,7 @@ impl WasmWidgetRuntime {
             Ok(observation) => state.last_asset_restoration = observation,
             Err(error) => {
                 state.renderer_asset_failure = Some(error);
-                state.layered.fail();
+                state.fail_walk(renderer, &frame);
                 return false;
             }
         }
@@ -1509,14 +1527,14 @@ impl WasmWidgetRuntime {
             }
             Err(e) => {
                 tracing::error!("cached tree render failed: {e}");
-                state.layered.fail();
+                state.fail_walk(renderer, &frame);
                 true
             }
         }
     }
 
-    fn render_stopped_cached_tree(state: &mut HostState, delta_ms: u32, target: TargetContents) {
-        let _ = Self::render_cached_tree(state, delta_ms, target);
+    fn render_stopped_cached_tree(state: &mut HostState, delta_ms: u32) {
+        let _ = Self::render_cached_tree(state, delta_ms);
         state.begin_render_frame();
     }
 
@@ -1527,6 +1545,8 @@ impl WasmWidgetRuntime {
             .expect("BUG: draw_dead_overlay called outside `with_renderer` scope");
         // SAFETY: same as `render_cached_tree`.
         let renderer: &mut dyn Renderer = unsafe { ptr.as_mut() };
+        // Over a kept target nothing has drawn over, the scrim would dim the frame before last.
+        state.clear_untaken_target(renderer);
         tree::render_stopped_widget_banner(&state.host_intl, background.scrim(), renderer);
         state.last_repaint = FrameRepaint::Full;
     }
@@ -2051,7 +2071,7 @@ impl WasmWidgetRuntime {
 
     /// Install `renderer` on `HostState::renderer_ptr` for the duration of `f`,
     /// then clear it on normal exit. Host imports inside `f` reach the renderer
-    /// through `runtime::imports::with_renderer`, which traps the guest (does
+    /// through `runtime::imports::with_renderer_and_state`, which traps the guest (does
     /// **not** panic the host) if called outside this scope.
     ///
     /// # Soundness
@@ -2103,15 +2123,18 @@ impl WasmWidgetRuntime {
         }
     }
 
-    /// What the next frame may find in its target: kept when it will repaint
+    /// What the next frame may find in its target: kept when it may repaint
     /// only its damaged regions, leaving the rest of the target as it is.
     ///
     /// The host has to know before it clears: the clear happens on the way in,
     /// and it would wipe exactly the pixels a damage-tracked frame reuses.
     ///
-    /// Everything read here is settled before the guest runs, and the replay
-    /// half of the answer comes from the same `will_replay_cached_tree` that
-    /// [`Self::render`] branches on, so the two cannot disagree.
+    /// A replay keeps it when it has damage to scissor to;
+    /// its half of the answer comes from the same `will_replay_cached_tree`
+    /// that [`Self::render`] branches on, so the two cannot disagree.
+    /// A guest frame keeps it when its tree may patch the layer,
+    /// which the guest has yet to build: a frame that does not patch after all
+    /// repaints the whole target, and one that draws no tree clears it.
     ///
     /// A dead widget never preserves: its overlay's scrim is not damage,
     /// so each preserved frame would dim the last good frame once more.
@@ -2122,11 +2145,15 @@ impl WasmWidgetRuntime {
     )]
     pub fn next_frame_target(&self, width: u32, height: u32) -> TargetContents {
         let state = self.store.data();
-        state.layered.target_for(
-            self.guest_trap.is_none() && state.will_replay_cached_tree(),
-            width as f32,
-            height as f32,
-        )
+        if self.guest_trap.is_some() {
+            TargetContents::Cleared
+        } else if state.will_replay_cached_tree() {
+            state.layered.target_for(true, width as f32, height as f32)
+        } else if state.layered.may_patch((width, height)) {
+            TargetContents::Preserved
+        } else {
+            TargetContents::Cleared
+        }
     }
 
     /// Per-component timing breakdown from the last rendered frame.
@@ -2172,7 +2199,7 @@ impl WasmWidgetRuntime {
         let state = self.store.data();
         match state.last_repaint {
             FrameRepaint::Damage { .. } => Some(state.layered.damage().last_two_walks()),
-            FrameRepaint::NoTree | FrameRepaint::Full => None,
+            FrameRepaint::NoTree | FrameRepaint::Full | FrameRepaint::OutsideTree => None,
         }
     }
 
@@ -2182,7 +2209,7 @@ impl WasmWidgetRuntime {
     pub fn last_dynamic_rects(&self) -> Option<&[bmc_render::interaction::Rect]> {
         let state = self.store.data();
         match state.last_repaint {
-            FrameRepaint::NoTree => None,
+            FrameRepaint::NoTree | FrameRepaint::OutsideTree => None,
             FrameRepaint::Full | FrameRepaint::Damage { .. } => {
                 Some(state.layered.damage().newest())
             }
@@ -2377,7 +2404,9 @@ impl WasmWidgetRuntime {
         target: TargetContents,
     ) -> bool {
         self.with_renderer(renderer, |runtime| {
-            Self::render_cached_tree(runtime.store.data_mut(), delta_ms, target)
+            let state = runtime.store.data_mut();
+            state.frame_target = target;
+            Self::render_cached_tree(state, delta_ms)
         })
     }
 
@@ -3034,6 +3063,39 @@ mod tests {
         runtime.with_renderer(renderer_ptr(&mut renderer), |runtime| {
             runtime.render(16, crate::TargetContents::Cleared)
         })
+    }
+
+    /// A render that only fills a rect repainted its whole buffer, but walked no tree:
+    /// it has no damage to commit and no dynamic rects of its own.
+    #[test]
+    fn a_fill_without_a_tree_repaints_outside_any_tree() {
+        let mut runtime = runtime_from_wat(&format!(
+            r#"
+        (module
+          (import "env" "host_fill_rect" (func $fill_rect (param i32 i32 i32 i32 i32)))
+          (memory (export "memory") 1)
+          (func (export "__bmc_sdk_init") (result i64) i64.const {version})
+          (func (export "render") (param i32)
+            i32.const 10
+            i32.const 10
+            i32.const 40
+            i32.const 40
+            i32.const -1
+            call $fill_rect))
+        "#,
+            version = bmc_wasm_protocol::version_pack(bmc_wasm_protocol::PROTOCOL_VERSION)
+        ));
+        render_once(&mut runtime).expect("BUG: a fill renders");
+        assert!(
+            matches!(
+                runtime.last_repaint(),
+                bmc_render::repaint::FrameRepaint::OutsideTree
+            ),
+            "got {:?}",
+            runtime.last_repaint()
+        );
+        assert_eq!(runtime.committed_damage(), None);
+        assert_eq!(runtime.last_dynamic_rects(), None);
     }
 
     #[test]

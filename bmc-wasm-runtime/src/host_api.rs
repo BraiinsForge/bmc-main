@@ -49,8 +49,8 @@ use bmc_render::partition::static_layer::{
 };
 use bmc_render::partition::subtree::TreeHashes;
 use bmc_render::renderer::Renderer;
-use bmc_render::repaint::{FrameRepaint, LayeredFrame, LayeredTree};
-use bmc_render::tree::{StaticLayer, TreeResult, WalkState};
+use bmc_render::repaint::{FrameRepaint, LayeredFrame, LayeredTree, TargetContents};
+use bmc_render::tree::{StaticLayer, TreeResult, WalkState, WalkTarget};
 
 use bmc_ui::AudioId;
 use bmc_wasm_protocol::{
@@ -1041,6 +1041,22 @@ impl CachedTree {
     }
 }
 
+/// What a render drew besides a single tree.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct FrameExtras {
+    /// Each walk counts as a buffer painted, so a second one in a render
+    /// would settle a repaint the other buffer is still owed.
+    pub trees_walked: usize,
+    pub drew_outside_tree: bool,
+}
+
+impl FrameExtras {
+    /// Whether no buffer but the one this render painted holds what it drew.
+    pub fn owe_every_buffer(self) -> bool {
+        self.trees_walked > 1 || self.drew_outside_tree
+    }
+}
+
 /// What a frame did with its static layer.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LayerOutcome {
@@ -1102,6 +1118,15 @@ pub(crate) struct HostState {
 
     /// What the last frame did with its static layer; `None` when it walked no tree.
     pub last_layer: Option<LayerOutcome>,
+
+    /// What the host left in the target the running render paints, until a draw takes it.
+    /// The first tree drawn plans against it;
+    /// anything drawn after finds the target as that tree left it.
+    pub frame_target: TargetContents,
+
+    /// What the running render drew besides one tree,
+    /// which the damage history cannot describe.
+    pub frame_extras: FrameExtras,
 
     /// The boxes the last walk laid out, while a host outlines them;
     /// `None` while it does not, so a walk collects nothing.
@@ -1634,6 +1659,8 @@ impl HostState {
             delta_ms: 0,
             last_repaint: FrameRepaint::NoTree,
             last_layer: None,
+            frame_target: TargetContents::Cleared,
+            frame_extras: FrameExtras::default(),
             layout_outlines: None,
             cached_tree: None,
             guest_tree: GuestTree::Pending,
@@ -1883,6 +1910,34 @@ impl HostState {
         }
     }
 
+    /// What the host left in the target, for the first draw of the render to plan against.
+    pub(crate) fn take_frame_target(&mut self) -> TargetContents {
+        std::mem::replace(&mut self.frame_target, TargetContents::Cleared)
+    }
+
+    /// Clear the target if the host kept it and nothing in this render has drawn over it yet.
+    pub(crate) fn clear_untaken_target(&mut self, renderer: &mut dyn Renderer) {
+        if self.take_frame_target() == TargetContents::Preserved {
+            renderer.clear_frame();
+        }
+    }
+
+    /// Ready the target for a draw outside the tree, which no damage history describes.
+    pub(crate) fn draw_outside_tree(&mut self, renderer: &mut dyn Renderer) {
+        self.frame_extras.drew_outside_tree = true;
+        self.clear_untaken_target(renderer);
+    }
+
+    /// Account for a walk of `frame` that failed partway:
+    /// clear the target if the frame kept it, as anything drawn after shows through to it,
+    /// and count on the layer no more.
+    pub(crate) fn fail_walk(&mut self, renderer: &mut dyn Renderer, frame: &LayeredFrame) {
+        if matches!(frame.walk_target(), WalkTarget::Kept(_)) {
+            renderer.clear_frame();
+        }
+        self.layered.fail();
+    }
+
     /// Account for the walk of `frame`, which `result` describes:
     /// commit the layer, keep the nodes it was drawn from, and note how the frame repainted.
     pub(crate) fn finish_walk(
@@ -1892,6 +1947,7 @@ impl HostState {
         result: &mut TreeResult,
     ) {
         let walked_assets = AssetGeneration::Ledger(self.renderer_assets.generation());
+        self.frame_extras.trees_walked += 1;
         self.last_layer = Some(LayerOutcome {
             static_layer: result.static_layer,
             patched_area: result.patch_rects.iter().map(Rect::area).sum(),
