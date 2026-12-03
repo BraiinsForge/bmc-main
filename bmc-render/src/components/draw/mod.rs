@@ -368,6 +368,10 @@ fn render_draw_inner(
         Draw::Rect { x, y, w, h, fill } => {
             let ew = *w * scale;
             let eh = *h * scale;
+            // A fill is a stencil-and-cover pass on the GPU whether or not it covers a pixel.
+            if ew <= 0.0 || eh <= 0.0 {
+                return;
+            }
             // Center-anchored scaling: offset by half the size difference
             let sx = *x + offset_x + (*w - ew) / 2.0;
             let sy = *y + offset_y + (*h - eh) / 2.0;

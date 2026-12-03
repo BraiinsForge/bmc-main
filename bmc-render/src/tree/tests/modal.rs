@@ -43,7 +43,7 @@ fn modal_tree_with_body_text(text: &str) -> Node {
     Node::Column(props, children)
 }
 
-fn modal_tree(is_open: bool) -> Node {
+pub(super) fn modal_tree(is_open: bool) -> Node {
     Node::Column(
         PropsData::default(),
         vec![

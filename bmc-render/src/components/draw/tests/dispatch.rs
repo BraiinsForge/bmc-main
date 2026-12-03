@@ -222,6 +222,38 @@ fn curved_text_dispatches_scaled_style_and_color_override() {
 }
 
 #[test]
+fn only_a_rect_with_area_is_filled() {
+    let fills = |w: f32, h: f32| {
+        let mut renderer = RecordingRenderer::default();
+        let mut animation_states = HashMap::new();
+        let mut transition_states = HashMap::new();
+        let mut anim_ctx = animation_context(&mut animation_states, &mut transition_states);
+        render_draw_inner_for_test(
+            &mut renderer,
+            &Draw::rect(0.0, 0.0, w, h, Color::from_rgb(1, 2, 3)),
+            0.0,
+            0.0,
+            100.0,
+            80.0,
+            DrawOffset::default(),
+            0.0,
+            1.0,
+            1.0,
+            0.0,
+            None,
+            &mut anim_ctx,
+        );
+        renderer.paint_fills
+    };
+
+    assert_eq!(
+        (fills(10.0, 10.0), fills(0.0, 10.0), fills(10.0, 0.0)),
+        (1, 0, 0),
+        "a fill costs a GPU pass even when it covers no pixel"
+    );
+}
+
+#[test]
 fn an_outer_translate_moves_a_centered_draw() {
     fn centre_of(draw: &Draw) -> (f32, f32) {
         let mut renderer = RecordingRenderer::default();

@@ -582,6 +582,9 @@ impl TreeUi {
                 self.walk.next_context(delta_ms, now_unix_secs, intl),
             )
         };
+        if !fresh {
+            ctx.layout_cache = std::mem::take(&mut ctx.layout_cache).for_the_same_tree();
+        }
         let (mut result, has_active_animations) =
             match layout_and_render(&tree.node, width, height, renderer, &mut timings, &mut ctx) {
                 Ok(walked) => walked,

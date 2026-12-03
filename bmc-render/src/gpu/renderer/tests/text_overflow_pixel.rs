@@ -174,6 +174,7 @@ fn a_clipped_row_keeps_its_descenders() {
             stroke_outlines: false,
             target: crate::tree::WalkTarget::Cleared,
             node_hashes: None,
+            layout_cache: crate::tree::LayoutCache::Off,
         };
         layout_and_render(
             &tree,

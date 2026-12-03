@@ -88,8 +88,8 @@ pub use layout::NodeContext;
 pub(crate) use layout::{build_taffy_node, compute_taffy_layout, min_content_paragraph_width};
 
 pub use frame::{
-    LayerUse, ProcessContext, WalkTarget, layout_and_render, layout_and_render_with_asset_resolver,
-    process_tree,
+    LaidOut, LayerUse, LayoutCache, ProcessContext, WalkTarget, layout_and_render,
+    layout_and_render_with_asset_resolver, process_tree,
 };
 pub(crate) use walk::{AnimationContext, outline_box};
 #[cfg(test)]

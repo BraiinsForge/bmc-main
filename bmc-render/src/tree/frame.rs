@@ -117,6 +117,8 @@ pub struct ProcessContext<'a> {
     /// The tree's per-node hashes, so a frame that draws the static layer
     /// reports its nodes in [`TreeResult::layer_nodes`].
     pub node_hashes: Option<&'a NodeHashes>,
+    /// What the walk does with the layout of the last frame and of this one.
+    pub layout_cache: LayoutCache<'a>,
 }
 
 /// What the target a walk paints holds before it starts.
@@ -133,6 +135,46 @@ pub enum WalkTarget<'a> {
     /// Everything painted outside the layer records its rect each walk,
     /// so the rest of the target holds nothing but layer pixels.
     Kept(&'a [Rect]),
+}
+
+/// Where a walk keeps its layout for a later frame
+/// of the same tree, and whether it may use it.
+#[derive(Debug, Default)]
+pub enum LayoutCache<'a> {
+    /// Lay out every frame and keep nothing.
+    #[default]
+    Off,
+    /// Lay out and keep the layout here.
+    Keep(&'a mut Option<LaidOut>),
+    /// The tree is the one the kept layout
+    /// was computed for, so reuse it while it fits.
+    SameTree(&'a mut Option<LaidOut>),
+}
+
+impl LayoutCache<'_> {
+    /// The same store, telling the walk its tree
+    /// is the one it was kept for.
+    #[must_use]
+    pub fn for_the_same_tree(self) -> Self {
+        match self {
+            Self::Keep(kept) | Self::SameTree(kept) => Self::SameTree(kept),
+            Self::Off => Self::Off,
+        }
+    }
+}
+
+/// A tree's layout as a frame computed it,
+/// which a later frame of the same tree reuses.
+///
+/// Kept only for a tree whose layout cannot change
+/// from frame to frame: no relative time, whose words
+/// follow the clock, and no modal, whose rendering
+/// lays its body out in the same taffy tree.
+#[derive(Debug)]
+pub struct LaidOut {
+    pub(crate) root_id: taffy::NodeId,
+    pub(crate) size: (f32, f32),
+    pub(crate) content_size: (f32, f32),
 }
 
 impl ProcessContext<'_> {
@@ -216,6 +258,16 @@ fn lay_out(
     timings: &mut FrameTimings,
     ctx: &mut ProcessContext<'_>,
 ) -> Result<(taffy::NodeId, TreeResult, Vec<ModalInfo>)> {
+    if let LayoutCache::SameTree(Some(laid_out)) = &ctx.layout_cache
+        && laid_out.size == (width, height)
+    {
+        let result = TreeResult {
+            content_size: laid_out.content_size,
+            ..TreeResult::default()
+        };
+        return Ok((laid_out.root_id, result, Vec::new()));
+    }
+
     #[cfg(feature = "frame-timings")]
     let t1 = Instant::now();
 
@@ -254,6 +306,13 @@ fn lay_out(
     }
 
     result.content_size = root_content_size(ctx.taffy, root_id);
+    if let LayoutCache::Keep(kept) | LayoutCache::SameTree(kept) = &mut ctx.layout_cache {
+        **kept = (result.next_frame_delay_ms.is_none() && modals.is_empty()).then_some(LaidOut {
+            root_id,
+            size: (width, height),
+            content_size: result.content_size,
+        });
+    }
 
     #[cfg(feature = "frame-timings")]
     {

@@ -93,6 +93,8 @@ enum AssetEvent {
 struct RecordingRenderer {
     events: Vec<RenderEvent>,
     rects: Vec<(f32, f32, f32, f32, Color)>,
+    /// How many rects went through [`RenderShapes::fill_rect_paint`].
+    paint_fills: usize,
     asset_events: Rc<RefCell<Vec<AssetEvent>>>,
 }
 
@@ -178,7 +180,9 @@ impl RenderShapes for RecordingRenderer {
 
     fn fill_circle(&mut self, _cx: f32, _cy: f32, _r: f32, _color: Color) {}
 
-    fn fill_rect_paint(&mut self, _x: f32, _y: f32, _w: f32, _h: f32, _fill: &Fill) {}
+    fn fill_rect_paint(&mut self, _x: f32, _y: f32, _w: f32, _h: f32, _fill: &Fill) {
+        self.paint_fills += 1;
+    }
 
     fn fill_circle_paint(&mut self, _cx: f32, _cy: f32, _r: f32, _fill: &Fill) {}
 

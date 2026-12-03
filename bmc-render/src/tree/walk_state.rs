@@ -24,7 +24,7 @@ use std::collections::HashMap;
 
 use taffy::TaffyTree;
 
-use super::{EmitMode, LayerUse, NodeContext, ProcessContext, WalkTarget};
+use super::{EmitMode, LaidOut, LayerUse, LayoutCache, NodeContext, ProcessContext, WalkTarget};
 use crate::components::RelTimeWords;
 use crate::interaction::InteractionState;
 use crate::partition::HostPaintState;
@@ -43,6 +43,8 @@ pub struct WalkState {
     pub animation_states: HashMap<u64, AnimationState>,
     pub transition_states: HashMap<TransitionStateKey, TransitionState>,
     pub taffy: TaffyTree<NodeContext>,
+    /// The last walk's layout, which [`Self::taffy`] still holds.
+    pub laid_out: Option<LaidOut>,
     pub rel_time: RelTimeWords,
     /// The number the next walk is told it is. A walk reusing a number replays
     /// the last layout over the new one, so a caller counts every frame.
@@ -58,6 +60,7 @@ impl Default for WalkState {
             animation_states: HashMap::new(),
             transition_states: HashMap::new(),
             taffy: TaffyTree::new(),
+            laid_out: None,
             rel_time: RelTimeWords::new(),
             frame_counter: 0,
         }
@@ -91,6 +94,7 @@ impl WalkState {
             layout_outlines: false,
             stroke_outlines: false,
             node_hashes: None,
+            layout_cache: LayoutCache::Keep(&mut self.laid_out),
         }
     }
 
