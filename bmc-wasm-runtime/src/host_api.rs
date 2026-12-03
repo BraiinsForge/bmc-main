@@ -1032,10 +1032,13 @@ pub(crate) struct CachedTree {
 )]
 pub(crate) struct HostState {
     /// Renderer parked by `WasmWidgetRuntime::with_renderer` for the duration of a
-    /// render scope. `None` outside a render scope; host imports that read this must
-    /// trap the guest with `wasmi::Error::new("renderer accessed outside render scope")`
+    /// render scope. `None` outside a render scope; a host import that needs the renderer then
+    /// traps the guest with `wasmi::Error::new("renderer accessed outside render scope")`
     /// rather than panic the host.
     pub renderer_ptr: Option<NonNull<dyn Renderer>>,
+    /// Prefixes whose renderer assets `host_evict_prefix` left for the next render scope,
+    /// because no renderer was parked or GPU access was refused.
+    pub(crate) deferred_evictions: BTreeSet<String>,
 
     renderer_gpu_access: Option<RendererGpuAccess>,
     renderer_gpu_access_failure: Option<String>,
@@ -1571,6 +1574,7 @@ impl HostState {
         Self {
             layered: LayeredTree::new(widget_static_layer(&instance_id)),
             renderer_ptr: None,
+            deferred_evictions: BTreeSet::new(),
             renderer_gpu_access: None,
             renderer_gpu_access_failure: None,
             renderer_asset_gate: RendererAssetGate::Active,

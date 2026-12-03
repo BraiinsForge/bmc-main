@@ -23,39 +23,61 @@
 //! `host_evict_prefix(prefix)` drops every icon, bitmap, mesh, and audio
 //! sample whose tag starts with the given prefix, plus any active rodio
 //! sinks for evicted audio IDs.
+//! Audio goes at once. Outside a render scope, or when GPU access is refused,
+//! the renderer assets wait for the next scope and the count covers only the audio.
 //! `host_evict_all()` sweeps the widget's whole namespace in one call.
 
 use anyhow::Result;
+use bmc_render::renderer::Renderer;
 use wasmi::{Caller, Linker};
 
 use crate::host_api::HostState;
 
 use super::super::memory::read_string;
 
+pub(crate) fn evict_renderer_prefix(
+    renderer: &mut dyn Renderer,
+    state: &mut HostState,
+    prefix: &str,
+) -> Result<usize, wasmi::Error> {
+    let namespaced = state.namespaced_tag(prefix);
+    if renderer.evict_prefix_requires_gpu_access(&namespaced) {
+        super::require_renderer_gpu_access(state)?;
+    }
+    let rend = renderer.evict_prefix(&namespaced);
+    state.renderer_assets.remove_prefix(prefix);
+    Ok(rend)
+}
+
 pub(super) fn register(linker: &mut Linker<HostState>) -> Result<()> {
     linker.func_wrap(
         "env",
         "host_evict_prefix",
-        |mut caller: Caller<'_, HostState>,
-         prefix_ptr: u32,
-         prefix_len: u32|
-         -> Result<u32, wasmi::Error> {
+        |mut caller: Caller<'_, HostState>, prefix_ptr: u32, prefix_len: u32| -> u32 {
             let Some(prefix) = read_string(&caller, prefix_ptr, prefix_len) else {
-                return Ok(0);
+                return 0;
             };
-            let (audio_evicted, renderer_evicted) =
+            // Audio registers without a renderer, so a queued audio eviction
+            // would also drop a sample registered after this call.
+            let namespaced = caller.data().namespaced_tag(&prefix);
+            let audio_evicted = caller.data_mut().evict_audio_prefix(&namespaced);
+            let renderer_evicted = if caller.data().renderer_ptr.is_some() {
                 super::with_renderer_and_state(&mut caller, |renderer, state| {
-                    let namespaced = state.namespaced_tag(&prefix);
-                    let audio = state.evict_audio_prefix(&namespaced);
-                    if renderer.evict_prefix_requires_gpu_access(&namespaced) {
-                        super::require_renderer_gpu_access(state)?;
-                    }
-                    let rend = renderer.evict_prefix(&namespaced);
-                    state.renderer_assets.remove_prefix(&prefix);
-                    Ok((audio, rend))
+                    evict_renderer_prefix(renderer, state, &prefix)
                 })
-                .and_then(std::convert::identity)?;
-            Ok(u32::try_from(audio_evicted + renderer_evicted).unwrap_or(u32::MAX))
+                .and_then(std::convert::identity)
+                .ok()
+            } else {
+                None
+            };
+            let renderer_evicted = renderer_evicted.unwrap_or_else(|| {
+                // Registrations before the flush read the ledger, so it forgets the tags now.
+                let state = caller.data_mut();
+                state.renderer_assets.remove_prefix(&prefix);
+                state.deferred_evictions.insert(prefix);
+                0
+            });
+            u32::try_from(audio_evicted + renderer_evicted).unwrap_or(u32::MAX)
         },
     )?;
     linker.func_wrap(

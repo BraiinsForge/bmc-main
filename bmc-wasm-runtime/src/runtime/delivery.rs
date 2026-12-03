@@ -1307,6 +1307,7 @@ impl WasmWidgetRuntime {
         self.guest_trap.is_some()
             || self.has_pending_lifecycle()
             || !self.store.data().staged_guest_deliveries.is_empty()
+            || !self.store.data().deferred_evictions.is_empty()
     }
 
     /// Drive every pending lifecycle hook and staged delivery in a fixed order.
@@ -1461,11 +1462,13 @@ impl WasmWidgetRuntime {
 
     /// Predicate consumed by the multi-slot host's `compute_poll_timeout` to clamp the
     /// `poll(2)` wakeup to 100 ms whenever any slot still has async work that could
-    /// produce a delivery before the next render or lifecycle event.
+    /// produce a delivery, or a queued eviction that needs a render scope,
+    /// before the next render or lifecycle event.
     #[must_use]
     pub fn has_pending_io(&self) -> bool {
         self.has_pending_fetches()
             || self.has_pending_image_decodes()
+            || !self.store.data().deferred_evictions.is_empty()
             || self.has_active_websockets()
             || self.has_active_sockets()
             || self.has_active_mdns_browses()

@@ -2057,19 +2057,16 @@ impl WasmWidgetRuntime {
     /// **not** panic the host) if called outside this scope.
     ///
     /// # Soundness
-    /// Parking a `NonNull<dyn Renderer>` on `HostState::renderer_ptr` is itself
-    /// harmless: the pointer is never dereferenced from this function's body.
-    /// The actual deref happens inside `imports::with_renderer` (and the helper
-    /// `imports::with_renderer_and_state`), and that is the operation whose
-    /// soundness depends on the parked pointer being valid and exclusively
-    /// borrowed for the duration of `f`.
+    /// Every dereference of the parked pointer falls within this call:
+    /// the deferred-eviction flush before `f`, then host imports and host-side helpers inside `f`.
+    /// Each one's soundness depends on the parked pointer being valid
+    /// and exclusively borrowed for the whole call.
     ///
     /// Callers must derive the pointer with `ptr::addr_of_mut!` (not
     /// `NonNull::from(&mut renderer)`) so the parent `&mut Renderer` reborrow
     /// does not enter the Tree-Borrows stack while parked. If a caller hands a
-    /// stale or aliasing `NonNull` here, the eventual deref in
-    /// `imports::with_renderer` is UB; this safe signature is the single
-    /// documented contact point for that obligation.
+    /// stale or aliasing `NonNull` here, any of those derefs is UB;
+    /// this safe signature is the single documented contact point for that obligation.
     ///
     /// # Panic safety
     /// The parked pointer is cleared before a panic resumes unwinding.
@@ -2079,11 +2076,32 @@ impl WasmWidgetRuntime {
         f: impl FnOnce(&mut Self) -> R,
     ) -> R {
         self.store.data_mut().renderer_ptr = Some(renderer);
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self)));
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            self.flush_deferred_evictions(renderer);
+            f(self)
+        }));
         self.store.data_mut().renderer_ptr = None;
         match result {
             Ok(result) => result,
             Err(payload) => std::panic::resume_unwind(payload),
+        }
+    }
+
+    /// Runs before the scope can upload, so the queue never evicts what lands in it.
+    /// Refused GPU access fails the delivery, and teardown frees what the flush could not,
+    /// so a refused prefix is not kept.
+    fn flush_deferred_evictions(&mut self, mut renderer: NonNull<dyn Renderer>) {
+        let state = self.store.data_mut();
+        if state.deferred_evictions.is_empty() {
+            return;
+        }
+        // SAFETY: the caller of `with_renderer` vouches for the pointer,
+        // as for `imports::with_renderer_and_state`; no guest code runs during the flush.
+        let renderer: &mut dyn Renderer = unsafe { renderer.as_mut() };
+        for prefix in std::mem::take(&mut state.deferred_evictions) {
+            if let Err(error) = super::imports::evict_renderer_prefix(renderer, state, &prefix) {
+                tracing::warn!(%prefix, %error, "deferred eviction refused GPU access");
+            }
         }
     }
 
@@ -3012,6 +3030,147 @@ mod tests {
         runtime.with_renderer(renderer_ptr(&mut renderer), |runtime| {
             runtime.render(16, crate::TargetContents::Cleared)
         })
+    }
+
+    #[test]
+    fn repeating_an_eviction_outside_a_render_scope_does_not_grow_the_queue() {
+        let mut runtime = runtime_from_wat(&format!(
+            r#"
+        (module
+          (import "env" "host_evict_prefix" (func $evict (param i32 i32) (result i32)))
+          (memory (export "memory") 1)
+          (data (i32.const 0) "photo")
+          (func (export "__bmc_sdk_init") (result i64)
+            i64.const {})
+          (func (export "render") (param i32))
+          (func (export "evict_three_times") (result i32)
+            (drop (call $evict (i32.const 0) (i32.const 5)))
+            (drop (call $evict (i32.const 0) (i32.const 5)))
+            (call $evict (i32.const 0) (i32.const 5))))
+        "#,
+            bmc_wasm_protocol::version_pack(bmc_wasm_protocol::PROTOCOL_VERSION)
+        ));
+
+        runtime.call_export_i32("evict_three_times");
+
+        assert_eq!(
+            runtime.store.data().deferred_evictions.len(),
+            1,
+            "a widget evicting in a loop between scopes must not grow host memory with each call"
+        );
+    }
+
+    #[test]
+    fn a_sound_set_between_render_scopes_survives_the_next_scope() {
+        let mut runtime = runtime_from_wat(&format!(
+            r#"
+        (module
+          (import "env" "host_evict_prefix" (func $evict (param i32 i32) (result i32)))
+          (import "env" "host_register_audio"
+            (func $register_audio (param i32 i32 i32 i32) (result i32)))
+          (memory (export "memory") 1)
+          (data (i32.const 0) "chime")
+          (data (i32.const 16) "RIFF")
+          (func (export "__bmc_sdk_init") (result i64)
+            i64.const {})
+          (func (export "render") (param i32))
+          (func (export "set_chime") (result i32)
+            (drop (call $evict (i32.const 0) (i32.const 5)))
+            (call $register_audio (i32.const 16) (i32.const 4) (i32.const 0) (i32.const 5))))
+        "#,
+            bmc_wasm_protocol::version_pack(bmc_wasm_protocol::PROTOCOL_VERSION)
+        ));
+        runtime.call_export_i32("set_chime");
+
+        let mut renderer = bmc_render::renderer::test_support::ShapingRecorder::new(320.0, 240.0);
+        runtime.with_renderer(renderer_ptr(&mut renderer), |_| ());
+
+        let chime = runtime.store.data().namespaced_tag("chime");
+        assert!(
+            runtime.store.data().audio.get_by_tag(&chime).is_some(),
+            "AudioSlot::set evicts then registers; the scope must not evict the new sample"
+        );
+    }
+
+    #[test]
+    fn evicting_a_sound_frees_it_without_waiting_for_a_render_scope() {
+        let mut runtime = runtime_from_wat(&format!(
+            r#"
+        (module
+          (import "env" "host_evict_prefix" (func $evict (param i32 i32) (result i32)))
+          (import "env" "host_register_audio"
+            (func $register_audio (param i32 i32 i32 i32) (result i32)))
+          (memory (export "memory") 1)
+          (data (i32.const 0) "chime")
+          (data (i32.const 16) "RIFF")
+          (func (export "__bmc_sdk_init") (result i64)
+            i64.const {})
+          (func (export "render") (param i32))
+          (func (export "register_chime") (result i32)
+            (call $register_audio (i32.const 16) (i32.const 4) (i32.const 0) (i32.const 5)))
+          (func (export "evict_chime") (result i32)
+            (call $evict (i32.const 0) (i32.const 5))))
+        "#,
+            bmc_wasm_protocol::version_pack(bmc_wasm_protocol::PROTOCOL_VERSION)
+        ));
+        runtime.call_export_i32("register_chime");
+
+        assert_eq!(
+            runtime.call_export_i32("evict_chime"),
+            Some(1),
+            "the count covers the audio evicted at once"
+        );
+        let chime = runtime.store.data().namespaced_tag("chime");
+        assert!(
+            runtime.store.data().audio.get_by_tag(&chime).is_none(),
+            "a sound needs no renderer to go, so its eviction must not wait for one"
+        );
+    }
+
+    #[test]
+    fn a_tag_evicted_between_render_scopes_is_free_for_another_kind() {
+        const SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>"#;
+        let mut runtime = runtime_from_wat(&format!(
+            r#"
+        (module
+          (import "env" "host_evict_prefix" (func $evict (param i32 i32) (result i32)))
+          (import "env" "host_register_svg"
+            (func $register_svg (param i32 i32 i32 i32) (result i32)))
+          (import "env" "host_register_bitmap_fit"
+            (func $register_bitmap_fit
+              (param i32 i32 i32 i32 i32 i32 i32 i32 i32) (result i32)))
+          (memory (export "memory") 1)
+          (data (i32.const 0) "art")
+          (data (i32.const 16) "{svg}")
+          (func (export "__bmc_sdk_init") (result i64)
+            i64.const {version})
+          (func (export "render") (param i32))
+          (func (export "register_svg") (result i32)
+            (call $register_svg (i32.const 0) (i32.const 3) (i32.const 16) (i32.const {svg_len})))
+          (func (export "evict_then_fit_a_bitmap") (result i32)
+            (drop (call $evict (i32.const 0) (i32.const 3)))
+            (call $register_bitmap_fit
+              (i32.const 0) (i32.const 3) (i32.const 16) (i32.const {svg_len})
+              (i32.const 8) (i32.const 8) (i32.const 0) (i32.const 0) (i32.const 0))))
+        "#,
+            svg = SVG.replace('"', "\\\""),
+            svg_len = SVG.len(),
+            version = bmc_wasm_protocol::version_pack(bmc_wasm_protocol::PROTOCOL_VERSION)
+        ));
+        let mut renderer = bmc_render::renderer::test_support::ShapingRecorder::new(320.0, 240.0);
+        let svg = runtime.with_renderer(renderer_ptr(&mut renderer), |runtime| {
+            runtime.call_export_i32("register_svg")
+        });
+        assert!(
+            svg.is_some_and(|id| id > 0),
+            "the fixture must register the SVG; got {svg:?}"
+        );
+
+        let bitmap = runtime.call_export_i32("evict_then_fit_a_bitmap");
+        assert!(
+            bitmap.is_some_and(|id| id > 0),
+            "an evicted tag must not refuse a new registration while its eviction waits for a scope, and evicting must not trap; got {bitmap:?}"
+        );
     }
 
     #[test]

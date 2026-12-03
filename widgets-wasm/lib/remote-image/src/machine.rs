@@ -264,7 +264,7 @@ pub fn step(view: View, event: Event) -> (View, Vec<Action>) {
         // decode slot until it lands, so fetching now risks handing the new
         // target's body to a `set_fit_ref` that has to refuse it. Its
         // completion frees the slot and starts the fetch.
-        // Evict stays out of here — it needs render scope (host import traps otherwise).
+        // No evict: the next `set_fit_ref` replaces the shown texture.
         E::TargetChanged => (
             View::Loading {
                 decode: owed.map(Decode::discard),

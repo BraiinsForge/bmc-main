@@ -43,6 +43,7 @@ use crate::host_api::HostState;
 
 use super::EntryPolicy;
 use super::memory::read_bytes;
+pub(crate) use eviction::evict_renderer_prefix;
 
 pub(super) fn register_host_functions(
     linker: &mut Linker<HostState>,
@@ -94,8 +95,8 @@ fn read_package_ref(
 /// Soundness depends on the parked pointer being valid and exclusively
 /// borrowed for the duration of this call. The upstream caller of
 /// `WasmWidgetRuntime::with_renderer` is on the hook for that via the
-/// documented `addr_of_mut!` contract; the parked `NonNull` is only ever
-/// dereferenced only by the helpers in this module. Single-threaded wasmi dispatch plus
+/// documented `addr_of_mut!` contract, and every dereference falls within that call,
+/// the only time the pointer is parked. Single-threaded wasmi dispatch plus
 /// the no-async-yield-inside-host-fn rule ensure only one host import runs
 /// at a time on the parking thread, so no other `&mut Renderer` exists
 /// during this reborrow.

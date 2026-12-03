@@ -94,6 +94,8 @@ fn picture_widget_wat(notice: ReleaseNotice) -> String {
         (func $host_fetch_response_body_ref (param i32) (result i32)))
       (import "env" "host_register_bitmap_fit_ref_unsaved"
         (func $fit_unsaved (param i32 i32 i32 i32 i32 i32) (result i32)))
+      (import "env" "host_evict_prefix"
+        (func $evict (param i32 i32) (result i32)))
       (import "env" "host_submit_tree"
         (func $submit_tree (param i32 i32 i32 i32)))
 
@@ -164,6 +166,11 @@ fn picture_widget_wat(notice: ReleaseNotice) -> String {
         i32.const 64
         i32.const 64
         call $submit_tree)
+
+      (func (export "evict") (result i32)
+        i32.const 32
+        i32.const {tag_len}
+        call $evict)
 
       (func (export "job") (result i32) global.get $job)
       (func (export "ready_id") (result i32) global.get $ready_id)
@@ -440,6 +447,101 @@ fn an_unsaved_decode_landing_while_dormant_uploads_nothing() {
             runtime.call_export_i32("dropped")
         ),
         (AssetTagState::Unknown, Some(1)),
-        "the widget hears its decode was dropped, so nothing would ever release an upload"
+        "the widget hears its decode was dropped, so nothing would ever free an upload"
+    );
+}
+
+#[test]
+fn an_eviction_outside_a_render_scope_does_not_trap() {
+    let mut runtime = delivered_runtime_with(one_px_png([0, 255, 0, 255]), None);
+
+    assert_eq!(
+        runtime.call_export_i32("evict"),
+        Some(0),
+        "a widget drops its picture in on_params_update, where no renderer is parked"
+    );
+}
+
+#[test]
+fn an_eviction_in_a_render_scope_frees_the_texture_at_once() {
+    let mut runtime = delivered_runtime_with(one_px_png([0, 255, 0, 255]), None);
+    let mut recorder = recorder();
+    finish_decodes(&mut runtime, recorder_ptr(&mut recorder));
+
+    runtime.with_renderer(recorder_ptr(&mut recorder), |runtime| {
+        runtime.call_export_i32("evict")
+    });
+
+    assert_eq!(
+        recorder.bitmap_tag_state(&photo_tag(&runtime)),
+        AssetTagState::Unknown,
+        "a picture dropped in on_sleep must be gone before the widget sleeps"
+    );
+}
+
+#[test]
+fn a_deferred_eviction_frees_the_texture_at_the_next_render_scope() {
+    let mut runtime = delivered_runtime_with(one_px_png([0, 255, 0, 255]), None);
+    let mut recorder = recorder();
+    finish_decodes(&mut runtime, recorder_ptr(&mut recorder));
+
+    runtime.call_export_i32("evict");
+    runtime.with_renderer(recorder_ptr(&mut recorder), |_| ());
+
+    assert_eq!(
+        recorder.bitmap_tag_state(&photo_tag(&runtime)),
+        AssetTagState::Unknown,
+        "a picture dropped without a renderer must still be freed"
+    );
+}
+
+#[test]
+fn a_deferred_eviction_spares_what_the_next_scope_uploads_under_its_tag() {
+    let mut runtime = delivered_runtime_with(one_px_png([0, 255, 0, 255]), None);
+    let mut recorder = recorder();
+
+    let deadline = Instant::now() + IMAGE_DECODE_COMPLETION_TIMEOUT;
+    while !runtime.has_completed_image_decodes_for_test() && Instant::now() < deadline {
+        runtime
+            .poll_deliveries()
+            .expect("BUG: rendererless image delivery must not trap");
+        std::thread::yield_now();
+    }
+    assert!(
+        runtime.has_completed_image_decodes_for_test(),
+        "the decode must be ready to upload as the scope opens"
+    );
+    runtime.call_export_i32("evict");
+    finish_decodes(&mut runtime, recorder_ptr(&mut recorder));
+
+    assert_ne!(
+        recorder.bitmap_tag_state(&photo_tag(&runtime)),
+        AssetTagState::Unknown,
+        "a slot evicted and set again between scopes must keep its new picture"
+    );
+}
+
+#[test]
+fn a_deferred_eviction_asks_the_host_for_a_render_scope() {
+    let mut runtime = delivered_runtime_with(one_px_png([0, 255, 0, 255]), None);
+    let mut recorder = recorder();
+    finish_decodes(&mut runtime, recorder_ptr(&mut recorder));
+    let idle = (
+        runtime.has_staged_renderer_delivery(),
+        runtime.has_pending_io(),
+    );
+
+    runtime.call_export_i32("evict");
+
+    assert_eq!(
+        (
+            idle,
+            (
+                runtime.has_staged_renderer_delivery(),
+                runtime.has_pending_io()
+            )
+        ),
+        ((false, false), (true, true)),
+        "an idle widget renders no frame, so the host must open a scope and wake for the eviction alone"
     );
 }
