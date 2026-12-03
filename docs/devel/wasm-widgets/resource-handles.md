@@ -8,6 +8,7 @@ decode returns a plain id instead, and ends on its own.
 | ------------------------------------------------------------ | ------------------ | -------------- |
 | `Timer::start`                                               | `Timer`            | `stop()`       |
 | `FetchRequest::send_on`, `send_after_on`                     | `Fetch`            | dropping it    |
+| `FileRef::open`                                              | `Fetch`            | dropping it    |
 | `Socket::tls_connect`, `tls_connect_insecure`, `tcp_connect` | `Socket`           | `close()`      |
 | `Ws::connect`                                                | `Ws`               | `close()`      |
 | `MdnsBrowse::start`                                          | `MdnsBrowse`       | `stop()`       |
@@ -29,9 +30,9 @@ still be refused after that, for a credential or a URL the host will not dial; i
 daemon cannot register a service; input it cannot use, such as an empty list of service types, is refused without a log.
 A hermetic capture refuses `HttpListener::listen` and `mdns_register`; the other network calls get a handle that
 receives only the events in the capture's fixture, and none when the fixture has none. A widget's unit tests run
-hermetic with no fixture: `http_listen`, `HttpListener::listen` and `mdns_register` are refused, and the other calls get
-a handle that never receives an event. A call through the widget, `Timer::start(self, …)` say, panics instead, as a test
-installs no widget; see [Unit Testing](unit-testing.md).
+hermetic with no fixture: `http_listen`, `HttpListener::listen` and `mdns_register` are refused, as is `FileRef::open`,
+since the test host names no files, and the other calls get a handle that never receives an event. A call through the
+widget, `Timer::start(self, …)` say, panics instead, as a test installs no widget; see [Unit Testing](unit-testing.md).
 
 ## Keep The Handle
 

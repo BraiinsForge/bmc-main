@@ -243,6 +243,21 @@ fn on_target<T: 'static>(target: Target<T>, method: ResponseMethod<T>) -> Handle
     })
 }
 
+/// Await `request_id`, an answer the host keeps the body of, as a fetch whose response runs `method`.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn await_host_kept<T: 'static>(
+    request_id: FetchRequestId,
+    target: Target<T>,
+    method: ResponseMethod<T>,
+) -> Fetch {
+    wasm::insert_pending(
+        request_id,
+        on_target(target, method),
+        ResponseBodyDelivery::Host,
+    );
+    Fetch(request_id)
+}
+
 /// A fetch whose response runs a method, from [`FetchRequest::send_on`].
 ///
 /// Dropping it before the response cancels the fetch,
@@ -523,7 +538,7 @@ mod wasm {
         static PENDING: RefCell<HashMap<FetchRequestId, PendingFetch>> = RefCell::new(HashMap::new());
     }
 
-    fn insert_pending(
+    pub(super) fn insert_pending(
         request_id: FetchRequestId,
         handler: Handler,
         requested_delivery: ResponseBodyDelivery,

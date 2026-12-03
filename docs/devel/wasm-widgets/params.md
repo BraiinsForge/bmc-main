@@ -67,7 +67,8 @@ A `file` param holds a file the operator uploads in the web app, and declares it
 manifest cannot ship an upload, so a file param is optional and declares no `default_value`, and a list whose items are
 or contain a file has an empty default. A required file field of an object row starts blank. The widget receives the
 SHA-256 of the file the operator picked as a `bmc_wasm_sdk::FileRef`. It names the stored upload, a re-encode, and is no
-checksum of its bytes.
+checksum of its bytes. `FileRef::open` opens that file and answers like a fetch whose body the host keeps; pass its
+`body_ref()` to `Picture::decode`.
 
 Use `widgets-wasm-examples/params-demo/manifest.json` as the reference example. It exercises every `ParamKind` but
 `file`, enum values, ranges, string formats, optional-without-default params, and a list of every other item kind.

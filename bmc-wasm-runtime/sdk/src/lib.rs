@@ -393,6 +393,8 @@ pub mod assets;
 pub mod cache;
 pub mod calendar;
 pub mod credentials;
+#[cfg(target_arch = "wasm32")]
+mod file;
 pub mod format;
 pub mod host;
 pub mod http_listener;

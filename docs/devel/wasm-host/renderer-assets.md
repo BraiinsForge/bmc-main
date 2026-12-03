@@ -157,6 +157,12 @@ The drop calls `host_evict_prefix`, which never traps. Without a renderer, as in
 GPU access is refused, it evicts audio at once and queues the rest, counting only the audio. The queue asks the host for
 a render scope, which evicts it before anything uploads.
 
+A picture the operator uploaded comes from a `file` param. `FileRef::open` asks the host to open the stored file it
+names; the answer arrives as a fetch response whose body the host keeps as the open file, never in guest memory. Its
+callback hands `body_ref()` to `Picture::decode`, which reads the file on the decode thread. The open file survives the
+upload being replaced or collected meanwhile. A widget that drops its `Picture` in `on_sleep` opens the file again after
+`on_wake`.
+
 ## Host-loop GPU scope
 
 The host stages CPU-side delivery readiness for every slot. It enters the cross-process GPU lock and completion-fence
