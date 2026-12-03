@@ -444,6 +444,10 @@ impl WasmWidgetRuntime {
             self.store
                 .data_mut()
                 .add_profile_us("image_decode_us", done.decode_us);
+            if let Err(e) = self.store.set_fuel(self.fuel_per_frame) {
+                tracing::error!("set_fuel failed: {e}");
+                continue;
+            }
             // A `0` bitmap id is the absent sentinel — the guest reads it as a
             // decode failure.
             let backing = match done.cache_write {
@@ -492,10 +496,6 @@ impl WasmWidgetRuntime {
                     0
                 }
             };
-            if let Err(e) = self.store.set_fuel(self.fuel_per_frame) {
-                tracing::error!("set_fuel failed: {e}");
-                continue;
-            }
             // Dormant: end the guest's pending decode without uploading the bitmap.
             if dormant {
                 if let Some(on_dropped) = on_dropped
