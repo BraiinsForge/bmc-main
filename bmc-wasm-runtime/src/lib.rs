@@ -322,3 +322,30 @@ mod credential_parse_tests {
         );
     }
 }
+
+#[cfg(test)]
+mod files_parse_tests {
+    use super::*;
+
+    fn object(json: &serde_json::Value) -> serde_json::Map<String, serde_json::Value> {
+        json.as_object()
+            .expect("BUG: json! literal is an object")
+            .clone()
+    }
+
+    #[test]
+    fn a_malformed_files_entry_is_skipped_without_losing_its_neighbours() {
+        let files = parse_files_json(&object(&serde_json::json!({
+            "a".repeat(64): "/ok",
+            "not-a-hash": "/bad-id",
+            "b".repeat(64): 7,
+        })));
+
+        let ok = bmc_widget_manifest::FileHash::parse(&"a".repeat(64)).expect("BUG: 64 hex digits");
+        assert_eq!(
+            files,
+            std::collections::HashMap::from([(ok, std::path::PathBuf::from("/ok"))]),
+            "one bad entry must not hide the files that parse"
+        );
+    }
+}

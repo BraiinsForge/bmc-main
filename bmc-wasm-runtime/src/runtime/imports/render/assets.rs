@@ -1143,14 +1143,14 @@ fn decode_image_rgba_limited(data: &[u8]) -> Result<image::RgbaImage> {
 #[cfg(test)]
 mod tests {
     use std::fs::OpenOptions;
-    use std::io::Cursor;
+    use std::io::{Cursor, Seek, Write};
 
-    use image::{DynamicImage, ImageBuffer, ImageFormat, Rgba, RgbaImage};
+    use image::{DynamicImage, ImageBuffer, ImageFormat, RgbImage, Rgba, RgbaImage};
 
     use super::{
-        MAX_DECODE_IMAGE_PIXELS, RetainedBody, decode_bitmap_fit, decode_image_rgba_limited,
-        decode_target_within_budget, probe_image, probe_image_dimensions,
-        retained_image_pixel_limit, rgba_byte_len_limited,
+        FILE_HEADER_BYTES, MAX_DECODE_IMAGE_PIXELS, RetainedBody, decode_bitmap_fit,
+        decode_image_rgba_limited, decode_target_within_budget, probe_file, probe_image,
+        probe_image_dimensions, retained_image_pixel_limit, rgba_byte_len_limited,
     };
 
     #[test]
@@ -1324,5 +1324,40 @@ mod tests {
             (2048, 2048)
         );
         assert!(decode_image_rgba_limited(&encoded).is_err());
+    }
+
+    #[test]
+    fn a_stored_jpeg_is_probed_from_a_prefix_of_the_file() {
+        // Noise keeps the JPEG well past the prefix; a flat image would compress under it.
+        let mut state = 0x2545_f491_u32;
+        let noise = RgbImage::from_fn(512, 512, |_, _| {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            let [r, g, b, _] = state.to_le_bytes();
+            image::Rgb([r, g, b])
+        });
+        let mut jpeg = Cursor::new(Vec::new());
+        DynamicImage::ImageRgb8(noise)
+            .write_to(&mut jpeg, ImageFormat::Jpeg)
+            .expect("BUG: encoding the JPEG fixture must work");
+        let jpeg = jpeg.into_inner();
+        assert!(
+            u64::try_from(jpeg.len()).expect("BUG: a usize fits a u64") > 2 * FILE_HEADER_BYTES,
+            "the fixture must outgrow the prefix, or the test proves nothing"
+        );
+        let mut file = tempfile::tempfile().expect("BUG: a temporary file must open");
+        file.write_all(&jpeg).expect("BUG: the fixture must write");
+
+        let probed = probe_file(&file).expect("a JPEG's header lies within the prefix");
+        let read = (&file)
+            .stream_position()
+            .expect("BUG: the cursor must report");
+
+        assert_eq!(probed, ((512, 512), Some(ImageFormat::Jpeg)));
+        assert!(
+            read <= FILE_HEADER_BYTES,
+            "the probe runs on the render thread: it must not read the whole file"
+        );
     }
 }

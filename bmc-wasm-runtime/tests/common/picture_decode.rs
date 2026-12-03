@@ -28,7 +28,9 @@ use bmc_render::renderer::test_support::ShapingRecorder;
 use bmc_ui::BitmapId;
 use bmc_wasm_runtime::WasmWidgetRuntime;
 
-pub(super) const IMAGE_DECODE_COMPLETION_TIMEOUT: Duration = Duration::from_secs(2);
+/// Generous: under a parallel test run the decode thread waits on every other test,
+/// and a finished decode ends the wait at once.
+pub(super) const IMAGE_DECODE_COMPLETION_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub(super) fn recorder() -> ShapingRecorder {
     ShapingRecorder::new(64.0, 64.0)
