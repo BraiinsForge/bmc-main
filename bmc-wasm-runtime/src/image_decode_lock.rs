@@ -25,6 +25,8 @@
 //! The encoded input is copied before the permit and bounded separately:
 //! it cannot exceed the guest's linear memory, and each runtime caps
 //! its in-flight decodes, so waiting decodes pin a bounded backlog.
+//! A stored file is read only once the permit is held,
+//! so a decode waiting on one pins its descriptor, not its bytes.
 //! Cache restores stay outside the permit deliberately —
 //! they upload pre-decoded RGBA from a file-backed mmap
 //! (reclaimable page cache, no decode work),

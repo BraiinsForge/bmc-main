@@ -37,7 +37,8 @@ use bmc_render::renderer::{AssetSuspendResult, AssetTagState, Renderer};
 use crate::host_api::CapturedMdnsEvent;
 use crate::host_api::{
     CompletedFetch, FetchCompletionContext, FetchRequestKey, FixtureEvent, FixtureEventKind,
-    HttpInboundRequest, MdnsEvent, SocketEvent, SsdpEvent, UdpBroadcastEvent, WsEvent,
+    HttpInboundRequest, MdnsEvent, RetainedBody, SocketEvent, SsdpEvent, UdpBroadcastEvent,
+    WsEvent,
 };
 
 use super::FetchLogDecision;
@@ -240,8 +241,10 @@ impl WasmWidgetRuntime {
                 let Some(key) = &settled.key else {
                     continue;
                 };
-                if let Some(ref observer) = state.fetch_observer {
-                    observer(&key.joined(), resp.status, &resp.headers, &resp.body);
+                if let (Some(observer), RetainedBody::Bytes(body)) =
+                    (&state.fetch_observer, &resp.body)
+                {
+                    observer(&key.joined(), resp.status, &resp.headers, body);
                 }
                 #[cfg(feature = "testing")]
                 {
@@ -348,27 +351,30 @@ impl WasmWidgetRuntime {
             let resp = settled.response;
             let request_id = resp.request_id;
             let status = resp.status;
-            let placed = if retained {
-                if let Ok(body_len) = u32::try_from(resp.body.len()) {
-                    self.store
-                        .data_mut()
-                        .active_fetch_bodies
-                        .insert(request_id, resp.body);
-                    Some((0, body_len))
-                } else {
-                    tracing::warn!(
-                        request_id = request_id.to_wire(),
-                        body_len = resp.body.len(),
-                        "retained fetch response body exceeds the guest ABI"
-                    );
-                    None
+            let placed = match (retained, resp.body) {
+                (true, body) | (false, body @ RetainedBody::File { .. }) => {
+                    if let Ok(body_len) = u32::try_from(body.len()) {
+                        self.store
+                            .data_mut()
+                            .active_fetch_bodies
+                            .insert(request_id, body);
+                        Some((0, body_len))
+                    } else {
+                        tracing::warn!(
+                            request_id = request_id.to_wire(),
+                            body_len = body.len(),
+                            "retained fetch response body exceeds the guest ABI"
+                        );
+                        None
+                    }
                 }
-            } else if resp.body.is_empty() {
-                Some((0, 0))
-            } else if let Some(alloc_func) = alloc_func {
-                self.alloc_guest_bytes(alloc_func, &resp.body, "fetch response body")?
-            } else {
-                None
+                (false, RetainedBody::Bytes(body)) if body.is_empty() => Some((0, 0)),
+                (false, RetainedBody::Bytes(body)) => match alloc_func {
+                    Some(alloc_func) => {
+                        self.alloc_guest_bytes(alloc_func, &body, "fetch response body")?
+                    }
+                    None => None,
+                },
             };
             // Every request settles exactly once, so a body with nowhere to go still answers,
             // without the origin's headers, like every outcome the host decides.
@@ -1579,7 +1585,7 @@ impl WasmWidgetRuntime {
                     request_id,
                     status: reply.status,
                     headers: reply.headers,
-                    body: reply.body,
+                    body: RetainedBody::Bytes(reply.body),
                     context: FetchCompletionContext::Normal,
                 });
             });

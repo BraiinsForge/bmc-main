@@ -209,6 +209,30 @@ pub fn parse_credentials_json(
     CredentialView::new(slots)
 }
 
+/// Parse the wayland `files` map.
+/// An entry with a malformed id or a non-string path is skipped with a warning,
+/// like an unreadable credential: its neighbours still open.
+#[must_use]
+pub fn parse_files_json(
+    object: &serde_json::Map<String, serde_json::Value>,
+) -> std::collections::HashMap<bmc_widget_manifest::FileHash, std::path::PathBuf> {
+    object
+        .iter()
+        .filter_map(|(id, path)| {
+            let entry = bmc_widget_manifest::FileHash::parse(id)
+                .ok()
+                .zip(path.as_str());
+            if entry.is_none() {
+                tracing::warn!(
+                    id,
+                    "files entry is no file id with a path; the widget cannot open it"
+                );
+            }
+            entry.map(|(hash, path)| (hash, std::path::PathBuf::from(path)))
+        })
+        .collect()
+}
+
 /// Parse the wayland `deck_widget.params` map into the typed `BTreeMap` shape
 /// that [`WasmWidgetRuntime::set_params`] expects.
 ///

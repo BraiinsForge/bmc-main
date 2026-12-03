@@ -57,7 +57,8 @@ pub enum FetchOutcome {
     /// Retrying helps only when the guest heap was full and the widget has since freed memory.
     BodyTooLarge,
     /// The host never sent it: a credential would not resolve,
-    /// or its type pins egress away from this destination. Retrying is futile.
+    /// its type pins egress away from this destination, or a stored file could not be opened.
+    /// Retrying is futile.
     Refused,
     /// The widget cancelled it. Every request settles exactly once, so a
     /// cancelled one settles here rather than going quiet — the caller can

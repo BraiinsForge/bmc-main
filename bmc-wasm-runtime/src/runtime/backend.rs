@@ -357,6 +357,8 @@ pub struct RuntimeConfig {
     pub package_assets: Option<crate::PackageAssetStore>,
     /// Compositor token for asset-tag namespacing; `None` → synthetic `dev-N`.
     pub instance_token: Option<String>,
+    /// The stored files the params name, by id; replaced whole by [`WasmWidgetRuntime::set_files`].
+    pub files: HashMap<bmc_widget_manifest::FileHash, std::path::PathBuf>,
 }
 
 impl Default for RuntimeConfig {
@@ -386,6 +388,7 @@ impl Default for RuntimeConfig {
             asset_cache: None,
             package_assets: None,
             instance_token: None,
+            files: HashMap::new(),
         }
     }
 }
@@ -1057,6 +1060,7 @@ impl WasmWidgetRuntime {
             asset_cache,
             package_assets,
             instance_token,
+            files,
             ..
         } = config;
 
@@ -1115,6 +1119,7 @@ impl WasmWidgetRuntime {
         state.system.replace(system);
         state.credentials.replace(credentials);
         state.credential_secrets = credential_secrets;
+        state.files = files;
         if !event_fixtures.is_empty() {
             state.event_fixtures = Some(crate::host_api::FixtureEventState {
                 events: event_fixtures,
@@ -1666,6 +1671,12 @@ impl WasmWidgetRuntime {
     /// [`Self::deliver_network_update`] when the value changed.
     pub fn set_network_info(&mut self, info: NetworkInfo) {
         self.store.data_mut().network_info = info;
+    }
+
+    /// Replace the stored files the params name.
+    /// Fires no hook: the params that name them follow.
+    pub fn set_files(&mut self, files: HashMap<bmc_widget_manifest::FileHash, std::path::PathBuf>) {
+        self.store.data_mut().files = files;
     }
 
     /// The hook observes the view only, so a rotated secret fires it

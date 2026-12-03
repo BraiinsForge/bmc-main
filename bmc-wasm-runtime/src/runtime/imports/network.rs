@@ -36,7 +36,7 @@ use crate::host_api::{
     ActiveHttpListener, ActiveMdnsBrowse, ActiveMdnsRegistration, ActiveSocket, ActiveSsdpSearch,
     ActiveUdpBroadcast, ActiveWebSocket, CancelDisposition, CompletedFetch, DelayedFetch,
     FetchCompletionContext, FetchRequestKey, HostState, HttpInboundRequest, HttpListenerResponse,
-    MdnsEvent, SocketEvent, SocketOutbound, SsdpEvent, UdpBroadcastEvent,
+    MdnsEvent, RetainedBody, SocketEvent, SocketOutbound, SsdpEvent, UdpBroadcastEvent,
     WS_CLOSE_POLICY_VIOLATION, WsDestination, WsEvent, WsOutbound,
 };
 
@@ -229,7 +229,7 @@ fn register_fetch_now_import(linker: &mut Linker<HostState>) -> Result<()> {
                     request_id,
                     status: reply.status,
                     headers: reply.headers,
-                    body: reply.body,
+                    body: RetainedBody::Bytes(reply.body),
                     context: FetchCompletionContext::Normal,
                 });
             });

@@ -30,7 +30,9 @@ use chrono::{DateTime, FixedOffset};
 #[cfg(feature = "audio")]
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::fs::File;
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::io::{self, Read as _, Seek as _};
 use std::path::PathBuf;
 use std::ptr::NonNull;
 use std::sync::Arc;
@@ -56,6 +58,7 @@ use bmc_wasm_protocol::{
     FetchOutcome, FetchRequestId, HttpListenerId, HttpRequestId, ImageJobId, JsonId, MdnsBrowseId,
     MdnsRegId, SocketId, SsdpSearchId, UdpBroadcastId, WebsocketId, WsHostClose, XmlId,
 };
+use bmc_widget_manifest::FileHash;
 
 use crate::audio_registry::AudioRegistry;
 use crate::image_decode_lock::ImageDecodePermit;
@@ -179,6 +182,40 @@ pub enum FetchCompletionContext {
     HermeticRefusal,
 }
 
+/// A response body the host keeps for the guest's callback.
+#[derive(Debug)]
+pub enum RetainedBody {
+    Bytes(Vec<u8>),
+    /// Opened when the widget asked, so a later delete or replace cannot change it.
+    File {
+        file: File,
+        len: usize,
+    },
+}
+
+impl RetainedBody {
+    #[must_use]
+    pub fn len(&self) -> usize {
+        match self {
+            Self::Bytes(bytes) => bytes.len(),
+            Self::File { len, .. } => *len,
+        }
+    }
+
+    /// The whole body. A file is read from offset 0, wherever its cursor stands.
+    pub fn into_bytes(self) -> io::Result<Vec<u8>> {
+        match self {
+            Self::Bytes(bytes) => Ok(bytes),
+            Self::File { mut file, len } => {
+                file.rewind()?;
+                let mut bytes = vec![0; len];
+                file.read_exact(&mut bytes)?;
+                Ok(bytes)
+            }
+        }
+    }
+}
+
 /// A completed HTTP fetch response ready for delivery to WASM.
 pub struct CompletedFetch {
     pub request_id: FetchRequestId,
@@ -186,15 +223,25 @@ pub struct CompletedFetch {
     /// The origin's own headers, lowercased.
     /// Empty for a host-decided outcome: no origin answered.
     pub headers: Vec<(String, String)>,
-    pub body: Vec<u8>,
+    pub body: RetainedBody,
     pub context: FetchCompletionContext,
 }
 
-/// `key` is absent only for a settlement no `accept` preceded,
-/// which nothing but the testing sender can produce.
+/// `key` is absent for a stored-file open, which names no request to log or observe,
+/// and for a settlement no `accept` preceded, which only the testing sender produces.
 pub struct SettledFetch {
     pub key: Option<FetchRequestKey>,
     pub response: CompletedFetch,
+}
+
+/// Why a fetch slot is held.
+pub enum InFlight {
+    /// A request's key lives here and nowhere else:
+    /// a settle thread holds the post-spend URL,
+    /// so rebuilding it there would put a secret where only the placeholder form belongs.
+    Request(FetchRequestKey),
+    /// A stored-file open holds a slot like a fetch, but names no request.
+    FileOpen,
 }
 
 /// The fetches a widget has outstanding, and the accounting that bounds them.
@@ -213,10 +260,8 @@ pub struct FetchState {
     settle_rx: mpsc::Receiver<CompletedFetch>,
     /// Queued by `host_fetch_after`, still waiting for its firing time.
     delayed: Vec<DelayedFetch>,
-    /// Accepted and not yet drained. The key lives here and nowhere else:
-    /// a settle thread holds the post-spend URL, so rebuilding it there
-    /// would put a secret where only the placeholder form belongs.
-    in_flight: HashMap<FetchRequestId, FetchRequestKey>,
+    /// Accepted and not yet drained.
+    in_flight: HashMap<FetchRequestId, InFlight>,
     /// In-flight requests the widget cancelled: their settlements are
     /// rewritten to [`FetchOutcome::Aborted`], never delivered as data.
     /// In-flight only, so the fetch limit bounds this set too.
@@ -255,7 +300,13 @@ impl FetchState {
         request_id: FetchRequestId,
         key: FetchRequestKey,
     ) -> mpsc::Sender<CompletedFetch> {
-        self.in_flight.insert(request_id, key);
+        self.in_flight.insert(request_id, InFlight::Request(key));
+        self.settle_tx.clone()
+    }
+
+    /// Record a stored-file open, which settles through the same channel as a fetch.
+    pub fn accept_file(&mut self, request_id: FetchRequestId) -> mpsc::Sender<CompletedFetch> {
+        self.in_flight.insert(request_id, InFlight::FileOpen);
         self.settle_tx.clone()
     }
 
@@ -272,11 +323,14 @@ impl FetchState {
     pub fn drain_settled(&mut self) -> Vec<SettledFetch> {
         let mut settled = Vec::new();
         while let Ok(mut response) = self.settle_rx.try_recv() {
-            let key = self.in_flight.remove(&response.request_id);
+            let key = match self.in_flight.remove(&response.request_id) {
+                Some(InFlight::Request(key)) => Some(key),
+                Some(InFlight::FileOpen) | None => None,
+            };
             if self.cancelled.remove(&response.request_id) {
                 response.status = FetchOutcome::Aborted.to_wire();
                 response.headers.clear();
-                response.body.clear();
+                response.body = RetainedBody::Bytes(Vec::new());
             }
             settled.push(SettledFetch { key, response });
         }
@@ -397,7 +451,7 @@ impl CompletedFetch {
             request_id,
             status: reply.status,
             headers: reply.headers,
-            body: reply.body,
+            body: RetainedBody::Bytes(reply.body),
             context: FetchCompletionContext::Normal,
         }
     }
@@ -414,7 +468,7 @@ impl CompletedFetch {
             request_id,
             status,
             headers: Vec::new(),
-            body,
+            body: RetainedBody::Bytes(body),
             context,
         }
     }
@@ -426,7 +480,7 @@ impl CompletedFetch {
                 .expect("BUG: 1 is non-zero so from_wire returns Some"),
             status: bmc_wasm_protocol::FetchOutcome::Network.to_wire(),
             headers: Vec::new(),
-            body: Vec::new(),
+            body: RetainedBody::Bytes(Vec::new()),
             context: FetchCompletionContext::Normal,
         }
     }
@@ -1168,7 +1222,7 @@ pub(crate) struct HostState {
     pub fetch_body_refs: HashSet<FetchRequestId>,
 
     /// Bodies exposed only while their retained fetch callback is running.
-    pub active_fetch_bodies: HashMap<FetchRequestId, Vec<u8>>,
+    pub active_fetch_bodies: HashMap<FetchRequestId, RetainedBody>,
 
     /// Receiver for completed off-thread image decodes.
     pub image_decode_rx: mpsc::Receiver<CompletedImageDecode>,
@@ -1336,6 +1390,9 @@ pub(crate) struct HostState {
     /// The runtime spends them itself when substituting
     /// into an outbound request.
     pub credential_secrets: bmc_widget_protocol::CredentialSecrets,
+
+    /// The stored files the params name, by id; no import hands them to the guest.
+    pub files: HashMap<FileHash, PathBuf>,
 
     /// Per-frame timing breakdown from the last rendered frame.
     pub last_timings: FrameTimings,
@@ -1656,6 +1713,7 @@ impl HostState {
             fetches: FetchState::new(),
             fetch_body_refs: HashSet::new(),
             active_fetch_bodies: HashMap::new(),
+            files: HashMap::new(),
             image_decode_rx,
             image_decode_tx,
             staged_guest_deliveries: StagedGuestDeliveries::default(),
@@ -1948,7 +2006,7 @@ mod tests {
     use super::{
         CancelDisposition, CompletedFetch, DecodedImage, DelayedFetch, FetchCompletionContext,
         FetchRequestKey, FetchState, FrameScheduleState, HermeticRun, HostState,
-        MAX_FETCH_URL_BYTES, RendererAssetGate,
+        MAX_FETCH_URL_BYTES, RendererAssetGate, RetainedBody,
     };
     use bmc_render::interaction::Rect;
     use bmc_render::repaint::DamageHistory;
@@ -2163,7 +2221,7 @@ mod tests {
                     request_id,
                     status: FetchOutcome::Http(200).to_wire(),
                     headers: vec![("content-type".to_owned(), "application/json".to_owned())],
-                    body: b"{}".to_vec(),
+                    body: RetainedBody::Bytes(b"{}".to_vec()),
                     context: FetchCompletionContext::Normal,
                 })
                 .expect("BUG: the drain receiver lives in `fetches`");
@@ -2186,7 +2244,7 @@ mod tests {
             FetchOutcome::from_wire(aborted.response.status),
             Some(FetchOutcome::Aborted)
         );
-        assert!(aborted.response.body.is_empty());
+        assert!(matches!(&aborted.response.body, RetainedBody::Bytes(body) if body.is_empty()));
         assert!(
             aborted.response.headers.is_empty(),
             "an abort must not carry the origin's headers"

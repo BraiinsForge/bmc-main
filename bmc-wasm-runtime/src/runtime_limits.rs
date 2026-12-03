@@ -32,7 +32,7 @@ const DEFAULT_MIN_TIMER_PERIOD_MS: NonZeroU32 =
 /// for trusted workloads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RuntimeResourceLimits {
-    /// Maximum total fetch slots (`host_fetch` in flight + delayed fetch queue).
+    /// Maximum total fetch slots (`host_fetch` and `host_file_open` in flight + delayed fetch queue).
     pub max_fetches: usize,
     /// Maximum active WebSocket connections.
     pub max_websockets: usize,

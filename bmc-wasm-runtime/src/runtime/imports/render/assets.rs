@@ -22,6 +22,9 @@
 
 #![expect(clippy::cast_possible_truncation)]
 
+use std::fs::File;
+use std::io::{Read, Seek};
+
 use anyhow::{Result, bail};
 use bmc_render::{
     MAX_DECODE_IMAGE_ALLOC_BYTES, MAX_DECODE_IMAGE_PIXELS, decode_bitmap_rgba,
@@ -30,9 +33,12 @@ use bmc_render::{
 };
 use bmc_ui::{PackageAssetId, PackageAssetKind};
 use bmc_wasm_protocol::{BitmapSampling, FetchRequestId, ImageJobId, encode_image_meta};
+use bmc_widget_manifest::FILE_HEADER_BYTES;
 use wasmi::{Caller, Extern, Linker};
 
-use crate::host_api::{CacheWriteOutcome, CompletedImageDecode, DecodedImage, HostState};
+use crate::host_api::{
+    CacheWriteOutcome, CompletedImageDecode, DecodedImage, HostState, RetainedBody,
+};
 use crate::renderer_assets::{
     AssetBacking, RendererAssetId, RendererAssetKind, cached_bitmap_dimensions,
 };
@@ -503,7 +509,7 @@ fn decode_target_within_budget(max_w: u32, max_h: u32) -> bool {
 type TimedBitmapDecode = (std::result::Result<DecodedImage, String>, u64);
 
 fn decode_bitmap_fit(
-    data: &[u8],
+    body: RetainedBody,
     max_w: u32,
     max_h: u32,
     cover: bool,
@@ -517,13 +523,16 @@ fn decode_bitmap_fit(
     // failures and panics stay timed like successes.
     let started = std::time::Instant::now();
     // Report panics as completed failures so the in-flight slot is released.
-    let outcome = std::panic::catch_unwind(|| {
+    let outcome = std::panic::catch_unwind(move || {
+        let data = body
+            .into_bytes()
+            .map_err(|error| format!("read the opened file: {error}"))?;
         #[cfg(feature = "profiling")]
         let probe = bmc_render::profile::MemProbe::start();
         let decoded = if cover {
-            decode_scaled_to_cover(data, max_w, max_h)
+            decode_scaled_to_cover(&data, max_w, max_h)
         } else {
-            decode_scaled_to_fit(data, max_w, max_h)
+            decode_scaled_to_fit(&data, max_w, max_h)
         }
         .map_err(|error| error.to_string())?;
         #[cfg(feature = "profiling")]
@@ -587,17 +596,17 @@ fn start_bitmap_fit(
         );
         return None;
     }
-    let data = match source {
-        BitmapFitSource::Guest(data) => data,
+    let body = match source {
+        BitmapFitSource::Guest(data) => RetainedBody::Bytes(data),
         BitmapFitSource::Retained(request_id) => {
-            let Some(data) = state.active_fetch_bodies.remove(&request_id) else {
+            let Some(body) = state.active_fetch_bodies.remove(&request_id) else {
                 tracing::warn!(
                     request_id = request_id.to_wire(),
                     "retained bitmap fit rejected: retained body missing"
                 );
                 return None;
             };
-            data
+            body
         }
     };
     let tag = state.namespaced_tag(&raw_tag);
@@ -608,13 +617,8 @@ fn start_bitmap_fit(
     let image_decode_lock_path = state.image_decode_lock_path.clone();
     let saved_at = u64::try_from(state.system_time.timestamp_millis()).unwrap_or(0);
     std::thread::spawn(move || {
-        let (result, decode_us) = decode_bitmap_fit(
-            &data,
-            max_w,
-            max_h,
-            cover,
-            image_decode_lock_path.as_deref(),
-        );
+        let (result, decode_us) =
+            decode_bitmap_fit(body, max_w, max_h, cover, image_decode_lock_path.as_deref());
         let cache_write = match (write, &result, &cache) {
             (CacheWrite::Unsaved, _, _) => CacheWriteOutcome::Unsaved,
             // Write-at-decode, off the render thread, so the host can rebuild the bitmap from flash.
@@ -732,6 +736,16 @@ fn start_retained_bitmap_fit(
     let Some(request_id) = FetchRequestId::from_wire(request_id) else {
         return 0;
     };
+    // The stored upload is the durable copy; saving its decode too would only wear the flash.
+    if let CacheWrite::Save { .. } = &write
+        && let Some(RetainedBody::File { .. }) = state.active_fetch_bodies.get(&request_id)
+    {
+        tracing::warn!(
+            request_id = request_id.to_wire(),
+            "retained bitmap fit rejected: a stored file is decoded unsaved"
+        );
+        return 0;
+    }
     let kind = RendererAssetKind::Bitmap(BitmapSampling::Linear);
     let backing = match write {
         CacheWrite::Save { .. } => AssetBacking::Pinned,
@@ -929,23 +943,27 @@ fn register_image_dimensions_ref_import(linker: &mut Linker<HostState>) -> Resul
                 return IMAGE_PROBE_INVALID;
             };
             let (width, height, max_source_pixels) = {
-                let Some(data) = caller.data().active_fetch_bodies.get(&request_id) else {
+                let Some(body) = caller.data().active_fetch_bodies.get(&request_id) else {
                     return IMAGE_PROBE_INVALID;
                 };
-                match probe_image(data) {
+                let probed = match body {
+                    RetainedBody::Bytes(data) => probe_image(data),
+                    RetainedBody::File { file, .. } => probe_file(file),
+                };
+                match probed {
                     Ok(((width, height), format)) => {
                         #[cfg(feature = "profiling")]
                         log_host_image_probe(
                             width,
                             height,
-                            u32::try_from(data.len()).unwrap_or(u32::MAX),
+                            u32::try_from(body.len()).unwrap_or(u32::MAX),
                         );
                         (width, height, retained_image_pixel_limit(format))
                     }
                     Err(error) => {
                         tracing::error!(
                             %error,
-                            data_len = data.len(),
+                            data_len = body.len(),
                             "host_image_dimensions_ref probe failed"
                         );
                         return IMAGE_PROBE_INVALID;
@@ -1081,6 +1099,15 @@ fn probe_image(data: &[u8]) -> Result<((u32, u32), Option<image::ImageFormat>)> 
     }
 }
 
+/// Probe a stored file from its first [`FILE_HEADER_BYTES`] bytes;
+/// a header past them fails the probe like an undecodable body.
+fn probe_file(mut file: &File) -> Result<((u32, u32), Option<image::ImageFormat>)> {
+    file.rewind()?;
+    let mut prefix = Vec::new();
+    file.take(FILE_HEADER_BYTES).read_to_end(&mut prefix)?;
+    probe_image(&prefix)
+}
+
 fn probe_image_dimensions(data: &[u8]) -> Result<(u32, u32)> {
     probe_image(data).map(|(dimensions, _format)| dimensions)
 }
@@ -1121,7 +1148,7 @@ mod tests {
     use image::{DynamicImage, ImageBuffer, ImageFormat, Rgba, RgbaImage};
 
     use super::{
-        MAX_DECODE_IMAGE_PIXELS, decode_bitmap_fit, decode_image_rgba_limited,
+        MAX_DECODE_IMAGE_PIXELS, RetainedBody, decode_bitmap_fit, decode_image_rgba_limited,
         decode_target_within_budget, probe_image, probe_image_dimensions,
         retained_image_pixel_limit, rgba_byte_len_limited,
     };
@@ -1163,7 +1190,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("BUG: tempdir should be available");
         let path = dir.path().join("image-decode.lock");
         let encoded = encode(ImageFormat::Png);
-        let (result, _) = decode_bitmap_fit(&encoded, 2, 2, false, Some(&path));
+        let (result, _) = decode_bitmap_fit(RetainedBody::Bytes(encoded), 2, 2, false, Some(&path));
         let decoded = result.expect("BUG: fixture should decode");
         let contender = OpenOptions::new()
             .read(true)
