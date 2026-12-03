@@ -96,6 +96,7 @@ impl TestbedApp {
         let mut working_credentials = self.state().credentials.clone();
         let credential_slots = self.credential_slots();
         let icons = &mut self.icons;
+        let local_files = &mut self.local_files;
         let mut credentials_changed = false;
         let mut params_changed = false;
         let mut system_changed = false;
@@ -134,7 +135,10 @@ impl TestbedApp {
                                         icons,
                                         palette,
                                     );
-                                    let outcome = validate_draft(manifest, &working_params);
+                                    let (resolved, files) =
+                                        local_files.resolve(manifest, &working_params);
+                                    let outcome = validate_draft(manifest, &resolved)
+                                        .map(|params| (params, files));
                                     if let Err(violations) = &outcome {
                                         paint_violations(inner, violations, palette);
                                     }
@@ -161,7 +165,9 @@ impl TestbedApp {
 
         if params_changed {
             self.state_mut().params_draft = working_params;
-            if let Some(Ok(params)) = validated {
+            if let Some(Ok((params, files))) = validated {
+                // Files first, so a widget opening a new hash on the params update finds it.
+                self.apply_files_update(files);
                 self.apply_params_update(params);
             }
         }

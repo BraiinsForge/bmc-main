@@ -46,6 +46,7 @@ mod device_window;
 mod hot;
 mod hot_ui;
 mod icon;
+mod local_files;
 mod paint;
 mod params_ui;
 mod recording;
@@ -1227,6 +1228,8 @@ pub(crate) struct TestbedApp {
     pub(crate) manifest: bmc_widget_manifest::Manifest,
     /// Set outside a take; [`Self::state`] answers for whichever is live.
     playground: SandboxedState,
+    /// Hashes for the local paths typed into file params.
+    local_files: local_files::LocalFiles,
     /// Secrets from `--secrets`, handed to the runtime with each credential
     /// delivery; empty by default, so fetches refuse before egress.
     pub(crate) secrets: bmc_widget_protocol::CredentialSecrets,
@@ -1354,6 +1357,8 @@ pub(crate) struct SandboxedState {
         std::collections::BTreeMap<bmc_widget_manifest::ParamKey, bmc_widget_manifest::ParamValue>,
     pub(crate) system: SystemSnapshot,
     pub(crate) credentials: serde_json::Map<String, serde_json::Value>,
+    /// The local files the params name, by the hash the params carry.
+    pub(crate) files: std::collections::HashMap<bmc_widget_manifest::FileHash, std::path::PathBuf>,
     /// Seals every tile's live I/O so refreshes fail.
     pub(crate) offline: bool,
     /// Takes every tile off-scene, as on a deck whose scene nobody opens:
@@ -1541,10 +1546,12 @@ impl TestbedApp {
                 params,
                 system: pending_system,
                 credentials: serde_json::Map::new(),
+                files: std::collections::HashMap::new(),
                 offline: false,
                 dormant: false,
                 clock_offset_ms: 0,
             },
+            local_files: local_files::LocalFiles::default(),
             gl,
             stage: stage::Stage::default(),
             clock: Clock {
@@ -2158,6 +2165,7 @@ impl TestbedApp {
         // and replay installs `initial_credentials` identically,
         // so a recording's first delivery diffs against the operator's real state.
         config.credentials = bmc_wasm_runtime::parse_credentials_json(&self.state().credentials);
+        config.files.clone_from(&self.state().files);
         config.credential_secrets = self.secrets.clone();
         config.url_rewrites.clone_from(&self.url_rewrites);
         config

@@ -184,6 +184,8 @@ pub(super) struct RecordingState {
     start_time_iso: String,
     /// When true, a Capture event is auto-inserted after each user action.
     auto_capture: bool,
+    /// The take showed the widget local files, which a fixture does not carry.
+    showed_files: bool,
 }
 
 impl RecordingState {
@@ -286,9 +288,16 @@ impl RecordingState {
         // Reported rather than refused: validation judges what was recorded.
         // A second Save fails identically, so an `Err` would leave the operator
         // a take they can only discard.
-        let warning = bmc_wasm_runtime::unified_fixture::validate_fixture(&fixture)
+        let invalid = bmc_wasm_runtime::unified_fixture::validate_fixture(&fixture)
             .err()
             .map(|e| format!("the fixture did not validate: {e:#}"));
+        let unreplayable = self
+            .showed_files
+            .then(|| "the take showed local files, which replay cannot open".to_owned());
+        let warning = invalid
+            .into_iter()
+            .chain(unreplayable)
+            .reduce(|a, b| format!("{a}\n{b}"));
         if let Err(e) = fixtures::write_jsonl_fixture(&fixture_path, &fixture) {
             let message = format!("failed to write {}: {e:#}", fixture_path.display());
             eprintln!("error: {message}");
@@ -407,7 +416,8 @@ pub(crate) struct RecordingMode {
 /// The complaint is a value rather than a stderr line, so the GUI can say it.
 pub(super) struct Saved {
     pub(super) summary: String,
-    /// The fixture is on disk and bound; its contents failed validation.
+    /// The fixture is on disk and bound, but failed validation
+    /// or cannot replay the local files the take showed.
     pub(super) warning: Option<String>,
 }
 
@@ -814,6 +824,19 @@ impl RecordingMode {
         }
     }
 
+    /// Mark a running take as having shown local files when the update names any;
+    /// a no-op outside one.
+    pub(super) fn note_files(
+        &mut self,
+        files: &std::collections::HashMap<bmc_widget_manifest::FileHash, PathBuf>,
+    ) {
+        if let Some(rec) = self.active_mut()
+            && !files.is_empty()
+        {
+            rec.showed_files = true;
+        }
+    }
+
     /// Write the running take without touching the phase; `None` outside a
     /// take. Leaving the mode standing is what lets a failed Save be retried.
     pub(super) fn write_take(&self) -> Option<Result<Saved, String>> {
@@ -895,6 +918,7 @@ impl RecordingState {
                 + chrono::Duration::milliseconds(sandbox.clock_offset_ms))
             .to_rfc3339(),
             auto_capture: true,
+            showed_files: !sandbox.files.is_empty(),
         }
     }
 }
@@ -1583,6 +1607,7 @@ mod naming_tests {
             params_draft: std::collections::BTreeMap::new(),
             system: bmc_wasm_runtime::SystemSnapshot::default(),
             credentials: serde_json::Map::new(),
+            files: std::collections::HashMap::new(),
             offline: false,
             dormant: true,
             clock_offset_ms: 0,
@@ -1777,6 +1802,7 @@ mod begin_tests {
                 params,
                 system: bmc_wasm_runtime::SystemSnapshot::default(),
                 credentials,
+                files: std::collections::HashMap::new(),
                 offline: false,
                 dormant: false,
                 clock_offset_ms,

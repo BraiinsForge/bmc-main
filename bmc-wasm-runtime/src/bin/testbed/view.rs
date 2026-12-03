@@ -337,6 +337,7 @@ impl ViewCore {
             ViewCommand::Deliver(Delivery::Credentials { view, secrets }) => {
                 let _ = rt.deliver_credentials_update(*view, *secrets);
             }
+            ViewCommand::Deliver(Delivery::Files(files)) => rt.set_files(files),
             ViewCommand::Touch(event) => rt.push_touch_event(event),
             ViewCommand::DeliverTouch => {
                 let _ = rt.deliver_touch();

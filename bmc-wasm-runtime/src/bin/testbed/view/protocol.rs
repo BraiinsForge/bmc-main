@@ -41,6 +41,7 @@ pub(crate) enum Delivery {
         view: Box<bmc_wasm_runtime::CredentialView>,
         secrets: Box<bmc_widget_protocol::CredentialSecrets>,
     },
+    Files(std::collections::HashMap<bmc_widget_manifest::FileHash, std::path::PathBuf>),
 }
 
 /// One request from the UI to a view, applied at the start of its next tick.
