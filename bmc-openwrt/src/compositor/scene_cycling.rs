@@ -149,6 +149,9 @@ pub(crate) struct AutomaticCycling {
     /// and night mode can start while the panel is still lit — so the caller has
     /// to undo a slide that is already running.
     suspended: bool,
+    /// An opaque layer covers the output. Kept apart from `suspended`,
+    /// which the night-mode watch re-sends and would otherwise lift.
+    covered: bool,
 }
 
 impl AutomaticCycling {
@@ -158,11 +161,16 @@ impl AutomaticCycling {
             pending_config: None,
             phase: AutomaticCyclingPhase::PausedDisabled { started_at },
             suspended: false,
+            covered: false,
         }
     }
 
     pub(crate) fn set_suspended(&mut self, suspended: bool) {
         self.suspended = suspended;
+    }
+
+    pub(crate) fn set_covered(&mut self, covered: bool) {
+        self.covered = covered;
     }
 
     pub(crate) fn phase(&self) -> AutomaticCyclingPhase {
@@ -198,6 +206,7 @@ impl AutomaticCycling {
         touch_active: bool,
     ) {
         if self.suspended
+            || self.covered
             || !self.config.enabled
             || !has_cycleable_scenes
             || scene_count < 2
@@ -216,7 +225,12 @@ impl AutomaticCycling {
         if let Some(config) = self.pending_config.take() {
             self.config = config;
         }
-        if !self.suspended && self.config.enabled && scene_count >= 2 && !touch_active {
+        if !self.suspended
+            && !self.covered
+            && self.config.enabled
+            && scene_count >= 2
+            && !touch_active
+        {
             self.phase = AutomaticCyclingPhase::WaitingForTimer { started_at: now };
         } else {
             self.phase = AutomaticCyclingPhase::PausedDisabled { started_at: now };
@@ -641,6 +655,53 @@ mod tests {
             AutomaticCyclingPhase::PausedDisabled { .. }
         ));
         assert_eq!(state.next_delay(now, Duration::from_secs(30)), None);
+    }
+
+    #[test]
+    fn covering_pauses_and_uncovering_restarts_waiting() {
+        let now = Instant::now();
+        let mut state = AutomaticCycling::new(now, cycling_config(true));
+        state.reevaluate(now, true, 2, false);
+
+        state.set_covered(true);
+        state.reevaluate(now, true, 2, false);
+        assert_eq!(state.next_delay(now, Duration::from_secs(30)), None);
+
+        state.set_covered(false);
+        let later = now + Duration::from_mins(5);
+        state.reevaluate(later, true, 2, false);
+        assert_eq!(
+            state.next_delay(later, Duration::from_secs(30)),
+            Some(Duration::from_secs(30)),
+            "the uncovered scene must get its whole duration, not what was left"
+        );
+    }
+
+    #[test]
+    fn reset_waiting_stays_paused_while_covered() {
+        let now = Instant::now();
+        let mut state = AutomaticCycling::new(now, cycling_config(true));
+        state.set_covered(true);
+
+        state.reset_waiting(now, 2, false);
+
+        assert_eq!(state.next_delay(now, Duration::from_secs(30)), None);
+    }
+
+    #[test]
+    fn resuming_from_night_mode_keeps_a_covered_cycler_paused() {
+        let now = Instant::now();
+        let mut state = AutomaticCycling::new(now, cycling_config(true));
+        state.set_covered(true);
+
+        state.set_suspended(false);
+        state.reevaluate(now, true, 2, false);
+
+        assert_eq!(
+            state.next_delay(now, Duration::from_secs(30)),
+            None,
+            "a night-mode resend must not lift the cover gate"
+        );
     }
 
     #[test]

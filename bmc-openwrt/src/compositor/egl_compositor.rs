@@ -590,6 +590,7 @@ impl EglCompositor {
             alarm_fallback_generation: 0,
             alarm_no_overlay_since: None,
             last_neighbors_suppressed: false,
+            last_scene_covered: false,
             last_modal_overlay_active: false,
         };
         app_state.reevaluate_automatic_cycling(Instant::now());
@@ -796,6 +797,8 @@ impl EglCompositor {
             // edge reveals, then restored to `Prepared` when it goes away.
             let suppressed = app_state.compositor.neighbors_suppressed();
             app_state.apply_neighbors_suppressed(suppressed, Instant::now());
+            let covered = app_state.compositor.opaque_layer_covers_output();
+            app_state.apply_scene_covered(covered);
 
             // A modal full-screen overlay (alarm, startup) mapping or unmapping
             // is not a scene command either, so — like the suppression check
@@ -858,8 +861,10 @@ impl EglCompositor {
                     let frame_time = Instant::now();
                     let transition_frame = app_state.automatic_cycling.transition_frame(frame_time);
                     let layer_items = app_state.compositor.layer_render_items();
+                    let scene_hidden = app_state.compositor.opaque_layer_covers_output();
                     let (rendered, unconsumed_captures, capture_failed) = renderer
                         .render_scene(
+                            scene_hidden,
                             &app_state.compositor.widgets,
                             transition_frame,
                             frame_time,
@@ -1176,6 +1181,9 @@ struct AppState {
     /// demoting scene-swipe neighbors to `Dormant` when an overlay maps or a
     /// screen edge reveals, and restoring them when it goes away.
     last_neighbors_suppressed: bool,
+    /// Last observed value of [`CompositorState::opaque_layer_covers_output`], which flips
+    /// on a layer commit rather than a scene command, as `last_neighbors_suppressed` does.
+    last_scene_covered: bool,
     /// Last observed value of [`CompositorState::modal_overlay_active`]. A modal
     /// full-screen overlay maps/unmaps during dispatch, not on a scene command,
     /// so — like `last_neighbors_suppressed` — comparing against this each loop
@@ -1310,6 +1318,26 @@ impl AppState {
         }
     }
 
+    /// Re-emit lifecycle when an opaque layer starts or stops covering the output,
+    /// parking the visible widgets in `Prepared` or bringing them back.
+    ///
+    /// Cycling pauses while covered, so no hidden scene warms up or slides in,
+    /// and the scene left under the layer is the one it uncovers.
+    ///
+    /// An armed deferred emission is left to carry it,
+    /// as it reads the states when it flushes.
+    fn apply_scene_covered(&mut self, covered: bool) {
+        if covered == self.last_scene_covered {
+            return;
+        }
+        self.last_scene_covered = covered;
+        self.automatic_cycling.set_covered(covered);
+        self.reevaluate_automatic_cycling(Instant::now());
+        if !self.pending_lifecycle_emission {
+            emit_lifecycle_transitions(self);
+        }
+    }
+
     /// Whether the scene this drag is heading for has content to show.
     ///
     /// Asked of the destination alone, so a drag back toward a scene that is
@@ -1389,12 +1417,7 @@ impl AppState {
             return;
         }
 
-        let mut next = self.compositor.widgets.lifecycle_states();
-        if self.compositor.neighbors_suppressed() {
-            // Match emit_lifecycle_transitions so the release peek uses the
-            // same Prepared -> Dormant neighbor suppression as the real emit.
-            crate::compositor::layer_surface::suppress_prepared(&mut next);
-        }
+        let next = self.compositor.emitted_lifecycle_states();
         let mut lifecycle = self.compositor.lifecycle.clone();
         let emission = lifecycle.step(&next);
         if !emission.releases.is_empty() {
@@ -2206,10 +2229,7 @@ impl LifecycleSink for AppStateLifecycleSink<'_> {
 /// scene swaps and are scoped to only the clients that actually received
 /// an event.
 fn emit_lifecycle_transitions(state: &mut AppState) -> Emission {
-    let mut next = state.compositor.widgets.lifecycle_states();
-    if state.compositor.neighbors_suppressed() {
-        crate::compositor::layer_surface::suppress_prepared(&mut next);
-    }
+    let next = state.compositor.emitted_lifecycle_states();
     let emission = state.compositor.lifecycle.step(&next);
 
     if emission.is_empty() {
@@ -2693,10 +2713,7 @@ fn process_protocol_events(state: &mut AppState) {
         tracing::info!("Widget disconnected: {}", instance_id);
     }
     if !connected.is_empty() {
-        let mut lifecycle_states = state.compositor.widgets.lifecycle_states();
-        if state.compositor.neighbors_suppressed() {
-            crate::compositor::layer_surface::suppress_prepared(&mut lifecycle_states);
-        }
+        let lifecycle_states = state.compositor.emitted_lifecycle_states();
         let mut connect_clients: Vec<ClientId> = Vec::new();
 
         for instance_id in &connected {

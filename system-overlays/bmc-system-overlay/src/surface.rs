@@ -432,6 +432,8 @@ pub struct LayerSurfaceClient {
     config: LayerConfig,
     needs_remap_configure: bool,
     vertical_offset: i32,
+    /// The opaque region last staged on the surface: whole or none.
+    opaque: bool,
 }
 
 impl std::fmt::Debug for LayerSurfaceClient {
@@ -540,6 +542,7 @@ impl LayerSurfaceClient {
             config: config.clone(),
             needs_remap_configure: false,
             vertical_offset: 0,
+            opaque: false,
         })
     }
 
@@ -560,12 +563,13 @@ impl LayerSurfaceClient {
         Ok(buffer)
     }
 
-    /// Attach `buffer`, damage the surface, and commit. Never requests a frame
-    /// callback: overlays self-pace via the framework tick.
+    /// Attach `buffer`, damage it where it changed, and commit.
+    /// Never requests a frame callback: overlays self-pace via the framework tick.
     pub fn submit_buffer_with_wl_buffer(
         &mut self,
         info: &DmaBufInfo,
         buffer: &wl_buffer::WlBuffer,
+        damage: BufferDamage<'_>,
     ) -> anyhow::Result<()> {
         anyhow::ensure!(
             !self.needs_remap_configure,
@@ -573,7 +577,31 @@ impl LayerSurfaceClient {
         );
         let qh = self.queue.handle();
         let surface = self.state.surface.as_ref().context("surface not created")?;
-        submit_buffer_to_surface(surface, &qh, buffer, info, false, BufferDamage::Whole);
+        submit_buffer_to_surface(surface, &qh, buffer, info, false, damage);
+        Ok(())
+    }
+
+    /// Stage the whole surface as opaque, or nothing, for the next commit,
+    /// so the compositor can skip drawing what lies under it.
+    pub fn stage_opaque(&mut self, opaque: bool) -> anyhow::Result<()> {
+        if self.opaque == opaque {
+            return Ok(());
+        }
+        let surface = self.state.surface.as_ref().context("surface not created")?;
+        if opaque {
+            let compositor = self
+                .state
+                .compositor
+                .as_ref()
+                .context("wl_compositor missing")?;
+            let region = compositor.create_region(&self.queue.handle(), ());
+            region.add(0, 0, i32::MAX, i32::MAX);
+            surface.set_opaque_region(Some(&region));
+            region.destroy();
+        } else {
+            surface.set_opaque_region(None);
+        }
+        self.opaque = opaque;
         Ok(())
     }
 
@@ -1568,6 +1596,7 @@ mod tests {
             config: LayerConfig::fullscreen("test-noop-placement"),
             needs_remap_configure: false,
             vertical_offset: 0,
+            opaque: false,
         };
         assert!(
             client.commit_position(0).is_ok(),

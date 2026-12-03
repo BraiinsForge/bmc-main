@@ -23,6 +23,7 @@ use std::collections::HashMap;
 use smithay::reexports::wayland_server::backend::ObjectId;
 use smithay::reexports::wayland_server::protocol::wl_buffer::WlBuffer;
 use smithay::utils::{Buffer as BufferCoord, Logical, Rectangle, Size};
+use smithay::wayland::compositor::{RectangleKind, RegionAttributes};
 use smithay::wayland::shell::wlr_layer::{Anchor, Layer, LayerSurface, Margins};
 
 use super::widget_tracker::LifecycleState;
@@ -128,6 +129,32 @@ pub fn is_fullscreen_blocker(
         && geo.size.h >= output.h
 }
 
+/// A mapped layer surface as the renderer draws it.
+#[derive(Debug, Clone)]
+pub struct LayerRenderItem {
+    pub surface: ObjectId,
+    pub buffer: WlBuffer,
+    pub geometry: Rectangle<i32, Logical>,
+}
+
+/// Whether an opaque region marks every pixel of a surface of `size` opaque.
+/// Only a single added rectangle over the whole surface counts:
+/// a region built from pieces or with cut-outs reads as translucent.
+#[must_use]
+pub fn region_covers(region: Option<&RegionAttributes>, size: Size<i32, Logical>) -> bool {
+    let whole = Rectangle::from_size(size);
+    region.is_some_and(|region| {
+        region
+            .rects
+            .iter()
+            .all(|(kind, _)| matches!(kind, RectangleKind::Add))
+            && region
+                .rects
+                .iter()
+                .any(|(_, rect)| rect.contains_rect(whole))
+    })
+}
+
 /// Demote every `Prepared` entry to `Dormant`.
 pub fn suppress_prepared(states: &mut HashMap<InstanceId, LifecycleState>) {
     for state in states.values_mut() {
@@ -135,6 +162,35 @@ pub fn suppress_prepared(states: &mut HashMap<InstanceId, LifecycleState>) {
             *state = LifecycleState::Dormant;
         }
     }
+}
+
+/// The scene's lifecycle `states` as the widgets are told them:
+/// the neighbours `Dormant` while `neighbors_suppressed`,
+/// and the visible widgets parked in `Prepared`
+/// while `scene_covered`.
+///
+/// A parked widget keeps its last buffer, so it shows
+/// at once when uncovered, and renders nothing meanwhile.
+///
+/// Parking comes after the suppression,
+/// which would otherwise drop it to `Dormant`.
+#[must_use]
+pub fn emitted_lifecycle(
+    mut states: HashMap<InstanceId, LifecycleState>,
+    neighbors_suppressed: bool,
+    scene_covered: bool,
+) -> HashMap<InstanceId, LifecycleState> {
+    if neighbors_suppressed {
+        suppress_prepared(&mut states);
+    }
+    if scene_covered {
+        for state in states.values_mut() {
+            if *state == LifecycleState::Visible {
+                *state = LifecycleState::Prepared;
+            }
+        }
+    }
+    states
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -235,6 +291,8 @@ pub struct LayerEntry {
     /// matching commit, so the warn fires once per mismatch episode instead
     /// of once per commit (see [`mismatch_warn_transition`]).
     pub buffer_mismatch_warned: bool,
+    /// Whether the last commit's opaque region covers the whole surface.
+    pub opaque: bool,
 }
 
 impl LayerEntry {
@@ -246,6 +304,7 @@ impl LayerEntry {
             buffer_id: None,
             last_geometry: None,
             buffer_mismatch_warned: false,
+            opaque: false,
         }
     }
 
@@ -290,6 +349,45 @@ impl LayerEntry {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    type RegionPart = (RectangleKind, (i32, i32, i32, i32));
+
+    fn region(rects: &[RegionPart]) -> RegionAttributes {
+        RegionAttributes {
+            rects: rects
+                .iter()
+                .map(|&(kind, (x, y, w, h))| (kind, Rectangle::new((x, y).into(), (w, h).into())))
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn a_region_over_the_whole_surface_covers_it() {
+        let size = Size::from((1280, 480));
+        assert!(region_covers(
+            Some(&region(&[(RectangleKind::Add, (0, 0, i32::MAX, i32::MAX))])),
+            size
+        ));
+    }
+
+    #[test]
+    fn a_missing_short_or_cut_region_does_not_cover() {
+        let size = Size::from((1280, 480));
+        let short = region(&[(RectangleKind::Add, (0, 0, 1280, 479))]);
+        let cut = region(&[
+            (RectangleKind::Add, (0, 0, 1280, 480)),
+            (RectangleKind::Subtract, (10, 10, 1, 1)),
+        ]);
+        assert_eq!(
+            [
+                region_covers(None, size),
+                region_covers(Some(&short), size),
+                region_covers(Some(&cut), size),
+            ],
+            [false; 3],
+            "no region, one a row short, and one with a hole all leave the scene visible"
+        );
+    }
 
     fn placement(size: (i32, i32), anchor: Anchor) -> LayerPlacement {
         LayerPlacement {
@@ -487,6 +585,32 @@ mod tests {
         assert_eq!(states["c"], LifecycleState::Entering);
         assert_eq!(states["d"], LifecycleState::Leaving);
         assert_eq!(states["e"], LifecycleState::Dormant);
+    }
+
+    /// The active widget and a neighbour, as an idle scene has them.
+    fn active_and_neighbour() -> HashMap<InstanceId, LifecycleState> {
+        [
+            ("active".to_owned(), LifecycleState::Visible),
+            ("neighbour".to_owned(), LifecycleState::Prepared),
+        ]
+        .into_iter()
+        .collect()
+    }
+
+    #[test]
+    fn a_covered_scene_parks_its_visible_widget_while_the_suppressed_neighbour_sleeps() {
+        let states = emitted_lifecycle(active_and_neighbour(), true, true);
+        assert_eq!(
+            (states["active"], states["neighbour"]),
+            (LifecycleState::Prepared, LifecycleState::Dormant),
+            "the cover parks the active widget after the suppression, which would drop it"
+        );
+    }
+
+    #[test]
+    fn an_uncovered_scene_keeps_its_visible_widget_visible() {
+        let states = emitted_lifecycle(active_and_neighbour(), true, false);
+        assert_eq!(states["active"], LifecycleState::Visible);
     }
 
     #[test]

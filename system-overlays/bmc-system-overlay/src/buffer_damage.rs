@@ -18,15 +18,15 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
-//! The damage a widget frame commits, from what its walk repainted.
+//! The damage a frame commits, from what its walk repainted.
 
 use bmc_render::interaction::Rect;
 use bmc_widget::surface::DamageRegion;
 
-/// `changed`, the runtime's committed damage, as regions of a `width`×`height` export buffer,
+/// `changed`, a tree's committed damage, as regions of a `width`×`height` export buffer,
 /// or `None` when the whole buffer has to count as changed.
 ///
-/// Its rects run from the top in widget pixels,
+/// Its rects run from the top in surface pixels,
 /// while the buffer's rows run bottom-up, as GL writes them, so y flips.
 #[must_use]
 pub fn repainted_regions(

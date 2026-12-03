@@ -53,6 +53,7 @@ use smithay::{
     },
 };
 
+use super::layer_surface::LayerRenderItem;
 use super::output_damage::OutputDamage;
 use super::render::{
     BufferPool, DrmOutput, EglContext, Flip, FrameDiffer, ScanoutFormat, ScanoutSwizzler, Transfer,
@@ -65,8 +66,8 @@ use probe::Probe;
 #[cfg(feature = "profiling")]
 use redraw::covered_px;
 use redraw::{
-    FrameExtras, FrameLayout, LastFrame, Redraw, damage_within, intersect_all, plan_frame,
-    widget_change,
+    FrameExtras, FrameLayout, LastFrame, Redraw, damage_within, intersect_all, layer_change,
+    plan_frame, widget_change,
 };
 
 const BACKGROUND_COLOR: Color32F = Color32F::new(0.0, 0.0, 0.0, 1.0);
@@ -402,10 +403,8 @@ impl OverlayTexture {
 
 /// Blit a texture at a logical top-left placement, applying the panel's scanout
 /// transform. The destination is `size` when given — the texture scales into
-/// it — and texture-sized (no scaling) when `None`. Layer surfaces pass their
-/// configured geometry so a mismatched buffer keeps agreeing with the
-/// geometry-sized touch hit-box (the mismatch itself is warned at the commit
-/// boundary). Logs a warning on failure without aborting the frame.
+/// it — and texture-sized (no scaling) when `None`.
+/// Logs a warning on failure without aborting the frame.
 #[expect(
     clippy::too_many_arguments,
     reason = "mirrors place_widget's explicit geometry inputs"
@@ -443,6 +442,21 @@ fn blit_texture_on_frame(
     ) {
         tracing::warn!("Failed to render {label}: {e:?}");
     }
+}
+
+/// A layer surface drawn this frame.
+///
+/// Its buffer scales into its configured geometry, so a mismatched
+/// buffer keeps agreeing with the geometry-sized touch hit-box.
+/// The commit warns about the mismatch itself.
+struct LayerItem {
+    surface: ObjectId,
+    buffer_id: ObjectId,
+    dst: Rectangle<i32, Physical>,
+    row_order: RowOrder,
+    /// The buffer's size when it is drawn
+    /// at that size, `None` when it scales.
+    unscaled_size: Option<Size<i32, BufferCoord>>,
 }
 
 /// A widget drawn this frame.
@@ -745,11 +759,12 @@ impl SceneRenderer {
     )]
     pub fn render_scene(
         &mut self,
+        scene_hidden: bool,
         widgets: &WidgetTracker,
         transition_frame: Option<TransitionFrame>,
         now: Instant,
         buffers: &[(WlBuffer, bmc::compositor::InstanceId)],
-        layers: &[(WlBuffer, Rectangle<i32, Logical>)],
+        layers: &[LayerRenderItem],
         dirty: &[ObjectId],
         capture_frames: Vec<image_copy_capture::Frame>,
         capture_active: bool,
@@ -775,8 +790,8 @@ impl SceneRenderer {
         // jobs on etnaviv.
         self.import_textures(buffers, &dirty);
 
-        for (buffer, _) in layers {
-            self.import_buffer_texture(buffer, &dirty, ShmImport::WhenDirty, "layer");
+        for layer in layers {
+            self.import_buffer_texture(&layer.buffer, &dirty, ShmImport::WhenDirty, "layer");
         }
 
         let mut to_render = Vec::new();
@@ -788,7 +803,12 @@ impl SceneRenderer {
         let mut combined_scene_grids: Vec<CombinedSceneGrid> = Vec::new();
         let mut logo_scenes: Vec<LogoScene> = Vec::new();
 
-        for rendered in widgets.rendered_scenes(transition_frame, now) {
+        let scenes = if scene_hidden {
+            Vec::new()
+        } else {
+            widgets.rendered_scenes(transition_frame, now)
+        };
+        for rendered in scenes {
             collect_scene_widgets(
                 rendered.scene,
                 buffers,
@@ -894,6 +914,33 @@ impl SceneRenderer {
             });
         }
 
+        let mut layer_items: Vec<LayerItem> = layers
+            .iter()
+            .filter_map(|layer| {
+                let buffer_id = layer.buffer.id();
+                let tex_size = self.texture_cache.get(&buffer_id)?.size();
+                let geometry = layer.geometry;
+                #[expect(clippy::cast_possible_wrap, reason = "output dims are within i32")]
+                let dst = place_widget(
+                    geometry.loc.x,
+                    geometry.loc.y,
+                    geometry.size.w,
+                    geometry.size.h,
+                    self.output.width() as i32,
+                    self.output.height() as i32,
+                    self.scanout_transform,
+                );
+                let unscaled = (tex_size.w, tex_size.h) == (geometry.size.w, geometry.size.h);
+                Some(LayerItem {
+                    surface: layer.surface.clone(),
+                    row_order: RowOrder::of(&layer.buffer),
+                    buffer_id,
+                    dst,
+                    unscaled_size: unscaled.then_some(tex_size),
+                })
+            })
+            .collect();
+
         // Only opaque widgets hide the stale back buffer beneath them, so
         // translucent ones (mid cross-fade) don't count as coverage — the
         // clear must reach under them or the previous frame ghosts through.
@@ -906,7 +953,6 @@ impl SceneRenderer {
         let extras = FrameExtras {
             transition: transition_frame.is_some(),
             strip_moving: widgets.strip_moving(),
-            layers: !layers.is_empty(),
             logo: !logo_scenes.is_empty(),
             probe: !probe.is_normal(),
         };
@@ -915,14 +961,16 @@ impl SceneRenderer {
             extras,
             damage,
             last_frame,
-            || FrameLayout::of(&renderable_items, &combined_scene_grids),
+            || FrameLayout::of(&renderable_items, &combined_scene_grids, &layer_items),
             || {
-                widget_change(
+                let mut change = widget_change(
                     |buffer_id| self.texture_cache.get(buffer_id).map(Texture::size),
                     self.scanout_transform,
                     damage,
                     &renderable_items,
-                )
+                );
+                change.extend(layer_change(self.scanout_transform, damage, &layer_items));
+                change
             },
         );
 
@@ -934,6 +982,7 @@ impl SceneRenderer {
         });
 
         let clear_regions = match &redraw {
+            _ if scene_hidden => Vec::new(),
             Redraw::Only(redraw) => intersect_all(&clear_regions, redraw),
             Redraw::Everything => clear_regions,
         };
@@ -942,14 +991,12 @@ impl SceneRenderer {
                 .clear(BACKGROUND_COLOR, &clear_regions)
                 .context("Failed to clear uncovered output regions")?;
         }
-        let layers = if probe.draws_content() {
-            layers
-        } else {
+        if !probe.draws_content() {
             renderable_items.clear();
             logo_scenes.clear();
             combined_scene_grids.clear();
-            &[]
-        };
+            layer_items.clear();
+        }
 
         if let Some(overlay) = &self.branding_overlay {
             overlay.draw(
@@ -1008,25 +1055,32 @@ impl SceneRenderer {
             }
         }
 
-        #[expect(clippy::cast_possible_wrap, reason = "output dims are within i32")]
-        let (output_w, output_h) = (self.output.width() as i32, self.output.height() as i32);
-        for (buffer, geo) in layers {
-            let Some(texture) = self.texture_cache.get(&buffer.id()) else {
+        for layer in &layer_items {
+            let Some(texture) = self.texture_cache.get(&layer.buffer_id) else {
                 continue;
             };
-            blit_texture_on_frame(
-                &mut frame,
-                texture,
-                geo.loc.x,
-                geo.loc.y,
-                Some(geo.size),
-                output_w,
-                output_h,
-                self.scanout_transform,
-                RowOrder::of(buffer),
-                1.0,
-                "layer surface",
+            let damage = damage_within(layer.dst, &redraw);
+            if damage.is_empty() {
+                continue;
+            }
+            let tex_size = texture.size();
+            let src: Rectangle<f64, BufferCoord> = Rectangle::from_loc_and_size(
+                (0.0, 0.0),
+                (f64::from(tex_size.w), f64::from(tex_size.h)),
             );
+            if let Err(e) = frame.render_texture_from_to(
+                texture,
+                src,
+                layer.dst,
+                &damage,
+                &[],
+                layer.row_order.scanout_transform(self.scanout_transform),
+                1.0,
+                None,
+                &[],
+            ) {
+                tracing::warn!("Failed to render layer surface: {e:?}");
+            }
         }
         ii_stopwatch::stopwatch_stop!(self.compose_w);
 

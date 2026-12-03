@@ -21,9 +21,11 @@
 //! What changed on the output since the last render.
 
 use std::collections::HashMap;
+use std::hash::Hash;
 
 use bmc::compositor::InstanceId;
 use smithay::{
+    reexports::wayland_server::backend::ObjectId,
     utils::{Buffer, Rectangle},
     wayland::compositor::Damage,
 };
@@ -39,26 +41,33 @@ const MAX_OWED_COMMITS: usize = 8;
 #[derive(Debug)]
 pub enum OutputDamage {
     Full,
-    /// The widgets that committed, with what each owes the next render.
-    Widgets(HashMap<InstanceId, Owed>),
+    /// The widgets and layer surfaces that committed,
+    /// with what each owes the next render.
+    Owed {
+        widgets: HashMap<InstanceId, Owed>,
+        layers: HashMap<ObjectId, Owed>,
+    },
 }
 
 impl Default for OutputDamage {
     fn default() -> Self {
-        Self::Widgets(HashMap::new())
+        Self::Owed {
+            widgets: HashMap::new(),
+            layers: HashMap::new(),
+        }
     }
 }
 
-/// What a widget owes the next render, and how many commits it came from.
+/// What a surface owes the next render, and how many commits it came from.
 #[derive(Debug)]
 pub struct Owed {
-    damage: WidgetDamage,
+    damage: SurfaceDamage,
     commits: usize,
 }
 
-/// What changed in a widget's buffer.
+/// What changed in a widget's or layer surface's buffer.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum WidgetDamage {
+pub enum SurfaceDamage {
     Whole,
     Regions(Vec<Rectangle<i32, Buffer>>),
 }
@@ -69,29 +78,22 @@ impl OutputDamage {
     }
 
     /// Adds a commit's damage to what the widget already owes the next render.
-    pub fn mark_widget(&mut self, instance_id: &InstanceId, damage: WidgetDamage) {
-        let Self::Widgets(widgets) = self else {
-            return;
-        };
-        let Some(owed) = widgets.get_mut(instance_id) else {
-            widgets.insert(instance_id.clone(), Owed { damage, commits: 1 });
-            return;
-        };
-        owed.commits += 1;
-        if owed.commits > MAX_OWED_COMMITS {
-            owed.damage = WidgetDamage::Whole;
-            return;
+    pub fn mark_widget(&mut self, instance_id: &InstanceId, damage: SurfaceDamage) {
+        if let Self::Owed { widgets, .. } = self {
+            owe(widgets, instance_id, damage);
         }
-        match (&mut owed.damage, damage) {
-            (WidgetDamage::Regions(regions), WidgetDamage::Regions(more)) => regions.extend(more),
-            (owed_damage, WidgetDamage::Whole) => *owed_damage = WidgetDamage::Whole,
-            (WidgetDamage::Whole, WidgetDamage::Regions(_)) => {}
+    }
+
+    /// Adds a commit's damage to what the layer surface already owes the next render.
+    pub fn mark_layer(&mut self, surface: &ObjectId, damage: SurfaceDamage) {
+        if let Self::Owed { layers, .. } = self {
+            owe(layers, surface, damage);
         }
     }
 
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        matches!(self, Self::Widgets(widgets) if widgets.is_empty())
+        matches!(self, Self::Owed { widgets, layers } if widgets.is_empty() && layers.is_empty())
     }
 
     #[must_use]
@@ -101,10 +103,20 @@ impl OutputDamage {
 
     /// What `instance_id` owes the next render, `None` under full damage or when it owes nothing.
     #[must_use]
-    pub fn widget(&self, instance_id: &InstanceId) -> Option<&WidgetDamage> {
+    pub fn widget(&self, instance_id: &InstanceId) -> Option<&SurfaceDamage> {
         match self {
             Self::Full => None,
-            Self::Widgets(widgets) => widgets.get(instance_id).map(|owed| &owed.damage),
+            Self::Owed { widgets, .. } => widgets.get(instance_id).map(|owed| &owed.damage),
+        }
+    }
+
+    /// What the layer `surface` owes the next render,
+    /// `None` under full damage or when it owes nothing.
+    #[must_use]
+    pub fn layer(&self, surface: &ObjectId) -> Option<&SurfaceDamage> {
+        match self {
+            Self::Full => None,
+            Self::Owed { layers, .. } => layers.get(surface).map(|owed| &owed.damage),
         }
     }
 
@@ -113,7 +125,25 @@ impl OutputDamage {
     }
 }
 
-impl WidgetDamage {
+/// Adds a commit's damage to what `key` already owes the next render.
+fn owe<K: Clone + Eq + Hash>(by_surface: &mut HashMap<K, Owed>, key: &K, damage: SurfaceDamage) {
+    let Some(owed) = by_surface.get_mut(key) else {
+        by_surface.insert(key.clone(), Owed { damage, commits: 1 });
+        return;
+    };
+    owed.commits += 1;
+    if owed.commits > MAX_OWED_COMMITS {
+        owed.damage = SurfaceDamage::Whole;
+        return;
+    }
+    match (&mut owed.damage, damage) {
+        (SurfaceDamage::Regions(regions), SurfaceDamage::Regions(more)) => regions.extend(more),
+        (owed_damage, SurfaceDamage::Whole) => *owed_damage = SurfaceDamage::Whole,
+        (SurfaceDamage::Whole, SurfaceDamage::Regions(_)) => {}
+    }
+}
+
+impl SurfaceDamage {
     /// The damage a commit attached, as buffer rectangles.
     ///
     /// Surface-coordinate damage and a commit without damage both count as the whole buffer.
@@ -135,7 +165,7 @@ impl WidgetDamage {
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_OWED_COMMITS, OutputDamage, WidgetDamage};
+    use super::{MAX_OWED_COMMITS, OutputDamage, SurfaceDamage};
     use bmc::compositor::InstanceId;
     use smithay::{
         utils::{Buffer, Logical, Rectangle},
@@ -153,27 +183,27 @@ mod tests {
     #[test]
     fn commits_before_a_render_add_up() {
         let mut damage = OutputDamage::default();
-        damage.mark_widget(&id("clock"), WidgetDamage::Regions(vec![rect(0, 0)]));
-        damage.mark_widget(&id("clock"), WidgetDamage::Regions(vec![rect(20, 0)]));
+        damage.mark_widget(&id("clock"), SurfaceDamage::Regions(vec![rect(0, 0)]));
+        damage.mark_widget(&id("clock"), SurfaceDamage::Regions(vec![rect(20, 0)]));
 
         assert_eq!(
             damage.widget(&id("clock")),
-            Some(&WidgetDamage::Regions(vec![rect(0, 0), rect(20, 0)]))
+            Some(&SurfaceDamage::Regions(vec![rect(0, 0), rect(20, 0)]))
         );
     }
 
     #[test]
     fn a_whole_buffer_commit_outweighs_regions_either_way() {
         let mut first = OutputDamage::default();
-        first.mark_widget(&id("clock"), WidgetDamage::Whole);
-        first.mark_widget(&id("clock"), WidgetDamage::Regions(vec![rect(0, 0)]));
+        first.mark_widget(&id("clock"), SurfaceDamage::Whole);
+        first.mark_widget(&id("clock"), SurfaceDamage::Regions(vec![rect(0, 0)]));
         let mut second = OutputDamage::default();
-        second.mark_widget(&id("clock"), WidgetDamage::Regions(vec![rect(0, 0)]));
-        second.mark_widget(&id("clock"), WidgetDamage::Whole);
+        second.mark_widget(&id("clock"), SurfaceDamage::Regions(vec![rect(0, 0)]));
+        second.mark_widget(&id("clock"), SurfaceDamage::Whole);
 
         assert_eq!(
             (first.widget(&id("clock")), second.widget(&id("clock"))),
-            (Some(&WidgetDamage::Whole), Some(&WidgetDamage::Whole))
+            (Some(&SurfaceDamage::Whole), Some(&SurfaceDamage::Whole))
         );
     }
 
@@ -181,11 +211,11 @@ mod tests {
     fn many_regions_in_one_commit_stay_regions() {
         let mut damage = OutputDamage::default();
         let regions: Vec<_> = (0..64).map(|i| rect(i * 20, 0)).collect();
-        damage.mark_widget(&id("clock"), WidgetDamage::Regions(regions.clone()));
+        damage.mark_widget(&id("clock"), SurfaceDamage::Regions(regions.clone()));
 
         assert_eq!(
             damage.widget(&id("clock")),
-            Some(&WidgetDamage::Regions(regions)),
+            Some(&SurfaceDamage::Regions(regions)),
             "a widget with many small changes keeps its regions"
         );
     }
@@ -194,18 +224,18 @@ mod tests {
     fn commits_piling_up_without_a_render_collapse_to_the_whole_buffer() {
         fn commit(damage: &mut OutputDamage, i: usize) {
             let i = i32::try_from(i).expect("BUG: the commit count is small");
-            damage.mark_widget(&id("clock"), WidgetDamage::Regions(vec![rect(i, 0)]));
+            damage.mark_widget(&id("clock"), SurfaceDamage::Regions(vec![rect(i, 0)]));
         }
         let mut damage = OutputDamage::default();
         for i in 0..MAX_OWED_COMMITS {
             commit(&mut damage, i);
         }
-        let at_the_cap = matches!(damage.widget(&id("clock")), Some(WidgetDamage::Regions(_)));
+        let at_the_cap = matches!(damage.widget(&id("clock")), Some(SurfaceDamage::Regions(_)));
         commit(&mut damage, MAX_OWED_COMMITS);
 
         assert_eq!(
             (at_the_cap, damage.widget(&id("clock"))),
-            (true, Some(&WidgetDamage::Whole)),
+            (true, Some(&SurfaceDamage::Whole)),
             "the commit past the cap collapses, not the one reaching it"
         );
     }
@@ -214,24 +244,24 @@ mod tests {
     fn a_render_resets_the_commit_count() {
         let mut damage = OutputDamage::default();
         for _ in 0..MAX_OWED_COMMITS {
-            damage.mark_widget(&id("clock"), WidgetDamage::Regions(vec![rect(0, 0)]));
+            damage.mark_widget(&id("clock"), SurfaceDamage::Regions(vec![rect(0, 0)]));
         }
         damage.clear();
-        damage.mark_widget(&id("clock"), WidgetDamage::Regions(vec![rect(0, 0)]));
+        damage.mark_widget(&id("clock"), SurfaceDamage::Regions(vec![rect(0, 0)]));
 
         assert_eq!(
             damage.widget(&id("clock")),
-            Some(&WidgetDamage::Regions(vec![rect(0, 0)]))
+            Some(&SurfaceDamage::Regions(vec![rect(0, 0)]))
         );
     }
 
     #[test]
     fn full_damage_owes_no_widget_its_own_damage() {
         let mut before = OutputDamage::default();
-        before.mark_widget(&id("clock"), WidgetDamage::Whole);
+        before.mark_widget(&id("clock"), SurfaceDamage::Whole);
         before.mark_full();
         let mut after = OutputDamage::Full;
-        after.mark_widget(&id("clock"), WidgetDamage::Whole);
+        after.mark_widget(&id("clock"), SurfaceDamage::Whole);
 
         assert_eq!(
             (before.widget(&id("clock")), after.widget(&id("clock"))),
@@ -242,7 +272,7 @@ mod tests {
     #[test]
     fn a_cleared_damage_owes_nothing() {
         let mut damage = OutputDamage::Full;
-        damage.mark_widget(&id("clock"), WidgetDamage::Whole);
+        damage.mark_widget(&id("clock"), SurfaceDamage::Whole);
         damage.clear();
 
         assert!(damage.is_empty());
@@ -251,8 +281,8 @@ mod tests {
     #[test]
     fn buffer_damage_keeps_its_rectangles() {
         assert_eq!(
-            WidgetDamage::of_commit(&[Damage::Buffer(rect(5, 5))]),
-            WidgetDamage::Regions(vec![rect(5, 5)])
+            SurfaceDamage::of_commit(&[Damage::Buffer(rect(5, 5))]),
+            SurfaceDamage::Regions(vec![rect(5, 5)])
         );
     }
 
@@ -261,13 +291,13 @@ mod tests {
         let surface: Rectangle<i32, Logical> = Rectangle::new((0, 0).into(), (1, 1).into());
 
         assert_eq!(
-            WidgetDamage::of_commit(&[Damage::Buffer(rect(5, 5)), Damage::Surface(surface)]),
-            WidgetDamage::Whole
+            SurfaceDamage::of_commit(&[Damage::Buffer(rect(5, 5)), Damage::Surface(surface)]),
+            SurfaceDamage::Whole
         );
     }
 
     #[test]
     fn a_commit_without_damage_counts_as_the_whole_buffer() {
-        assert_eq!(WidgetDamage::of_commit(&[]), WidgetDamage::Whole);
+        assert_eq!(SurfaceDamage::of_commit(&[]), SurfaceDamage::Whole);
     }
 }

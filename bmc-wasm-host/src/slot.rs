@@ -1039,7 +1039,7 @@ impl<S: SlotSurface> WidgetSlot<S> {
         let wants_immediate = self.frame_callback_enabled()
             && self.runtime.wants_next_frame()
             && self.runtime.next_frame_delay().is_none();
-        let damage = crate::buffer_damage::repainted_regions(
+        let damage = bmc_system_overlay::buffer_damage::repainted_regions(
             self.runtime.committed_damage().as_deref(),
             target_width,
             target_height,

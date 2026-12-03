@@ -21,6 +21,7 @@
 use super::{Layering, TreeUi};
 use crate::overlay::{FrameKind, NextFrame, RenderOutcome, TouchEvent};
 use crate::test_support::TestRenderer;
+use bmc_render::interaction::Rect;
 use bmc_render::partition::test_support::add_animated_draw;
 use bmc_render::renderer::test_support::ShapingRecorder;
 use bmc_render::repaint::TargetContents;
@@ -1269,6 +1270,57 @@ fn a_tree_cleared_during_its_frame_still_clears_the_kept_buffer() {
         "the fixture must be a frame the host keeps the buffer for"
     );
     assert_eq!(r.clears, 1);
+}
+
+/// A settled tree's replay over its kept target, which repaints only what moved.
+fn replay_kept(ui: &mut TreeUi, r: &mut ShapingRecorder, tree: &Node) {
+    assert_eq!(
+        ui.prepare_target(FrameKind::AnimationOnly, SIZE),
+        TargetContents::Preserved,
+        "the fixture must be a frame the host keeps the buffer for"
+    );
+    ui.render_after(
+        FrameKind::AnimationOnly,
+        Layering::Layered,
+        SIZE,
+        16,
+        r,
+        &english(),
+        || tree.clone(),
+    )
+    .expect("BUG: render must succeed");
+}
+
+#[test]
+fn a_replay_that_repaints_only_what_moved_commits_only_that() {
+    let mut r = layers();
+    let (mut ui, tree) = settled(&mut r);
+    replay_kept(&mut ui, &mut r, &tree);
+
+    let committed = ui
+        .committed_damage()
+        .expect("BUG: a damage repaint commits its damage");
+    let area: f32 = committed.iter().map(Rect::area).sum();
+    #[expect(clippy::cast_precision_loss, reason = "test surfaces are tiny")]
+    let surface = (SIZE.0 * SIZE.1) as f32;
+    assert!(
+        area > 0.0 && area < surface,
+        "the spinner's area, not the whole buffer, got {area} px"
+    );
+}
+
+#[test]
+fn a_frame_that_draws_no_tree_after_a_damage_repaint_commits_the_whole_buffer() {
+    let mut r = layers();
+    let (mut ui, tree) = settled(&mut r);
+    replay_kept(&mut ui, &mut r, &tree);
+    let _ = paint_with(&mut ui, &mut r, FrameKind::Fresh, SIZE, |_, _| {});
+
+    assert_eq!(
+        ui.committed_damage(),
+        None,
+        "whatever the overlay drew instead may differ anywhere from the last buffer"
+    );
 }
 
 /// The buffer a frame failed to bind may hold anything by the time a later frame gets it.

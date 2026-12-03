@@ -411,7 +411,7 @@
         release render-target buffers and to gate animation ticking.
       </description>
       <entry name="dormant"  value="0" summary="off-screen, no render target"/>
-      <entry name="prepared" value="1" summary="immediate neighbour, pre-rendered once"/>
+      <entry name="prepared" value="1" summary="immediate neighbour or covered widget, rendered once and held"/>
       <entry name="entering" value="2" summary="transitioning in under a drag"/>
       <entry name="visible"  value="3" summary="active on-screen"/>
       <entry name="leaving"  value="4" summary="transitioning out under a drag"/>

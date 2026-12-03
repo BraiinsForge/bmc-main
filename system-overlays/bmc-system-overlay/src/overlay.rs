@@ -818,6 +818,14 @@ pub trait SystemOverlay {
         DEFAULT_ANIMATION_FRAME_DELAY_MS
     }
 
+    /// Whether the overlay hides every widget right now.
+    /// It must then paint every pixel of a full-screen surface opaque:
+    /// its surface is marked opaque, and the compositor draws nothing under it
+    /// and parks the widgets in `Prepared` until it uncovers them.
+    fn covers_scene(&self) -> bool {
+        false
+    }
+
     /// The tree the overlay draws, if it draws through one,
     /// which the hide and release defaults below look after.
     ///

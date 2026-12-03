@@ -20,6 +20,7 @@
 
 //! Framework for privileged system overlays rendered as wlr-layer-shell clients.
 
+pub mod buffer_damage;
 mod connectivity;
 #[cfg(all(any(test, feature = "test-support"), target_os = "linux"))]
 pub mod gl_check;

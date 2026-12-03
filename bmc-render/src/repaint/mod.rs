@@ -602,6 +602,19 @@ impl LayeredTree {
         &self.damage
     }
 
+    /// Where the buffer the frame that repainted as `last` painted differs
+    /// from the one painted before it, `None` when the whole buffer has to count.
+    ///
+    /// Only a damage repaint left the rest as it was,
+    /// and the last two walks moved what differs.
+    #[must_use]
+    pub fn committed_damage(&self, last: &FrameRepaint) -> Option<Vec<Rect>> {
+        match last {
+            FrameRepaint::Damage { .. } => Some(self.damage.last_two_walks()),
+            FrameRepaint::NoTree | FrameRepaint::Full | FrameRepaint::OutsideTree => None,
+        }
+    }
+
     #[cfg(any(test, feature = "test-support"))]
     pub fn damage_mut(&mut self) -> &mut DamageHistory {
         &mut self.damage

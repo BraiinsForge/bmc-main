@@ -557,6 +557,8 @@ fn render_frame(
     )?;
     wait_for_gpu(egl);
     drop(lock);
+    // A frame that drew no tree is transparent.
+    client.stage_opaque(outcome.tree.is_some() && overlay.covers_scene())?;
     target.submit(client)?;
     overlay.on_frame_submitted(Instant::now());
     Ok(outcome)

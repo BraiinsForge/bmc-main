@@ -26,8 +26,8 @@ use smithay::{
     utils::{Buffer as BufferCoord, Physical, Rectangle, Size, Transform},
 };
 
-use super::{CombinedSceneGrid, RenderableItem, RowOrder, texture_damage_rect};
-use crate::compositor::output_damage::{OutputDamage, WidgetDamage};
+use super::{CombinedSceneGrid, LayerItem, RenderableItem, RowOrder, texture_damage_rect};
+use crate::compositor::output_damage::{OutputDamage, SurfaceDamage};
 
 /// What a frame redraws.
 #[derive(Clone, Debug, PartialEq)]
@@ -37,13 +37,22 @@ pub(super) enum Redraw {
     Only(Vec<Rectangle<i32, Physical>>),
 }
 
-/// What a frame draws apart from the pixels inside widget buffers.
+/// What a frame draws apart from the pixels inside widget and layer buffers.
 ///
-/// Two frames with the same layout differ only where their widgets' buffers changed.
+/// Two frames with the same layout differ only where those buffers changed.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct FrameLayout {
     widgets: Vec<LaidOutWidget>,
     grids: Vec<LaidOutGrid>,
+    /// In paint order, which decides what shows where layers overlap.
+    layers: Vec<LaidOutLayer>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct LaidOutLayer {
+    surface: ObjectId,
+    dst: Rectangle<i32, Physical>,
+    row_order: RowOrder,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -61,12 +70,24 @@ struct LaidOutGrid {
 }
 
 impl FrameLayout {
-    /// The layout of a frame drawing `items` over `grids`.
+    /// The layout of a frame drawing `items` over `grids`, with `layers` over both.
     ///
     /// The widgets are sorted, as their draw order follows the order their buffers last
     /// committed in, and widgets that do not overlap draw the same pixels in any order.
-    pub(super) fn of(items: &[RenderableItem], grids: &[CombinedSceneGrid]) -> Self {
+    pub(super) fn of(
+        items: &[RenderableItem],
+        grids: &[CombinedSceneGrid],
+        layers: &[LayerItem],
+    ) -> Self {
         let mut layout = Self {
+            layers: layers
+                .iter()
+                .map(|layer| LaidOutLayer {
+                    surface: layer.surface.clone(),
+                    dst: layer.dst,
+                    row_order: layer.row_order,
+                })
+                .collect(),
             widgets: items
                 .iter()
                 .map(|item| LaidOutWidget {
@@ -118,14 +139,13 @@ enum FrameChange {
 pub(super) struct FrameExtras {
     pub(super) transition: bool,
     pub(super) strip_moving: bool,
-    pub(super) layers: bool,
     pub(super) logo: bool,
     pub(super) probe: bool,
 }
 
 impl FrameExtras {
     fn any(self) -> bool {
-        self.transition || self.strip_moving || self.layers || self.logo || self.probe
+        self.transition || self.strip_moving || self.logo || self.probe
     }
 }
 
@@ -280,17 +300,51 @@ pub(super) fn widget_change(
         ) else {
             continue;
         };
-        match widget_damage {
-            WidgetDamage::Whole => change.push(item.dst),
-            WidgetDamage::Regions(regions) => {
-                let transform = item.row_order.scanout_transform(scanout_transform);
-                change.extend(regions.iter().filter_map(|region| {
-                    buffer_damage_on_output(*region, tex_size, transform, item.dst)
-                }));
-            }
-        }
+        let transform = item.row_order.scanout_transform(scanout_transform);
+        change.extend(surface_change(widget_damage, tex_size, transform, item.dst));
     }
     change
+}
+
+/// Where the committed layer surfaces changed
+/// the output, for the layers drawn this frame.
+pub(super) fn layer_change(
+    scanout_transform: DisplayTransform,
+    damage: &OutputDamage,
+    layers: &[LayerItem],
+) -> Vec<Rectangle<i32, Physical>> {
+    let mut change = Vec::new();
+    for layer in layers {
+        let Some(layer_damage) = damage.layer(&layer.surface) else {
+            continue;
+        };
+        // Damage maps onto the output only
+        // for a buffer drawn at its own size.
+        let Some(tex_size) = layer.unscaled_size else {
+            change.push(layer.dst);
+            continue;
+        };
+        let transform = layer.row_order.scanout_transform(scanout_transform);
+        change.extend(surface_change(layer_damage, tex_size, transform, layer.dst));
+    }
+    change
+}
+
+/// Where a buffer of `tex_size`, drawn into `dst`
+/// through `transform`, changed the output.
+fn surface_change(
+    damage: &SurfaceDamage,
+    tex_size: Size<i32, BufferCoord>,
+    transform: Transform,
+    dst: Rectangle<i32, Physical>,
+) -> Vec<Rectangle<i32, Physical>> {
+    match damage {
+        SurfaceDamage::Whole => vec![dst],
+        SurfaceDamage::Regions(regions) => regions
+            .iter()
+            .filter_map(|region| buffer_damage_on_output(*region, tex_size, transform, dst))
+            .collect(),
+    }
 }
 
 /// Output pixels the redrawn rectangles cover; they are disjoint, so their areas add up.

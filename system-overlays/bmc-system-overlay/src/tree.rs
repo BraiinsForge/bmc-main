@@ -33,14 +33,15 @@
 use std::time::{Duration, Instant};
 
 use bmc_render::FrameTimings;
-use bmc_render::interaction::RegionHit;
+use bmc_render::interaction::{Rect, RegionHit};
 use bmc_render::partition::static_layer::{
     AssetGeneration, FrameTree, MissPolicy, StaticLayerCache,
 };
 use bmc_render::partition::subtree::{TreeHashes, host_tree_key};
 use bmc_render::renderer::{LayerOwner, OverlayId, Renderer};
 use bmc_render::repaint::{
-    FrameSource, LayeredFrame, LayeredTree, RepaintProfile, TargetContents, WalkOutcome,
+    FrameRepaint, FrameSource, LayeredFrame, LayeredTree, RepaintProfile, TargetContents,
+    WalkOutcome,
 };
 use bmc_render::tree::{Node, ProcessContext, TouchHit, TreeResult, WalkState, layout_and_render};
 
@@ -199,6 +200,8 @@ pub struct TreeUi {
     walk: WalkState,
     cached: Option<CachedTree>,
     layered: LayeredTree,
+    /// How the last frame repainted its buffer.
+    last_repaint: FrameRepaint,
     warned_unkeyed: bool,
     touches: TouchResolution,
     /// The instant the last frame's animations advanced to;
@@ -226,6 +229,7 @@ impl TreeUi {
             walk: WalkState::default(),
             cached: None,
             layered: LayeredTree::new(overlay_layer()),
+            last_repaint: FrameRepaint::NoTree,
             warned_unkeyed: false,
             touches: TouchResolution::Frame,
             last_render: Some(now),
@@ -247,6 +251,8 @@ impl TreeUi {
     /// it clears the target when it can neither reuse nor patch the layer,
     /// and repaints all of it when a patch has to capture after all.
     pub fn prepare_target(&mut self, kind: FrameKind, size: (u32, u32)) -> TargetContents {
+        // A frame that draws no tree says nothing of how it repainted.
+        self.last_repaint = FrameRepaint::NoTree;
         let target = if crate::SURFACE_LAYERING == Layering::Layered {
             let source = if self.replays(kind, size) {
                 FrameSource::Replay
@@ -265,6 +271,7 @@ impl TreeUi {
     /// none may hold the frame the damage history describes.
     pub fn invalidate_target(&mut self) {
         let _ = self.layered.take_target();
+        self.last_repaint = FrameRepaint::NoTree;
         self.layered.owe_every_buffer();
     }
 
@@ -274,6 +281,12 @@ impl TreeUi {
         if self.layered.settle() {
             renderer.clear_frame();
         }
+    }
+
+    /// As [`LayeredTree::committed_damage`], for the last frame.
+    #[must_use]
+    pub fn committed_damage(&self) -> Option<Vec<Rect>> {
+        self.layered.committed_damage(&self.last_repaint)
     }
 
     /// Whether a `kind` frame at `size` replays the cached tree rather than building one.
@@ -359,6 +372,8 @@ impl TreeUi {
         build: impl FnOnce() -> Node,
     ) -> anyhow::Result<TreeFrame> {
         let replay = self.replays(frame, size);
+        // Only a frame that finishes its walk says how it repainted.
+        self.last_repaint = FrameRepaint::NoTree;
         let touches = std::mem::take(&mut self.touches);
         let target = self.layered.take_target();
         if target == TargetContents::Preserved && layering != Layering::Layered {
@@ -579,11 +594,13 @@ impl TreeUi {
         let repaint =
             self.layered
                 .finish_walk(renderer, &frame, &mut result, AssetGeneration::Unchanging);
+        let profile = TreeFrameProfile {
+            repaint: RepaintProfile::of(Some(walk), &repaint, tree.size),
+            timings,
+        };
+        self.last_repaint = repaint;
         Ok(TreeFrame {
-            profile: TreeFrameProfile {
-                repaint: RepaintProfile::of(Some(walk), &repaint, tree.size),
-                timings,
-            },
+            profile,
             next: if has_active_animations {
                 NextFrame::Replay
             } else {

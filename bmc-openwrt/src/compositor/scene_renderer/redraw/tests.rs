@@ -21,15 +21,17 @@
 use bmc_platform::{DisplayTransform, FrameRedraw};
 use smithay::utils::{Buffer as BufferCoord, Logical, Physical, Rectangle, Size, Transform};
 
+use smithay::reexports::wayland_server::backend::ObjectId;
+
 use super::super::{
-    CombinedSceneGrid, RenderableItem, RowOrder, bottom_up_transform, place_widget,
+    CombinedSceneGrid, LayerItem, RenderableItem, RowOrder, bottom_up_transform, place_widget,
     scanout_transform,
 };
 use super::{
     FrameChange, FrameExtras, FrameLayout, LastFrame, Redraw, buffer_damage_on_output,
-    damage_within, disjoint, plan_frame, widget_change,
+    damage_within, disjoint, layer_change, plan_frame, widget_change,
 };
-use crate::compositor::output_damage::{OutputDamage, WidgetDamage};
+use crate::compositor::output_damage::{OutputDamage, SurfaceDamage};
 
 fn tex() -> Size<i32, BufferCoord> {
     Size::new(1280, 480)
@@ -130,7 +132,7 @@ fn rect(x: i32, w: i32) -> Rectangle<i32, Physical> {
 }
 
 fn layout_with_clock_at(dst: Rectangle<i32, Physical>) -> FrameLayout {
-    FrameLayout::of(&[item("clock", dst)], &[])
+    FrameLayout::of(&[item("clock", dst)], &[], &[])
 }
 
 fn known(change: Rectangle<i32, Physical>) -> LastFrame {
@@ -142,7 +144,7 @@ fn known(change: Rectangle<i32, Physical>) -> LastFrame {
 
 fn item(instance_id: &str, dst: Rectangle<i32, Physical>) -> RenderableItem {
     RenderableItem {
-        buffer_id: smithay::reexports::wayland_server::backend::ObjectId::null(),
+        buffer_id: ObjectId::null(),
         instance_id: instance_id.to_owned(),
         dst,
         alpha: 1.0,
@@ -165,19 +167,125 @@ fn a_different_opacity_row_order_or_grid_changes_the_layout() {
         x_offset,
         alpha: 1.0,
     };
-    let layout = FrameLayout::of(&[base()], &[grid_at(0)]);
+    let layout = FrameLayout::of(&[base()], &[grid_at(0)], &[]);
 
     for (other, what) in [
-        (FrameLayout::of(&[fading], &[grid_at(0)]), "opacity"),
-        (FrameLayout::of(&[top_down], &[grid_at(0)]), "row order"),
-        (FrameLayout::of(&[base()], &[]), "separator grid"),
-        (FrameLayout::of(&[base()], &[grid_at(40)]), "grid offset"),
+        (FrameLayout::of(&[fading], &[grid_at(0)], &[]), "opacity"),
+        (
+            FrameLayout::of(&[top_down], &[grid_at(0)], &[]),
+            "row order",
+        ),
+        (FrameLayout::of(&[base()], &[], &[]), "separator grid"),
+        (
+            FrameLayout::of(&[base()], &[grid_at(40)], &[]),
+            "grid offset",
+        ),
     ] {
         assert_ne!(layout, other, "a different {what} draws other pixels");
     }
 }
 
-fn owed(instance_id: &str, damage: WidgetDamage) -> OutputDamage {
+/// A layer drawn into `dst`, its buffer at `unscaled_size` or scaling when `None`.
+///
+/// Every null id is distinct under libwayland's backend, so `surface`
+/// is passed in and cloned, as the compositor clones a real surface's id.
+fn layer(
+    surface: &ObjectId,
+    dst: Rectangle<i32, Physical>,
+    unscaled_size: Option<Size<i32, BufferCoord>>,
+) -> LayerItem {
+    LayerItem {
+        surface: surface.clone(),
+        buffer_id: ObjectId::null(),
+        dst,
+        row_order: RowOrder::BottomUp,
+        unscaled_size,
+    }
+}
+
+fn owed_by_layer(surface: &ObjectId, damage: SurfaceDamage) -> OutputDamage {
+    let mut owed = OutputDamage::default();
+    owed.mark_layer(surface, damage);
+    owed
+}
+
+#[test]
+fn a_layer_that_appeared_or_moved_changes_the_layout() {
+    let surface = ObjectId::null();
+    let widgets = [item("clock", rect(0, 100))];
+    let layout = FrameLayout::of(&widgets, &[], &[layer(&surface, rect(0, 100), Some(tex()))]);
+
+    for (other, what) in [
+        (
+            FrameLayout::of(&widgets, &[], &[]),
+            "a layer that went away",
+        ),
+        (
+            FrameLayout::of(
+                &widgets,
+                &[],
+                &[layer(&surface, rect(20, 100), Some(tex()))],
+            ),
+            "a layer that moved",
+        ),
+    ] {
+        assert_ne!(layout, other, "{what} draws other pixels");
+    }
+}
+
+#[test]
+fn deck_layer_region_damage_lands_where_the_layer_draws_it() {
+    let panel_size = panel(DisplayTransform::Deg270);
+    let dst = place_widget(
+        0,
+        0,
+        tex().w,
+        tex().h,
+        panel_size.w,
+        panel_size.h,
+        DisplayTransform::Deg270,
+    );
+    let region =
+        Rectangle::<i32, BufferCoord>::new((10, tex().h - 20 - 40).into(), (100, 40).into());
+    let surface = ObjectId::null();
+
+    assert_eq!(
+        layer_change(
+            DisplayTransform::Deg270,
+            &owed_by_layer(&surface, SurfaceDamage::Regions(vec![region])),
+            &[layer(&surface, dst, Some(tex()))],
+        ),
+        vec![place_widget(
+            10,
+            20,
+            100,
+            40,
+            panel_size.w,
+            panel_size.h,
+            DisplayTransform::Deg270
+        )],
+        "a bottom-up layer buffer is drawn with the profile's transform row-flipped"
+    );
+}
+
+#[test]
+fn a_scaled_layer_changes_its_whole_destination_for_any_region() {
+    let dst = rect(0, 100);
+    let region = Rectangle::<i32, BufferCoord>::new((0, 0).into(), (1, 1).into());
+    let surface = ObjectId::null();
+
+    assert_eq!(
+        layer_change(
+            DisplayTransform::Deg0,
+            &owed_by_layer(&surface, SurfaceDamage::Regions(vec![region])),
+            &[layer(&surface, dst, None)],
+        ),
+        vec![dst],
+        "buffer pixels do not map one to one onto a destination the buffer scales into"
+    );
+}
+
+fn owed(instance_id: &str, damage: SurfaceDamage) -> OutputDamage {
     let mut owed = OutputDamage::default();
     owed.mark_widget(&instance_id.to_owned(), damage);
     owed
@@ -191,7 +299,7 @@ fn a_whole_widget_changes_its_destination() {
         widget_change(
             |_| Some(Size::from((100, 10))),
             DisplayTransform::Deg0,
-            &owed("clock", WidgetDamage::Whole),
+            &owed("clock", SurfaceDamage::Whole),
             &[item("clock", dst)],
         ),
         vec![dst]
@@ -200,7 +308,7 @@ fn a_whole_widget_changes_its_destination() {
 
 #[test]
 fn a_widget_owing_nothing_or_without_a_texture_changes_nothing() {
-    let damage = owed("clock", WidgetDamage::Whole);
+    let damage = owed("clock", SurfaceDamage::Whole);
     let owing_nothing = widget_change(
         |_| Some(Size::from((100, 10))),
         DisplayTransform::Deg0,
@@ -236,7 +344,7 @@ fn deck_region_damage_lands_through_the_row_flipped_transform() {
         widget_change(
             |_| Some(tex()),
             DisplayTransform::Deg270,
-            &owed("clock", WidgetDamage::Regions(vec![region])),
+            &owed("clock", SurfaceDamage::Regions(vec![region])),
             &[item("clock", dst)],
         ),
         vec![place_widget(
@@ -301,8 +409,8 @@ fn widgets_drawn_in_another_order_keep_the_layout() {
     let (left, right) = (rect(0, 100), rect(200, 100));
 
     assert_eq!(
-        FrameLayout::of(&[item("a", left), item("b", right)], &[]),
-        FrameLayout::of(&[item("b", right), item("a", left)], &[]),
+        FrameLayout::of(&[item("a", left), item("b", right)], &[], &[]),
+        FrameLayout::of(&[item("b", right), item("a", left)], &[], &[]),
         "each commit moves a widget's buffer to the end of the draw order"
     );
 }
@@ -333,10 +441,6 @@ fn every_extra_redraws_everything_and_leaves_nothing_to_build_on() {
         },
         FrameExtras {
             strip_moving: true,
-            ..FrameExtras::default()
-        },
-        FrameExtras {
-            layers: true,
             ..FrameExtras::default()
         },
         FrameExtras {

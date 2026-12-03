@@ -2190,16 +2190,11 @@ impl WasmWidgetRuntime {
         self.store.data().layout_outlines.as_ref()
     }
 
-    /// Where the buffer the last frame painted differs from the one painted before it,
-    /// `None` when the whole buffer has to count: only a damage repaint left the rest as it was,
-    /// and the last two walks moved what differs.
+    /// As [`bmc_render::repaint::LayeredTree::committed_damage`], for the last frame.
     #[must_use]
     pub fn committed_damage(&self) -> Option<Vec<bmc_render::interaction::Rect>> {
         let state = self.store.data();
-        match state.last_repaint {
-            FrameRepaint::Damage { .. } => Some(state.layered.damage().last_two_walks()),
-            FrameRepaint::NoTree | FrameRepaint::Full | FrameRepaint::OutsideTree => None,
-        }
+        state.layered.committed_damage(&state.last_repaint)
     }
 
     /// What the last frame's walk reported moving, which the next two frames repaint;

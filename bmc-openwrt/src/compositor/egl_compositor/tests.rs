@@ -205,6 +205,7 @@ fn make_app_state() -> AppState {
         alarm_fallback_generation: 0,
         alarm_no_overlay_since: None,
         last_neighbors_suppressed: false,
+        last_scene_covered: false,
         last_modal_overlay_active: false,
     }
 }
@@ -2047,6 +2048,41 @@ fn suspending_mid_slide_reverts_the_slide() {
         vec!["b".to_owned()],
         "reverting a slide must restore the scene it started from"
     );
+}
+
+#[test]
+fn covering_mid_slide_reverts_it_and_pauses_cycling() {
+    let mut state = make_cycling_app_state();
+    begin_automatic_slide(&mut state);
+
+    state.apply_scene_covered(true);
+
+    assert!(
+        !state.compositor.widgets.automatic_transition_active(),
+        "a slide under an opaque layer must be reverted, not run unseen"
+    );
+    assert!(matches!(
+        state.automatic_cycling.phase(),
+        AutomaticCyclingPhase::PausedDisabled { .. }
+    ));
+    assert_eq!(
+        state.compositor.widgets.active_visible_widget_ids(),
+        vec!["b".to_owned()],
+        "the layer must uncover the scene it covered"
+    );
+}
+
+#[test]
+fn uncovering_resumes_cycling() {
+    let mut state = make_cycling_app_state();
+    state.apply_scene_covered(true);
+
+    state.apply_scene_covered(false);
+
+    assert!(matches!(
+        state.automatic_cycling.phase(),
+        AutomaticCyclingPhase::WaitingForTimer { .. }
+    ));
 }
 
 /// Put `state` into an automatic transition already moving on screen, from `b` toward `a`.

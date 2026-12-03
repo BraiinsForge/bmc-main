@@ -24,13 +24,15 @@
 use std::collections::HashMap;
 
 use super::lifecycle_emitter::LifecycleEmitter;
-use super::output_damage::{OutputDamage, WidgetDamage};
+use super::output_damage::{OutputDamage, SurfaceDamage};
 use super::protocol::{
     DeckWidgetHandler, DeckWidgetProtocolState, WidgetManagerUserData, WidgetSurfaceUserData,
 };
 use super::settings::{SettingsState, caps_for_profile};
 use super::widget_tracker::{LifecycleState, WidgetTracker};
-use crate::compositor::layer_surface::{LayerEntry, replace_buffer};
+use crate::compositor::layer_surface::{
+    LayerEntry, LayerRenderItem, region_covers, replace_buffer,
+};
 use bmc::compositor::InstanceId;
 use bmc_widget_protocol::server::{
     deck_widget_manager_v3::DeckWidgetManagerV3, deck_widget_surface_v2::DeckWidgetSurfaceV2,
@@ -725,7 +727,7 @@ impl CompositorState {
     /// buffer that actually mismatches the rect is warned about at the
     /// commit boundary (see `LayerEntry::warn_on_buffer_mismatch`).
     #[must_use]
-    pub fn layer_render_items(&self) -> Vec<(WlBuffer, Rectangle<i32, Logical>)> {
+    pub fn layer_render_items(&self) -> Vec<LayerRenderItem> {
         use crate::compositor::layer_surface::{layer_rank, paint_order};
         let mapped: Vec<&crate::compositor::layer_surface::LayerEntry> = self
             .layer_surfaces
@@ -737,7 +739,11 @@ impl CompositorState {
             .into_iter()
             .filter_map(|i| {
                 let e = mapped[i];
-                Some((e.buffer.clone()?, e.last_geometry?))
+                Some(LayerRenderItem {
+                    surface: e.surface.wl_surface().id(),
+                    buffer: e.buffer.clone()?,
+                    geometry: e.last_geometry?,
+                })
             })
             .collect()
     }
@@ -748,14 +754,28 @@ impl CompositorState {
     #[must_use]
     pub fn fullscreen_blocker_active(&self) -> bool {
         use crate::compositor::layer_surface::is_fullscreen_blocker;
-        let output = Size::from((
-            i32::try_from(self.width).expect("BUG: logical display width fits i32"),
-            i32::try_from(self.height).expect("BUG: logical display height fits i32"),
-        ));
+        let output = self.output_size();
         self.layer_surfaces.iter().any(|e| {
             e.is_mapped()
                 && e.last_geometry
                     .is_some_and(|g| is_fullscreen_blocker(e.layer, g, output))
+        })
+    }
+
+    fn output_size(&self) -> Size<i32, Logical> {
+        Size::from((
+            i32::try_from(self.width).expect("BUG: logical display width fits i32"),
+            i32::try_from(self.height).expect("BUG: logical display height fits i32"),
+        ))
+    }
+
+    /// True when a mapped layer surface covers the whole output
+    /// with opaque pixels, so nothing under it can show.
+    #[must_use]
+    pub fn opaque_layer_covers_output(&self) -> bool {
+        let output = Rectangle::from_size(self.output_size());
+        self.layer_surfaces.iter().any(|e| {
+            e.is_mapped() && e.opaque && e.last_geometry.is_some_and(|g| g.contains_rect(output))
         })
     }
 
@@ -801,6 +821,19 @@ impl CompositorState {
         self.fullscreen_blocker_active() || self.any_screen_edge_revealed()
     }
 
+    /// The lifecycle each widget is told,
+    /// as [`emitted_lifecycle`] derives it.
+    ///
+    /// [`emitted_lifecycle`]: crate::compositor::layer_surface::emitted_lifecycle
+    #[must_use]
+    pub fn emitted_lifecycle_states(&self) -> HashMap<InstanceId, LifecycleState> {
+        crate::compositor::layer_surface::emitted_lifecycle(
+            self.widgets.lifecycle_states(),
+            self.neighbors_suppressed(),
+            self.opaque_layer_covers_output(),
+        )
+    }
+
     pub fn trigger_screen_edge(&mut self, border: Border) -> bool {
         let mut resource = None;
         for session in &mut self.screen_edge_sessions {
@@ -838,6 +871,10 @@ impl CompositorState {
 
     /// Handle a commit for a tracked layer surface. Returns `true` if `surface`
     /// is a layer surface (and was handled), `false` otherwise.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one with_states pass collects what the bookkeeping after it acts on"
+    )]
     fn commit_layer_surface(&mut self, surface: &WlSurface) -> bool {
         use crate::compositor::layer_surface::{
             LayerPlacement, layer_commit_effects, layer_geometry, replace_buffer,
@@ -866,9 +903,7 @@ impl CompositorState {
                 s.layer,
             )
         });
-        let output_w = i32::try_from(self.width).expect("BUG: logical display width fits i32");
-        let output_h = i32::try_from(self.height).expect("BUG: logical display height fits i32");
-        let geometry = layer_geometry(&placement, Size::from((output_w, output_h)));
+        let geometry = layer_geometry(&placement, self.output_size());
         let old_layer = self.layer_surfaces[idx].layer;
         let old_geometry = self.layer_surfaces[idx].last_geometry;
         let effects = layer_commit_effects(
@@ -895,14 +930,20 @@ impl CompositorState {
         let mut dirty: Option<ObjectId> = None;
         let mut had_buffer_change = false;
         let mut had_damage = false;
+        let mut buffer_swapped = false;
         let mut unmapped = false;
         let mut drained_callbacks: Vec<WlCallback> = Vec::new();
+        let was_opaque = self.layer_surfaces[idx].opaque;
+        let mut commit_damage = SurfaceDamage::Whole;
 
         with_states(surface, |states| {
             let mut guard = states.cached_state.get::<SurfaceAttributes>();
             let attributes = guard.current();
 
             had_damage = !attributes.damage.is_empty();
+            commit_damage = SurfaceDamage::of_commit(&attributes.damage);
+            self.layer_surfaces[idx].opaque =
+                region_covers(attributes.opaque_region.as_ref(), geometry.size);
             drained_callbacks.append(&mut attributes.frame_callbacks);
             let buffer_scale = attributes.buffer_scale;
 
@@ -918,6 +959,7 @@ impl CompositorState {
                             &mut entry.buffer_id,
                             Some((buffer, new_id.clone())),
                         );
+                        buffer_swapped = old_buf.is_some();
                         release = old_buf;
                         invalidate = old_id;
                         dirty = Some(new_id);
@@ -949,7 +991,16 @@ impl CompositorState {
         if let Some(id) = dirty {
             self.dirty_buffers.push(id);
         }
-        if had_buffer_change || effects.needs_damage || had_damage || had_callbacks {
+        let opacity_changed = was_opaque != self.layer_surfaces[idx].opaque;
+        let only_pixels_changed = buffer_swapped && !effects.needs_damage && !opacity_changed;
+        if only_pixels_changed {
+            self.output_damage.mark_layer(&surface.id(), commit_damage);
+        } else if had_buffer_change
+            || effects.needs_damage
+            || opacity_changed
+            || had_damage
+            || had_callbacks
+        {
             self.mark_output_damage();
         }
         self.rearm_screen_edge_on_unmap(surface, unmapped);
@@ -1029,7 +1080,7 @@ impl CompositorHandler for CompositorState {
                     BufferAssignment::NewBuffer(buffer) => {
                         if let Some(id) = instance_id.as_ref() {
                             self.output_damage
-                                .mark_widget(id, WidgetDamage::of_commit(&attributes.damage));
+                                .mark_widget(id, SurfaceDamage::of_commit(&attributes.damage));
                             // Release previous buffer so the client can reuse or
                             // destroy it.  Without this the client allocates a new
                             // buffer every frame and old textures leak.
@@ -2121,7 +2172,7 @@ pub(super) mod compositor_protocol_test {
         );
         assert_eq!(
             damage.widget(&key.to_string()),
-            Some(&super::WidgetDamage::Regions(vec![
+            Some(&super::SurfaceDamage::Regions(vec![
                 smithay::utils::Rectangle::new((10, 20).into(), (30, 40).into())
             ]))
         );
@@ -2407,9 +2458,10 @@ mod layer_frame_callback_damage_test {
     use std::os::unix::net::UnixStream;
     use std::sync::Arc;
 
-    use smithay::reexports::wayland_server::Display;
+    use smithay::reexports::wayland_server::{Display, Resource as _};
     use wayland_client::protocol::{
-        wl_buffer, wl_callback, wl_compositor, wl_registry, wl_shm, wl_shm_pool, wl_surface,
+        wl_buffer, wl_callback, wl_compositor, wl_region, wl_registry, wl_shm, wl_shm_pool,
+        wl_surface,
     };
     use wayland_client::{Connection, Dispatch, EventQueue, QueueHandle};
     use wayland_protocols_wlr::layer_shell::v1::client::{
@@ -2517,6 +2569,18 @@ mod layer_frame_callback_damage_test {
             _: &mut Self,
             _: &wl_buffer::WlBuffer,
             _: wl_buffer::Event,
+            (): &(),
+            _: &Connection,
+            _: &QueueHandle<Self>,
+        ) {
+        }
+    }
+
+    impl Dispatch<wl_region::WlRegion, ()> for TestClient {
+        fn event(
+            _: &mut Self,
+            _: &wl_region::WlRegion,
+            _: wl_region::Event,
             (): &(),
             _: &Connection,
             _: &QueueHandle<Self>,
@@ -2837,5 +2901,229 @@ mod layer_frame_callback_damage_test {
 
         drop(callback);
         drop(layer_surface);
+    }
+
+    /// A mapped 480×128 layer surface, with the compositor's damage cleared.
+    struct MappedLayer {
+        display: Display<CompositorState>,
+        compositor: CompositorState,
+        conn: Connection,
+        queue: EventQueue<TestClient>,
+        client: TestClient,
+        surface: wl_surface::WlSurface,
+        layer_surface: zwlr_layer_surface_v1::ZwlrLayerSurfaceV1,
+    }
+
+    impl MappedLayer {
+        const SIZE: (u32, u32) = (480, 128);
+        /// The test output, logical width by height.
+        const OUTPUT: (u32, u32) = (480, 1280);
+
+        fn new() -> Self {
+            Self::sized(Self::SIZE)
+        }
+
+        fn sized((width, height): (u32, u32)) -> Self {
+            let mut display: Display<CompositorState> =
+                Display::new().expect("BUG: test Wayland display should initialize");
+            let mut compositor = CompositorState::new(
+                &display,
+                480,
+                1280,
+                480,
+                1280,
+                60_000,
+                "test-seat",
+                &bmc_platform::HardwareProfile::for_product(bmc_platform::Product::Bmc100),
+            );
+            let (server_stream, client_stream) =
+                UnixStream::pair().expect("BUG: unix socket pair should be creatable");
+            display
+                .handle()
+                .insert_client(server_stream, Arc::new(ClientState::default()))
+                .expect("BUG: test client stream should be insertable into a fresh display");
+            let conn = Connection::from_socket(client_stream)
+                .expect("BUG: test client socket should form a valid connection");
+            let mut queue: EventQueue<TestClient> = conn.new_event_queue();
+            let qh = queue.handle();
+            let mut client = TestClient::default();
+            conn.display().get_registry(&qh, ());
+            pump(
+                &mut display,
+                &mut compositor,
+                &conn,
+                &mut queue,
+                &mut client,
+            );
+
+            let surface = client
+                .compositor
+                .as_ref()
+                .expect("BUG: wl_compositor global should have been advertised")
+                .create_surface(&qh, ());
+            let layer_surface = client
+                .layer_shell
+                .as_ref()
+                .expect("BUG: zwlr_layer_shell_v1 global should have been advertised")
+                .get_layer_surface(
+                    &surface,
+                    None,
+                    zwlr_layer_shell_v1::Layer::Top,
+                    "layer-damage-test".to_owned(),
+                    &qh,
+                    (),
+                );
+            layer_surface.set_size(width, height);
+            surface.commit();
+            pump(
+                &mut display,
+                &mut compositor,
+                &conn,
+                &mut queue,
+                &mut client,
+            );
+            let buffer = create_shm_buffer(&client, &qh, width, height);
+            surface.attach(Some(&buffer), 0, 0);
+            surface.commit();
+            pump_server_only(&mut display, &mut compositor, &conn);
+            compositor.clear_output_damage();
+            Self {
+                display,
+                compositor,
+                conn,
+                queue,
+                client,
+                surface,
+                layer_surface,
+            }
+        }
+
+        /// Attach a new buffer damaged at `region` (x, y, w, h), and commit.
+        fn swap_buffer(&mut self, region: (i32, i32, i32, i32)) {
+            let (width, height) = Self::SIZE;
+            let buffer = create_shm_buffer(&self.client, &self.queue.handle(), width, height);
+            self.surface.attach(Some(&buffer), 0, 0);
+            self.surface
+                .damage_buffer(region.0, region.1, region.2, region.3);
+            self.surface.commit();
+            pump_server_only(&mut self.display, &mut self.compositor, &self.conn);
+        }
+
+        /// Commit an opaque region over the whole surface, or none.
+        fn commit_opaque(&mut self, opaque: bool) {
+            let region = opaque.then(|| {
+                let region = self
+                    .client
+                    .compositor
+                    .as_ref()
+                    .expect("BUG: wl_compositor global should have been advertised")
+                    .create_region(&self.queue.handle(), ());
+                region.add(0, 0, i32::MAX, i32::MAX);
+                region
+            });
+            self.surface.set_opaque_region(region.as_ref());
+            self.surface.commit();
+            pump_server_only(&mut self.display, &mut self.compositor, &self.conn);
+        }
+
+        fn unmap(&mut self) {
+            self.surface.attach(None, 0, 0);
+            self.surface.commit();
+            pump_server_only(&mut self.display, &mut self.compositor, &self.conn);
+        }
+    }
+
+    #[test]
+    fn an_opaque_layer_the_size_of_the_output_covers_it() {
+        let mut layer = MappedLayer::sized(MappedLayer::OUTPUT);
+        layer.commit_opaque(true);
+        assert!(layer.compositor.opaque_layer_covers_output());
+    }
+
+    #[test]
+    fn a_translucent_layer_the_size_of_the_output_does_not_cover_it() {
+        let mut layer = MappedLayer::sized(MappedLayer::OUTPUT);
+        layer.commit_opaque(false);
+        assert!(!layer.compositor.opaque_layer_covers_output());
+    }
+
+    #[test]
+    fn an_opaque_layer_smaller_than_the_output_does_not_cover_it() {
+        let mut layer = MappedLayer::new();
+        layer.commit_opaque(true);
+        assert!(!layer.compositor.opaque_layer_covers_output());
+    }
+
+    #[test]
+    fn an_unmapped_opaque_layer_no_longer_covers_the_output() {
+        let mut layer = MappedLayer::sized(MappedLayer::OUTPUT);
+        layer.commit_opaque(true);
+        layer.unmap();
+        assert!(
+            !layer.compositor.opaque_layer_covers_output(),
+            "the geometry an unmap keeps must not leave the scene hidden"
+        );
+    }
+
+    #[test]
+    fn a_commit_that_only_turns_the_layer_opaque_redraws_everything() {
+        let mut layer = MappedLayer::new();
+
+        layer.commit_opaque(true);
+
+        assert!(
+            layer.compositor.output_damage().is_full(),
+            "what the layer now hides, or no longer hides, is in no buffer damage"
+        );
+    }
+
+    #[test]
+    fn a_buffer_swap_that_turns_the_layer_translucent_redraws_everything() {
+        let mut layer = MappedLayer::new();
+        layer.commit_opaque(true);
+        layer.compositor.clear_output_damage();
+
+        layer.surface.set_opaque_region(None);
+        layer.swap_buffer((10, 20, 30, 40));
+
+        assert!(
+            layer.compositor.output_damage().is_full(),
+            "the scene under a layer turning translucent shows again, outside its damage"
+        );
+    }
+
+    #[test]
+    fn a_layer_buffer_swap_owes_only_the_damaged_regions() {
+        let mut layer = MappedLayer::new();
+
+        layer.swap_buffer((10, 20, 30, 40));
+
+        let surface = layer.compositor.layer_surfaces[0].surface.wl_surface().id();
+        let damage = layer.compositor.output_damage();
+        assert_eq!(
+            (damage.is_full(), damage.layer(&surface)),
+            (
+                false,
+                Some(&super::SurfaceDamage::Regions(vec![
+                    smithay::utils::Rectangle::new((10, 20).into(), (30, 40).into())
+                ]))
+            ),
+            "a layer that only changed pixels must not redraw everything"
+        );
+    }
+
+    #[test]
+    fn a_layer_buffer_swap_that_also_moves_redraws_everything() {
+        let mut layer = MappedLayer::new();
+
+        layer
+            .layer_surface
+            .set_anchor(zwlr_layer_surface_v1::Anchor::Top);
+        layer.swap_buffer((10, 20, 30, 40));
+
+        assert!(
+            layer.compositor.output_damage().is_full(),
+            "the area the layer left is in no buffer damage"
+        );
     }
 }

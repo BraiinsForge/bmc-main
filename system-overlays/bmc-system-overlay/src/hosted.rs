@@ -81,6 +81,8 @@ pub struct HostedOverlay {
     /// The device language the overlay's frames are worded in.
     localized: Localized,
     touch_latency: TouchLatency,
+    /// Whether the last paint drew a tree, rather than leaving its buffer transparent.
+    painted_tree: bool,
 }
 
 impl HostedOverlay {
@@ -123,6 +125,7 @@ impl HostedOverlay {
             revealed: false,
             localized: Localized::new(),
             touch_latency: TouchLatency::default(),
+            painted_tree: false,
         })
     }
 
@@ -517,7 +520,8 @@ impl HostedOverlay {
         kind: FrameKind,
     ) -> anyhow::Result<RenderOutcome> {
         let viewport = self.viewport();
-        self.target.paint(
+        self.painted_tree = false;
+        let outcome = self.target.paint(
             egl,
             scratch,
             renderer,
@@ -525,7 +529,9 @@ impl HostedOverlay {
             viewport,
             self.localized.intl(),
             kind,
-        )
+        )?;
+        self.painted_tree = outcome.tree.is_some();
+        Ok(outcome)
     }
 
     /// Commit changed placement without attaching or damaging a buffer.
@@ -577,6 +583,9 @@ impl HostedOverlay {
 
     /// Submit the painted buffer to the layer surface, as [`OverlayRenderTarget::submit`] does.
     pub fn submit(&mut self) -> anyhow::Result<()> {
+        // A frame that drew no tree, such as a failed render, is transparent.
+        self.client
+            .stage_opaque(self.painted_tree && self.overlay.covers_scene())?;
         self.target.submit(&mut self.client)
     }
 

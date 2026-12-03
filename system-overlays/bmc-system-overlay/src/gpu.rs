@@ -30,10 +30,11 @@ use bmc_widget::egl::{
     Attachment, DmaBufInfo, DoubleBufferState, EglContext, ExportContents, ExportFormat,
     SharedRenderScratch, TwoSlotBufferCache,
 };
-use bmc_widget::surface::ReleasedBuffer;
+use bmc_widget::surface::{BufferDamage, DamageRegion, ReleasedBuffer};
 use glow::HasContext as _;
 use wayland_client::protocol::wl_buffer;
 
+use crate::buffer_damage::repainted_regions;
 use crate::{FrameKind, OverlayViewport, RenderOutcome, SystemOverlay, paint_surface_frame};
 
 /// Stall the CPU until the GPU has finished the submitted commands, so the
@@ -77,6 +78,9 @@ pub fn export_contents(contents: TargetContents) -> ExportContents {
 pub struct OverlayRenderTarget {
     buffers: DoubleBufferState,
     wl_buffers: TwoSlotBufferCache<wl_buffer::WlBuffer>,
+    /// Where the last painted buffer differs from the one
+    /// submitted before it, `None` for the whole buffer.
+    damage: Option<Vec<DamageRegion>>,
 }
 
 impl OverlayRenderTarget {
@@ -92,6 +96,7 @@ impl OverlayRenderTarget {
                 ExportFormat::Alpha,
             ),
             wl_buffers: TwoSlotBufferCache::new(),
+            damage: None,
         })
     }
 
@@ -113,7 +118,8 @@ impl OverlayRenderTarget {
     ) -> anyhow::Result<RenderOutcome> {
         let (w, h) = self.size();
         let buffers = &mut self.buffers;
-        paint_surface_frame(
+        self.damage = None;
+        let outcome = paint_surface_frame(
             overlay,
             <dyn SystemOverlay>::tree_ui,
             renderer,
@@ -121,7 +127,10 @@ impl OverlayRenderTarget {
             kind,
             |contents| scratch.bind_export_buffer(egl, buffers, w, h, export_contents(contents)),
             |overlay, renderer| overlay.render(renderer, viewport, intl, kind),
-        )
+        )?;
+        let committed = overlay.tree_ui().and_then(|tree| tree.committed_damage());
+        self.damage = repainted_regions(committed.as_deref(), w, h);
+        Ok(outcome)
     }
 
     /// Export the current buffer, attach it to `client`'s surface through its cached
@@ -132,7 +141,11 @@ impl OverlayRenderTarget {
     ) -> anyhow::Result<()> {
         let (dmabuf, slot) = self.buffers.export_and_swap()?;
         let wl_buffer = self.wl_buffer_for_slot(client, &dmabuf, slot)?;
-        client.submit_buffer_with_wl_buffer(&dmabuf, &wl_buffer)?;
+        let damage = self.damage.take();
+        let damage = damage
+            .as_deref()
+            .map_or(BufferDamage::Whole, BufferDamage::Regions);
+        client.submit_buffer_with_wl_buffer(&dmabuf, &wl_buffer, damage)?;
         client.flush()?;
         self.wl_buffers.mark_presented(slot);
         Ok(())
