@@ -31,8 +31,9 @@ use crate::interaction::{CoalesceIterExt, Rect};
 use crate::partition::static_layer::{
     AssetGeneration, FrameTree, LayerCommit, LayerPlan, StaticLayerCache,
 };
+use crate::partition::subtree::NodeHashes;
 use crate::renderer::{FrameBackground, FrameClear, Renderer};
-use crate::tree::{LayerUse, StaticLayer, TreeResult, WalkTarget};
+use crate::tree::{LayerUse, ProcessContext, StaticLayer, TreeResult, WalkTarget};
 
 /// Frames that must reach every buffer, rather than only the one they paint,
 /// repeat this many times. The hosts own the real count
@@ -85,10 +86,11 @@ pub enum FrameRepaint {
     /// No tree was painted this frame;
     /// the target holds whatever was laid down before it.
     NoTree,
-    /// The tree was painted over the whole target.
+    /// A tree was painted and the whole target counts as repainted:
+    /// it was painted over all of it, or the frame also drew outside it or walked a second tree.
     Full,
     /// No tree was painted, but the frame drew outside one,
-    /// over a target cleared or holding what no damage history describes.
+    /// so the whole target counts as repainted.
     OutsideTree,
     /// The static layer was blitted back only under `blitted`,
     /// and the dynamic draws painted over the rest an earlier frame left.
@@ -122,6 +124,74 @@ impl FrameRepaint {
             Self::NoTree => 0.0,
             Self::Full | Self::OutsideTree => width * height,
             Self::Damage { blitted } => blitted.iter().map(Rect::area).sum(),
+        }
+    }
+}
+
+/// What a walk did with its static layer.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WalkOutcome {
+    pub static_layer: StaticLayer,
+    /// The area of the layer the walk re-rendered in place; zero unless it patched the layer.
+    pub patched_area: f32,
+}
+
+impl WalkOutcome {
+    #[must_use]
+    pub fn of(result: &TreeResult) -> Self {
+        Self {
+            static_layer: result.static_layer,
+            patched_area: result.patch_rects.iter().map(Rect::area).sum(),
+        }
+    }
+}
+
+/// How much of its target and of its static layer a frame repainted, in whole pixels,
+/// for a host to tell a patched frame from a capture by its cost.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RepaintProfile {
+    /// `None` for a frame that walked no tree.
+    pub static_layer: Option<StaticLayer>,
+    /// Fewer than the whole target only when the frame kept it and scissored to its damage.
+    pub repainted_px: usize,
+    /// Zero unless the frame patched the layer rather than capturing it whole.
+    pub patched_px: usize,
+}
+
+impl RepaintProfile {
+    /// The profile of a frame whose walk did `walk`, if it walked a tree,
+    /// and that repainted its `width`×`height` target as `repaint`.
+    #[must_use]
+    #[expect(
+        clippy::cast_precision_loss,
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "pixel counts of a display-sized surface, rounded for a log"
+    )]
+    pub fn of(
+        walk: Option<WalkOutcome>,
+        repaint: &FrameRepaint,
+        (width, height): (u32, u32),
+    ) -> Self {
+        let whole_pixels = |area: f32| area.round().max(0.0) as usize;
+        Self {
+            static_layer: walk.map(|walk| walk.static_layer),
+            repainted_px: whole_pixels(repaint.area(width as f32, height as f32)),
+            patched_px: whole_pixels(walk.map_or(0.0, |walk| walk.patched_area)),
+        }
+    }
+
+    /// What the frame did with its static layer, as one log value with no spaces in it.
+    #[must_use]
+    pub fn static_layer_name(&self) -> &'static str {
+        match self.static_layer {
+            None => "none",
+            Some(StaticLayer::Unused) => "Unused",
+            Some(StaticLayer::Captured { empty: false }) => "Captured",
+            Some(StaticLayer::Captured { empty: true }) => "CapturedEmpty",
+            Some(StaticLayer::Blitted) => "Blitted",
+            Some(StaticLayer::Patched) => "Patched",
+            Some(StaticLayer::Missed) => "Missed",
         }
     }
 }
@@ -292,6 +362,18 @@ impl DamageHistory {
 pub struct LayeredTree {
     static_layer: StaticLayerCache,
     damage: DamageHistory,
+    /// What the host left in the target the running render paints;
+    /// `None` once a draw took it, or outside a render.
+    held_target: Option<TargetContents>,
+}
+
+/// Where the tree the next frame draws comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FrameSource {
+    /// The cached tree, replayed.
+    Replay,
+    /// A tree built for the frame.
+    NewTree,
 }
 
 /// What one frame does with its tree's layer, and the damage it scissors to.
@@ -326,15 +408,51 @@ impl LayeredTree {
         Self {
             static_layer,
             damage: DamageHistory::default(),
+            held_target: None,
         }
     }
 
-    /// What the next frame may find in its target:
-    /// kept only for one that `replays` the cached tree over the layer, with damage to scissor to.
+    /// What the next frame at `size` may find in its target:
+    /// a replay keeps it over a live layer with damage to scissor to,
+    /// and a new tree keeps it when it [`Self::may_patch`] the layer.
     #[must_use]
-    pub fn target_for(&self, replays: bool, width: f32, height: f32) -> TargetContents {
-        self.damage
-            .target_for(replays && self.static_layer.is_on(), width, height)
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "display sizes are well below f32 mantissa precision"
+    )]
+    pub fn next_target(&self, source: FrameSource, size: (u32, u32)) -> TargetContents {
+        match source {
+            FrameSource::Replay => {
+                self.damage
+                    .target_for(self.static_layer.is_on(), size.0 as f32, size.1 as f32)
+            }
+            FrameSource::NewTree if self.may_patch(size) => TargetContents::Preserved,
+            FrameSource::NewTree => TargetContents::Cleared,
+        }
+    }
+
+    /// Hold `target`, what the host left in the target the render about to start paints,
+    /// for the render's first draw to take.
+    pub fn hold_target(&mut self, target: TargetContents) {
+        self.held_target = Some(target);
+    }
+
+    /// What the host left in the target, for the render's first draw to plan against.
+    /// A later draw finds the target as the first left it, which it treats as cleared.
+    pub fn take_target(&mut self) -> TargetContents {
+        self.held_target.take().unwrap_or(TargetContents::Cleared)
+    }
+
+    /// End the render, returning whether the caller must clear the target.
+    /// A target no draw took holds nothing the damage history describes,
+    /// so every buffer is owed a full repaint, and a kept one still shows the frame before last.
+    #[must_use = "a kept target no draw took still shows the frame before last"]
+    pub fn settle(&mut self) -> bool {
+        let Some(untaken) = self.held_target.take() else {
+            return false;
+        };
+        self.damage.owe_every_buffer();
+        untaken == TargetContents::Preserved
     }
 
     /// Whether a frame of a new tree at `size` may keep its target:
@@ -397,6 +515,24 @@ impl LayeredTree {
         self.static_layer.layer_use(frame.plan)
     }
 
+    /// `ctx` set up to walk `frame` of a tree hashed as `node_hashes`:
+    /// what to do with the layer, the damage to scissor to over a kept target,
+    /// and the hashes a walk patches the layer by and records its nodes from.
+    #[must_use]
+    pub fn walk_context<'a>(
+        &'a self,
+        frame: &'a LayeredFrame,
+        node_hashes: Option<&'a NodeHashes>,
+        ctx: ProcessContext<'a>,
+    ) -> ProcessContext<'a> {
+        ProcessContext {
+            static_layer: self.layer_use(frame),
+            target: frame.walk_target(),
+            node_hashes,
+            ..ctx
+        }
+    }
+
     /// Account for the walk of `frame`, which `result` describes,
     /// and say how it repainted its target.
     ///
@@ -428,6 +564,16 @@ impl LayeredTree {
     pub fn fail(&mut self) {
         self.static_layer.forget();
         self.damage.owe_every_buffer();
+    }
+
+    /// [`Self::fail`] for a walk of `frame` that failed partway,
+    /// clearing a target it kept in `renderer`:
+    /// whatever the render draws after would show the frame before last through what the walk left.
+    pub fn fail_walk(&mut self, renderer: &mut dyn Renderer, frame: &LayeredFrame) {
+        if frame.kept.is_some() {
+            renderer.clear_frame();
+        }
+        self.fail();
     }
 
     /// Repaint every buffer in full, for a target whose buffers

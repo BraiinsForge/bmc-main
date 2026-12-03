@@ -427,7 +427,9 @@ fn layered(
     )
     .expect("BUG: render must succeed")
     .profile
+    .repaint
     .static_layer
+    .expect("BUG: an overlay frame walks its tree")
 }
 
 #[cfg(feature = "frame-timings")]
@@ -497,8 +499,9 @@ fn an_unlayered_frame_paints_the_tree_without_a_layer() {
         )
         .expect("BUG: render must succeed")
         .profile
+        .repaint
         .static_layer;
-    assert_eq!(outcome, StaticLayer::Unused);
+    assert_eq!(outcome, Some(StaticLayer::Unused));
     assert!(r.static_layer_owners().is_empty());
 }
 
@@ -871,6 +874,7 @@ fn a_settled_replay_keeps_the_target_and_repaints_only_what_moves() {
         )
         .expect("BUG: render must succeed")
         .profile
+        .repaint
         .repainted_px;
     let surface = usize::try_from(SIZE.0 * SIZE.1).expect("BUG: a test surface fits usize");
     assert!(
@@ -924,10 +928,11 @@ fn a_kept_frame_that_captures_repaints_the_whole_target() {
             || other_page,
         )
         .expect("BUG: render must succeed")
-        .profile;
+        .profile
+        .repaint;
     assert_eq!(
         captured.static_layer,
-        StaticLayer::Captured { empty: false }
+        Some(StaticLayer::Captured { empty: false })
     );
     let surface = usize::try_from(SIZE.0 * SIZE.1).expect("BUG: a test surface fits usize");
     assert_eq!(captured.repainted_px, surface);
@@ -993,6 +998,7 @@ fn a_kept_target_refuses_an_unlayered_frame() {
     let mut r = layers();
     let (mut ui, tree) = settled(&mut r);
     ui.prepare_target(FrameKind::AnimationOnly, SIZE);
+    let clears_before = r.clears;
     let refused = ui.render_after(
         FrameKind::AnimationOnly,
         Layering::Unlayered,
@@ -1004,19 +1010,25 @@ fn a_kept_target_refuses_an_unlayered_frame() {
     );
     assert!(refused.is_err());
     assert_eq!(
+        r.clears,
+        clears_before + 1,
+        "the kept buffer must not keep showing the frame before last"
+    );
+    assert_eq!(
         ui.prepare_target(FrameKind::AnimationOnly, SIZE),
         TargetContents::Cleared,
-        "the refused frame left the buffer as it was, which no longer matches the history"
+        "the cleared buffer no longer matches the history"
     );
 }
 
-/// Paint a `kind` frame of `ui` the way a host does, drawing no tree,
+/// Paint a `kind` frame of `ui` at `size` the way a host does, with `draw` drawing it,
 /// and say what its target was found to hold.
-fn paint_no_tree(
+fn paint_with(
     ui: &mut TreeUi,
     r: &mut ShapingRecorder,
     kind: FrameKind,
     size: (u32, u32),
+    draw: impl FnOnce(&mut TreeUi, &mut dyn bmc_render::renderer::Renderer),
 ) -> TargetContents {
     let mut found = None;
     let _ = crate::paint_surface_frame(
@@ -1029,7 +1041,10 @@ fn paint_no_tree(
             found = Some(contents);
             Ok(())
         },
-        |_, _| RenderOutcome::default(),
+        |ui, renderer| {
+            draw(ui, renderer);
+            RenderOutcome::default()
+        },
     )
     .expect("BUG: a recorded frame always binds");
     found.expect("BUG: paint_surface_frame binds every frame")
@@ -1042,7 +1057,7 @@ fn a_kept_frame_that_draws_no_tree_is_cleared_and_repaints_both_buffers() {
     let mut r = layers();
     let (mut ui, _) = settled(&mut r);
     assert_eq!(
-        paint_no_tree(&mut ui, &mut r, FrameKind::AnimationOnly, SIZE),
+        paint_with(&mut ui, &mut r, FrameKind::AnimationOnly, SIZE, |_, _| {}),
         TargetContents::Preserved,
         "the fixture must be a frame the host keeps the buffer for"
     );
@@ -1051,6 +1066,59 @@ fn a_kept_frame_that_draws_no_tree_is_cleared_and_repaints_both_buffers() {
         ui.prepare_target(FrameKind::AnimationOnly, SIZE),
         TargetContents::Cleared
     );
+}
+
+/// What a walk painted before it failed would show over the frame before last.
+#[test]
+fn a_kept_frame_whose_walk_fails_is_cleared_and_repaints_both_buffers() {
+    let mut r = layers();
+    let (mut ui, tree) = settled(&mut r);
+    let found = paint_with(
+        &mut ui,
+        &mut r,
+        FrameKind::AnimationOnly,
+        SIZE,
+        |ui, renderer| {
+            ui.fail_next_walk = true;
+            let failed = ui.render_after(
+                FrameKind::AnimationOnly,
+                Layering::Layered,
+                SIZE,
+                16,
+                renderer,
+                &english(),
+                || tree.clone(),
+            );
+            assert!(failed.is_err());
+        },
+    );
+    assert_eq!(
+        found,
+        TargetContents::Preserved,
+        "the fixture must be a frame the host keeps the buffer for"
+    );
+    assert_eq!(r.clears, 1);
+    assert_eq!(
+        ui.layered.damage().owed_full_repaints(),
+        bmc_render::repaint::EXPORT_BUFFERS
+    );
+}
+
+/// An overlay that drops its tree during the frame drew none over the kept buffer,
+/// which still shows the frame before last.
+#[test]
+fn a_tree_cleared_during_its_frame_still_clears_the_kept_buffer() {
+    let mut r = layers();
+    let (mut ui, _) = settled(&mut r);
+    let found = paint_with(&mut ui, &mut r, FrameKind::AnimationOnly, SIZE, |ui, _| {
+        ui.clear();
+    });
+    assert_eq!(
+        found,
+        TargetContents::Preserved,
+        "the fixture must be a frame the host keeps the buffer for"
+    );
+    assert_eq!(r.clears, 1);
 }
 
 /// The buffer a frame failed to bind may hold anything by the time a later frame gets it.
@@ -1089,7 +1157,7 @@ fn a_cleared_frame_that_draws_no_tree_repaints_both_buffers() {
     let (mut ui, _) = settled(&mut r);
     // At another size, which nothing can patch.
     assert_eq!(
-        paint_no_tree(&mut ui, &mut r, FrameKind::Fresh, (200, 20)),
+        paint_with(&mut ui, &mut r, FrameKind::Fresh, (200, 20), |_, _| {}),
         TargetContents::Cleared
     );
     assert_eq!(r.clears, 0, "a cleared frame needs no second clear");

@@ -167,7 +167,12 @@ pub fn assert_layered_run_matches_full_paint(
     Some(
         layered
             .into_iter()
-            .map(|(_, profile)| profile.static_layer)
+            .map(|(_, profile)| {
+                profile
+                    .repaint
+                    .static_layer
+                    .expect("BUG: an overlay frame walks its tree")
+            })
             .collect(),
     )
 }
@@ -192,7 +197,7 @@ pub fn assert_damage_tracked_run_matches_full_paint(
     Some(
         tracked
             .into_iter()
-            .map(|(_, profile)| profile.repainted_px)
+            .map(|(_, profile)| profile.repaint.repainted_px)
             .collect(),
     )
 }
@@ -322,8 +327,8 @@ fn reference_run(size: (u32, u32), script: &impl Fn(&mut GlRun<'_>)) -> Option<V
     let reference = run(size, Pass::Full, script)?;
     for (frame, (_, profile)) in reference.iter().enumerate() {
         assert_eq!(
-            profile.static_layer,
-            StaticLayer::Unused,
+            profile.repaint.static_layer,
+            Some(StaticLayer::Unused),
             "reference frame {frame} must paint in full, or the comparison checks the layer against itself"
         );
     }

@@ -26,7 +26,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ptr::NonNull;
 use std::time::Instant;
 
-use anyhow::{Result, bail};
+use anyhow::{Result, bail, ensure};
 use bmc_intl::Language;
 use bmc_ui::{BLACK, BitmapId, Color, MeshId, SVG_RESERVED_MIN, SvgId};
 use bmc_wasm_protocol::{ON_TIMER_EXPORT, PROTOCOL_VERSION, SDK_INIT_EXPORT, version_unpack};
@@ -34,15 +34,14 @@ use chrono::{DateTime, FixedOffset};
 use wasmi::{Caller, Extern, Linker};
 
 use bmc_render::renderer::{AssetSuspendResult, AssetTagState, Renderer};
-use bmc_render::repaint::FrameRepaint;
 pub use bmc_render::repaint::TargetContents;
+use bmc_render::repaint::{FrameRepaint, FrameSource};
 use bmc_render::tree;
 use bmc_render::tree::TouchHit;
 use bmc_render::{FrameTimings, RendererAssetResolver, layout_and_render_with_asset_resolver};
 
 use crate::host_api::{
-    CachedTree, FixtureEvent, GuestTree, HermeticRun, HostState, LayerOutcome, Lifecycle,
-    namespaced_tag,
+    CachedTree, FixtureEvent, GuestTree, HermeticRun, HostState, Lifecycle, namespaced_tag,
 };
 use crate::network::NetworkInfo;
 use crate::renderer_assets::{
@@ -1223,17 +1222,23 @@ impl WasmWidgetRuntime {
     /// A widget that traps is never entered again:
     /// [`RenderStatus::Dead`] is returned from then on.
     pub fn render(&mut self, delta_ms: u32, target: TargetContents) -> Result<RenderStatus> {
+        ensure!(
+            target == TargetContents::Cleared || self.store.data().renderer_ptr.is_some(),
+            "a render over a kept target runs inside `with_renderer`, which can clear it"
+        );
         let status = self.render_frame(delta_ms, target);
-        // The host exports the buffer whatever the frame drew,
-        // so one that drew no tree holds nothing the damage history describes,
-        // and a kept one nothing drew over still shows the frame before last.
-        let state = self.store.data_mut();
-        if state.frame_target == TargetContents::Preserved {
+        Self::finish_render(self.store.data_mut());
+        status
+    }
+
+    /// Settle the render's target, and account for what it drew besides one tree.
+    fn finish_render(state: &mut HostState) {
+        if state.layered.settle() {
             let mut ptr = state
                 .renderer_ptr
-                .expect("BUG: a frame over a kept target renders inside `with_renderer`");
+                .expect("BUG: `render` refuses a kept target outside `with_renderer`");
             // SAFETY: as in `render_cached_tree`.
-            state.clear_untaken_target(unsafe { ptr.as_mut() });
+            unsafe { ptr.as_mut() }.clear_frame();
         }
         let extras = std::mem::take(&mut state.frame_extras);
         if extras.owe_every_buffer() {
@@ -1242,11 +1247,8 @@ impl WasmWidgetRuntime {
             } else {
                 FrameRepaint::Full
             };
-        }
-        if extras.owe_every_buffer() || matches!(state.last_repaint, FrameRepaint::NoTree) {
             state.layered.owe_every_buffer();
         }
-        status
     }
 
     #[expect(
@@ -1263,7 +1265,7 @@ impl WasmWidgetRuntime {
         state.last_asset_restoration = None;
         state.last_repaint = FrameRepaint::NoTree;
         state.last_layer = None;
-        state.frame_target = target;
+        state.layered.hold_target(target);
         tracing::trace!(
             instance_id = %state.instance_id,
             delta_ms,
@@ -1437,7 +1439,7 @@ impl WasmWidgetRuntime {
         if state.cached_tree.is_none() {
             return true;
         }
-        let target = state.take_frame_target();
+        let target = state.layered.take_target();
         let mut ptr = state
             .renderer_ptr
             .expect("BUG: render_cached_tree called outside `with_renderer` scope");
@@ -1472,14 +1474,15 @@ impl WasmWidgetRuntime {
         let tree = state.layer_frame(tree_node, hashes.static_bytes, false, now_unix_secs);
         let frame = state.layered.begin(renderer, tree, target, width, height);
         let mut ctx = bmc_render::ProcessContext {
-            static_layer: state.layered.layer_use(&frame),
-            target: frame.walk_target(),
-            node_hashes: Some(&hashes.nodes),
             layout_outlines: state.layout_outlines.is_some(),
             stroke_outlines: bmc_render::tree::debug_layout_enabled(),
-            ..state
-                .walk
-                .next_context(delta_ms, now_unix_secs, &state.host_intl)
+            ..state.layered.walk_context(
+                &frame,
+                Some(&hashes.nodes),
+                state
+                    .walk
+                    .next_context(delta_ms, now_unix_secs, &state.host_intl),
+            )
         };
         let mut resolver = RendererAssetRestorer::new(
             state.instance_id.as_str(),
@@ -1501,7 +1504,7 @@ impl WasmWidgetRuntime {
             Ok(observation) => state.last_asset_restoration = observation,
             Err(error) => {
                 state.renderer_asset_failure = Some(error);
-                state.fail_walk(renderer, &frame);
+                state.layered.fail_walk(renderer, &frame);
                 return false;
             }
         }
@@ -1527,7 +1530,7 @@ impl WasmWidgetRuntime {
             }
             Err(e) => {
                 tracing::error!("cached tree render failed: {e}");
-                state.fail_walk(renderer, &frame);
+                state.layered.fail_walk(renderer, &frame);
                 true
             }
         }
@@ -1546,9 +1549,8 @@ impl WasmWidgetRuntime {
         // SAFETY: same as `render_cached_tree`.
         let renderer: &mut dyn Renderer = unsafe { ptr.as_mut() };
         // Over a kept target nothing has drawn over, the scrim would dim the frame before last.
-        state.clear_untaken_target(renderer);
+        state.draw_outside_tree(renderer);
         tree::render_stopped_widget_banner(&state.host_intl, background.scrim(), renderer);
-        state.last_repaint = FrameRepaint::Full;
     }
 
     /// Set the wall-clock time and monotonic clock for the next render.
@@ -2139,20 +2141,17 @@ impl WasmWidgetRuntime {
     /// A dead widget never preserves: its overlay's scrim is not damage,
     /// so each preserved frame would dim the last good frame once more.
     #[must_use]
-    #[expect(
-        clippy::cast_precision_loss,
-        reason = "surface dimensions are well under f32 precision"
-    )]
     pub fn next_frame_target(&self, width: u32, height: u32) -> TargetContents {
         let state = self.store.data();
         if self.guest_trap.is_some() {
             TargetContents::Cleared
-        } else if state.will_replay_cached_tree() {
-            state.layered.target_for(true, width as f32, height as f32)
-        } else if state.layered.may_patch((width, height)) {
-            TargetContents::Preserved
         } else {
-            TargetContents::Cleared
+            let source = if state.will_replay_cached_tree() {
+                FrameSource::Replay
+            } else {
+                FrameSource::NewTree
+            };
+            state.layered.next_target(source, (width, height))
         }
     }
 
@@ -2170,7 +2169,7 @@ impl WasmWidgetRuntime {
 
     /// What the last frame did with its static layer; `None` when it walked no tree.
     #[must_use]
-    pub fn last_layer(&self) -> Option<LayerOutcome> {
+    pub fn last_layer(&self) -> Option<bmc_render::repaint::WalkOutcome> {
         self.store.data().last_layer
     }
 
@@ -2405,7 +2404,7 @@ impl WasmWidgetRuntime {
     ) -> bool {
         self.with_renderer(renderer, |runtime| {
             let state = runtime.store.data_mut();
-            state.frame_target = target;
+            state.layered.hold_target(target);
             Self::render_cached_tree(state, delta_ms)
         })
     }
@@ -3543,6 +3542,15 @@ mod tests {
         assert!(runtime.last_dynamic_rects().is_none());
     }
 
+    #[test]
+    fn a_render_over_a_kept_target_without_a_renderer_is_refused() {
+        let mut runtime = minimal_runtime();
+        let error = runtime
+            .render(16, TargetContents::Preserved)
+            .expect_err("nothing could clear the kept target if no draw took it");
+        assert!(error.to_string().contains("with_renderer"), "{error}");
+    }
+
     /// The dead banner paints outside any walk's damage,
     /// so a frame carrying it must not hand the host the walk's regions.
     #[test]
@@ -3551,6 +3559,7 @@ mod tests {
         let mut renderer = bmc_render::renderer::test_support::ShapingRecorder::new(480.0, 480.0);
         runtime.with_renderer(renderer_ptr(&mut renderer), |runtime| {
             let state = runtime.store.data_mut();
+            state.frame_extras.trees_walked = 1;
             state.last_repaint = bmc_render::repaint::FrameRepaint::Damage {
                 blitted: vec![Rect::new(0.0, 0.0, 1.0, 1.0)],
             };
@@ -3558,6 +3567,7 @@ mod tests {
                 state,
                 super::DeadOverlayBackground::PreserveFrame,
             );
+            WasmWidgetRuntime::finish_render(state);
         });
 
         assert!(
@@ -3568,6 +3578,27 @@ mod tests {
             "got {:?}",
             runtime.last_repaint()
         );
+    }
+
+    /// A dead widget with no tree to replay paints only the banner, outside any tree,
+    /// so it hands the testbed no dynamic rects of an earlier tree.
+    #[test]
+    fn the_dead_banner_alone_repaints_outside_any_tree() {
+        let mut runtime = trap_fixture("unreachable", RuntimeConfig::default());
+        assert!(render_once(&mut runtime).is_err(), "the guest traps");
+        assert_eq!(
+            render_once(&mut runtime).expect("BUG: a dead widget renders its banner"),
+            crate::RenderStatus::Dead
+        );
+        assert!(
+            matches!(
+                runtime.last_repaint(),
+                bmc_render::repaint::FrameRepaint::OutsideTree
+            ),
+            "got {:?}",
+            runtime.last_repaint()
+        );
+        assert_eq!(runtime.last_dynamic_rects(), None);
     }
 
     /// The host exports the buffer anyway, so it holds nothing the damage history describes.

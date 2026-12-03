@@ -18,7 +18,9 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
-use super::{DamageHistory, EXPORT_BUFFERS, FrameRepaint, TargetContents, damage_rects};
+use super::{
+    DamageHistory, EXPORT_BUFFERS, FrameRepaint, FrameSource, TargetContents, damage_rects,
+};
 use crate::interaction::Rect;
 use crate::partition::static_layer::{AssetGeneration, FrameTree, LayerCommit, LayerPlan};
 use crate::tree::StaticLayer;
@@ -299,7 +301,7 @@ fn a_stopped_layer_keeps_no_target() {
     let mut renderer = crate::renderer::test_support::ShapingRecorder::default();
     let mut layered = layered();
     assert_eq!(
-        layered.target_for(true, 1280.0, 480.0),
+        layered.next_target(FrameSource::Replay, (1280, 480)),
         TargetContents::Preserved,
         "the fixture must be one a layered replay would keep"
     );
@@ -311,7 +313,7 @@ fn a_stopped_layer_keeps_no_target() {
         AssetGeneration::Unchanging,
     );
     assert_eq!(
-        layered.target_for(true, 1280.0, 480.0),
+        layered.next_target(FrameSource::Replay, (1280, 480)),
         TargetContents::Cleared
     );
 }
@@ -454,4 +456,37 @@ fn a_kept_target_is_cleared_unless_the_plan_draws_over_a_tracked_history() {
         renderer.clears, 3,
         "an unlayered frame clears a kept target"
     );
+}
+
+/// A kept target no draw took still shows the frame before last, so settling asks for a clear,
+/// and no buffer then holds what the history describes.
+#[test]
+fn settling_an_untaken_kept_target_owes_a_clear_and_every_buffer() {
+    let mut layered = layered();
+    layered.hold_target(TargetContents::Preserved);
+    assert!(
+        layered.settle(),
+        "the kept target shows the frame before last"
+    );
+    assert_eq!(layered.damage().owed_full_repaints(), EXPORT_BUFFERS);
+}
+
+#[test]
+fn settling_an_untaken_cleared_target_only_owes_every_buffer() {
+    let mut layered = layered();
+    layered.hold_target(TargetContents::Cleared);
+    assert!(!layered.settle(), "a cleared target shows nothing stale");
+    assert_eq!(layered.damage().owed_full_repaints(), EXPORT_BUFFERS);
+}
+
+/// The first draw takes what the host left; a later one plans against a cleared target,
+/// and settling after a draw took the target leaves the history alone.
+#[test]
+fn a_held_target_is_taken_once() {
+    let mut layered = layered();
+    layered.hold_target(TargetContents::Preserved);
+    assert_eq!(layered.take_target(), TargetContents::Preserved);
+    assert_eq!(layered.take_target(), TargetContents::Cleared);
+    assert!(!layered.settle(), "the draw that took the target owns it");
+    assert_eq!(layered.damage().owed_full_repaints(), 0);
 }

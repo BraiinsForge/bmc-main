@@ -33,13 +33,14 @@
 use std::time::{Duration, Instant};
 
 use bmc_render::FrameTimings;
-use bmc_render::interaction::Rect;
 use bmc_render::partition::static_layer::{
     AssetGeneration, FrameTree, MissPolicy, StaticLayerCache,
 };
 use bmc_render::partition::subtree::{TreeHashes, host_tree_key};
 use bmc_render::renderer::{LayerOwner, OverlayId, Renderer};
-use bmc_render::repaint::{LayeredFrame, LayeredTree, TargetContents};
+use bmc_render::repaint::{
+    FrameSource, LayeredFrame, LayeredTree, RepaintProfile, TargetContents, WalkOutcome,
+};
 use bmc_render::tree::{Node, ProcessContext, TreeResult, WalkState, layout_and_render};
 
 use crate::overlay::{FrameKind, NextFrame, RenderOutcome, TreeFrameProfile};
@@ -140,8 +141,6 @@ pub struct TreeUi {
     walk: WalkState,
     cached: Option<CachedTree>,
     layered: LayeredTree,
-    /// What [`Self::prepare_target`] told the host the next frame may find in its target.
-    target: TargetContents,
     warned_unkeyed: bool,
     /// The instant the last frame's animations advanced to;
     /// `None` starts them from the next frame.
@@ -168,7 +167,6 @@ impl TreeUi {
             walk: WalkState::default(),
             cached: None,
             layered: LayeredTree::new(overlay_layer()),
-            target: TargetContents::Cleared,
             warned_unkeyed: false,
             last_render: Some(now),
             #[cfg(any(test, feature = "test-support"))]
@@ -178,7 +176,8 @@ impl TreeUi {
         }
     }
 
-    /// Whether the host may keep the target the next `kind` frame at `size` paints into.
+    /// Whether the host may keep the target the next `kind` frame at `size` paints into,
+    /// held for that frame until [`Self::settle`] ends it.
     ///
     /// Asked before the host clears,
     /// which would wipe exactly the pixels a damage-tracked frame reuses.
@@ -187,34 +186,34 @@ impl TreeUi {
     /// The tree is not built yet, so the next [`Self::render`] decides:
     /// it clears the target when it can neither reuse nor patch the layer,
     /// and repaints all of it when a patch has to capture after all.
-    #[expect(
-        clippy::cast_precision_loss,
-        reason = "display sizes are well below f32 mantissa precision"
-    )]
     pub fn prepare_target(&mut self, kind: FrameKind, size: (u32, u32)) -> TargetContents {
-        let layered = crate::SURFACE_LAYERING == Layering::Layered;
-        self.target = if layered && self.replays(kind, size) {
-            self.layered.target_for(true, size.0 as f32, size.1 as f32)
-        } else if layered && self.layered.may_patch(size) {
-            TargetContents::Preserved
+        let target = if crate::SURFACE_LAYERING == Layering::Layered {
+            let source = if self.replays(kind, size) {
+                FrameSource::Replay
+            } else {
+                FrameSource::NewTree
+            };
+            self.layered.next_target(source, size)
         } else {
             TargetContents::Cleared
         };
-        self.target
+        self.layered.hold_target(target);
+        target
     }
 
-    /// Repaint every export buffer in full, as after a frame that painted no tree
-    /// into its buffer: none may hold the frame the damage history describes.
+    /// Repaint every export buffer in full, as after a frame that never reached its buffer:
+    /// none may hold the frame the damage history describes.
     pub fn invalidate_target(&mut self) {
-        self.target = TargetContents::Cleared;
+        let _ = self.layered.take_target();
         self.layered.owe_every_buffer();
     }
 
-    /// Count on the layer no more and repaint every buffer in full,
-    /// after a frame that may have left its target half painted.
-    fn fail(&mut self) {
-        self.target = TargetContents::Cleared;
-        self.layered.fail();
+    /// End the frame [`Self::prepare_target`] began in `renderer`,
+    /// clearing a kept target no tree drew over.
+    pub fn settle(&mut self, renderer: &mut dyn Renderer) {
+        if self.layered.settle() {
+            renderer.clear_frame();
+        }
     }
 
     /// Whether a `kind` frame at `size` replays the cached tree rather than building one.
@@ -276,9 +275,10 @@ impl TreeUi {
         build: impl FnOnce() -> Node,
     ) -> anyhow::Result<TreeFrame> {
         let replay = self.replays(frame, size);
-        let target = std::mem::replace(&mut self.target, TargetContents::Cleared);
+        let target = self.layered.take_target();
         if target == TargetContents::Preserved && layering != Layering::Layered {
-            self.fail();
+            renderer.clear_frame();
+            self.layered.fail();
             anyhow::bail!(
                 "BUG: a {frame:?} {layering:?} frame at {size:?} kept a target \
                  only a layered frame paints over"
@@ -296,15 +296,9 @@ impl TreeUi {
         {
             self.replayed_last_frame = false;
         }
-        let frame = match self.render_node(
+        let frame = self.render_node(
             &mut tree, layering, target, !replay, delta_ms, renderer, intl,
-        ) {
-            Ok(frame) => frame,
-            Err(error) => {
-                self.fail();
-                return Err(error);
-            }
-        };
+        )?;
         #[cfg(any(test, feature = "test-support"))]
         {
             self.replayed_last_frame = replay;
@@ -317,7 +311,7 @@ impl TreeUi {
     /// count on the layer no more, and repaint every export buffer in full, which a hide frees.
     pub fn clear(&mut self) {
         self.cached = None;
-        self.fail();
+        self.layered.fail();
     }
 
     /// [`Self::clear`], and start every animation and transition over from the next frame.
@@ -463,6 +457,7 @@ impl TreeUi {
         );
         #[cfg(test)]
         if std::mem::take(&mut self.fail_next_walk) {
+            self.layered.fail_walk(renderer, &frame);
             anyhow::bail!("the walk failed on purpose");
         }
         #[expect(
@@ -475,23 +470,28 @@ impl TreeUi {
             TreeKey::Unkeyable | TreeKey::NotKeyed => None,
         };
         let mut ctx = ProcessContext {
-            static_layer: self.layered.layer_use(&frame),
-            target: frame.walk_target(),
             stroke_outlines: bmc_render::tree::debug_layout_enabled(),
-            node_hashes,
-            ..self.walk.next_context(delta_ms, now_unix_secs, intl)
+            ..self.layered.walk_context(
+                &frame,
+                node_hashes,
+                self.walk.next_context(delta_ms, now_unix_secs, intl),
+            )
         };
         let (mut result, has_active_animations) =
-            layout_and_render(&tree.node, width, height, renderer, &mut timings, &mut ctx)?;
-        let patched: f32 = result.patch_rects.iter().map(Rect::area).sum();
+            match layout_and_render(&tree.node, width, height, renderer, &mut timings, &mut ctx) {
+                Ok(walked) => walked,
+                Err(error) => {
+                    self.layered.fail_walk(renderer, &frame);
+                    return Err(error);
+                }
+            };
+        let walk = WalkOutcome::of(&result);
         let repaint =
             self.layered
                 .finish_walk(renderer, &frame, &mut result, AssetGeneration::Unchanging);
         Ok(TreeFrame {
             profile: TreeFrameProfile {
-                static_layer: result.static_layer,
-                repainted_px: whole_pixels(repaint.area(width, height)),
-                patched_px: whole_pixels(patched),
+                repaint: RepaintProfile::of(Some(walk), &repaint, tree.size),
                 timings,
             },
             next: if has_active_animations {
@@ -545,16 +545,6 @@ impl TreeUi {
     pub fn element_bounds(&self, key: &str) -> Option<bmc_render::interaction::Rect> {
         self.walk.interaction.element_bounds(key)
     }
-}
-
-/// `area` in whole pixels, for the host's profiling.
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "an area on a display surface fits usize"
-)]
-fn whole_pixels(area: f32) -> usize {
-    area.round().max(0.0) as usize
 }
 
 #[cfg(test)]

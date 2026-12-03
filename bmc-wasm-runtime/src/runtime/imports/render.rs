@@ -285,7 +285,7 @@ fn submit_tree(
             u32::try_from(deserialize_started.elapsed().as_micros()).unwrap_or(u32::MAX);
         let now_unix_secs = state.system_time.timestamp();
         let frame = state.layer_frame(&tree_node, hashes.static_bytes, true, now_unix_secs);
-        let target = state.take_frame_target();
+        let target = state.layered.take_target();
         let planned = state.layered.begin(renderer, frame, target, w, h);
         state.last_asset_restoration = None;
         let delta_ms = state.delta_ms;
@@ -295,14 +295,15 @@ fn submit_tree(
             timings.deserialize_us = deserialize_us;
         }
         let mut ctx = bmc_render::ProcessContext {
-            static_layer: state.layered.layer_use(&planned),
-            target: planned.walk_target(),
-            node_hashes: Some(&hashes.nodes),
             layout_outlines: state.layout_outlines.is_some(),
             stroke_outlines: bmc_render::tree::debug_layout_enabled(),
-            ..state
-                .walk
-                .next_context(delta_ms, now_unix_secs, &state.host_intl)
+            ..state.layered.walk_context(
+                &planned,
+                Some(&hashes.nodes),
+                state
+                    .walk
+                    .next_context(delta_ms, now_unix_secs, &state.host_intl),
+            )
         };
         let mut resolver = RendererAssetRestorer::new(
             state.instance_id.as_str(),
@@ -324,7 +325,7 @@ fn submit_tree(
             Ok(observation) => state.last_asset_restoration = observation,
             Err(error) => {
                 state.renderer_asset_failure = Some(error);
-                state.fail_walk(renderer, &planned);
+                state.layered.fail_walk(renderer, &planned);
                 return;
             }
         }
@@ -345,7 +346,7 @@ fn submit_tree(
             ),
             Err(error) => {
                 tracing::error!("tree processing failed: {error}");
-                state.fail_walk(renderer, &planned);
+                state.layered.fail_walk(renderer, &planned);
             }
         }
     })
@@ -657,7 +658,7 @@ mod tests {
     #[test]
     fn a_draw_outside_the_tree_clears_a_kept_target_once() {
         let (mut renderer, mut state) = (ShapingRecorder::default(), state());
-        state.frame_target = crate::TargetContents::Preserved;
+        state.layered.hold_target(crate::TargetContents::Preserved);
         state.draw_outside_tree(&mut renderer);
         state.draw_outside_tree(&mut renderer);
         assert_eq!(renderer.clears, 1, "a later draw finds the target cleared");
@@ -690,7 +691,7 @@ mod tests {
             "the held layer is reused over the kept target"
         );
         let clears = renderer.clears;
-        state.fail_walk(&mut renderer, &kept);
+        state.layered.fail_walk(&mut renderer, &kept);
         assert_eq!(renderer.clears, clears + 1);
     }
 

@@ -45,7 +45,7 @@ pub fn begin_surface_frame(
 ///
 /// A frame that failed to bind or drew no tree leaves its buffer holding nothing
 /// the tree's damage history describes, so every buffer repaints in full next;
-/// a kept one that drew no tree is cleared after all, as a frame nobody kept would have been.
+/// a kept one that drew no tree is cleared after all, as [`crate::TreeUi::settle`] does.
 pub fn paint_surface_frame<S: ?Sized>(
     subject: &mut S,
     tree_of: impl for<'a> Fn(&'a mut S) -> Option<&'a mut crate::TreeUi>,
@@ -66,13 +66,8 @@ pub fn paint_surface_frame<S: ?Sized>(
     }
     begin_surface_frame(renderer, size, contents);
     let outcome = draw(subject, renderer);
-    if outcome.tree.is_none() {
-        if contents == TargetContents::Preserved {
-            renderer.clear_frame();
-        }
-        if let Some(tree) = tree_of(subject) {
-            tree.invalidate_target();
-        }
+    if let Some(tree) = tree_of(subject) {
+        tree.settle(renderer);
     }
     renderer.flush();
     Ok(outcome)
@@ -539,13 +534,7 @@ pub struct RenderOutcome {
 /// How a frame drew its tree, for the host's profiling.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TreeFrameProfile {
-    pub static_layer: bmc_render::tree::StaticLayer,
-    /// How many pixels of the surface the frame repainted; fewer than all only
-    /// when the host kept the target and the frame scissored to its damage.
-    pub repainted_px: usize,
-    /// How many pixels of the static layer the frame re-rendered in place,
-    /// rather than capturing the layer whole; zero unless it patched the layer.
-    pub patched_px: usize,
+    pub repaint: bmc_render::repaint::RepaintProfile,
     /// Empty unless `bmc-render`'s `frame-timings` feature is on.
     /// An overlay builds its tree on the host, so `deserialize_us` holds only what keying
     /// its static half cost, on the frame that keys it.
