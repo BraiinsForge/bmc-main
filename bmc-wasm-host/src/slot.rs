@@ -31,6 +31,7 @@ use bmc_render::FrameTimings;
 use bmc_render::gpu::FemtoVgRenderer;
 use bmc_render::renderer::FrameBackground;
 use bmc_render::renderer::{RenderAssets, Renderer};
+use bmc_render::tree::StaticLayer;
 use bmc_wasm_runtime::{
     DiskCache, LedEffect, LedRequest, LedScope, NetworkInfo, NextAlarm as RuntimeNextAlarm,
     RenderStatus, RuntimeConfig, SystemSnapshot, WasmWidgetRuntime,
@@ -1055,6 +1056,7 @@ impl<S: SlotSurface> WidgetSlot<S> {
                 wants_immediate,
                 status,
                 self.runtime.last_timings(),
+                FrameRepaintProfile::of(&self.runtime, target_width, target_height),
             ),
         );
         self.schedule_next_runtime_frame(frame_start_instant);
@@ -1469,6 +1471,7 @@ struct HostRenderFrameContext {
     /// build+layout from draw-command recording. `wasm_us`/`deserialize_us`
     /// stay 0 on a cached-tree frame, which is the signal it skipped the guest.
     timings: FrameTimings,
+    repaint: FrameRepaintProfile,
 }
 
 impl HostRenderFrameContext {
@@ -1478,6 +1481,7 @@ impl HostRenderFrameContext {
         wants_immediate: bool,
         status: RenderStatus,
         timings: FrameTimings,
+        repaint: FrameRepaintProfile,
     ) -> Self {
         Self {
             target_width,
@@ -1485,6 +1489,38 @@ impl HostRenderFrameContext {
             wants_immediate,
             status,
             timings,
+            repaint,
+        }
+    }
+}
+
+/// How much of its surface and its static layer a frame repainted,
+/// so a Deck run can tell a patched frame from a capture by its size.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+struct FrameRepaintProfile {
+    /// What the frame did with its static layer; `None` when it walked no tree.
+    static_layer: Option<StaticLayer>,
+    /// Fewer than the whole surface only when the frame kept its target
+    /// and scissored to its damage.
+    repainted_px: usize,
+    /// How much of the static layer the frame re-rendered in place; zero unless it patched it.
+    patched_px: usize,
+}
+
+impl FrameRepaintProfile {
+    #[expect(
+        clippy::cast_precision_loss,
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "pixel counts of a display-sized surface, rounded for the log"
+    )]
+    fn of(runtime: &WasmWidgetRuntime, width: u32, height: u32) -> Self {
+        let whole_pixels = |area: f32| area.round().max(0.0) as usize;
+        let layer = runtime.last_layer();
+        Self {
+            static_layer: layer.map(|layer| layer.static_layer),
+            repainted_px: whole_pixels(runtime.last_repaint().area(width as f32, height as f32)),
+            patched_px: whole_pixels(layer.map_or(0.0, |layer| layer.patched_area)),
         }
     }
 }
@@ -1568,6 +1604,9 @@ impl HostRenderProfiling {
             target_height = context.target_height,
             wants_immediate = context.wants_immediate,
             status = ?context.status,
+            static_layer = ?context.repaint.static_layer,
+            repainted_px = context.repaint.repainted_px,
+            patched_px = context.repaint.patched_px,
             "wasm host render frame"
         );
 
@@ -1598,6 +1637,9 @@ impl HostRenderProfiling {
                 target_height = context.target_height,
                 wants_immediate = context.wants_immediate,
                 status = ?context.status,
+                static_layer = ?context.repaint.static_layer,
+                repainted_px = context.repaint.repainted_px,
+                patched_px = context.repaint.patched_px,
                 "wasm host render frame summary"
             );
         }
@@ -1689,8 +1731,8 @@ pub(crate) fn normalize_gl_state(egl: &bmc_widget::egl::EglContext, w: u32, h: u
 #[cfg(test)]
 mod tests {
     use super::{
-        FrameTimings, HostRenderFrameContext, RendererAssetEvictor, SystemSnapshot,
-        apply_setting_update, evict_renderer_assets, instantiate_cached_runtime,
+        FrameRepaintProfile, FrameTimings, HostRenderFrameContext, RendererAssetEvictor,
+        SystemSnapshot, apply_setting_update, evict_renderer_assets, instantiate_cached_runtime,
         led_request_to_action, release_runtime_and_module,
     };
     use crate::module_cache::ModuleCache;
@@ -1944,6 +1986,7 @@ mod tests {
             true,
             bmc_wasm_runtime::RenderStatus::Ok,
             timings,
+            FrameRepaintProfile::default(),
         );
 
         assert_eq!(context.target_width, 638);
