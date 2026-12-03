@@ -20,8 +20,7 @@
 
 #![cfg(target_os = "linux")]
 
-use std::ptr::NonNull;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use bmc_render::renderer::AssetTagState;
 use bmc_render::renderer::prelude::*;
@@ -41,11 +40,15 @@ use bmc_wasm_runtime::{
 mod asset_fixtures;
 #[expect(dead_code, reason = "this binary needs none of the GL helpers")]
 mod common;
+#[path = "common/picture_decode.rs"]
+mod picture_decode;
 use asset_fixtures::{one_px_png, wat_string_literal};
+use picture_decode::{
+    IMAGE_DECODE_COMPLETION_TIMEOUT, finish_decodes, ready_bitmap, recorder, recorder_ptr,
+};
 
 const PHOTO_TAG: &str = "photo";
 const PHOTO_TREE_PTR: usize = 256;
-const IMAGE_DECODE_COMPLETION_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Whether the test widget exports `__on_bitmap_released`.
 #[derive(Clone, Copy)]
@@ -230,36 +233,6 @@ fn delivered_runtime_with_notice(
         .poll_deliveries()
         .expect("BUG: fetch body delivery must not trap");
     runtime
-}
-
-fn recorder() -> ShapingRecorder {
-    ShapingRecorder::new(64.0, 64.0)
-}
-
-fn recorder_ptr(recorder: &mut ShapingRecorder) -> NonNull<dyn Renderer> {
-    let raw: *mut dyn Renderer = std::ptr::addr_of_mut!(*recorder);
-    NonNull::new(raw).expect("BUG: addr_of_mut! cannot produce null")
-}
-
-fn finish_decodes(runtime: &mut WasmWidgetRuntime, renderer: NonNull<dyn Renderer>) {
-    let deadline = Instant::now() + IMAGE_DECODE_COMPLETION_TIMEOUT;
-    while runtime.has_pending_image_decodes() && Instant::now() < deadline {
-        runtime
-            .poll_deliveries_with_renderer(renderer)
-            .expect("BUG: image decode delivery must not trap");
-        std::thread::yield_now();
-    }
-    assert!(
-        !runtime.has_pending_image_decodes(),
-        "image decode did not complete within {IMAGE_DECODE_COMPLETION_TIMEOUT:?}"
-    );
-}
-
-fn ready_bitmap(runtime: &mut WasmWidgetRuntime) -> BitmapId {
-    runtime
-        .call_export_i32("ready_id")
-        .and_then(|id| BitmapId::from_ffi(u32::try_from(id).ok()?))
-        .expect("BUG: the decode must report a bitmap")
 }
 
 fn photo_tag(runtime: &WasmWidgetRuntime) -> String {
