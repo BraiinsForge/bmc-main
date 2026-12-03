@@ -1336,7 +1336,8 @@ mod tests {
 
     use super::{
         DeckWidgetEvent, DeckWidgetSurfaceState, ReleasableTouch, TouchCapabilityChange,
-        WidgetEvent, handle_params_json, sync_touch_capability,
+        ViewportShape, WidgetEvent, apply_files_json, handle_params_json, sync_touch_capability,
+        take_initial_state,
     };
     use bmc_widget_protocol::LifecycleState;
     use bmc_widget_protocol::client::deck_widget_surface_v2;
@@ -1488,6 +1489,45 @@ mod tests {
     fn deck_widget_event_transition_incoming_translates_to_widget_event_transition_incoming() {
         let translated: WidgetEvent = DeckWidgetEvent::TransitionIncoming.into();
         assert!(matches!(translated, WidgetEvent::TransitionIncoming));
+    }
+
+    #[test]
+    fn files_before_configure_reach_the_initial_state() {
+        let mut state = test_surface_state();
+        apply_files_json(&mut state, r#"{"ab": "/data/uploads/ab"}"#);
+
+        let initial =
+            take_initial_state(&mut state, ViewportShape::Rectangular, 1, 1, String::new());
+
+        assert_eq!(
+            initial.files.get("ab"),
+            Some(&Value::from("/data/uploads/ab")),
+            "a widget that opens its picture in init needs the files of the first batch"
+        );
+    }
+
+    #[test]
+    fn files_after_configure_reach_the_widget_as_an_update() {
+        let mut state = test_surface_state();
+        state.configure_done = true;
+
+        apply_files_json(&mut state, r#"{"ab": "/data/uploads/ab"}"#);
+
+        assert!(
+            matches!(
+                state.pending_events.as_slice(),
+                [DeckWidgetEvent::FilesUpdate(files)]
+                    if files.get("ab") == Some(&Value::from("/data/uploads/ab"))
+            ),
+            "a picture picked after the widget started must reach it as an update: {:?}",
+            state.pending_events
+        );
+    }
+
+    #[test]
+    fn deck_widget_event_files_update_translates_to_widget_event_files_update() {
+        let translated: WidgetEvent = DeckWidgetEvent::FilesUpdate(Map::new()).into();
+        assert!(matches!(translated, WidgetEvent::FilesUpdate(_)));
     }
 
     #[test]

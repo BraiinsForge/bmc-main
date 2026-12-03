@@ -268,6 +268,28 @@ fn credential_snapshot_probe_widget_wat() -> String {
     )
 }
 
+/// A widget that tries to open `hash` from `on_params_update` and keeps the answer.
+fn file_open_probe_widget_wat(hash: &str) -> String {
+    format!(
+        r#"
+    (module
+      (import "env" "host_file_open" (func $file_open (param i32 i32) (result i32)))
+      (memory (export "memory") 1)
+      (data (i32.const 0) "{hash}")
+      (global $opened (mut i32) (i32.const 0))
+      (func (export "__bmc_sdk_init") (result i64) i64.const {protocol})
+      (func (export "render") (param i32))
+      (func (export "on_params_update")
+        i32.const 0
+        i32.const 64
+        call $file_open
+        global.set $opened)
+      (func (export "opened") (result i32) global.get $opened))
+    "#,
+        protocol = bmc_wasm_protocol::version_pack(bmc_wasm_protocol::PROTOCOL_VERSION),
+    )
+}
+
 fn hookless_widget_wat() -> String {
     format!(
         r#"
@@ -427,6 +449,31 @@ fn params_update_without_hook_does_not_schedule_or_dirty() {
     assert_eq!(
         slot.surface.mark_needs_render_calls, 0,
         "parameter delivery without a hook must not dirty the surface"
+    );
+}
+
+#[test]
+fn files_land_before_the_params_that_name_them() {
+    let hash = "c".repeat(64);
+    let mut slot = test_slot(&file_open_probe_widget_wat(&hash));
+    let mut files = serde_json::Map::new();
+    files.insert(hash, serde_json::Value::from("/nonexistent/picture"));
+
+    dispatch_events(
+        &mut slot,
+        [
+            WidgetEvent::FilesUpdate(files),
+            WidgetEvent::ParamUpdate(serde_json::Map::new()),
+        ],
+    );
+
+    let opened = slot
+        .runtime
+        .call_export_i32("opened")
+        .expect("BUG: the probe exports `opened`");
+    assert_ne!(
+        opened, 0,
+        "files must land before the params that name them"
     );
 }
 
