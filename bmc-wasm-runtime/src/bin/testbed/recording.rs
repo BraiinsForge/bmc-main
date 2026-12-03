@@ -1631,6 +1631,60 @@ mod naming_tests {
         );
     }
 
+    /// A fixture carries a file param's hash but not the file,
+    /// so the picture a take showed is one its replay cannot open.
+    #[test]
+    fn saving_a_take_that_showed_a_file_warns_that_replay_cannot_open_it() {
+        let save = |files: std::collections::HashMap<_, _>, mid_take| {
+            let mut mode = choosing(Vec::new());
+            let target = target("bmc100:full");
+            mode.choose(target);
+            let root = tempfile::tempdir().expect("BUG: tempdir");
+            let sandbox = crate::SandboxedState {
+                params: std::collections::BTreeMap::new(),
+                params_draft: std::collections::BTreeMap::new(),
+                system: bmc_wasm_runtime::SystemSnapshot::default(),
+                credentials: serde_json::Map::new(),
+                files,
+                offline: false,
+                dormant: false,
+                clock_offset_ms: 0,
+            };
+            assert!(mode.begin_take(
+                target,
+                "bmc100-full".to_owned(),
+                Some(root.path().to_owned()),
+                sandbox,
+                (root.path().join("kv"), None),
+                &[],
+                0,
+            ));
+            mode.note_files(&mid_take);
+            mode.write_take()
+                .expect("BUG: a take is running")
+                .expect("BUG: a tempdir widget root takes the fixture")
+                .warning
+                .is_some_and(|w| w.contains("local files"))
+        };
+        let none = std::collections::HashMap::new;
+        let one = || {
+            std::collections::HashMap::from([(
+                bmc_widget_manifest::FileHash::parse(&"a".repeat(64)).expect("BUG: a file id"),
+                std::path::PathBuf::from("/p"),
+            )])
+        };
+
+        assert_eq!(
+            [
+                save(none(), none()),
+                save(one(), none()),
+                save(none(), one()),
+            ],
+            [false, true, true],
+            "only a take that began with a file, or got an update naming one, must warn",
+        );
+    }
+
     /// The dialog opens on any target, not only one that would be overwritten.
     /// It is where the name is entered, so a viewport with nothing recorded
     /// needs it every bit as much as one with a fixture already.

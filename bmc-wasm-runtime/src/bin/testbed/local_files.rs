@@ -134,3 +134,179 @@ impl TestbedApp {
         self.state_mut().files = files;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::collections::{BTreeMap, HashMap};
+    use std::fs::File;
+
+    use bmc_widget_manifest::{FileHash, Manifest, ParamKey, ParamValue};
+    use serde_json::json;
+
+    use super::LocalFiles;
+
+    /// SHA-256 of `abc`.
+    const ABC_SHA256: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+
+    fn manifest() -> Manifest {
+        json!({
+            "uid": "550e8400-e29b-41d4-a716-446655440000",
+            "version": "0.1.0",
+            "name": "X",
+            "description": "Local files fixture",
+            "binary": "bin/x",
+            "supported_viewports": [{
+                "type": "rectangular",
+                "min_width": 317,
+                "max_width": 317,
+                "min_height": 238,
+                "max_height": 238,
+            }],
+            "params": {
+                "photo": {"type": "file", "format": "image", "name": "P", "optional": true},
+                "gallery": {
+                    "name": "G",
+                    "type": "array",
+                    "items": {"type": "file", "format": "image"},
+                    "max_items": 4,
+                },
+                "slides": {
+                    "name": "S",
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "fields": {
+                            "picture": {"name": "P", "type": "file", "format": "image"},
+                            "caption": {"name": "C", "type": "string", "optional": true},
+                        },
+                    },
+                    "max_items": 4,
+                },
+            },
+        })
+        .to_string()
+        .parse()
+        .expect("BUG: the local files fixture must be a valid manifest")
+    }
+
+    fn draft(key: &str, value: &str) -> BTreeMap<ParamKey, ParamValue> {
+        let manifest = manifest();
+        let key = manifest
+            .params
+            .keys()
+            .find(|k| k.as_str() == key)
+            .expect("BUG: the fixture declares the key")
+            .clone();
+        BTreeMap::from([(key, ParamValue::String(value.to_owned()))])
+    }
+
+    /// Params from JSON, converted as the sidebar's draft holds them.
+    fn typed(values: serde_json::Value) -> BTreeMap<ParamKey, ParamValue> {
+        serde_json::from_value::<BTreeMap<ParamKey, serde_json::Value>>(values)
+            .expect("BUG: the test values parse")
+            .iter()
+            .map(|(key, value)| {
+                let value = ParamValue::try_from(value).expect("BUG: the test value converts");
+                (key.clone(), value)
+            })
+            .collect()
+    }
+
+    fn value(resolved: &BTreeMap<ParamKey, ParamValue>) -> &str {
+        match resolved.values().next() {
+            Some(ParamValue::String(s)) => s,
+            other => panic!("BUG: one string value expected, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_path_naming_no_file_stays_for_the_validator_to_refuse() {
+        let (resolved, files) =
+            LocalFiles::default().resolve(&manifest(), &draft("photo", "/nonexistent/p"));
+
+        assert_eq!((value(&resolved), files.len()), ("/nonexistent/p", 0));
+    }
+
+    #[test]
+    fn a_local_file_becomes_its_sha256_as_the_device_would_send() {
+        let dir = tempfile::tempdir().expect("BUG: tempdir");
+        let path = dir.path().join("p");
+        std::fs::write(&path, b"abc").expect("BUG: tempdir is writable");
+        let typed_path = path.to_string_lossy().into_owned();
+
+        let (resolved, files) = LocalFiles::default().resolve(
+            &manifest(),
+            &typed(json!({
+                "photo": typed_path,
+                "gallery": [typed_path],
+                "slides": [{"picture": typed_path, "caption": typed_path}],
+            })),
+        );
+
+        let id = FileHash::parse(ABC_SHA256).expect("BUG: a SHA-256 is a file id");
+        assert_eq!(
+            (resolved, files),
+            (
+                typed(json!({
+                    "photo": ABC_SHA256,
+                    "gallery": [ABC_SHA256],
+                    "slides": [{"picture": ABC_SHA256, "caption": typed_path}],
+                })),
+                HashMap::from([(id, path)])
+            ),
+            "a picture param, list item or row field reaches the widget as the id the web app would compute, \
+             and the host gets its path; a text field beside it stays as typed"
+        );
+    }
+
+    #[test]
+    fn a_changed_file_is_hashed_again() {
+        let dir = tempfile::tempdir().expect("BUG: tempdir");
+        let path = dir.path().join("p");
+        let typed = draft("photo", &path.to_string_lossy());
+        let mut local = LocalFiles::default();
+        std::fs::write(&path, b"abc").expect("BUG: tempdir is writable");
+        let (first, _) = local.resolve(&manifest(), &typed);
+
+        std::fs::write(&path, b"abcd").expect("BUG: tempdir is writable");
+        let (second, _) = local.resolve(&manifest(), &typed);
+
+        assert_ne!(
+            value(&first),
+            value(&second),
+            "a file edited before the next save of its field must resolve to a new id"
+        );
+    }
+
+    #[test]
+    fn a_file_is_hashed_again_only_when_its_time_or_length_changes() {
+        let dir = tempfile::tempdir().expect("BUG: tempdir");
+        let path = dir.path().join("p");
+        let typed = draft("photo", &path.to_string_lossy());
+        let mut local = LocalFiles::default();
+        std::fs::write(&path, b"abc").expect("BUG: tempdir is writable");
+        let written = std::fs::metadata(&path)
+            .and_then(|m| m.modified())
+            .expect("BUG: tempdir files have a time");
+        local.resolve(&manifest(), &typed);
+        let set_time = |time| {
+            File::options()
+                .write(true)
+                .open(&path)
+                .and_then(|f| f.set_modified(time))
+                .expect("BUG: tempdir files take a time");
+        };
+
+        std::fs::write(&path, b"abd").expect("BUG: tempdir is writable");
+        set_time(written);
+        let (cached, _) = local.resolve(&manifest(), &typed);
+        set_time(written + std::time::Duration::from_secs(1));
+        let (rehashed, _) = local.resolve(&manifest(), &typed);
+
+        assert_eq!(
+            (value(&cached), value(&rehashed) == ABC_SHA256),
+            (ABC_SHA256, false),
+            "an unchanged length and time must reuse the hash, since the sidebar resolves every frame; a new time must not"
+        );
+    }
+}
