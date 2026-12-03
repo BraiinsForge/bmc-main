@@ -577,6 +577,11 @@ impl OverlayFrameSchedule {
         }
     }
 
+    /// Space the frames a running animation asks for `ms` apart from now on.
+    pub fn set_animation_frame_delay(&mut self, ms: u32) {
+        self.animation_frame_delay = Duration::from_millis(ms.into());
+    }
+
     /// Take in what the frame started at `started` asked for.
     pub fn complete(&mut self, started: Instant, outcome: RenderOutcome) {
         self.last = outcome;
@@ -653,6 +658,11 @@ impl OverlayFrames {
     /// however long the gates hold it back.
     pub fn request_fresh(&mut self) {
         self.fresh_requested = true;
+    }
+
+    /// Space the frames a running animation asks for `ms` apart from now on.
+    pub fn set_animation_frame_delay(&mut self, ms: u32) {
+        self.schedule.set_animation_frame_delay(ms);
     }
 
     /// A hidden overlay renders nothing, so a frame latched for it would only wait.
@@ -814,6 +824,7 @@ pub trait SystemOverlay {
     ) -> RenderOutcome;
 
     /// Least time between two frames while the overlay's tree animates.
+    /// A hosted overlay is asked again after every frame, so the answer may change.
     fn animation_frame_delay_ms(&self) -> u32 {
         DEFAULT_ANIMATION_FRAME_DELAY_MS
     }
@@ -1861,6 +1872,18 @@ mod tests {
         assert!(
             !frames.wanted(false, t0 + ms(33)),
             "a hidden overlay renders nothing"
+        );
+    }
+
+    #[test]
+    fn a_new_cadence_spaces_the_next_replay() {
+        let t0 = Instant::now();
+        let mut frames = replaying(t0);
+        frames.set_animation_frame_delay(16);
+        frames.rendered(t0 + ms(33), animating());
+        assert!(
+            frames.wanted(true, t0 + ms(49)),
+            "due 16 ms after the frame that followed the change"
         );
     }
 

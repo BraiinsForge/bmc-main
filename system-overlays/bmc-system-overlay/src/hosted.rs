@@ -643,6 +643,8 @@ impl HostedOverlay {
     /// mapped. Also notifies the overlay, so time-anchored animations can anchor at the
     /// hand-off to the compositor.
     pub fn mark_rendered(&mut self, started: Instant, submitted: Instant, outcome: RenderOutcome) {
+        self.frames
+            .set_animation_frame_delay(self.overlay.animation_frame_delay_ms());
         self.frames.rendered(started, outcome);
         self.mark_submitted(submitted);
     }
