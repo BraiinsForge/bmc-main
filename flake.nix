@@ -242,6 +242,7 @@
           text = ''
             fd --extension svg --type f \
                '.' 'bmc-virt' 'bmc-wasm-runtime' 'widgets-wasm' 'bmc-field-schema' \
+               'bmc-render' 'system-overlays' 'bmc-gallery' \
                --exec-batch svgo --quiet --config svgo.config.js {}
           '';
         };
