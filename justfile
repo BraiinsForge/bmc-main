@@ -209,6 +209,17 @@ cargo-machete: (_cargo-tool "machete")
 # Suggest version pins that collapse duplicate dependency versions.
 cargo-dedupe: (_cargo-tool "dedupe")
 
+# Run a command, or one quoted shell line, in its own memory-bounded systemd user scope so an OOM kills only it.
+[positional-arguments]
+bounded +CMD:
+    if [ "$#" -eq 1 ]; then set -- sh -c "$1"; fi; \
+    systemd-run --user --scope --quiet --collect \
+      -p MemoryHigh="${BMC_BOUNDED_MEMORY_HIGH:-70%}" \
+      -p MemoryMax="${BMC_BOUNDED_MEMORY_MAX:-80%}" \
+      -p MemorySwapMax="${BMC_BOUNDED_SWAP_MAX:-0}" \
+      -p OOMPolicy=kill -p KillMode=control-group \
+      -- "$@"
+
 # Recreate/repair the per-skill symlinks from .ai/skills into both tool dirs.
 link-skills:
     cd "{{ justfile_directory() }}" && for s in .ai/skills/*/; do n="$(basename "$s")"; \

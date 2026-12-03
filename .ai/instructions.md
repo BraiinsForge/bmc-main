@@ -119,6 +119,19 @@ cargo build
 cargo build --release
 ```
 
+### Memory-heavy jobs
+
+`just bounded <command>` runs a command in its own memory-bounded systemd user scope (`systemd-run --user --scope`,
+Linux only), so an OOM kill takes that command rather than the developer's shell or session. A single quoted argument
+runs as a shell line, so `just bounded 'cmd && other | filter'` works too.
+
+- Before starting a job likely to strain memory, offer to wrap it, naming the command and the limits it would run under:
+  a full-workspace build or test run, `just validate-full`, several heavy jobs at once, or a retry after an OOM.
+- The limits default to 70 % (`MemoryHigh`) and 80 % (`MemoryMax`) of RAM, with no swap. `BMC_BOUNDED_MEMORY_HIGH`,
+  `BMC_BOUNDED_MEMORY_MAX` and `BMC_BOUNDED_SWAP_MAX` override them.
+- Work handed to `nix-daemon` (`nix build`, `nix run .#bmc-tui -- deploy`) runs outside the scope, so wrapping those
+  bounds only the client.
+
 ### CI/Nix Checks
 
 We use GitLab, the checks are in `.gitlab-ci.yml`, mostly using flake outputs.
