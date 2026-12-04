@@ -1,0 +1,25 @@
+[fixtures.bmc100-small-unset]
+path = "fixtures/bmc100-small-unset.jsonl.gz"
+target = "bmc100:small"
+
+[fixtures.bmc100-small-failed]
+path = "fixtures/bmc100-small-failed.jsonl.gz"
+target = "bmc100:small"
+
+[fixtures.bmc100-full-unset]
+path = "fixtures/bmc100-full-unset.jsonl.gz"
+target = "bmc100:full"
+
+[fixtures.bmc100-full-failed]
+path = "fixtures/bmc100-full-failed.jsonl.gz"
+target = "bmc100:full"
+
+[fixtures.bmc100-small-shown]
+path = "fixtures/bmc100-small-shown.jsonl.gz"
+target = "bmc100:small"
+files = ["files/picture.jpg"]
+
+[fixtures.bmc100-full-shown]
+path = "fixtures/bmc100-full-shown.jsonl.gz"
+target = "bmc100:full"
+files = ["files/picture.jpg"]
