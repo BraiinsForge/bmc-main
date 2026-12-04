@@ -255,35 +255,41 @@ impl tokio::io::AsyncRead for DeadlineArchive {
     }
 }
 
-/// Cap `nar` at [`MAX_ARCHIVE_BYTES`]: reading past the limit fails with
+/// [`limit_reader`] at [`MAX_ARCHIVE_BYTES`].
+#[must_use]
+pub fn limit_archive(nar: ArchiveStream) -> ArchiveStream {
+    limit_reader(nar, MAX_ARCHIVE_BYTES)
+}
+
+/// Cap `upload` at `max_bytes`: reading past the limit fails with
 /// [`std::io::ErrorKind::FileTooLarge`], so whatever consumes the stream
 /// stops without ever holding more than the limit.
 #[must_use]
-pub fn limit_archive(nar: ArchiveStream) -> ArchiveStream {
-    Box::pin(LimitedArchive {
-        nar,
-        remaining: MAX_ARCHIVE_BYTES,
+pub fn limit_reader(upload: ArchiveStream, max_bytes: u64) -> ArchiveStream {
+    Box::pin(LimitedReader {
+        upload,
+        remaining: max_bytes,
     })
 }
 
-struct LimitedArchive {
-    nar: ArchiveStream,
+struct LimitedReader {
+    upload: ArchiveStream,
     remaining: u64,
 }
 
-impl tokio::io::AsyncRead for LimitedArchive {
+impl tokio::io::AsyncRead for LimitedReader {
     fn poll_read(
         mut self: std::pin::Pin<&mut Self>,
         cx: &mut std::task::Context<'_>,
         buf: &mut tokio::io::ReadBuf<'_>,
     ) -> std::task::Poll<std::io::Result<()>> {
         // Read into a window one byte wider than the budget: a read that
-        // fills it proves the archive is over the limit, and the caller sees
+        // fills it proves the upload is over the limit, and the caller sees
         // none of those bytes.
         let budget = usize::try_from(self.remaining).unwrap_or(usize::MAX);
         let window = buf.remaining().min(budget.saturating_add(1));
         let mut probe = tokio::io::ReadBuf::new(buf.initialize_unfilled_to(window));
-        std::task::ready!(self.nar.as_mut().poll_read(cx, &mut probe))?;
+        std::task::ready!(self.upload.as_mut().poll_read(cx, &mut probe))?;
         let read = probe.filled().len();
         let Some(remaining) = u64::try_from(read)
             .ok()
@@ -291,7 +297,7 @@ impl tokio::io::AsyncRead for LimitedArchive {
         else {
             return std::task::Poll::Ready(Err(std::io::Error::new(
                 std::io::ErrorKind::FileTooLarge,
-                WidgetPackageError::TooLarge.to_string(),
+                "upload is over its size limit",
             )));
         };
         self.remaining = remaining;
