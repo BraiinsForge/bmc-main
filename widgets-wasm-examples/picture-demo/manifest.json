@@ -1,0 +1,34 @@
+{
+  "$schema": "../../bmc-widget-manifest/manifest.schema.json",
+  "uid": "550e8400-e29b-41d4-a716-446655440400",
+  "version": "0.1.0",
+  "name": "Picture Demo",
+  "subname": "File param showcase",
+  "description": "Shows the picture a file param names, filling the widget",
+  "author": {
+    "name": "Braiins Forge",
+    "url": "https://braiinsforge.com"
+  },
+  "binary": "bin/picture-demo",
+  "icon": "assets/icon.svg",
+  "category": "utility",
+  "settings": [],
+  "supported_viewports": [
+    {
+      "type": "rectangular",
+      "min_width": 317,
+      "max_width": 1280,
+      "min_height": 238,
+      "max_height": 480
+    }
+  ],
+  "params": {
+    "picture": {
+      "name": "Picture",
+      "description": "The picture the widget shows",
+      "type": "file",
+      "format": "image",
+      "optional": true
+    }
+  }
+}

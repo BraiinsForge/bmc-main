@@ -21,6 +21,7 @@ members = [
     "mesh-demo",
     "metronome",
     "params-demo",
+    "picture-demo",
     "pomodoro",
     "stress-test",
 ]

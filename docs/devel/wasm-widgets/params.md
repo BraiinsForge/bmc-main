@@ -72,6 +72,8 @@ checksum of its bytes. `FileRef::open` opens that file and answers like a fetch 
 
 Use `widgets-wasm-examples/params-demo/manifest.json` as the reference example. It exercises every `ParamKind` but
 `file`, enum values, ranges, string formats, optional-without-default params, and a list of every other item kind.
+`widgets-wasm-examples/picture-demo` is the `file` example: it opens the picked picture, shows it, and opens it again
+after sleep.
 
 ### Lists
 
