@@ -2098,9 +2098,9 @@ impl WasmWidgetRuntime {
         // SAFETY: the caller of `with_renderer` vouches for the pointer,
         // as for `imports::with_renderer_and_state`; no guest code runs during the flush.
         let renderer: &mut dyn Renderer = unsafe { renderer.as_mut() };
-        for prefix in std::mem::take(&mut state.deferred_evictions) {
-            if let Err(error) = super::imports::evict_renderer_prefix(renderer, state, &prefix) {
-                tracing::warn!(%prefix, %error, "deferred eviction refused GPU access");
+        for eviction in std::mem::take(&mut state.deferred_evictions) {
+            if let Err(error) = super::imports::evict_renderer_assets(renderer, state, &eviction) {
+                tracing::warn!(?eviction, %error, "deferred eviction refused GPU access");
             }
         }
     }
@@ -2661,7 +2661,7 @@ impl Drop for WasmWidgetRuntime {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
+    use std::collections::{BTreeMap, BTreeSet};
     use std::fmt::Write as _;
     use std::sync::{Arc, Mutex};
 
@@ -2669,6 +2669,7 @@ mod tests {
         DeadOverlayBackground, DisplayInfo, EntryPolicy, GuestPanic, RuntimeConfig, TargetContents,
         TestExportError, WasmWidgetModule, WasmWidgetRuntime, is_host_renderer_asset,
     };
+    use crate::host_api::DeferredEviction;
     use crate::renderer_assets::RendererAssetId;
     use crate::system::{SystemSettings, SystemSnapshot};
     use bmc_render::interaction::Rect;
@@ -3057,6 +3058,34 @@ mod tests {
             runtime.store.data().deferred_evictions.len(),
             1,
             "a widget evicting in a loop between scopes must not grow host memory with each call"
+        );
+    }
+
+    #[test]
+    fn evicting_everything_between_render_scopes_replaces_the_queued_prefixes() {
+        let mut runtime = runtime_from_wat(&format!(
+            r#"
+        (module
+          (import "env" "host_evict_prefix" (func $evict (param i32 i32) (result i32)))
+          (import "env" "host_evict_all" (func $evict_all (result i32)))
+          (memory (export "memory") 1)
+          (data (i32.const 0) "photo")
+          (func (export "__bmc_sdk_init") (result i64)
+            i64.const {})
+          (func (export "render") (param i32))
+          (func (export "evict_then_evict_all") (result i32)
+            (drop (call $evict (i32.const 0) (i32.const 5)))
+            (call $evict_all)))
+        "#,
+            bmc_wasm_protocol::version_pack(bmc_wasm_protocol::PROTOCOL_VERSION)
+        ));
+
+        runtime.call_export_i32("evict_then_evict_all");
+
+        assert_eq!(
+            runtime.store.data().deferred_evictions,
+            BTreeSet::from([DeferredEviction::All]),
+            "evicting the whole namespace covers every prefix, so the queue keeps only that"
         );
     }
 

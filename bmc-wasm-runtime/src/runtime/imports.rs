@@ -43,7 +43,7 @@ use crate::host_api::HostState;
 
 use super::EntryPolicy;
 use super::memory::read_bytes;
-pub(crate) use eviction::evict_renderer_prefix;
+pub(crate) use eviction::evict_renderer_assets;
 
 pub(super) fn register_host_functions(
     linker: &mut Linker<HostState>,

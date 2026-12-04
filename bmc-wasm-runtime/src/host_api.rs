@@ -1021,6 +1021,15 @@ pub(crate) struct CachedTree {
     pub static_bytes: StaticBytesKey,
 }
 
+/// What a hook without a renderer asked to evict.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum DeferredEviction {
+    /// Every renderer asset of the widget.
+    All,
+    /// The renderer assets under a guest tag prefix.
+    Prefix(String),
+}
+
 /// Host-side state accessible to WASM via host functions.
 #[cfg_attr(
     all(test, feature = "testing"),
@@ -1036,9 +1045,9 @@ pub(crate) struct HostState {
     /// traps the guest with `wasmi::Error::new("renderer accessed outside render scope")`
     /// rather than panic the host.
     pub renderer_ptr: Option<NonNull<dyn Renderer>>,
-    /// Prefixes whose renderer assets `host_evict_prefix` left for the next render scope,
+    /// Renderer evictions left for the next render scope,
     /// because no renderer was parked or GPU access was refused.
-    pub(crate) deferred_evictions: BTreeSet<String>,
+    pub(crate) deferred_evictions: BTreeSet<DeferredEviction>,
 
     renderer_gpu_access: Option<RendererGpuAccess>,
     renderer_gpu_access_failure: Option<String>,

@@ -96,6 +96,8 @@ fn picture_widget_wat(notice: ReleaseNotice) -> String {
         (func $fit_unsaved (param i32 i32 i32 i32 i32 i32) (result i32)))
       (import "env" "host_evict_prefix"
         (func $evict (param i32 i32) (result i32)))
+      (import "env" "host_evict_all"
+        (func $evict_all (result i32)))
       (import "env" "host_submit_tree"
         (func $submit_tree (param i32 i32 i32 i32)))
 
@@ -171,6 +173,9 @@ fn picture_widget_wat(notice: ReleaseNotice) -> String {
         i32.const 32
         i32.const {tag_len}
         call $evict)
+
+      (func (export "evict_all") (result i32)
+        call $evict_all)
 
       (func (export "job") (result i32) global.get $job)
       (func (export "ready_id") (result i32) global.get $ready_id)
@@ -492,6 +497,33 @@ fn a_deferred_eviction_frees_the_texture_at_the_next_render_scope() {
         recorder.bitmap_tag_state(&photo_tag(&runtime)),
         AssetTagState::Unknown,
         "a picture dropped without a renderer must still be freed"
+    );
+}
+
+#[test]
+fn evicting_everything_outside_a_render_scope_does_not_trap() {
+    let mut runtime = delivered_runtime_with(one_px_png([0, 255, 0, 255]), None);
+
+    assert_eq!(
+        runtime.call_export_i32("evict_all"),
+        Some(0),
+        "a widget may reset its assets in on_params_update, where no renderer is parked"
+    );
+}
+
+#[test]
+fn evicting_everything_outside_a_render_scope_frees_the_texture_at_the_next_one() {
+    let mut runtime = delivered_runtime_with(one_px_png([0, 255, 0, 255]), None);
+    let mut recorder = recorder();
+    finish_decodes(&mut runtime, recorder_ptr(&mut recorder));
+
+    runtime.call_export_i32("evict_all");
+    runtime.with_renderer(recorder_ptr(&mut recorder), |_| ());
+
+    assert_eq!(
+        recorder.bitmap_tag_state(&photo_tag(&runtime)),
+        AssetTagState::Unknown,
+        "assets evicted without a renderer must still be freed"
     );
 }
 

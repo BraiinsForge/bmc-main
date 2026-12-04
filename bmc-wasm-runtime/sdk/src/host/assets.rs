@@ -184,7 +184,7 @@ pub fn evict_prefix(prefix: &str) -> u32 {
 /// All previously returned asset IDs become invalid and must be discarded.
 /// Returns the number of entries evicted.
 ///
-/// Needs a renderer: in a hook without one, such as `on_params_update` or `unload`, it traps.
+/// Safe in any hook, as [`evict_prefix`] is, and counts the same way without a renderer.
 #[expect(
     clippy::must_use_candidate,
     reason = "evicting is the effect; callers may ignore the count"
