@@ -151,6 +151,20 @@ Do not fan work out in parallel. Keep the waiting work in a queue inside the wid
 callback that reports the previous one. The device also runs one decode at a time across all widgets, so parallel
 requests only buffer more data while they wait. The timer limits are in [Timers](timers.md#limits).
 
+## Keep a fetched picture in a slot or a `Picture`
+
+A fetched image decodes in one of two ways:
+
+- `BitmapSlot::set_fit_ref_on` writes the decoded pixels to the widget's flash cache, so the host restores the picture
+  after sleep without a fetch. Use it for a picture that changes rarely, such as a picture of the day.
+- `Picture::decode` writes nothing to flash. The widget owns the `Picture`, and dropping it frees the texture. The host
+  frees it as well while the widget sleeps: `Picture::id` then returns `None`, and the widget decodes again after
+  `on_wake`. Use it for a picture refreshed every few seconds, such as a camera snapshot, which a slot would write to
+  flash on every refresh.
+
+To replace a `Picture`, keep the old one until the new decode reports `PictureOutcome::Ready`, then store the new one;
+dropping the old one frees its texture. See [Unsaved picture](../wasm-host/renderer-assets.md#unsaved-picture).
+
 ## Build strings with the SDK macro
 
 Use the SDK `fmt!` macro, not `std`'s `format!`/`write!`. The `no-fmt-in-wasm` ast-grep rule rejects the allocating

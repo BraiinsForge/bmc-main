@@ -95,11 +95,11 @@ The receiver is whatever the calling code has at hand:
 
 What a registration returns depends on its receiver:
 
-| Registration                                                     | Through `self`, `self.me()`, `me` or `&part` | Through a `PartHandle`      |
-| ---------------------------------------------------------------- | -------------------------------------------- | --------------------------- |
-| one the host may refuse, whose free function returns `Option<X>` | `Result<X, RegisterError>`                   | `Result<X, HandleError>`    |
-| `set_fit_ref_on`, whose free function returns `Result<X, E>`     | `Result<X, RegisterError<E>>`                | `Result<X, HandleError<E>>` |
-| `Poll::register` or `Notify::new`, never refused                 | the handle `H` itself                        | `Result<H, PartError>`      |
+| Registration                                                                        | Through `self`, `self.me()`, `me` or `&part` | Through a `PartHandle`      |
+| ----------------------------------------------------------------------------------- | -------------------------------------------- | --------------------------- |
+| one the host may refuse, whose free function returns `Option<X>`                    | `Result<X, RegisterError>`                   | `Result<X, HandleError>`    |
+| `set_fit_ref_on`, whose free function returns `Result<X, E>`, and `Picture::decode` | `Result<X, RegisterError<E>>`                | `Result<X, HandleError<E>>` |
+| `Poll::register` or `Notify::new`, never refused                                    | the handle `H` itself                        | `Result<H, PartError>`      |
 
 - The free `fetch` and `fetch_after` have no row: send a `FetchRequest` with `send_on` instead.
 - The method takes `&mut self`, then the arguments the callback has always had. A poll's methods take a `&Poll` in place
