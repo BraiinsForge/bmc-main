@@ -41,6 +41,7 @@ mod damage_span;
 mod dim;
 mod emit_mode;
 mod intrinsic_size;
+mod layer_nodes;
 mod modal;
 mod text_overflow_layout;
 

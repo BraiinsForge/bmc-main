@@ -208,10 +208,11 @@ impl Builder<'_, '_> {
             return None;
         }
         let salt = self.host_salt(node);
-        let mut subtree = seeded_hasher();
+        let subtree_len = self.hashes.as_slice()[index].subtree_len;
+        let mut subtree = node_hasher(subtree_len);
         subtree.write_u64(self.hashes.as_slice()[index].subtree);
         subtree.write_u64(salt);
-        let mut geometry = seeded_hasher();
+        let mut geometry = node_hasher(subtree_len);
         geometry.write_u64(rect_bits(rect));
         geometry.write_u64(ink.map_or(0, rect_bits));
         let mut subtree_ink = ink;
@@ -319,6 +320,18 @@ impl Builder<'_, '_> {
         }?;
         Some(ink.grow(INK_FRINGE, INK_FRINGE))
     }
+}
+
+/// A hasher for a node's stream, which then takes its children's finished hashes.
+///
+/// foldhash's `finish` is the fold its sponge applies when full,
+/// so a child whose stream matched the start of its parent's would cancel out of it.
+/// Every descendant's `subtree_len` is smaller, so leading with it keeps them apart.
+fn node_hasher(subtree_len: usize) -> impl Hasher {
+    let mut hasher = seeded_hasher();
+    // Not `write_usize`: its 32 bits on the Deck would change which words share a fold.
+    hasher.write_u64(u64::try_from(subtree_len).expect("BUG: a node count fits u64"));
+    hasher
 }
 
 fn rect_bits(rect: Rect) -> u64 {
