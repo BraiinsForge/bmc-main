@@ -25,8 +25,9 @@
 //! when the widget goes dormant, the host frees the texture, and [`Picture::id`] returns `None` from then on.
 //! The widget decodes again after `on_wake`.
 //!
-//! Pictures own the `__picture:` tag prefix.
-//! A widget keeps its own tags out of it: dropping a picture frees whatever sits under its tag.
+//! Pictures own the `__picture` tag prefix,
+//! and every SDK call that takes a tag or a slot name traps on one under it:
+//! dropping a picture frees whatever sits under its tag.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
@@ -41,6 +42,35 @@ use crate::slot::{Awaiting, DecodeOutcome, Fit, remember_image_callback};
 use crate::widget::{Receiver, RegisterError, Target};
 
 const TAG_PREFIX: &str = "__picture";
+
+/// Whether `tag` is the prefix pictures own or a tag under it, so evicting one could free the other.
+const fn is_picture_tag(tag: &str) -> bool {
+    const fn starts_with(bytes: &[u8], prefix: &[u8]) -> bool {
+        match (bytes, prefix) {
+            (_, []) => true,
+            ([byte, bytes @ ..], [expected, prefix @ ..]) => {
+                *byte == *expected && starts_with(bytes, prefix)
+            }
+            ([], [_, ..]) => false,
+        }
+    }
+    let Some((head, tail)) = tag.as_bytes().split_at_checked(TAG_PREFIX.len()) else {
+        return false;
+    };
+    starts_with(head, TAG_PREFIX.as_bytes())
+        && match tail {
+            [] => true,
+            [next, ..] => *next as char == TAG_DELIMITER,
+        }
+}
+
+/// Panics on a tag under the prefix pictures own; in a `const`, it fails the build instead.
+pub(crate) const fn refuse_picture_tag(tag: &str) {
+    assert!(
+        !is_picture_tag(tag),
+        "__picture tags belong to Picture: evicting either could free the other"
+    );
+}
 
 /// A decoded bitmap that is freed when this value drops.
 #[derive(Debug)]
@@ -113,7 +143,7 @@ impl Drop for Picture {
                 drawn_by.remove(&self.id.to_ffi());
             }
         });
-        host::evict_prefix(&self.tag);
+        host::evict_picture(&self.tag);
     }
 }
 
@@ -213,13 +243,13 @@ mod tests {
 
     /// A texture under `tag`, as a finished decode leaves one.
     fn uploaded(tag: &str) -> BitmapId {
-        host::register_bitmap(tag, &ONE_PX_PNG)
+        host::register_picture_bitmap(tag, &ONE_PX_PNG)
             .expect("BUG: the runner's renderer takes a 1 px PNG")
     }
 
     /// How many assets the host held under `tag`; the count comes from evicting them.
     fn held_by_host(tag: &str) -> u32 {
-        host::evict_prefix(tag)
+        host::evict_picture(tag)
     }
 
     fn viewer_awaiting(wire: u32, number: u64, tag: &str) -> Part<Viewer> {
@@ -263,7 +293,7 @@ mod tests {
         let bitmap = uploaded(&old_tag);
         let old = Picture::adopt(old_number, old_tag.clone(), bitmap);
         released_by_host(bitmap);
-        host::evict_prefix(&old_tag);
+        host::evict_picture(&old_tag);
         let (new_number, new_tag) = next_tag();
         let reused = uploaded(&new_tag);
         assert_eq!(
@@ -401,5 +431,32 @@ mod tests {
             response.body_ref(),
             "a refused body goes back to the caller, which may decode it another way"
         );
+    }
+
+    #[wasm_test]
+    fn the_picture_prefix_covers_its_own_segments_only() {
+        assert_eq!(
+            ["__picture", "__picture:3", "__pictures", "album_art"].map(super::is_picture_tag),
+            [true, true, false, false],
+            "a slot evicting `__picture` frees every picture; `__pictures` is another tag"
+        );
+    }
+
+    #[wasm_test]
+    #[should_panic(expected = "__picture tags belong to Picture")]
+    fn a_slot_under_the_picture_prefix_is_refused() {
+        let _ = crate::slot::BitmapSlot::new("__picture:0");
+    }
+
+    #[wasm_test]
+    #[should_panic(expected = "__picture tags belong to Picture")]
+    fn registering_under_the_picture_prefix_is_refused() {
+        let _ = host::register_bitmap("__picture:0", &ONE_PX_PNG);
+    }
+
+    #[wasm_test]
+    #[should_panic(expected = "__picture tags belong to Picture")]
+    fn evicting_the_picture_prefix_is_refused() {
+        host::evict_prefix("__picture");
     }
 }

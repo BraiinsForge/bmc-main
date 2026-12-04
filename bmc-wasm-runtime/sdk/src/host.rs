@@ -19,13 +19,15 @@
 // the grant above.
 
 //! Host function bindings and types.
+//!
+//! A call that takes a tag traps on one under `__picture`, which [`Picture`](crate::picture::Picture) owns.
 
 pub use bmc_ui::{ButtonSize, ButtonStyle};
 
 mod assets;
 pub use assets::RetainedImageDimensions;
-#[cfg(target_arch = "wasm32")]
-pub(crate) use assets::register_bitmap_fit_ref_unsaved;
+#[cfg(all(test, target_arch = "wasm32"))]
+pub(crate) use assets::register_picture_bitmap;
 #[cfg(target_arch = "wasm32")]
 pub use assets::{
     decode_image, evict_all, evict_prefix, image_dimensions, image_dimensions_ref,
@@ -34,6 +36,8 @@ pub use assets::{
     register_bitmap_nearest_package, register_bitmap_package, register_mesh, register_mesh_package,
     register_svg, register_svg_package,
 };
+#[cfg(target_arch = "wasm32")]
+pub(crate) use assets::{evict_picture, register_bitmap_fit_ref_unsaved};
 
 mod audio;
 pub use audio::Volume;

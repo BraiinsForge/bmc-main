@@ -31,12 +31,14 @@ use crate::net::FetchBodyRef;
 #[must_use]
 #[cfg(target_arch = "wasm32")]
 pub fn register_svg(tag: &str, data: &[u8]) -> Option<SvgId> {
+    crate::picture::refuse_picture_tag(tag);
     Platform::register_svg(tag, data)
 }
 
 #[must_use]
 #[cfg(target_arch = "wasm32")]
 pub fn register_svg_package(tag: &str, package_ref: &PackageAssetRef) -> Option<SvgId> {
+    crate::picture::refuse_picture_tag(tag);
     Platform::register_svg_package(tag, package_ref)
 }
 
@@ -45,12 +47,14 @@ pub fn register_svg_package(tag: &str, package_ref: &PackageAssetRef) -> Option<
 #[must_use]
 #[cfg(target_arch = "wasm32")]
 pub fn register_mesh(tag: &str, data: &[u8]) -> Option<MeshId> {
+    crate::picture::refuse_picture_tag(tag);
     Platform::register_mesh(tag, data)
 }
 
 #[must_use]
 #[cfg(target_arch = "wasm32")]
 pub fn register_mesh_package(tag: &str, package_ref: &PackageAssetRef) -> Option<MeshId> {
+    crate::picture::refuse_picture_tag(tag);
     Platform::register_mesh_package(tag, package_ref)
 }
 
@@ -58,12 +62,14 @@ pub fn register_mesh_package(tag: &str, package_ref: &PackageAssetRef) -> Option
 #[must_use]
 #[cfg(target_arch = "wasm32")]
 pub fn register_audio(data: &[u8], name: &str) -> Option<AudioId> {
+    crate::picture::refuse_picture_tag(name);
     Platform::register_audio(data, name)
 }
 
 #[must_use]
 #[cfg(target_arch = "wasm32")]
 pub fn register_audio_package(name: &str, package_ref: &PackageAssetRef) -> Option<AudioId> {
+    crate::picture::refuse_picture_tag(name);
     Platform::register_audio_package(name, package_ref)
 }
 
@@ -72,12 +78,14 @@ pub fn register_audio_package(name: &str, package_ref: &PackageAssetRef) -> Opti
 #[must_use]
 #[cfg(target_arch = "wasm32")]
 pub fn register_bitmap(tag: &str, data: &[u8]) -> Option<BitmapId> {
+    crate::picture::refuse_picture_tag(tag);
     Platform::register_bitmap(tag, data)
 }
 
 #[must_use]
 #[cfg(target_arch = "wasm32")]
 pub fn register_bitmap_package(tag: &str, package_ref: &PackageAssetRef) -> Option<BitmapId> {
+    crate::picture::refuse_picture_tag(tag);
     Platform::register_bitmap_package(tag, package_ref)
 }
 
@@ -86,6 +94,7 @@ pub fn register_bitmap_package(tag: &str, package_ref: &PackageAssetRef) -> Opti
 #[must_use]
 #[cfg(target_arch = "wasm32")]
 pub fn register_bitmap_nearest(tag: &str, data: &[u8]) -> Option<BitmapId> {
+    crate::picture::refuse_picture_tag(tag);
     Platform::register_bitmap_nearest(tag, data)
 }
 
@@ -95,6 +104,7 @@ pub fn register_bitmap_nearest_package(
     tag: &str,
     package_ref: &PackageAssetRef,
 ) -> Option<BitmapId> {
+    crate::picture::refuse_picture_tag(tag);
     Platform::register_bitmap_nearest_package(tag, package_ref)
 }
 
@@ -111,6 +121,7 @@ pub fn register_bitmap_fit(
     cover: bool,
     identity: &[u8],
 ) -> Option<ImageJobId> {
+    crate::picture::refuse_picture_tag(tag);
     Platform::register_bitmap_fit(tag, data, max_w, max_h, cover, identity)
 }
 
@@ -125,6 +136,7 @@ pub fn register_bitmap_fit_ref<'a>(
     cover: bool,
     identity: &[u8],
 ) -> Result<ImageJobId, FetchBodyRef<'a>> {
+    crate::picture::refuse_picture_tag(tag);
     Platform::register_bitmap_fit_ref(tag, body, max_w, max_h, cover, identity)
 }
 
@@ -146,6 +158,7 @@ pub(crate) fn register_bitmap_fit_ref_unsaved<'a>(
 #[must_use]
 #[cfg(target_arch = "wasm32")]
 pub fn register_bitmap_from_cache(tag: &str) -> Option<BitmapId> {
+    crate::picture::refuse_picture_tag(tag);
     Platform::register_bitmap_from_cache(tag)
 }
 
@@ -163,6 +176,7 @@ pub fn register_bitmap_from_cache(tag: &str) -> Option<BitmapId> {
 )]
 #[cfg(target_arch = "wasm32")]
 pub fn evict_prefix(prefix: &str) -> u32 {
+    crate::picture::refuse_picture_tag(prefix);
     Platform::evict_prefix(prefix)
 }
 
@@ -178,6 +192,18 @@ pub fn evict_prefix(prefix: &str) -> u32 {
 #[cfg(target_arch = "wasm32")]
 pub fn evict_all() -> u32 {
     Platform::evict_all()
+}
+
+/// [`evict_prefix`] for the tag a [`Picture`](crate::picture::Picture) owns.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn evict_picture(tag: &str) -> u32 {
+    Platform::evict_prefix(tag)
+}
+
+/// [`register_bitmap`] under a picture's tag.
+#[cfg(all(test, target_arch = "wasm32"))]
+pub(crate) fn register_picture_bitmap(tag: &str, data: &[u8]) -> Option<BitmapId> {
+    Platform::register_bitmap(tag, data)
 }
 
 /// Get the dimensions of an image (PNG, JPEG, etc.) without decoding the full pixel data.

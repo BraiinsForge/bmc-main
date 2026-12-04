@@ -71,8 +71,11 @@ macro_rules! define_slot {
         }
 
         impl $slot {
+            /// A `static` slot under the `__picture` prefix fails to build;
+            /// one made at runtime panics.
             #[must_use]
             pub const fn new(name: &'static str) -> Self {
+                crate::picture::refuse_picture_tag(name);
                 Self { name }
             }
 

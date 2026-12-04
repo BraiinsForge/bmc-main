@@ -143,7 +143,7 @@ The cache layout, lifetime, and cross-host garbage collection are documented in
 a picture refreshed every few seconds would otherwise rewrite flash each time. Its backing is `Unsaved`.
 
 The widget gets a `Picture` instead of a bare ID, and dropping it frees the texture. Each picture has its own tag under
-`__picture:`, a prefix the widget's own tags stay out of, so a drop frees exactly its own texture.
+`__picture:`, a prefix every SDK call taking a tag refuses, so a drop frees exactly its own texture.
 
 The host cannot rebuild an unsaved picture, and it does not keep one asleep either. On the dormant edge it suspends the
 bitmap with the other assets, keeping the reservation so the ID cannot draw another bitmap, and calls
