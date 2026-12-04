@@ -413,6 +413,8 @@ struct GuestFrame {
     second_tree: Vec<u8>,
     fill: Fill,
     touches: Vec<TouchEvent>,
+    /// The wall and monotonic clocks, in ms since the epoch; `None` leaves them as they were.
+    clock_ms: Option<u64>,
 }
 
 impl GuestFrame {
@@ -424,6 +426,15 @@ impl GuestFrame {
             second_tree: Vec::new(),
             fill: Fill::Never,
             touches: Vec::new(),
+            clock_ms: None,
+        }
+    }
+
+    /// `tree` rendered `clock_ms` past the epoch.
+    fn at_clock(tree: &[u8], clock_ms: u64) -> Self {
+        Self {
+            clock_ms: Some(clock_ms),
+            ..Self::of(tree)
         }
     }
 
@@ -513,6 +524,15 @@ fn assert_guest_frames_match_full_repaints(frames: &[GuestFrame]) -> Option<Gues
         kept: Vec::with_capacity(frames.len()),
     };
     for (index, frame) in frames.iter().enumerate() {
+        if let Some(clock_ms) = frame.clock_ms {
+            let wall = chrono::DateTime::from_timestamp_millis(
+                i64::try_from(clock_ms).expect("BUG: a test clock fits i64"),
+            )
+            .expect("BUG: a test clock is a valid time")
+            .fixed_offset();
+            reference.runtime.set_time(wall, clock_ms);
+            tracked.runtime.set_time(wall, clock_ms);
+        }
         for &touch in &frame.touches {
             reference.runtime.push_touch_event(touch);
             tracked.runtime.push_touch_event(touch);
@@ -1115,4 +1135,51 @@ fn a_fill_over_the_tree_repaints_like_a_full_frame() {
     assert_odd_frame_was_kept(assert_guest_frames_match_full_repaints(&settled_then(
         GuestFrame::filling(&rows(&[0.2, 0.6]), Fill::AfterSubmitting),
     )));
+}
+
+/// A backdrop filling the surface under a "Last refresh" pill anchored at the epoch,
+/// the shape of a remote image gone stale.
+fn stale_backdrop() -> Vec<u8> {
+    let backdrop = col(
+        PropsData {
+            width: f32::from(W),
+            height: f32::from(H),
+            background: Color::from_rgb(0, 0, 0),
+            ..PropsData::default()
+        },
+        [canvas(
+            PropsData {
+                flex: 1.0,
+                ..PropsData::default()
+            },
+            vec![Draw::rect(0.0, 0.0, f32::from(W), f32::from(H), BACKGROUND)],
+        )],
+    );
+    encode(&bmc_ui::with_stale_overlay(
+        backdrop,
+        bmc_ui::SystemTime { unix_secs: 0 },
+        bmc_ui::ViewportShape::Rectangular,
+    ))
+}
+
+/// The pill's label changes width with the clock alone, the tree's bytes unchanged:
+/// "9s ago" widening to "10s ago", and "59s ago" narrowing to "1m ago".
+#[test]
+fn a_stale_pill_whose_label_changes_width_repaints_like_a_full_frame() {
+    let tree = stale_backdrop();
+    let ticks = |from_ms: u64, to_ms: u64| {
+        (from_ms..=to_ms)
+            .step_by(250)
+            .map(|clock_ms| GuestFrame::at_clock(&tree, clock_ms))
+            .collect::<Vec<_>>()
+    };
+    for frames in [ticks(8_000, 11_000), ticks(58_000, 61_000)] {
+        let Some(GuestRun { layers, .. }) = assert_guest_frames_match_full_repaints(&frames) else {
+            return;
+        };
+        assert!(
+            layers.contains(&Some(StaticLayer::Patched)),
+            "the label's new width must be patched in, or this proves nothing: {layers:?}"
+        );
+    }
 }
