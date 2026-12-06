@@ -28,6 +28,7 @@ use bmc_ui::{ArcCap, ArcSegments, Color, Draw};
 use crate::Theme;
 use crate::motion::RippleSample;
 use crate::paint;
+use crate::shape::Radii;
 
 const RING_GAP: f32 = 6.0;
 const RING_WIDTH: f32 = 6.0;
@@ -48,7 +49,7 @@ pub struct HoldRing {
 pub struct TileBody {
     pub width: f32,
     pub height: f32,
-    pub radius: f32,
+    pub radii: Radii,
     /// `None` for a control drawn only as an outline.
     pub fill: Option<Color>,
     pub ripple: Option<RippleSample>,
@@ -60,10 +61,10 @@ impl TileBody {
     #[must_use]
     pub fn draws(&self, theme: &Theme) -> Vec<Draw> {
         let mut draws = self.fill.map_or_else(Vec::new, |fill| {
-            paint::rounded_rect(0.0, 0.0, self.width, self.height, self.radius, fill)
+            paint::rounded_rect(0.0, 0.0, self.width, self.height, self.radii, fill)
         });
         if let Some(ripple) = self.ripple {
-            let outline = paint::rounded_outline((0.0, 0.0), self.width, self.height, self.radius);
+            let outline = paint::rounded_outline((0.0, 0.0), self.width, self.height, self.radii);
             draws.push(paint::clipped_ripple(ripple, theme, &outline));
         }
         draws.extend(self.ring.map(ring));
@@ -93,6 +94,7 @@ mod tests {
     use super::{HoldRing, TileBody};
     use crate::Theme;
     use crate::motion::RippleSample;
+    use crate::shape::Radii;
     use crate::test_support::ripples;
 
     const W: f32 = 400.0;
@@ -103,7 +105,7 @@ mod tests {
         TileBody {
             width: W,
             height: H,
-            radius: RADIUS,
+            radii: Radii::all(RADIUS),
             fill: Some(Theme::default().accent.primary_container),
             ripple: None,
             ring: None,

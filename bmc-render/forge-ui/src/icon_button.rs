@@ -25,7 +25,7 @@ use bmc_ui::{Draw, Node, SvgId, props, touchable};
 use crate::Theme;
 use crate::motion::RippleSample;
 use crate::paint::glyph;
-use crate::shape::pill;
+use crate::shape::{Radii, pill};
 use crate::state::Availability;
 use crate::tile_body::TileBody;
 
@@ -64,7 +64,7 @@ impl IconButton<'_> {
         let mut draws = TileBody {
             width: SIZE,
             height: SIZE,
-            radius: pill(SIZE),
+            radii: Radii::all(pill(SIZE)),
             fill: Some(fill),
             ripple,
             ring: None,

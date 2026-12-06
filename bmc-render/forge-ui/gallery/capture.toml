@@ -63,6 +63,14 @@ frames = 4
 Value = 0.4
 
 [[shot]]
+name = "list"
+scene = "bmc_gallery::list::List"
+frames = 4
+
+[shot.knobs]
+"Pressed for (ms)" = 300
+
+[[shot]]
 name = "tile-body-off"
 scene = "bmc_gallery::tile_body::Tile Body"
 frames = 4

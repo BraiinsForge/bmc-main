@@ -32,3 +32,28 @@ pub const RADIUS_SMALL: f32 = 6.0;
 pub fn pill(height: f32) -> f32 {
     height / 2.0
 }
+
+/// The corner radii of a rounded rectangle:
+/// one for the two top corners, one for the two bottom ones.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Radii {
+    pub top: f32,
+    pub bottom: f32,
+}
+
+impl Radii {
+    /// Creates `Radii` rounding all four corners by `radius`.
+    #[must_use]
+    pub const fn all(radius: f32) -> Self {
+        Self {
+            top: radius,
+            bottom: radius,
+        }
+    }
+
+    /// The top and bottom radii, each at most half the shorter side of a `width` × `height` shape.
+    pub(crate) fn within(self, width: f32, height: f32) -> (f32, f32) {
+        let roundest = width.min(height) / 2.0;
+        (self.top.min(roundest), self.bottom.min(roundest))
+    }
+}

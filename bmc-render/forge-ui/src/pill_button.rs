@@ -24,11 +24,12 @@
 //! so the host lays the pill out and the press is drawn in canvases laid over it:
 //! one over the whole pill for the ripple, and one pinned to each end for its corner masks.
 
-use bmc_ui::{CrossAlign, Draw, Node, SvgId, canvas, col, props, row, text, touchable, typography};
+use bmc_ui::{CrossAlign, Node, SvgId, canvas, props, row, text, typography};
 
+use crate::layout::{hit_area, icon_slot, over_the_whole, space};
 use crate::motion::RippleSample;
-use crate::paint::{corner_masks, glyph, ripple};
-use crate::shape::pill;
+use crate::paint::{corner_masks, ripple};
+use crate::shape::{Radii, pill};
 use crate::state::Availability;
 use crate::{Theme, TypeRole};
 
@@ -64,15 +65,7 @@ impl PillButton<'_> {
         let mut children = Vec::new();
         if let Some(icon) = self.icon {
             children.push(space(LEADING_PADDING_BESIDE_ICON));
-            children.push(canvas(
-                props!(width: ICON_SIZE, height: ICON_SIZE),
-                [glyph(
-                    Some(icon),
-                    (ICON_SIZE / 2.0, ICON_SIZE / 2.0),
-                    ICON_SIZE,
-                    content,
-                )],
-            ));
+            children.push(icon_slot(Some(icon), ICON_SIZE, content));
             children.push(space(ICON_GAP));
         } else {
             children.push(space(PADDING));
@@ -85,11 +78,7 @@ impl PillButton<'_> {
         if let Some(sample) = ripple_sample {
             children.extend(press(sample, theme));
         }
-        children.push(touchable(
-            self.key,
-            over_the_whole_pill(),
-            Vec::<Draw>::new(),
-        ));
+        children.push(hit_area(self.key));
         row(
             props!(
                 height: HEIGHT,
@@ -112,12 +101,12 @@ fn press(sample: RippleSample, theme: &Theme) -> [Node; 3] {
             (origin_x, 0.0),
             2.0 * radius,
             HEIGHT,
-            radius,
+            Radii::all(radius),
             theme.scheme.surface,
         )
     };
     [
-        canvas(over_the_whole_pill(), [ripple(sample, theme)]),
+        canvas(over_the_whole(), [ripple(sample, theme)]),
         canvas(
             props!(inset_top: 0.0, inset_left: 0.0, width: radius, height: HEIGHT),
             end(0.0),
@@ -127,14 +116,6 @@ fn press(sample: RippleSample, theme: &Theme) -> [Node; 3] {
             end(-radius),
         ),
     ]
-}
-
-fn over_the_whole_pill() -> bmc_ui::PropsData {
-    props!(inset_top: 0.0, inset_right: 0.0, inset_bottom: 0.0, inset_left: 0.0)
-}
-
-fn space(width: f32) -> Node {
-    col(props!(width: width), [])
 }
 
 #[cfg(test)]

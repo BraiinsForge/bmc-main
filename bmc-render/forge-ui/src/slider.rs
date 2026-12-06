@@ -23,13 +23,11 @@
 //!
 //! Turning a drag into a value stays with the caller, which reads it off `TouchHit::frac_x`.
 
-use bmc_ui::{
-    CrossAlign, Draw, Justify, Node, PropsData, Span, SvgId, TextOverflow, TextStyle, canvas, col,
-    props, row, touchable,
-};
+use bmc_ui::{CrossAlign, Draw, Justify, Node, Span, SvgId, canvas, col, props, row};
 
+use crate::layout::{hit_area, line, over_the_whole, space};
 use crate::paint::{clip_right, glyph, polygon, rounded_outline, rounded_rect};
-use crate::shape::pill;
+use crate::shape::{Radii, pill};
 use crate::state::Availability;
 use crate::{Theme, TypeRole};
 
@@ -76,23 +74,19 @@ impl Slider<'_> {
                 justify_content: Justify::End,
             ),
             [
-                canvas(over_the_whole_slider(), self.draws(theme)),
+                canvas(over_the_whole(), self.draws(theme)),
                 col(
                     props!(
                         width: self.width - LABEL_LEFT - END_PADDING,
                         cross_align: CrossAlign::End,
                     ),
-                    [Node::Paragraph {
-                        props: PropsData::default(),
-                        base_style: TextStyle {
-                            text_overflow: TextOverflow::Ellipsis,
-                            ..TypeRole::TITLE.style(label_color)
-                        },
-                        spans: vec![Span::plain(self.label)],
-                    }],
+                    [line(
+                        TypeRole::TITLE.style(label_color),
+                        vec![Span::plain(self.label)],
+                    )],
                 ),
                 space(END_PADDING),
-                touchable(self.key, over_the_whole_slider(), Vec::<Draw>::new()),
+                hit_area(self.key),
             ],
         )
     }
@@ -101,14 +95,14 @@ impl Slider<'_> {
         let scheme = &theme.scheme;
         let shown = |color| self.availability.paint(scheme, color);
         let radius = pill(HEIGHT);
-        let outline = rounded_outline((0.0, 0.0), self.width, HEIGHT, radius);
+        let outline = rounded_outline((0.0, 0.0), self.width, HEIGHT, Radii::all(radius));
         let fill_end = self.width * self.value.clamp(0.0, 1.0);
         let mut draws = rounded_rect(
             0.0,
             0.0,
             self.width,
             HEIGHT,
-            radius,
+            Radii::all(radius),
             shown(scheme.surface_container_highest),
         );
         if fill_end > 0.0 {
@@ -128,14 +122,6 @@ impl Slider<'_> {
         ));
         draws
     }
-}
-
-fn over_the_whole_slider() -> PropsData {
-    props!(inset_top: 0.0, inset_right: 0.0, inset_bottom: 0.0, inset_left: 0.0)
-}
-
-fn space(width: f32) -> Node {
-    col(props!(width: width), [])
 }
 
 #[cfg(test)]

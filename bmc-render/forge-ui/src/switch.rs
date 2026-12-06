@@ -25,7 +25,7 @@ use bmc_ui::{Draw, Fill, Node, props, touchable};
 
 use crate::Theme;
 use crate::paint::rounded_rect;
-use crate::shape::pill;
+use crate::shape::{Radii, pill};
 use crate::state::{Availability, Toggle};
 
 pub const WIDTH: f32 = 64.0;
@@ -62,7 +62,7 @@ impl Switch<'_> {
                     0.0,
                     WIDTH,
                     HEIGHT,
-                    pill(HEIGHT),
+                    Radii::all(pill(HEIGHT)),
                     shown(theme.accent.primary_container),
                 ),
                 WIDTH - thumb_inset,
@@ -70,15 +70,21 @@ impl Switch<'_> {
                 shown(theme.accent.on_primary_container),
             ),
             Toggle::Off => {
-                let mut track =
-                    rounded_rect(0.0, 0.0, WIDTH, HEIGHT, pill(HEIGHT), shown(scheme.outline));
+                let mut track = rounded_rect(
+                    0.0,
+                    0.0,
+                    WIDTH,
+                    HEIGHT,
+                    Radii::all(pill(HEIGHT)),
+                    shown(scheme.outline),
+                );
                 let inner_height = HEIGHT - 2.0 * OUTLINE;
                 track.extend(rounded_rect(
                     OUTLINE,
                     OUTLINE,
                     WIDTH - 2.0 * OUTLINE,
                     inner_height,
-                    pill(inner_height),
+                    Radii::all(pill(inner_height)),
                     shown(scheme.surface_container),
                 ));
                 (track, thumb_inset, OFF_THUMB, shown(scheme.outline))

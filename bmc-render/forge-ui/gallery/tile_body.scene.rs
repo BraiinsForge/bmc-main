@@ -22,6 +22,7 @@
 
 use bmc_forge_ui::motion::Ripple;
 use bmc_forge_ui::shape::RADIUS_LARGE;
+use bmc_forge_ui::shape::Radii;
 use bmc_forge_ui::spacing::{BLOCK_GAP, GAP_SMALL, SCREEN_MARGIN};
 use bmc_forge_ui::tile_body::{HoldRing, TileBody};
 use bmc_forge_ui::{Theme, TypeRole};
@@ -70,7 +71,7 @@ fn tile_body(ctx: &mut SceneCtx, ui: &mut Ui) {
     let rest = TileBody {
         width: WIDTH,
         height: HEIGHT,
-        radius: RADIUS_LARGE,
+        radii: Radii::all(RADIUS_LARGE),
         fill: None,
         ripple: None,
         ring: None,

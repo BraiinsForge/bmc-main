@@ -25,15 +25,13 @@
 //! The words are laid out by the host over it, so a long title ends in "…"
 //! and the detail follows the status word without measuring either.
 
-use bmc_ui::{
-    Color, CrossAlign, Draw, Node, PropsData, Span, TextOverflow, TextStyle, canvas, col, props,
-    row, touchable,
-};
+use bmc_ui::{Color, CrossAlign, Draw, Node, Span, canvas, col, props, row};
 
 use crate::icons::IconPair;
+use crate::layout::{hit_area, icon_slot, line, over_the_whole, space};
 use crate::motion::{RippleSample, Shake};
-use crate::paint::glyph;
 use crate::shape::RADIUS_LARGE;
+use crate::shape::Radii;
 use crate::state::{Availability, Toggle};
 use crate::theme::DISABLED_STRENGTH;
 use crate::tile_body::{HoldRing, TileBody};
@@ -97,16 +95,12 @@ impl ToggleTile<'_> {
                 cross_align: CrossAlign::Center,
             ),
             [
-                canvas(over_the_whole_tile(), self.body(theme)),
+                canvas(over_the_whole(), self.body(theme)),
                 space(ICON_CENTRE_X - ICON_SIZE / 2.0),
-                canvas(
-                    props!(width: ICON_SIZE, height: ICON_SIZE),
-                    [glyph(
-                        self.icons.for_state(self.state),
-                        (ICON_SIZE / 2.0, ICON_SIZE / 2.0),
-                        ICON_SIZE,
-                        self.content(theme),
-                    )],
+                icon_slot(
+                    self.icons.for_state(self.state),
+                    ICON_SIZE,
+                    self.content(theme),
                 ),
                 space(TEXT_X - ICON_CENTRE_X - ICON_SIZE / 2.0),
                 col(
@@ -114,7 +108,7 @@ impl ToggleTile<'_> {
                     [self.title_line(theme), self.status_line(theme)],
                 ),
                 space(END_PADDING),
-                touchable(self.key, over_the_whole_tile(), Vec::<Draw>::new()),
+                hit_area(self.key),
             ],
         );
         // A fixed slot, so a shaking tile moves inside it rather than pushing its neighbours.
@@ -132,7 +126,7 @@ impl ToggleTile<'_> {
         TileBody {
             width: self.width,
             height: HEIGHT,
-            radius: RADIUS_LARGE,
+            radii: Radii::all(RADIUS_LARGE),
             fill: Some(self.availability.paint(&theme.scheme, fill)),
             ripple: self.feedback.ripple.filter(|_| enabled),
             ring: match self.action {
@@ -206,24 +200,6 @@ impl ToggleTile<'_> {
         let word = Scheme::faded_over(backdrop, word, strength);
         line(TypeRole::TITLE.style(word), spans)
     }
-}
-
-/// One line of text that ends in "…" rather than wrapping.
-fn line(mut style: TextStyle, spans: Vec<Span>) -> Node {
-    style.text_overflow = TextOverflow::Ellipsis;
-    Node::Paragraph {
-        props: PropsData::default(),
-        base_style: style,
-        spans,
-    }
-}
-
-fn over_the_whole_tile() -> PropsData {
-    props!(inset_top: 0.0, inset_right: 0.0, inset_bottom: 0.0, inset_left: 0.0)
-}
-
-fn space(width: f32) -> Node {
-    col(props!(width: width), [])
 }
 
 #[cfg(test)]

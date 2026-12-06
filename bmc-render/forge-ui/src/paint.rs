@@ -26,6 +26,7 @@ use bmc_ui::{Color, Draw, Fill, Interpolation, PathPaint, SvgId};
 
 use crate::Theme;
 use crate::motion::RippleSample;
+use crate::shape::Radii;
 
 /// Straight segments per quarter circle of a rounded outline.
 const CORNER_SEGMENTS: u8 = 24;
@@ -83,36 +84,42 @@ pub(crate) fn corner_masks(
     (left, top): (f32, f32),
     width: f32,
     height: f32,
-    radius: f32,
+    radii: Radii,
     surface: Color,
 ) -> Vec<Draw> {
     let (right, bottom) = (left + width, top + height);
-    // Per corner: its rounding's centre, where the arc starts, and which way is outside.
+    let (upper, lower) = radii.within(width, height);
+    // Per corner: its radius, its rounding's centre,
+    // where the arc starts, and which way is outside.
     let corners = [
         (
-            (left + radius, top + radius),
+            upper,
+            (left + upper, top + upper),
             PI,
             (-MASK_OVERHANG, -MASK_OVERHANG),
         ),
         (
-            (right - radius, top + radius),
+            upper,
+            (right - upper, top + upper),
             -FRAC_PI_2,
             (MASK_OVERHANG, -MASK_OVERHANG),
         ),
         (
-            (right - radius, bottom - radius),
+            lower,
+            (right - lower, bottom - lower),
             0.0,
             (MASK_OVERHANG, MASK_OVERHANG),
         ),
         (
-            (left + radius, bottom - radius),
+            lower,
+            (left + lower, bottom - lower),
             FRAC_PI_2,
             (-MASK_OVERHANG, MASK_OVERHANG),
         ),
     ];
     corners
         .into_iter()
-        .map(|(centre, start, (out_x, out_y))| {
+        .map(|(radius, centre, start, (out_x, out_y))| {
             let curve: Vec<(f32, f32)> = quarter_arc(centre, radius, start).collect();
             let first = *curve.first().expect("BUG: an arc has points");
             let last = *curve.last().expect("BUG: an arc has points");
@@ -132,12 +139,7 @@ pub(crate) fn corner_masks(
             let mut points = vec![corner, past(first)];
             points.extend(curve);
             points.push(past(last));
-            Draw::Path {
-                points,
-                paint: PathPaint::Fill(Fill::Solid(surface)),
-                closed: true,
-                interpolation: Interpolation::Linear,
-            }
+            polygon(points, surface)
         })
         .collect()
 }
@@ -147,19 +149,20 @@ pub(crate) fn rounded_outline(
     (left, top): (f32, f32),
     width: f32,
     height: f32,
-    radius: f32,
+    radii: Radii,
 ) -> Vec<(f32, f32)> {
     let (right, bottom) = (left + width, top + height);
+    let (upper, lower) = radii.within(width, height);
     std::iter::once((left + width / 2.0, top))
         .chain(
             [
-                ((right - radius, top + radius), -FRAC_PI_2),
-                ((right - radius, bottom - radius), 0.0),
-                ((left + radius, bottom - radius), FRAC_PI_2),
-                ((left + radius, top + radius), PI),
+                (upper, (right - upper, top + upper), -FRAC_PI_2),
+                (lower, (right - lower, bottom - lower), 0.0),
+                (lower, (left + lower, bottom - lower), FRAC_PI_2),
+                (upper, (left + upper, top + upper), PI),
             ]
             .into_iter()
-            .flat_map(|(centre, start)| quarter_arc(centre, radius, start)),
+            .flat_map(|(radius, centre, start)| quarter_arc(centre, radius, start)),
         )
         .collect()
 }
@@ -235,54 +238,47 @@ pub(crate) fn quarter_arc(
     })
 }
 
-/// A filled rounded rectangle as two rects and four corner discs, rounder than a polygon could be.
+/// A filled rounded rectangle as three bands and four corner discs,
+/// rounder than a polygon could be.
 pub(crate) fn rounded_rect(
     left: f32,
     top: f32,
     width: f32,
     height: f32,
-    radius: f32,
+    radii: Radii,
     color: Color,
 ) -> Vec<Draw> {
-    let fill = Fill::Solid(color);
-    if width <= 2.0 * radius && height <= 2.0 * radius {
-        return vec![Draw::Circle {
-            cx: left + width / 2.0,
-            cy: top + height / 2.0,
-            r: radius,
-            fill,
-        }];
+    let (upper, lower) = radii.within(width, height);
+    let a_circle =
+        (upper - lower).abs() < f32::EPSILON && width <= 2.0 * upper && height <= 2.0 * upper;
+    if a_circle {
+        return vec![Draw::circle(
+            left + width / 2.0,
+            top + height / 2.0,
+            upper,
+            color,
+        )];
     }
     let (right, bottom) = (left + width, top + height);
     let mut draws = vec![
-        Draw::Rect {
-            x: left + radius,
-            y: top,
-            w: width - 2.0 * radius,
-            h: height,
-            fill,
-        },
-        Draw::Rect {
-            x: left,
-            y: top + radius,
-            w: width,
-            h: height - 2.0 * radius,
-            fill,
-        },
+        Draw::rect(left + upper, top, width - 2.0 * upper, upper, color),
+        Draw::rect(left, top + upper, width, height - upper - lower, color),
+        Draw::rect(
+            left + lower,
+            bottom - lower,
+            width - 2.0 * lower,
+            lower,
+            color,
+        ),
     ];
     draws.extend(
         [
-            (left + radius, top + radius),
-            (right - radius, top + radius),
-            (left + radius, bottom - radius),
-            (right - radius, bottom - radius),
+            (left + upper, top + upper, upper),
+            (right - upper, top + upper, upper),
+            (left + lower, bottom - lower, lower),
+            (right - lower, bottom - lower, lower),
         ]
-        .map(|(cx, cy)| Draw::Circle {
-            cx,
-            cy,
-            r: radius,
-            fill,
-        }),
+        .map(|(cx, cy, r)| Draw::circle(cx, cy, r, color)),
     );
     draws
 }
@@ -294,9 +290,12 @@ pub(crate) fn glyph(icon: Option<SvgId>, (cx, cy): (f32, f32), size: f32, color:
 
 #[cfg(test)]
 mod tests {
-    use super::{RIPPLE_SAG, clipped_ripple, rounded_outline};
+    use bmc_ui::{Color, Draw};
+
+    use super::{RIPPLE_SAG, clipped_ripple, rounded_outline, rounded_rect};
     use crate::Theme;
     use crate::motion::RippleSample;
+    use crate::shape::Radii;
     use crate::test_support::ripples;
 
     #[test]
@@ -307,7 +306,7 @@ mod tests {
             radius: 800.0,
             opacity: 1.0,
         };
-        let room = rounded_outline((0.0, 0.0), 2_000.0, 2_000.0, 20.0);
+        let room = rounded_outline((0.0, 0.0), 2_000.0, 2_000.0, Radii::all(20.0));
         let draws = [clipped_ripple(ripple, &Theme::default(), &room)];
         let [(_, points)] = ripples(&draws)
             .try_into()
@@ -319,6 +318,48 @@ mod tests {
             assert!(
                 sag <= RIPPLE_SAG + 0.01,
                 "an edge falls {sag} px inside the circle"
+            );
+        }
+    }
+
+    #[test]
+    fn a_rounded_rect_narrower_than_its_rounding_stays_in_its_box() {
+        let (width, height) = (30.0, 40.0);
+        for draw in rounded_rect(
+            0.0,
+            0.0,
+            width,
+            height,
+            Radii::all(20.0),
+            Color::from_hex(0),
+        ) {
+            let (left, top, right, bottom) = if let Draw::Rect { x, y, w, h, .. } = draw {
+                (x, y, x + w, y + h)
+            } else if let Draw::Circle { cx, cy, r, .. } = draw {
+                (cx - r, cy - r, cx + r, cy + r)
+            } else {
+                panic!("a rounded rect is rects and discs, not {draw:?}");
+            };
+            assert!(
+                left >= 0.0 && top >= 0.0 && right <= width && bottom <= height,
+                "({left}, {top})–({right}, {bottom}) spills out of {width} × {height}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_outline_narrower_than_its_rounding_stays_convex() {
+        let outline = rounded_outline((0.0, 0.0), 48.0, 30.0, Radii::all(20.0));
+        let turn = |(ax, ay): (f32, f32), (bx, by): (f32, f32), (cx, cy): (f32, f32)| {
+            (bx - ax) * (cy - by) - (by - ay) * (cx - bx)
+        };
+        let count = outline.len();
+        for (i, &here) in outline.iter().enumerate() {
+            let next = outline[(i + 1) % count];
+            let after = outline[(i + 2) % count];
+            assert!(
+                turn(here, next, after) >= -0.01,
+                "the outline turns back at {next:?}, so clipping to it would go wrong"
             );
         }
     }

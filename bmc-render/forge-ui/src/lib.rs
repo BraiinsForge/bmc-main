@@ -32,6 +32,8 @@
 mod contrast;
 pub mod icon_button;
 pub mod icons;
+mod layout;
+pub mod list;
 pub mod motion;
 mod paint;
 pub mod pill_button;
@@ -48,6 +50,7 @@ pub mod toggle_tile;
 pub mod typography;
 
 pub use icon_button::IconButton;
+pub use list::{ListGroup, ListRow};
 pub use motion::{Ripple, RippleSample};
 pub use pill_button::PillButton;
 pub use slider::Slider;
