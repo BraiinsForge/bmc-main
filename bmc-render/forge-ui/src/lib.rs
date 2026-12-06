@@ -28,6 +28,7 @@
 //! The crate root holds the components and the types several of them share;
 //! a component's own parts live in its module.
 
+pub mod category_item;
 #[cfg(test)]
 mod contrast;
 pub mod icon_button;
@@ -50,6 +51,7 @@ pub mod tile_body;
 pub mod toggle_tile;
 pub mod typography;
 
+pub use category_item::CategoryItem;
 pub use icon_button::IconButton;
 pub use list::{ListGroup, ListRow};
 pub use motion::{Ripple, RippleSample};
