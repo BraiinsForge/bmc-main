@@ -34,6 +34,7 @@ pub mod icon_button;
 pub mod icons;
 pub mod motion;
 mod paint;
+pub mod pill_button;
 pub mod shape;
 pub mod spacing;
 pub mod state;
@@ -46,6 +47,7 @@ pub mod typography;
 
 pub use icon_button::IconButton;
 pub use motion::{Ripple, RippleSample};
+pub use pill_button::PillButton;
 pub use state::{Availability, Toggle};
 pub use switch::Switch;
 pub use theme::{Accent, AccentPreset, Scheme, Theme};

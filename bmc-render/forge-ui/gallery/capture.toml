@@ -27,6 +27,14 @@ frames = 4
 "Pressed for (ms)" = 300
 
 [[shot]]
+name = "pill-button"
+scene = "bmc_gallery::pill_button::Pill Button"
+frames = 4
+
+[shot.knobs]
+"Pressed for (ms)" = 300
+
+[[shot]]
 name = "tile-body-off"
 scene = "bmc_gallery::tile_body::Tile Body"
 frames = 4

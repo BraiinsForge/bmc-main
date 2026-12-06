@@ -29,11 +29,24 @@ use crate::motion::RippleSample;
 
 /// Straight segments per quarter circle of a rounded outline.
 const CORNER_SEGMENTS: u8 = 24;
+/// How far a corner mask reaches past the canvas, so only its curve is anti-aliased inside it:
+/// a straight edge lying on the border would darken a row of the body.
+const MASK_OVERHANG: f32 = 2.0;
 /// How far a clipped ripple's straight edges may fall inside its circle, in px:
 /// below a quarter pixel the anti-aliasing hides the facets.
 const RIPPLE_SAG: f32 = 0.25;
 const MIN_RIPPLE_SEGMENTS: f32 = 48.0;
 const MAX_RIPPLE_SEGMENTS: f32 = 512.0;
+
+/// The press ripple in the state layer, thinning as it fades.
+pub(crate) fn ripple(ripple: RippleSample, theme: &Theme) -> Draw {
+    Draw::circle(
+        ripple.x,
+        ripple.y,
+        ripple.radius,
+        theme.scheme.state_layer().scale_alpha(ripple.opacity),
+    )
+}
 
 /// The press ripple cut to a control's convex `outline`:
 /// a canvas clips only to its rectangle, and the corners keep showing whatever lies under them.
@@ -62,6 +75,71 @@ pub(crate) fn clipped_ripple(ripple: RippleSample, theme: &Theme, outline: &[(f3
         clip_to_convex(&circle, outline),
         theme.scheme.state_layer().scale_alpha(ripple.opacity),
     )
+}
+
+/// The surface over the four corners outside a rounded rectangle at `origin`:
+/// a canvas clips to its rectangle, so whatever lies over the body would spill past them.
+pub(crate) fn corner_masks(
+    (left, top): (f32, f32),
+    width: f32,
+    height: f32,
+    radius: f32,
+    surface: Color,
+) -> Vec<Draw> {
+    let (right, bottom) = (left + width, top + height);
+    // Per corner: its rounding's centre, where the arc starts, and which way is outside.
+    let corners = [
+        (
+            (left + radius, top + radius),
+            PI,
+            (-MASK_OVERHANG, -MASK_OVERHANG),
+        ),
+        (
+            (right - radius, top + radius),
+            -FRAC_PI_2,
+            (MASK_OVERHANG, -MASK_OVERHANG),
+        ),
+        (
+            (right - radius, bottom - radius),
+            0.0,
+            (MASK_OVERHANG, MASK_OVERHANG),
+        ),
+        (
+            (left + radius, bottom - radius),
+            FRAC_PI_2,
+            (-MASK_OVERHANG, MASK_OVERHANG),
+        ),
+    ];
+    corners
+        .into_iter()
+        .map(|(centre, start, (out_x, out_y))| {
+            let curve: Vec<(f32, f32)> = quarter_arc(centre, radius, start).collect();
+            let first = *curve.first().expect("BUG: an arc has points");
+            let last = *curve.last().expect("BUG: an arc has points");
+            // Each end of the arc lies on one edge; push it straight out across that edge.
+            let past = |(x, y): (f32, f32)| {
+                let on_side = (x - left).abs() < 0.5 || (x - right).abs() < 0.5;
+                if on_side {
+                    (x + out_x, y)
+                } else {
+                    (x, y + out_y)
+                }
+            };
+            let corner = (
+                if out_x < 0.0 { left } else { right } + out_x,
+                if out_y < 0.0 { top } else { bottom } + out_y,
+            );
+            let mut points = vec![corner, past(first)];
+            points.extend(curve);
+            points.push(past(last));
+            Draw::Path {
+                points,
+                paint: PathPaint::Fill(Fill::Solid(surface)),
+                closed: true,
+                interpolation: Interpolation::Linear,
+            }
+        })
+        .collect()
 }
 
 /// A rounded rectangle's outline at `origin`, clockwise from the middle of its top edge.

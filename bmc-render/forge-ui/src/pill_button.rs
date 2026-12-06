@@ -1,0 +1,227 @@
+// Copyright (C) 2026  Braiins Forge s.r.o.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+//
+// Braiins Systems s.r.o. and Braiins Forge s.r.o. each reserve the right
+// to grant any party a license to this program, or any part thereof,
+// under any terms, and such a grant shall be considered distinct from
+// the grant above.
+
+//! A pill-shaped button with a label and an optional leading icon, such as Settings or Add alarm.
+//!
+//! Its width follows the localised label, which only the host can measure,
+//! so the host lays the pill out and the press is drawn in canvases laid over it:
+//! one over the whole pill for the ripple, and one pinned to each end for its corner masks.
+
+use bmc_ui::{CrossAlign, Draw, Node, SvgId, canvas, col, props, row, text, touchable, typography};
+
+use crate::motion::RippleSample;
+use crate::paint::{corner_masks, glyph, ripple};
+use crate::shape::pill;
+use crate::state::Availability;
+use crate::{Theme, TypeRole};
+
+pub const HEIGHT: f32 = 48.0;
+const ICON_SIZE: f32 = 24.0;
+const ICON_GAP: f32 = 8.0;
+const LEADING_PADDING_BESIDE_ICON: f32 = 20.0;
+const PADDING: f32 = 24.0;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PillButton<'a> {
+    /// `None` for a label alone.
+    pub icon: Option<SvgId>,
+    pub label: &'a str,
+    pub availability: Availability,
+    /// The press under the finger. A disabled button shows none.
+    pub ripple: Option<RippleSample>,
+    pub key: &'a str,
+}
+
+impl PillButton<'_> {
+    #[must_use]
+    pub fn view(&self, theme: &Theme) -> Node {
+        let scheme = &theme.scheme;
+        let (fill, content, ripple_sample) = match self.availability {
+            Availability::Enabled => (
+                scheme.surface_container_highest,
+                scheme.on_surface,
+                self.ripple,
+            ),
+            Availability::Disabled => (scheme.surface_container, scheme.outline_variant, None),
+        };
+        let mut children = Vec::new();
+        if let Some(icon) = self.icon {
+            children.push(space(LEADING_PADDING_BESIDE_ICON));
+            children.push(canvas(
+                props!(width: ICON_SIZE, height: ICON_SIZE),
+                [glyph(
+                    Some(icon),
+                    (ICON_SIZE / 2.0, ICON_SIZE / 2.0),
+                    ICON_SIZE,
+                    content,
+                )],
+            ));
+            children.push(space(ICON_GAP));
+        } else {
+            children.push(space(PADDING));
+        }
+        children.push(text(
+            typography::unbroken(self.label),
+            TypeRole::LABEL.style(content),
+        ));
+        children.push(space(PADDING));
+        if let Some(sample) = ripple_sample {
+            children.extend(press(sample, theme));
+        }
+        children.push(touchable(
+            self.key,
+            over_the_whole_pill(),
+            Vec::<Draw>::new(),
+        ));
+        row(
+            props!(
+                height: HEIGHT,
+                background: fill,
+                border_radius: pill(HEIGHT),
+                cross_align: CrossAlign::Center,
+            ),
+            children,
+        )
+    }
+}
+
+/// The ripple over the pill, then the masks at its two ends.
+/// Each pinned canvas is one end wide and draws the masks of a pill two ends wide,
+/// so only that end's masks fall inside it.
+fn press(sample: RippleSample, theme: &Theme) -> [Node; 3] {
+    let radius = pill(HEIGHT);
+    let end = |origin_x| {
+        corner_masks(
+            (origin_x, 0.0),
+            2.0 * radius,
+            HEIGHT,
+            radius,
+            theme.scheme.surface,
+        )
+    };
+    [
+        canvas(over_the_whole_pill(), [ripple(sample, theme)]),
+        canvas(
+            props!(inset_top: 0.0, inset_left: 0.0, width: radius, height: HEIGHT),
+            end(0.0),
+        ),
+        canvas(
+            props!(inset_top: 0.0, inset_right: 0.0, width: radius, height: HEIGHT),
+            end(-radius),
+        ),
+    ]
+}
+
+fn over_the_whole_pill() -> bmc_ui::PropsData {
+    props!(inset_top: 0.0, inset_right: 0.0, inset_bottom: 0.0, inset_left: 0.0)
+}
+
+fn space(width: f32) -> Node {
+    col(props!(width: width), [])
+}
+
+#[cfg(test)]
+mod tests {
+    use bmc_ui::{Draw, Fill, Node, PathPaint, PropsData, interaction_keys};
+
+    use super::PillButton;
+    use crate::Theme;
+    use crate::motion::RippleSample;
+    use crate::state::Availability;
+
+    const RIPPLE: RippleSample = RippleSample {
+        x: 30.0,
+        y: 20.0,
+        radius: 40.0,
+        opacity: 1.0,
+    };
+
+    fn button(availability: Availability, ripple: Option<RippleSample>) -> PillButton<'static> {
+        PillButton {
+            icon: None,
+            label: "Settings",
+            availability,
+            ripple,
+            key: "settings",
+        }
+    }
+
+    fn canvases(node: &Node) -> Vec<(PropsData, Vec<Draw>)> {
+        if let Node::Canvas { props, draws, .. } = node {
+            return vec![(*props, draws.clone())];
+        }
+        if let Node::Row(_, children) | Node::Column(_, children) = node {
+            return children.iter().flat_map(canvases).collect();
+        }
+        Vec::new()
+    }
+
+    fn mask_count(node: &Node) -> usize {
+        let surface = Fill::Solid(Theme::default().scheme.surface);
+        canvases(node)
+            .iter()
+            .flat_map(|(_, draws)| draws)
+            .filter(|draw| matches!(draw, Draw::Path { paint: PathPaint::Fill(fill), .. } if *fill == surface))
+            .count()
+    }
+
+    #[test]
+    fn a_pill_at_rest_leaves_its_round_ends_unmasked() {
+        let node = button(Availability::Enabled, None).view(&Theme::default());
+        assert_eq!(mask_count(&node), 0);
+    }
+
+    #[test]
+    fn a_pressed_pill_masks_both_ends() {
+        let node = button(Availability::Enabled, Some(RIPPLE)).view(&Theme::default());
+        let pinned = |side: fn(&PropsData) -> f32| {
+            canvases(&node)
+                .into_iter()
+                .any(|(props, draws)| side(&props) == 0.0 && !draws.is_empty())
+        };
+        assert!(pinned(|props| props.inset_left), "the left end is masked");
+        assert!(pinned(|props| props.inset_right), "the right end is masked");
+    }
+
+    #[test]
+    fn a_disabled_pill_never_ripples() {
+        let node = button(Availability::Disabled, Some(RIPPLE)).view(&Theme::default());
+        assert_eq!(mask_count(&node), 0);
+        assert!(
+            canvases(&node).iter().all(|(_, draws)| draws.is_empty()),
+            "nothing is drawn over a disabled pill"
+        );
+    }
+
+    #[test]
+    fn the_label_sizes_the_pill() {
+        let node = button(Availability::Enabled, None).view(&Theme::default());
+        let Node::Row(props, _) = node else {
+            panic!("a pill is a row the host lays out");
+        };
+        assert_eq!(props.width, 0.0, "no fixed width");
+    }
+
+    #[test]
+    fn the_whole_pill_answers_to_its_key() {
+        let node = button(Availability::Enabled, None).view(&Theme::default());
+        assert_eq!(interaction_keys(&node), ["settings"]);
+    }
+}
