@@ -44,14 +44,19 @@ pub struct IconButton<'a> {
 impl IconButton<'_> {
     #[must_use]
     pub fn view(&self, theme: &Theme) -> Node {
+        self.view_at(theme, SIZE)
+    }
+
+    /// The button `size` across, for a control whose buttons are larger than the standard one.
+    pub(crate) fn view_at(&self, theme: &Theme, size: f32) -> Node {
         touchable(
             self.key,
-            props!(width: SIZE, height: SIZE),
-            self.draws(theme),
+            props!(width: size, height: size),
+            self.draws(theme, size),
         )
     }
 
-    fn draws(&self, theme: &Theme) -> Vec<Draw> {
+    fn draws(&self, theme: &Theme, size: f32) -> Vec<Draw> {
         let scheme = &theme.scheme;
         let (fill, glyph_color, ripple) = match self.availability {
             Availability::Enabled => (
@@ -62,9 +67,9 @@ impl IconButton<'_> {
             Availability::Disabled => (scheme.surface_container, scheme.outline_variant, None),
         };
         let mut draws = TileBody {
-            width: SIZE,
-            height: SIZE,
-            radii: Radii::all(pill(SIZE)),
+            width: size,
+            height: size,
+            radii: Radii::all(pill(size)),
             fill: Some(fill),
             ripple,
             ring: None,
@@ -72,7 +77,7 @@ impl IconButton<'_> {
         .draws(theme);
         draws.push(glyph(
             self.icon,
-            (SIZE / 2.0, SIZE / 2.0),
+            (size / 2.0, size / 2.0),
             ICON_SIZE,
             glyph_color,
         ));
@@ -84,7 +89,7 @@ impl IconButton<'_> {
 mod tests {
     use bmc_ui::{Draw, interaction_keys};
 
-    use super::IconButton;
+    use super::{IconButton, SIZE};
     use crate::Theme;
     use crate::motion::RippleSample;
     use crate::state::Availability;
@@ -107,7 +112,7 @@ mod tests {
     }
 
     fn draws_ripple(button: &IconButton<'_>) -> bool {
-        !ripples(&button.draws(&Theme::default())).is_empty()
+        !ripples(&button.draws(&Theme::default(), SIZE)).is_empty()
     }
 
     #[test]
@@ -125,7 +130,7 @@ mod tests {
         let theme = Theme::default();
         let icon_color = |availability| {
             pressed(availability)
-                .draws(&theme)
+                .draws(&theme, SIZE)
                 .into_iter()
                 .find_map(|draw| {
                     if let Draw::Svg { color, .. } = draw {
