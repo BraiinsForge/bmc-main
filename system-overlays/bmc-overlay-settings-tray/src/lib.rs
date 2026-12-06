@@ -37,11 +37,12 @@ use std::time::{Duration, Instant};
 
 use bmc_intl::{Intl, format_lazy};
 use bmc_render::renderer::Renderer;
+#[cfg(test)]
+use bmc_system_overlay::NextFrame;
 use bmc_system_overlay::{
-    Anchor, FrameKind, InputRegion, Layer, LayerConfig, Layering, NextFrame, OverlayFrame,
-    OverlayViewport, PlatformCaps, RenderOutcome, RestartDeclined, SURFACE_LAYERING, ScreenEdge,
-    SettingsRequest, SnapshotVersion, SystemOverlay, TickOutcome, TouchEvent, TreeUi,
-    VersionedSnapshot,
+    Anchor, FrameKind, InputRegion, Layer, LayerConfig, Layering, OverlayFrame, OverlayViewport,
+    PlatformCaps, RenderOutcome, RestartDeclined, SURFACE_LAYERING, ScreenEdge, SettingsRequest,
+    SnapshotVersion, SystemOverlay, TickOutcome, TouchEvent, TouchInput, TreeUi, VersionedSnapshot,
 };
 
 use crate::dismiss::Pt;
@@ -401,24 +402,51 @@ impl SettingsTrayRenderState {
 
 /// Direction of a ± step tap.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Step {
+pub(crate) enum Step {
     Down,
     Up,
 }
 
+/// What the touches resolved before a frame mean to the tray.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
-pub struct SettingsTrayRenderOutput {
+pub(crate) struct TrayInput {
     pub brightness_step: Option<Step>,
     /// Where along the brightness slider the finger is, while it is down.
     pub brightness_drag: Option<f32>,
     pub volume_step: Option<Step>,
     pub night_mode_tapped: bool,
     pub close_tapped: bool,
-    /// The pressed key sampled after this frame's event processing differs
-    /// from the one the tree was built with — the overlay must repaint so
-    /// press/release inversion shows (no FSM polls the step buttons).
-    pub pressed_changed: bool,
-    pub outcome: RenderOutcome,
+}
+
+impl TrayInput {
+    #[must_use]
+    pub(crate) fn from_touches(touches: &TouchInput) -> Self {
+        let step_of = |down: &str, up: &str| {
+            if touches.click(up).is_some() {
+                Some(Step::Up)
+            } else if touches.click(down).is_some() {
+                Some(Step::Down)
+            } else {
+                None
+            }
+        };
+        // Positions are reported against the slider the touch began on, so they
+        // keep arriving once the finger strays off it, and run past both ends.
+        // A release resolved with the last move leaves no held finger,
+        // only the click at the point the finger came up.
+        let brightness_drag = touches
+            .held(ui::BRIGHTNESS_SLIDER_KEY)
+            .or_else(|| touches.click(ui::BRIGHTNESS_SLIDER_KEY))
+            .filter(|hit| hit.width > 0.0)
+            .map(|hit| (hit.x / hit.width).clamp(0.0, 1.0));
+        Self {
+            brightness_step: step_of(ui::BRIGHTNESS_DOWN_KEY, ui::BRIGHTNESS_UP_KEY),
+            brightness_drag,
+            volume_step: step_of(ui::VOLUME_DOWN_KEY, ui::VOLUME_UP_KEY),
+            night_mode_tapped: touches.click(ui::NIGHT_MODE_KEY).is_some(),
+            close_tapped: touches.click(ui::CLOSE_KEY).is_some(),
+        }
+    }
 }
 
 /// Step size for the ± volume/brightness buttons, matching the stable tray.
@@ -432,10 +460,6 @@ fn step_value(current: u8, step: Step, min: u8, max: u8) -> u8 {
 }
 
 #[expect(missing_debug_implementations, reason = "TreeUi is not Debug")]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "each bool is a distinct single-bit latch with no natural enum pairing"
-)]
 pub struct SettingsTrayOverlay {
     brightness: u8,
     /// End of the post-tap brightness echo settle window.
@@ -477,11 +501,6 @@ pub struct SettingsTrayOverlay {
 
     dismissing: bool,
     content_dirty: bool,
-    /// State changed during a render pass's read-back. Converted into
-    /// `content_dirty` at the start of the next tick — setting `content_dirty`
-    /// directly would be consumed by the host right after the stale paint the
-    /// read-back came from, leaving the old frame with no repaint to follow.
-    repaint_queued: bool,
     slide: Slide,
 
     /// Capability set from the compositor. `None` until the first (v2-only)
@@ -526,7 +545,6 @@ impl SettingsTrayOverlay {
             last_interaction: now,
             dismissing: false,
             content_dirty: true,
-            repaint_queued: false,
             slide: Slide::default(),
             caps: None,
             pending_requests: Vec::new(),
@@ -732,7 +750,6 @@ impl SettingsTrayOverlay {
     /// until the write comes back; the request itself waits for [`Self::send_brightness`].
     fn take_brightness(&mut self, value: u8, now: Instant) {
         self.brightness = value;
-        self.repaint_queued = true;
         self.brightness_settle_until = Some(now + STEP_ECHO_SETTLE);
         self.brightness_unsent = Some(value);
     }
@@ -756,38 +773,34 @@ impl SettingsTrayOverlay {
         }
     }
 
-    /// Apply a frame's interaction read-back to overlay state and queue the
-    /// resulting requests.
-    fn apply_render_output(&mut self, output: SettingsTrayRenderOutput, now: Instant) {
-        if let Some(step) = output.brightness_step {
+    /// Apply the touches resolved for the next frame to overlay state, before it is built,
+    /// and queue the resulting requests.
+    fn apply_input(&mut self, input: TrayInput, now: Instant) {
+        if let Some(step) = input.brightness_step {
             let b = step_value(self.brightness, step, ui::MIN_BRIGHTNESS, 100);
             self.take_brightness(b, now);
             self.send_brightness(now);
         }
         // A held finger reports a position every frame; only a new stop is
         // taken, and the request for it is throttled.
-        if let Some(fraction) = output.brightness_drag {
+        if let Some(fraction) = input.brightness_drag {
             let b = ui::brightness_from_fraction(fraction);
             if b != self.brightness {
                 self.take_brightness(b, now);
                 self.send_brightness_when_due(now);
             }
         }
-        if let Some(step) = output.volume_step {
+        if let Some(step) = input.volume_step {
             let v = step_value(self.volume, step, 0, 100);
             self.volume = v;
-            self.repaint_queued = true;
             self.pending_requests.push(SettingsRequest::SetVolume(v));
             self.volume_settle_until = Some(now + STEP_ECHO_SETTLE);
         }
-        if output.night_mode_tapped {
+        if input.night_mode_tapped {
             self.pending_requests.push(SettingsRequest::ToggleNightMode);
         }
-        if output.close_tapped {
+        if input.close_tapped {
             self.begin_dismiss();
-        }
-        if output.pressed_changed && self.slide.accepts_input() {
-            self.repaint_queued = true;
         }
     }
 
@@ -800,7 +813,6 @@ impl SettingsTrayOverlay {
         self.slide.start_dismiss();
         self.render_state.tree.cancel_touch();
         self.touch_track = None;
-        self.repaint_queued = false;
         // The FSMs stop advancing for the slide-out, so a hold can no longer complete.
         if matches!(self.button, ButtonState::Holding { .. }) {
             self.button = ButtonState::default();
@@ -922,12 +934,6 @@ impl SystemOverlay for SettingsTrayOverlay {
     fn tick(&mut self, now: Instant) -> TickOutcome {
         self.refresh_network();
         self.send_brightness_when_due(now);
-        // Read-back changes queue here instead of setting content_dirty
-        // directly: the host consumes content_dirty right after the paint the
-        // read-back came from, which was built before the change.
-        if std::mem::take(&mut self.repaint_queued) {
-            self.content_dirty = true;
-        }
         let was_dirty = self.content_dirty;
         if self.slide.accepts_input() {
             self.advance_buttons(now);
@@ -1023,8 +1029,15 @@ impl SystemOverlay for SettingsTrayOverlay {
         frame: FrameKind,
     ) -> RenderOutcome {
         let now = Instant::now();
+        let touches = self.render_state.tree.resolve_input();
+        self.apply_input(TrayInput::from_touches(&touches), now);
+        // A press starts its hold in the frame that shows the press. Only a frame
+        // touches arrived for is sure to build; a replay would not draw what changed.
+        if touches.arrived && self.slide.accepts_input() {
+            self.advance_buttons(now);
+        }
         let view = self.view(now, intl);
-        let output = render_settings_tray(
+        render_settings_tray(
             renderer,
             viewport,
             &mut self.render_state,
@@ -1035,16 +1048,7 @@ impl SystemOverlay for SettingsTrayOverlay {
                 layering: SURFACE_LAYERING,
                 now,
             },
-        );
-        self.apply_render_output(output, now);
-        if self.repaint_queued {
-            RenderOutcome {
-                next: NextFrame::Rebuild,
-                ..output.outcome
-            }
-        } else {
-            output.outcome
-        }
+        )
     }
 
     fn tree_ui(&mut self) -> Option<&mut TreeUi> {
@@ -1155,61 +1159,27 @@ pub fn render_settings_tray(
     view: &SettingsTrayView,
     intl: &Intl,
     frame: OverlayFrame,
-) -> SettingsTrayRenderOutput {
+) -> RenderOutcome {
     let icons = *state
         .icons
         .get_or_insert_with(|| icons::register_icons(renderer));
 
-    // Sampled before the render: the tree the render lays out was built from
-    // this state, so it is the baseline `pressed_changed` compares against.
-    let pressed_derived = PRESSABLE.iter().copied().find(|k| state.tree.is_pressed(k));
-    let pressed = view.pressed_key.as_deref().or(pressed_derived);
+    let pressed = view
+        .pressed_key
+        .as_deref()
+        .or_else(|| PRESSABLE.iter().copied().find(|k| state.tree.is_pressed(k)));
 
     let build = || tray_tree(view, viewport, icons, intl, pressed);
 
-    let tree_frame = match state
+    match state
         .tree
         .render(frame, viewport.size(), renderer, intl, build)
     {
-        Ok(tree_frame) => tree_frame,
+        Ok(tree_frame) => tree_frame.outcome(),
         Err(err) => {
             tracing::error!("settings-tray tree render failed: {err}");
-            return SettingsTrayRenderOutput::default();
+            RenderOutcome::default()
         }
-    };
-    let result = &tree_frame.result;
-
-    // The render processed this frame's queued touch events, so the pressed
-    // key can differ from the pre-render sample; that difference is what
-    // demands the repaint showing the press/release inversion.
-    let pressed_after = PRESSABLE.iter().copied().find(|k| state.tree.is_pressed(k));
-    let step_of = |down: &str, up: &str| {
-        if result.clicks.contains_key(up) {
-            Some(Step::Up)
-        } else if result.clicks.contains_key(down) {
-            Some(Step::Down)
-        } else {
-            None
-        }
-    };
-    // Positions are reported against the slider the touch began on, so they
-    // keep arriving once the finger strays off it, and run past both ends.
-    // A release drained with the last move leaves no drag,
-    // only the release click at the point the finger came up.
-    let brightness_drag = result
-        .drags
-        .get(ui::BRIGHTNESS_SLIDER_KEY)
-        .or_else(|| result.clicks.get(ui::BRIGHTNESS_SLIDER_KEY))
-        .filter(|hit| hit.width > 0.0)
-        .map(|hit| (hit.x / hit.width).clamp(0.0, 1.0));
-    SettingsTrayRenderOutput {
-        brightness_step: step_of(ui::BRIGHTNESS_DOWN_KEY, ui::BRIGHTNESS_UP_KEY),
-        brightness_drag,
-        volume_step: step_of(ui::VOLUME_DOWN_KEY, ui::VOLUME_UP_KEY),
-        night_mode_tapped: result.clicks.contains_key(ui::NIGHT_MODE_KEY),
-        close_tapped: result.clicks.contains_key(ui::CLOSE_KEY),
-        pressed_changed: pressed_after != pressed_derived,
-        outcome: tree_frame.outcome(),
     }
 }
 
@@ -1800,10 +1770,8 @@ mod wake_tests {
         );
     }
 
-    // A press only becomes `is_pressed` during a render, and the hold FSM
-    // reads it on the next tick, so the render must ask for that tick.
     #[test]
-    fn a_press_read_back_asks_for_a_rebuild() {
+    fn a_press_starts_its_hold_in_the_frame_that_shows_it() {
         let (mut overlay, viewport) = deck_tray_pressing_restart();
         let outcome = overlay.render(
             &mut ShapingRecorder::new(1_280.0, 480.0),
@@ -1812,10 +1780,14 @@ mod wake_tests {
             FrameKind::Fresh,
         );
         assert!(
-            overlay.render_state.tree.is_pressed(ui::RESTART_KEY),
-            "the touch must land on the restart button"
+            matches!(overlay.restart, RestartState::Holding { .. }),
+            "the touch must land on the restart button and start its hold"
         );
-        assert_eq!(outcome.next, NextFrame::Rebuild);
+        assert_eq!(
+            outcome.next,
+            NextFrame::Replay,
+            "the hold circle the frame drew asks for animation frames"
+        );
     }
 
     #[test]
@@ -1845,8 +1817,8 @@ mod volume_echo_tests {
         let t0 = Instant::now();
         let mut o = overlay();
         o.volume = 40;
-        o.apply_render_output(
-            SettingsTrayRenderOutput {
+        o.apply_input(
+            TrayInput {
                 volume_step: Some(Step::Up),
                 ..Default::default()
             },
@@ -1875,8 +1847,8 @@ mod volume_echo_tests {
 mod step_tests {
     use super::*;
 
-    fn volume_up() -> SettingsTrayRenderOutput {
-        SettingsTrayRenderOutput {
+    fn volume_up() -> TrayInput {
+        TrayInput {
             volume_step: Some(Step::Up),
             ..Default::default()
         }
@@ -1890,8 +1862,8 @@ mod step_tests {
         assert_eq!(step_value(40, Step::Up, 0, 100), 50);
     }
 
-    fn brightness_drag(fraction: f32) -> SettingsTrayRenderOutput {
-        SettingsTrayRenderOutput {
+    fn brightness_drag(fraction: f32) -> TrayInput {
+        TrayInput {
             brightness_drag: Some(fraction),
             ..Default::default()
         }
@@ -1905,14 +1877,14 @@ mod step_tests {
         let mut overlay = SettingsTrayOverlay::new(None, t0);
         overlay.brightness = 50;
         for _ in 0..10 {
-            overlay.apply_render_output(brightness_drag(0.45), t0);
+            overlay.apply_input(brightness_drag(0.45), t0);
         }
         assert!(
             overlay.drain_settings_requests().is_empty(),
             "ten frames inside one stop must not queue a write"
         );
-        overlay.apply_render_output(brightness_drag(0.5), t0);
-        overlay.apply_render_output(brightness_drag(0.5), t0);
+        overlay.apply_input(brightness_drag(0.5), t0);
+        overlay.apply_input(brightness_drag(0.5), t0);
         assert_eq!(
             overlay.drain_settings_requests(),
             vec![SettingsRequest::SetBrightness(55)],
@@ -1931,7 +1903,7 @@ mod step_tests {
         let frames = 30;
         for frame in 0..=frames {
             let fraction = if frame % 2 == 0 { 0.5 } else { 0.45 };
-            overlay.apply_render_output(brightness_drag(fraction), t0 + FRAME * frame);
+            overlay.apply_input(brightness_drag(fraction), t0 + FRAME * frame);
         }
         let sent = overlay.drain_settings_requests().len();
         let span = FRAME * frames;
@@ -1951,8 +1923,8 @@ mod step_tests {
         let t0 = Instant::now();
         let mut overlay = SettingsTrayOverlay::new(None, t0);
         overlay.brightness = 50;
-        overlay.apply_render_output(brightness_drag(0.5), t0);
-        overlay.apply_render_output(brightness_drag(0.55), t0 + FRAME);
+        overlay.apply_input(brightness_drag(0.5), t0);
+        overlay.apply_input(brightness_drag(0.55), t0 + FRAME);
         assert_eq!(
             overlay.drain_settings_requests(),
             vec![SettingsRequest::SetBrightness(55)],
@@ -1975,8 +1947,8 @@ mod step_tests {
         let mut overlay = SettingsTrayOverlay::new(None, t0);
         overlay.env = Box::new(NoNetworkEnv);
         overlay.brightness = 50;
-        overlay.apply_render_output(brightness_drag(0.5), t0);
-        overlay.apply_render_output(brightness_drag(0.55), t0 + FRAME);
+        overlay.apply_input(brightness_drag(0.5), t0);
+        overlay.apply_input(brightness_drag(0.55), t0 + FRAME);
         let _ = overlay.drain_settings_requests();
 
         let early = t0 + BRIGHTNESS_SEND_INTERVAL / 2;
@@ -2001,7 +1973,7 @@ mod step_tests {
         let t0 = Instant::now();
         let mut overlay = SettingsTrayOverlay::new(None, t0);
         overlay.brightness = 50;
-        overlay.apply_render_output(brightness_drag(0.0), t0);
+        overlay.apply_input(brightness_drag(0.0), t0);
         assert_eq!(overlay.brightness, ui::MIN_BRIGHTNESS);
         assert_eq!(
             overlay.drain_settings_requests(),
@@ -2014,7 +1986,7 @@ mod step_tests {
         let t0 = Instant::now();
         let mut overlay = SettingsTrayOverlay::new(None, t0);
         overlay.brightness = 50;
-        overlay.apply_render_output(brightness_drag(1.0), t0);
+        overlay.apply_input(brightness_drag(1.0), t0);
         overlay.on_brightness_at(50, t0 + Duration::from_millis(100));
         assert_eq!(
             overlay.brightness, 100,
@@ -2027,11 +1999,11 @@ mod step_tests {
         let t0 = Instant::now();
         let mut overlay = SettingsTrayOverlay::new(None, t0);
         overlay.volume = 40;
-        overlay.apply_render_output(volume_up(), t0);
+        overlay.apply_input(volume_up(), t0);
         let t1 = t0 + Duration::from_millis(300);
-        overlay.apply_render_output(volume_up(), t1);
+        overlay.apply_input(volume_up(), t1);
         let t2 = t1 + Duration::from_millis(300);
-        overlay.apply_render_output(volume_up(), t2);
+        overlay.apply_input(volume_up(), t2);
         assert_eq!(overlay.volume, 70, "three +10 taps compound from 40");
         let sent: Vec<_> = overlay.drain_settings_requests();
         assert_eq!(
@@ -2059,15 +2031,15 @@ mod step_tests {
         let t0 = Instant::now();
         let mut overlay = SettingsTrayOverlay::new(None, t0);
         overlay.brightness = 40;
-        let brightness_up = || SettingsTrayRenderOutput {
+        let brightness_up = || TrayInput {
             brightness_step: Some(Step::Up),
             ..Default::default()
         };
-        overlay.apply_render_output(brightness_up(), t0);
+        overlay.apply_input(brightness_up(), t0);
         let t1 = t0 + Duration::from_millis(300);
-        overlay.apply_render_output(brightness_up(), t1);
+        overlay.apply_input(brightness_up(), t1);
         let t2 = t1 + Duration::from_millis(300);
-        overlay.apply_render_output(brightness_up(), t2);
+        overlay.apply_input(brightness_up(), t2);
         assert_eq!(overlay.brightness, 70, "three +10 taps compound from 40");
         let sent: Vec<_> = overlay.drain_settings_requests();
         assert_eq!(
@@ -2096,9 +2068,9 @@ mod step_tests {
         let mut overlay = SettingsTrayOverlay::new(None, now);
         overlay.volume = 100;
         overlay.brightness = ui::MIN_BRIGHTNESS;
-        overlay.apply_render_output(volume_up(), now);
-        overlay.apply_render_output(
-            SettingsTrayRenderOutput {
+        overlay.apply_input(volume_up(), now);
+        overlay.apply_input(
+            TrayInput {
                 brightness_step: Some(Step::Down),
                 ..Default::default()
             },
@@ -2121,8 +2093,8 @@ mod step_tests {
     fn close_tap_starts_the_dismiss_slide_next_tick() {
         let now = Instant::now();
         let mut overlay = SettingsTrayOverlay::new(None, now);
-        overlay.apply_render_output(
-            SettingsTrayRenderOutput {
+        overlay.apply_input(
+            TrayInput {
                 close_tapped: true,
                 ..Default::default()
             },
@@ -2236,35 +2208,6 @@ mod step_tests {
             "a cancelled touch must not wedge the inactivity timer open"
         );
     }
-
-    #[test]
-    fn read_back_changes_repaint_on_the_next_tick() {
-        let now = Instant::now();
-        let mut overlay = SettingsTrayOverlay::new(None, now);
-        overlay.content_dirty = false;
-        overlay.apply_render_output(volume_up(), now);
-        assert!(
-            !overlay.content_dirty,
-            "read-back must not set content_dirty in the same pass (the host \
-             consumes it right after the stale paint)"
-        );
-        let outcome = overlay.tick(now + Duration::from_millis(10));
-        assert!(
-            overlay.content_dirty,
-            "the queued repaint becomes a dirty tick"
-        );
-        assert!(outcome.wants_render);
-
-        overlay.content_dirty = false;
-        overlay.apply_render_output(
-            SettingsTrayRenderOutput {
-                pressed_changed: true,
-                ..Default::default()
-            },
-            now,
-        );
-        assert!(overlay.tick(now + Duration::from_millis(20)).wants_render);
-    }
 }
 
 #[cfg(test)]
@@ -2304,7 +2247,6 @@ mod replay_tests {
             &english,
             OverlayFrame::unlayered(kind),
         )
-        .outcome
     }
 
     #[test]
@@ -2332,8 +2274,8 @@ mod replay_tests {
         );
         assert_eq!(
             replays,
-            FRAMES - 2,
-            "only the press and the start of the hold build a tree"
+            FRAMES - 1,
+            "only the press builds a tree, and its hold starts in the same frame"
         );
     }
 
@@ -2434,7 +2376,7 @@ mod replay_tests {
 }
 
 /// The slider driven through real frames: the touch events queue on the tree,
-/// and the frame that drains them reports what the finger did.
+/// and the resolve before the next frame reports what the finger did.
 #[cfg(test)]
 mod slider_release_tests {
     use bmc_render::renderer::test_support::{DrawnRect, ShapingRecorder};
@@ -2449,10 +2391,11 @@ mod slider_release_tests {
         state: &mut SettingsTrayRenderState,
         view: &SettingsTrayView,
         now: Instant,
-    ) -> (SettingsTrayRenderOutput, ShapingRecorder) {
+    ) -> (TrayInput, ShapingRecorder) {
+        let input = TrayInput::from_touches(&state.tree.resolve_input());
         let mut recorder = ShapingRecorder::new(480.0, 320.0);
         let english = english();
-        let output = render_settings_tray(
+        let _ = render_settings_tray(
             &mut recorder,
             bmm101(),
             state,
@@ -2464,7 +2407,7 @@ mod slider_release_tests {
                 now,
             },
         );
-        (output, recorder)
+        (input, recorder)
     }
 
     /// The slider's track: the widest bar no taller than a track the frame drew.

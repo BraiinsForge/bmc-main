@@ -119,7 +119,6 @@ impl Tray {
                     &bmc_intl::formatter(bmc_intl::Language::default()),
                     frame,
                 )
-                .outcome
             },
         );
     }

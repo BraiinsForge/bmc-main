@@ -485,7 +485,7 @@ fn assert_controls_in_the_bottom_half(hostname: &str, ssid: &str) {
     let now = Instant::now();
     let mut state = SettingsTrayRenderState::new(now);
     let mut renderer = ProbeRenderer::default();
-    render_settings_tray(
+    let _ = render_settings_tray(
         &mut renderer,
         DECK,
         &mut state,
@@ -546,7 +546,7 @@ fn bmm101_controls_fit_between_the_close_target_and_the_bottom_edge() {
         let now = Instant::now();
         let mut state = SettingsTrayRenderState::new(now);
         let mut renderer = ProbeRenderer::default();
-        render_settings_tray(
+        let _ = render_settings_tray(
             &mut renderer,
             BMM101,
             &mut state,
@@ -606,7 +606,7 @@ fn large_tier_hold_circle_is_centered_on_its_button() {
     let now = Instant::now();
     let mut state = SettingsTrayRenderState::new(now);
     let mut renderer = ProbeRenderer::default();
-    render_settings_tray(
+    let _ = render_settings_tray(
         &mut renderer,
         DECK,
         &mut state,
@@ -643,7 +643,7 @@ fn bmm101_cuts_a_long_value_and_keeps_every_label_whole() {
     let now = Instant::now();
     let mut state = SettingsTrayRenderState::new(now);
     let mut renderer = ProbeRenderer::default();
-    render_settings_tray(
+    let _ = render_settings_tray(
         &mut renderer,
         BMM101,
         &mut state,
@@ -678,7 +678,7 @@ fn the_layout_follows_the_size_the_tray_renders_at() {
         let now = Instant::now();
         let mut state = SettingsTrayRenderState::new(now);
         let mut renderer = ProbeRenderer::default();
-        render_settings_tray(
+        let _ = render_settings_tray(
             &mut renderer,
             size,
             &mut state,

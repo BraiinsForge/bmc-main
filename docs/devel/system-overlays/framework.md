@@ -125,12 +125,13 @@ Each driver keeps a small frame schedule per overlay, so a tree that animates is
   indeterminate progress bars therefore keep moving while the overlay's state stands still. A replay still lays the tree
   out, but repaints only what moved when the driver kept its buffer (see below).
 - **What a frame asks for.** `render` returns a `RenderOutcome`: a `NextFrame` (`Idle`, `Replay` or `Rebuild`) and the
-  next boundary of a time node. `TreeUi` reports `Replay` while anything in the tree moves and `Idle` otherwise. The
-  clicks and drags a frame hit-tests come back from that same `render`, so an overlay whose handling of them changes
-  what it draws asks for `Rebuild` itself; the tray does for a slider move, a step and a press. Nothing asks for a
-  rebuild just because a finger is down, so a finger resting on a held button leaves the hold replaying. An animation
-  keeps going because `TreeUi` reports `Replay` for as long as it runs, not because the overlay remembers to ask. The
-  schedule stops waking once a render reports `Idle`.
+  next boundary of a time node. `TreeUi` reports `Replay` while anything in the tree moves and `Idle` otherwise. An
+  overlay that resolves its touches before it builds (`resolve_input`, as the settings tray does) has already acted on
+  them, and a frame touches arrived for builds rather than replays. An overlay that reads its clicks from `render`
+  instead asks for `Rebuild` itself when its handling of them changes what it draws. Nothing asks for a rebuild just
+  because a finger is down, so a finger resting on a held button leaves the hold replaying. An animation keeps going
+  because `TreeUi` reports `Replay` for as long as it runs, not because the overlay remembers to ask. The schedule stops
+  waking once a render reports `Idle`.
 - **Cadence.** `animation_frame_delay_ms()` sets the overlay's cadence. A `Replay` or `Rebuild` is due one cadence after
   the start of the frame that asked for it, so a frame slower than the cadence leaves the next one due at once; a frame
   the loop renders sooner for another reason takes it up early.
