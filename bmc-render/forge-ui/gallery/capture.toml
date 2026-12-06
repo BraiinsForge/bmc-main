@@ -87,6 +87,11 @@ frames = 4
 "Pressed for (ms)" = 300
 
 [[shot]]
+name = "header-bar"
+scene = "bmc_gallery::header_bar::Header Bar"
+frames = 4
+
+[[shot]]
 name = "tile-body-off"
 scene = "bmc_gallery::tile_body::Tile Body"
 frames = 4

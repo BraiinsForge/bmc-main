@@ -20,7 +20,12 @@
 
 //! The type scale, set in Deck Sans, whose tabular digits and dotted zero come with the face.
 
-use bmc_ui::{Color, FontFamily, FontWeight, TextStyle};
+use bmc_ui::{Color, FontFamily, FontWeight, Node, PropsData, TextStyle, col, props};
+
+/// How far Deck Sans's capitals sit above the middle of a line, in em:
+/// a line centres its glyph box, 0.78 em above the baseline and 0.22 em below it,
+/// while the capitals reach 0.698 em.
+const CAP_RISE: f32 = 0.069;
 
 /// A size and weight from the scale; the colour comes from the theme where it is used.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,6 +77,16 @@ impl TypeRole {
             family: FontFamily::DeckSans,
             ..TextStyle::default()
         }
+    }
+
+    /// `line`, one line set in this role, lowered by [`CAP_RISE`] so that a row centring it
+    /// beside icons and buttons centres its capitals rather than its line box.
+    /// `props` are the wrapper's, such as the `flex` the line would have taken.
+    #[must_use]
+    pub fn cap_centred(self, props: PropsData, line: Node) -> Node {
+        #[expect(clippy::cast_precision_loss, reason = "a font size in px")]
+        let rise = CAP_RISE * self.size as f32;
+        col(props, [col(props!(height: 2.0 * rise), []), line])
     }
 }
 
