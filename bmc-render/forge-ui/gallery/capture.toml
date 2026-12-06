@@ -35,6 +35,26 @@ frames = 4
 "Pressed for (ms)" = 300
 
 [[shot]]
+name = "toggle-tile"
+scene = "bmc_gallery::toggle_tile::Toggle Tile"
+frames = 4
+
+[shot.knobs]
+"Pressed for (ms)" = 300
+"Shaken for (ms)" = 60
+"Held for (ms)" = 1000
+
+[[shot]]
+name = "toggle-tile-on"
+scene = "bmc_gallery::toggle_tile::Toggle Tile On"
+frames = 4
+
+[shot.knobs]
+"Pressed for (ms)" = 300
+"Shaken for (ms)" = 60
+"Held for (ms)" = 1000
+
+[[shot]]
 name = "tile-body-off"
 scene = "bmc_gallery::tile_body::Tile Body"
 frames = 4

@@ -26,6 +26,35 @@
 //! the packager drops every asset record nothing references.
 
 use bmc_render_macros::include_svg;
+use bmc_ui::SvgId;
+
+use crate::state::Toggle;
+
+/// A toggle's icon: filled when on, outline when off, as Android's Quick Settings draw them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct IconPair {
+    pub on: Option<SvgId>,
+    pub off: Option<SvgId>,
+}
+
+impl IconPair {
+    /// The same icon in both states, for one that never shows a state.
+    #[must_use]
+    pub fn single(icon: Option<SvgId>) -> Self {
+        Self {
+            on: icon,
+            off: icon,
+        }
+    }
+
+    #[must_use]
+    pub fn for_state(self, state: Toggle) -> Option<SvgId> {
+        match state {
+            Toggle::On => self.on,
+            Toggle::Off => self.off,
+        }
+    }
+}
 
 /// An icon as both the renderer and the widget SDK register it.
 #[cfg(target_arch = "wasm32")]
@@ -42,4 +71,7 @@ pub const CHEVRON_UP: Icon = include_svg!(bmc_ui, "assets/mdi/chevron-up.svg");
 pub const CLOSE: Icon = include_svg!(bmc_ui, "assets/mdi/close.svg");
 /// Settings.
 pub const COG: Icon = include_svg!(bmc_ui, "assets/mdi/cog.svg");
+pub const LIGHTBULB: Icon = include_svg!(bmc_ui, "assets/mdi/lightbulb.svg");
+pub const LIGHTBULB_OUTLINE: Icon = include_svg!(bmc_ui, "assets/mdi/lightbulb-outline.svg");
 pub const PLUS: Icon = include_svg!(bmc_ui, "assets/mdi/plus.svg");
+pub const RESTART: Icon = include_svg!(bmc_ui, "assets/mdi/restart.svg");

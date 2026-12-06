@@ -33,7 +33,7 @@ use bmc_ui::Color;
 const STATE_LAYER_OPACITY: f32 = 0.16;
 
 /// How much of a disabled element's colour shows over the surface.
-const DISABLED_STRENGTH: f32 = 0.4;
+pub(crate) const DISABLED_STRENGTH: f32 = 0.4;
 
 /// How much of the accent's fill the selection tint shows over the surface.
 const SELECTION_TINT_STRENGTH: f32 = 0.3;

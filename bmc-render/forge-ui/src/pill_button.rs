@@ -139,12 +139,13 @@ fn space(width: f32) -> Node {
 
 #[cfg(test)]
 mod tests {
-    use bmc_ui::{Draw, Fill, Node, PathPaint, PropsData, interaction_keys};
+    use bmc_ui::{Node, PropsData, interaction_keys};
 
     use super::PillButton;
     use crate::Theme;
     use crate::motion::RippleSample;
     use crate::state::Availability;
+    use crate::test_support::{canvases, mask_count};
 
     const RIPPLE: RippleSample = RippleSample {
         x: 30.0,
@@ -161,25 +162,6 @@ mod tests {
             ripple,
             key: "settings",
         }
-    }
-
-    fn canvases(node: &Node) -> Vec<(PropsData, Vec<Draw>)> {
-        if let Node::Canvas { props, draws, .. } = node {
-            return vec![(*props, draws.clone())];
-        }
-        if let Node::Row(_, children) | Node::Column(_, children) = node {
-            return children.iter().flat_map(canvases).collect();
-        }
-        Vec::new()
-    }
-
-    fn mask_count(node: &Node) -> usize {
-        let surface = Fill::Solid(Theme::default().scheme.surface);
-        canvases(node)
-            .iter()
-            .flat_map(|(_, draws)| draws)
-            .filter(|draw| matches!(draw, Draw::Path { paint: PathPaint::Fill(fill), .. } if *fill == surface))
-            .count()
     }
 
     #[test]

@@ -20,9 +20,38 @@
 
 //! Reading back what a view built, for the components' tests.
 
-use bmc_ui::{Color, Draw, Fill, PathPaint};
+use bmc_ui::{Color, Draw, Fill, Node, PathPaint, PropsData, Span, TextStyle};
 
 use crate::Theme;
+
+/// Every canvas in the tree, in drawing order.
+pub(crate) fn canvases(node: &Node) -> Vec<(PropsData, Vec<Draw>)> {
+    if let Node::Canvas { props, draws, .. } = node {
+        return vec![(*props, draws.clone())];
+    }
+    children(node).iter().flat_map(canvases).collect()
+}
+
+/// Every paragraph in the tree, in reading order.
+pub(crate) fn paragraphs(node: &Node) -> Vec<(TextStyle, Vec<Span>)> {
+    if let Node::Paragraph {
+        base_style, spans, ..
+    } = node
+    {
+        return vec![(*base_style, spans.clone())];
+    }
+    children(node).iter().flat_map(paragraphs).collect()
+}
+
+/// How many corner masks the tree draws.
+pub(crate) fn mask_count(node: &Node) -> usize {
+    let surface = Fill::Solid(Theme::default().scheme.surface);
+    canvases(node)
+        .iter()
+        .flat_map(|(_, draws)| draws)
+        .filter(|draw| matches!(draw, Draw::Path { paint: PathPaint::Fill(fill), .. } if *fill == surface))
+        .count()
+}
 
 /// The press ripples among `draws`: polygons in the state layer's colour, at any opacity.
 pub(crate) fn ripples(draws: &[Draw]) -> Vec<(Color, Vec<(f32, f32)>)> {
@@ -44,4 +73,20 @@ pub(crate) fn ripples(draws: &[Draw]) -> Vec<(Color, Vec<(f32, f32)>)> {
             }
         })
         .collect()
+}
+
+/// Every press ripple in the tree.
+pub(crate) fn ripples_in(node: &Node) -> Vec<(Color, Vec<(f32, f32)>)> {
+    canvases(node)
+        .iter()
+        .flat_map(|(_, draws)| ripples(draws))
+        .collect()
+}
+
+fn children(node: &Node) -> &[Node] {
+    if let Node::Row(_, children) | Node::Column(_, children) = node {
+        children
+    } else {
+        &[]
+    }
 }
