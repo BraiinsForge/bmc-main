@@ -1113,6 +1113,14 @@ where
             system_manager.clone(),
             manager.clone(),
             compositor.clone(),
+            alarm_backend.controller(),
+        );
+
+        crate::widget::settings_tray::start_settings_tray_feed(
+            compositor.clone(),
+            alarm_backend.controller(),
+            manager.watch_timezone_updates(),
+            manager.version().await.map(|version| version.full),
         );
 
         {

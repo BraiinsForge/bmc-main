@@ -435,3 +435,244 @@ async fn a_preempted_one_shot_alarm_is_disabled() {
         "disabling the preempted alarm must leave the one now ringing enabled"
     );
 }
+
+fn schedule(hour: u32, minute: u32, days_mask: u32) -> AlarmSchedule {
+    AlarmSchedule::from_parts(hour, minute, days_mask).expect("BUG: valid test schedule")
+}
+
+impl AlarmHarness {
+    async fn stored(&self, id: &AlarmId) -> AlarmData {
+        self.controller
+            .alarms()
+            .await
+            .into_iter()
+            .find(|alarm| alarm.id == *id)
+            .expect("BUG: the alarm must be stored")
+    }
+
+    fn listed(&self, id: &AlarmId) -> Option<AlarmListEntry> {
+        self.controller
+            .subscribe_alarm_list()
+            .borrow()
+            .entries
+            .iter()
+            .find(|entry| entry.id == *id)
+            .cloned()
+    }
+
+    async fn scheduled(&self, id: &AlarmId) -> bool {
+        self.controller
+            .scheduler
+            .active_alarms
+            .lock()
+            .await
+            .contains_key(id)
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_alarm_takes_the_defaults() {
+    let harness = AlarmHarness::new().await;
+
+    let id = harness
+        .controller
+        .add_new(schedule(6, 30, 0b001_1111))
+        .await
+        .expect("BUG: add_new must succeed");
+
+    let stored = harness.stored(&id).await;
+    assert!(stored.enabled);
+    assert!(matches!(stored.sound, Some(Sounds::GreenCandleMorning)));
+    assert!(matches!(
+        stored.snooze_options,
+        Some(SnoozeOptions {
+            limit: SnoozeLimit::Three,
+            duration: SnoozeDuration::FiveMinutes
+        })
+    ));
+    assert!(
+        harness.scheduled(&id).await,
+        "a new alarm must be scheduled"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn reschedule_changes_only_the_time_and_days() {
+    let harness = AlarmHarness::new().await;
+    // Not the default sound, so a reschedule that reset it would show.
+    let alarm = harness
+        .add_with_sound(7, 30, Some(Sounds::HashrateMelody))
+        .await;
+
+    harness
+        .controller
+        .reschedule(&alarm.id, schedule(9, 15, 0b110_0000))
+        .await
+        .expect("BUG: reschedule must succeed");
+
+    let stored = harness.stored(&alarm.id).await;
+    assert_eq!(
+        stored.time,
+        NaiveTime::from_hms_opt(9, 15, 0).expect("BUG: valid test time")
+    );
+    assert_eq!(
+        stored.repeat,
+        BTreeSet::from([WeekDay::Saturday, WeekDay::Sunday])
+    );
+    assert_eq!(stored.name, alarm.name);
+    assert!(stored.enabled);
+    assert!(matches!(stored.sound, Some(Sounds::HashrateMelody)));
+    assert!(matches!(
+        stored.snooze_options,
+        Some(SnoozeOptions {
+            limit: SnoozeLimit::Forever,
+            duration: SnoozeDuration::ThirtyMinutes
+        })
+    ));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn rescheduling_an_alarm_that_is_off_turns_it_on() {
+    let harness = AlarmHarness::new().await;
+    let alarm = harness.add(7, 30).await;
+    harness
+        .controller
+        .set_enabled(alarm.id.clone(), false)
+        .await
+        .expect("BUG: set_enabled must succeed");
+
+    harness
+        .controller
+        .reschedule(&alarm.id, schedule(9, 15, 0))
+        .await
+        .expect("BUG: reschedule must succeed");
+
+    assert!(harness.stored(&alarm.id).await.enabled);
+    assert!(
+        harness.scheduled(&alarm.id).await,
+        "an alarm turned on must be scheduled"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn rescheduling_a_missing_alarm_is_not_found() {
+    let harness = AlarmHarness::new().await;
+
+    let result = harness
+        .controller
+        .reschedule(&AlarmId::generate(), schedule(9, 15, 0))
+        .await;
+
+    assert!(
+        matches!(result, Err(AlarmError::NotFound)),
+        "got {result:?}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_added_alarm_is_listed_with_its_next_ring() {
+    let harness = AlarmHarness::new().await;
+
+    let alarm = harness.add(7, 30).await;
+
+    let listed = harness
+        .listed(&alarm.id)
+        .expect("BUG: an added alarm must be listed");
+    assert!(listed.enabled);
+    assert!(listed.next_ring.is_some(), "{listed:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rescheduled_alarm_is_listed_at_its_new_time() {
+    let harness = AlarmHarness::new().await;
+    let alarm = harness.add(7, 30).await;
+
+    harness
+        .controller
+        .reschedule(&alarm.id, schedule(9, 15, 0b000_0001))
+        .await
+        .expect("BUG: reschedule must succeed");
+
+    let listed = harness
+        .listed(&alarm.id)
+        .expect("BUG: the alarm must stay listed");
+    assert_eq!(listed.schedule, schedule(9, 15, 0b000_0001));
+    assert_eq!(
+        listed.next_ring.map(|ring| ring.local_weekday),
+        Some(WeekDay::Monday)
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_alarm_turned_off_is_listed_without_a_ring() {
+    let harness = AlarmHarness::new().await;
+    let alarm = harness.add(7, 30).await;
+
+    harness
+        .controller
+        .set_enabled(alarm.id.clone(), false)
+        .await
+        .expect("BUG: set_enabled must succeed");
+
+    let listed = harness
+        .listed(&alarm.id)
+        .expect("BUG: the alarm must stay listed");
+    assert!(!listed.enabled);
+    assert_eq!(listed.next_ring, None);
+}
+
+/// The compositor drops a list no newer than the last it forwarded, so each change must count up.
+#[tokio::test(flavor = "multi_thread")]
+async fn each_change_to_the_list_comes_with_a_newer_generation() {
+    let harness = AlarmHarness::new().await;
+    let alarm = harness.add(7, 30).await;
+    let generation = || {
+        harness
+            .controller
+            .subscribe_alarm_list()
+            .borrow()
+            .generation
+    };
+    let added = generation();
+
+    harness
+        .controller
+        .reschedule(&alarm.id, schedule(9, 15, 0))
+        .await
+        .expect("BUG: reschedule must succeed");
+
+    assert!(generation() > added);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_removed_alarm_leaves_the_list() {
+    let harness = AlarmHarness::new().await;
+    let alarm = harness.add(7, 30).await;
+
+    harness
+        .controller
+        .remove_alarm(alarm.id.clone())
+        .await
+        .expect("BUG: remove_alarm must succeed");
+
+    assert_eq!(harness.listed(&alarm.id), None);
+}
+
+/// The switch-off after a one-shot alarm rings is the one change no client asked for,
+/// so only the list tells the settings tray about it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rung_one_shot_alarm_is_listed_off() {
+    let harness = AlarmHarness::new().await;
+    let alarm = harness.add(7, 30).await;
+
+    harness.ring(&alarm).await;
+    harness.fixture.bus.stop_current();
+
+    harness
+        .settle("the rung one-shot alarm to be listed off", || async {
+            harness
+                .listed(&alarm.id)
+                .is_some_and(|listed| !listed.enabled && listed.next_ring.is_none())
+        })
+        .await;
+}

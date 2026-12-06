@@ -22,6 +22,7 @@ use super::*;
 
 mod backend;
 mod controller;
+mod list;
 mod next_alarm;
 mod schedule;
 mod snooze;

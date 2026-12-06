@@ -205,6 +205,70 @@ pub enum DeclineReason {
     RestartFailed,
 }
 
+/// Names the settings-tray request an alarm answer belongs to.
+/// The compositor hands one out with each request and finds the asking tray by it,
+/// so bmc only passes it back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct AlarmTicket(pub u64);
+
+/// An alarm change the settings tray asked for, in the protocol's numbers: bmc validates them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AlarmEdit {
+    Add {
+        hour: u32,
+        minute: u32,
+        days_mask: u32,
+    },
+    Reschedule {
+        id: String,
+        hour: u32,
+        minute: u32,
+        days_mask: u32,
+    },
+    SetEnabled {
+        id: String,
+        enabled: bool,
+    },
+    Remove {
+        id: String,
+    },
+}
+
+/// How an alarm change the settings tray asked for ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AlarmOutcome {
+    Ok,
+    NotFound,
+    /// The request could not be carried out, for a reason the tray has no words for.
+    Failed,
+    /// The device could not store the change.
+    NotSaved,
+    /// The device could not set the alarm to ring, or take it off.
+    NotScheduled,
+}
+
+/// One alarm as the settings tray lists it, in the protocol's numbers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AlarmListItem {
+    pub id: String,
+    pub hour: u32,
+    pub minute: u32,
+    /// Monday in bit 0 through Sunday in bit 6; none rings once.
+    pub days_mask: u32,
+    pub enabled: bool,
+    /// `None` while the alarm is off.
+    pub next_ring: Option<AlarmNextRing>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AlarmNextRing {
+    pub utc_seconds: u32,
+    /// The weekday on the device's clock then, Monday 1 through Sunday 7.
+    pub weekday: u32,
+    /// Whether that ring is a pending snooze rather than the alarm's own time.
+    pub snoozed: bool,
+}
+
 #[derive(Debug, Clone)]
 pub struct WidgetAction {
     pub instance_id: InstanceId,
@@ -312,6 +376,12 @@ pub enum SettingsCommand {
     ReconfigureWifi,
     /// Device language picked on an overlay, as the BCP-47 tag it sent; bmc refuses one it does not offer.
     SetLanguage(String),
+    /// Alarm change requested by the settings-tray overlay,
+    /// answered with exactly one [`Compositor::broadcast_alarm_result`] carrying `ticket`.
+    Alarm {
+        ticket: AlarmTicket,
+        edit: AlarmEdit,
+    },
 }
 
 /// Lossless alarm commands routed through the compositor-owned mpsc channel
@@ -611,6 +681,41 @@ pub trait Compositor: Send + Sync {
         _join: WifiJoinId,
         _answer: WifiJoinAnswer,
     ) -> Result<(), CompositorError> {
+        Ok(())
+    }
+
+    /// Report the complete alarm list to the settings-tray overlay
+    /// via `deck_settings_v1`'s `alarms_begin`, `alarm` and `alarms_done`.
+    /// A list whose `generation` is not above the last one's is older, or the same, and is dropped.
+    /// Default: no-op.
+    fn broadcast_alarms(
+        &self,
+        _generation: u64,
+        _alarms: Vec<AlarmListItem>,
+    ) -> Result<(), CompositorError> {
+        Ok(())
+    }
+
+    /// Answer the settings-tray request `ticket` came with,
+    /// via `deck_settings_v1`'s `alarm_result`; `id` is the alarm it concerned. Default: no-op.
+    fn broadcast_alarm_result(
+        &self,
+        _ticket: AlarmTicket,
+        _outcome: AlarmOutcome,
+        _id: Option<String>,
+    ) -> Result<(), CompositorError> {
+        Ok(())
+    }
+
+    /// Report the device clock's offset from UTC to the settings-tray overlay
+    /// via `deck_settings_v1`'s `utc_offset`. Default: no-op.
+    fn broadcast_utc_offset(&self, _seconds: i32) -> Result<(), CompositorError> {
+        Ok(())
+    }
+
+    /// Report the system version to the settings-tray overlay
+    /// via `deck_settings_v1`'s `system_version`. Default: no-op.
+    fn broadcast_system_version(&self, _version: String) -> Result<(), CompositorError> {
         Ok(())
     }
 

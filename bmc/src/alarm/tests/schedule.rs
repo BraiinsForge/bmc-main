@@ -21,6 +21,73 @@
 use super::super::*;
 
 #[test]
+fn days_mask_puts_monday_in_bit_0_and_sunday_in_bit_6() {
+    let schedule =
+        AlarmSchedule::from_parts(7, 0, 0b100_0001).expect("BUG: a valid schedule must parse");
+
+    assert_eq!(
+        schedule.repeat,
+        BTreeSet::from([WeekDay::Monday, WeekDay::Sunday])
+    );
+}
+
+#[test]
+fn days_mask_puts_each_day_back_on_its_own_bit() {
+    // Monday, Wednesday and Saturday: no two mirror each other across the week.
+    let schedule =
+        AlarmSchedule::from_parts(7, 0, 0b010_0101).expect("BUG: a valid schedule must parse");
+
+    assert_eq!(AlarmSchedule::days_mask(&schedule.repeat), 0b010_0101);
+}
+
+#[test]
+fn an_empty_days_mask_rings_once() {
+    let schedule = AlarmSchedule::from_parts(7, 0, 0).expect("BUG: a valid schedule must parse");
+
+    assert!(schedule.repeat.is_empty());
+}
+
+#[test]
+fn the_last_minute_of_the_day_is_a_time() {
+    let schedule = AlarmSchedule::from_parts(23, 59, 0).expect("BUG: a valid schedule must parse");
+
+    assert_eq!(
+        schedule.time,
+        NaiveTime::from_hms_opt(23, 59, 0).expect("BUG: valid test time")
+    );
+}
+
+#[test]
+fn hour_24_is_refused() {
+    assert_eq!(
+        AlarmSchedule::from_parts(24, 0, 0),
+        Err(InvalidSchedule::Time {
+            hour: 24,
+            minute: 0
+        })
+    );
+}
+
+#[test]
+fn minute_60_is_refused() {
+    assert_eq!(
+        AlarmSchedule::from_parts(7, 60, 0),
+        Err(InvalidSchedule::Time {
+            hour: 7,
+            minute: 60
+        })
+    );
+}
+
+#[test]
+fn a_bit_past_sunday_is_refused() {
+    assert_eq!(
+        AlarmSchedule::from_parts(7, 0, 0b1000_0001),
+        Err(InvalidSchedule::Days(0b1000_0001))
+    );
+}
+
+#[test]
 fn test_weekday_to_num_string() {
     let cases = [
         (WeekDay::Monday, "1".to_owned()),

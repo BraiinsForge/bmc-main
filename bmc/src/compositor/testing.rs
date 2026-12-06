@@ -48,6 +48,20 @@ type RetainedCredentials = (
 type HeldCredentialReceipt = (tokio::sync::oneshot::Sender<bool>, bool);
 type RegistrationObserver = Box<dyn FnOnce() + Send>;
 
+/// What the settings tray was told about alarms, in the order it was told.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum TrayAlarmBroadcast {
+    List {
+        generation: u64,
+        alarms: Vec<AlarmListItem>,
+    },
+    Result {
+        ticket: AlarmTicket,
+        outcome: AlarmOutcome,
+        id: Option<String>,
+    },
+}
+
 #[derive(Default)]
 pub(crate) struct RecordingCompositor {
     hardware_capabilities: Option<HardwareCapabilities>,
@@ -78,9 +92,24 @@ pub(crate) struct RecordingCompositor {
     pub(crate) wifi_join_answers: Mutex<Vec<(WifiJoinId, WifiJoinAnswer)>>,
     pub(crate) wifi_setup_clients: Mutex<Vec<bool>>,
     pub(crate) access_points: Mutex<Vec<Option<AccessPointInfo>>>,
+    tray_alarm_broadcasts: Mutex<Vec<TrayAlarmBroadcast>>,
 }
 
 impl RecordingCompositor {
+    pub(crate) fn tray_alarm_broadcasts(&self) -> Vec<TrayAlarmBroadcast> {
+        self.tray_alarm_broadcasts
+            .lock()
+            .expect("BUG: recording compositor lock must not be poisoned")
+            .clone()
+    }
+
+    fn record_tray_alarm(&self, broadcast: TrayAlarmBroadcast) {
+        self.tray_alarm_broadcasts
+            .lock()
+            .expect("BUG: recording compositor lock must not be poisoned")
+            .push(broadcast);
+    }
+
     pub(crate) fn with_hardware_capabilities(hardware_capabilities: HardwareCapabilities) -> Self {
         Self {
             hardware_capabilities: Some(hardware_capabilities),
@@ -669,6 +698,29 @@ impl Compositor for RecordingCompositor {
     fn broadcast_finish_setup_failed(&self) -> Result<(), CompositorError> {
         self.finish_setup_failed_broadcasts
             .fetch_add(1, Ordering::Relaxed);
+        Ok(())
+    }
+
+    fn broadcast_alarms(
+        &self,
+        generation: u64,
+        alarms: Vec<AlarmListItem>,
+    ) -> Result<(), CompositorError> {
+        self.record_tray_alarm(TrayAlarmBroadcast::List { generation, alarms });
+        Ok(())
+    }
+
+    fn broadcast_alarm_result(
+        &self,
+        ticket: AlarmTicket,
+        outcome: AlarmOutcome,
+        id: Option<String>,
+    ) -> Result<(), CompositorError> {
+        self.record_tray_alarm(TrayAlarmBroadcast::Result {
+            ticket,
+            outcome,
+            id,
+        });
         Ok(())
     }
 }
