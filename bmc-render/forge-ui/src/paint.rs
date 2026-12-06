@@ -22,7 +22,7 @@
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
-use bmc_ui::{Color, Draw, Fill, Interpolation, PathPaint};
+use bmc_ui::{Color, Draw, Fill, Interpolation, PathPaint, SvgId};
 
 use crate::Theme;
 use crate::motion::RippleSample;
@@ -162,6 +162,14 @@ pub(crate) fn rounded_rect(
     color: Color,
 ) -> Vec<Draw> {
     let fill = Fill::Solid(color);
+    if width <= 2.0 * radius && height <= 2.0 * radius {
+        return vec![Draw::Circle {
+            cx: left + width / 2.0,
+            cy: top + height / 2.0,
+            r: radius,
+            fill,
+        }];
+    }
     let (right, bottom) = (left + width, top + height);
     let mut draws = vec![
         Draw::Rect {
@@ -194,6 +202,11 @@ pub(crate) fn rounded_rect(
         }),
     );
     draws
+}
+
+/// A square icon `size` across, centred on (`cx`, `cy`).
+pub(crate) fn glyph(icon: Option<SvgId>, (cx, cy): (f32, f32), size: f32, color: Color) -> Draw {
+    Draw::svg_id(cx - size / 2.0, cy - size / 2.0, size, size, icon, color).with_anti_alias()
 }
 
 #[cfg(test)]

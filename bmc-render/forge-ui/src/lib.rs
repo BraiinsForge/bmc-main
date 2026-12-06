@@ -30,6 +30,7 @@
 
 #[cfg(test)]
 mod contrast;
+pub mod icon_button;
 pub mod icons;
 pub mod motion;
 mod paint;
@@ -43,6 +44,7 @@ pub mod theme;
 pub mod tile_body;
 pub mod typography;
 
+pub use icon_button::IconButton;
 pub use motion::{Ripple, RippleSample};
 pub use state::{Availability, Toggle};
 pub use switch::Switch;
