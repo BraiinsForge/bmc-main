@@ -351,14 +351,15 @@ in
     buildPhase = builtins.replaceStrings [ " --all-targets" ] [ " --all-targets --target wasm32-unknown-unknown" ] old.buildPhase;
   });
 
-  # The SDK's wasm32 side, linted from the root workspace:
-  # in the widget workspace it is a dependency, which clippy does not lint.
+  # The wasm32 side of the SDK and of Forge UI, linted from the root workspace:
+  # the widget workspace builds the SDK only as a dependency, which clippy does not lint,
+  # and no widget depends on Forge UI.
   clippy-wasm-sdk = profiles.ci.clippy.overrideAttrs (old: {
     buildPhase =
       let
         rewritten = builtins.replaceStrings
           [ "--workspace --keep-going --all-features --all-targets" ]
-          [ "--package bmc-wasm-sdk --target wasm32-unknown-unknown --keep-going --all-features --all-targets" ]
+          [ "--package bmc-wasm-sdk --package bmc-forge-ui --target wasm32-unknown-unknown --keep-going --all-features --all-targets" ]
           old.buildPhase;
       in
       assert lib.assertMsg (rewritten != old.buildPhase)

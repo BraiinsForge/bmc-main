@@ -1,0 +1,14 @@
+# Forge UI's review shots: each component with all its states, at the Deck's size.
+# `just gallery::capture "$PWD/bmc-render/forge-ui/gallery/capture.toml" forge-ui`
+size = "1280x480"
+sheet = "sheet.png"
+report = "capture.json"
+settle = true
+
+[[shot]]
+name = "theme"
+scene = "bmc_gallery::theme::Theme"
+frames = 4
+
+[shot.knobs]
+Accent = "delicate-white"

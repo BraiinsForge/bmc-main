@@ -810,6 +810,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bmc-forge-ui"
+version = "0.1.0"
+dependencies = [
+ "bmc-ui",
+]
+
+[[package]]
 name = "bmc-gpio"
 version = "0.1.0"
 dependencies = [

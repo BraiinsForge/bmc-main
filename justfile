@@ -53,14 +53,16 @@ validate: format clippy python
     cargo clippy --profile fast -p bmc-wasm-runtime --bin capture --features capture -- -D warnings
     # Both runs above enable `host`; this one builds `hermetic-host` without it.
     cargo clippy --profile fast -p bmc-wasm-runtime --all-targets --features hermetic-host -- -D warnings
-    # The SDK's wasm32 side: the widget run below lints its own members, not the SDK they depend on.
-    cargo clippy --profile fast -p bmc-wasm-sdk --target wasm32-unknown-unknown --all-targets --all-features -- -D warnings
+    # The wasm32 side of the SDK and of Forge UI: the widget run below lints its own members,
+    # not the SDK they depend on, and no widget depends on Forge UI.
+    cargo clippy --profile fast -p bmc-wasm-sdk -p bmc-forge-ui --target wasm32-unknown-unknown --all-targets --all-features -- -D warnings
     (cd widgets-wasm && cargo clippy --profile fast --target wasm32-unknown-unknown --workspace --all-targets -- -D warnings)
 
     # Crate list, not --workspace: that loses bmc-wasm-sdk's bmc_render_macros feature.
     # Left unwrapped like the clippy runs above: `nix develop` swaps the toolchain
     # and the sccache wrapper, and two rustc setups over one target dir do not link.
     just nextest \
+        -p bmc-forge-ui \
         -p bmc-svg-compiler \
         -p bmc-ui \
         -p bmc-wasm-protocol \

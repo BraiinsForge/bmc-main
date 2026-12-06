@@ -100,6 +100,7 @@ harness = false
 gallery = { git = "https://github.com/kubijo/rs-gallery.git", tag = "v0.17.2" }
 
 bitcoin-mining-data = { path = "../widgets-wasm/bitcoin-mining-data" }
+bmc-forge-ui = { path = "../bmc-render/forge-ui" }
 # The languages the window-bar switcher offers, read from the same packs a device reads.
 bmc-intl = { path = "../bmc-intl/core" }
 # Where the pseudo-locale's pack lives, so the switcher offers en-XA wherever it moves.
@@ -159,6 +160,7 @@ gallery-build = { git = "https://github.com/kubijo/rs-gallery.git", tag = "v0.17
 [package.metadata.cargo-machete]
 ignored = [
     "bitcoin-mining-data",
+    "bmc-forge-ui",
     "bmc-overlay-alarm",
     "bmc-overlay-device-info",
     "bmc-overlay-offline",

@@ -849,10 +849,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "bmc-forge-ui"
+version = "0.1.0"
+dependencies = [
+ "bmc-ui",
+]
+
+[[package]]
 name = "bmc-gallery"
 version = "0.1.0"
 dependencies = [
  "bitcoin-mining-data",
+ "bmc-forge-ui",
  "bmc-intl",
  "bmc-intl-pseudo",
  "bmc-overlay-alarm",

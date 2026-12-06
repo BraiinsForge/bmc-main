@@ -1,0 +1,12 @@
+[package]
+name = "bmc-forge-ui"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "Forge Material: the Forge design language's components, drawn from bmc-ui primitives."
+
+[dependencies]
+bmc-ui.workspace = true
+
+[lints]
+workspace = true
