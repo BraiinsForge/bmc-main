@@ -31,6 +31,7 @@
 pub mod category_item;
 #[cfg(test)]
 mod contrast;
+pub mod dialog;
 pub mod header_bar;
 pub mod icon_button;
 pub mod icons;
@@ -55,6 +56,7 @@ pub mod toggle_tile;
 pub mod typography;
 
 pub use category_item::CategoryItem;
+pub use dialog::Dialog;
 pub use header_bar::HeaderBar;
 pub use icon_button::IconButton;
 pub use list::{ListGroup, ListRow};

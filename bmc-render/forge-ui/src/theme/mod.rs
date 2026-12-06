@@ -60,6 +60,9 @@ pub struct Scheme {
     pub on_surface_variant: Color,
     /// A ringing alarm. Our own role, since M3's `error` means a failure. Never the accent.
     pub alarm: Color,
+    /// Laid over the page under a dialog. Black at 60 % leaves the page at 40 % of its brightness:
+    /// M3's 32 % scrim barely shows on the near-black surface.
+    pub scrim: Color,
 }
 
 impl Scheme {
@@ -73,6 +76,7 @@ impl Scheme {
         on_surface: Color::from_hex(0xF8F4F2),
         on_surface_variant: Color::from_hex(0xC8C8C8),
         alarm: Color::from_hex(0xEB6307),
+        scrim: Color::from_rgba(0, 0, 0, 153),
     };
 
     /// The press ripple: `on_surface`, faint, so it darkens by itself on a light scheme.

@@ -120,3 +120,36 @@ frames = 4
 On = true
 "Pressed for (ms)" = 300
 "Ring progress" = 0.6
+
+[[shot]]
+name = "dialog-large-and-round"
+scene = "bmc_gallery::dialog::Dialog"
+frames = 4
+
+[shot.knobs]
+Layout = "large-and-round"
+
+[[shot]]
+name = "dialog-medium-and-small"
+scene = "bmc_gallery::dialog::Dialog"
+frames = 4
+
+[shot.knobs]
+Layout = "medium-and-small"
+
+[[shot]]
+name = "dialog-form-save-disabled"
+scene = "bmc_gallery::dialog::Dialog"
+frames = 4
+
+[shot.knobs]
+Layout = "form"
+Save = "disabled"
+
+[[shot]]
+name = "dialog-form"
+scene = "bmc_gallery::dialog::Dialog"
+frames = 4
+
+[shot.knobs]
+Layout = "form"

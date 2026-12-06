@@ -72,6 +72,7 @@ pub const CHEVRON_UP: Icon = include_svg!(bmc_ui, "assets/mdi/chevron-up.svg");
 pub const CLOSE: Icon = include_svg!(bmc_ui, "assets/mdi/close.svg");
 /// Settings.
 pub const COG: Icon = include_svg!(bmc_ui, "assets/mdi/cog.svg");
+pub const DELETE: Icon = include_svg!(bmc_ui, "assets/mdi/delete-outline.svg");
 pub const LIGHTBULB: Icon = include_svg!(bmc_ui, "assets/mdi/lightbulb.svg");
 pub const LIGHTBULB_OUTLINE: Icon = include_svg!(bmc_ui, "assets/mdi/lightbulb-outline.svg");
 pub const PLUS: Icon = include_svg!(bmc_ui, "assets/mdi/plus.svg");

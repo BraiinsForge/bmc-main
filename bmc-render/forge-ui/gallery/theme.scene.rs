@@ -33,7 +33,7 @@ const SWATCHES_PER_ROW: usize = 2;
 const TYPE_LABEL_WIDTH: f32 = 200.0;
 const TYPE_SAMPLE: &str = "Alarm 06:30";
 
-fn roles(theme: &Theme) -> [(&'static str, Color); 13] {
+fn roles(theme: &Theme) -> [(&'static str, Color); 14] {
     let s = &theme.scheme;
     let a = &theme.accent;
     [
@@ -50,11 +50,18 @@ fn roles(theme: &Theme) -> [(&'static str, Color); 13] {
         ("on_surface", s.on_surface),
         ("on_surface_variant", s.on_surface_variant),
         ("alarm", s.alarm),
+        ("scrim", s.scrim),
     ]
 }
 
+/// RRGGBB, with an AA byte after it for a translucent role such as the scrim.
 fn hex(color: Color) -> String {
-    format!("#{:06X}", color.to_u32() >> 8)
+    let rgba = color.to_u32();
+    if color.alpha() == u8::MAX {
+        format!("#{:06X}", rgba >> 8)
+    } else {
+        format!("#{rgba:08X}")
+    }
 }
 
 fn swatch(theme: &Theme, name: &str, color: Color) -> Node {
@@ -88,8 +95,9 @@ fn swatch(theme: &Theme, name: &str, color: Color) -> Node {
 }
 
 fn palette(theme: &Theme) -> Node {
+    // Half the small gap between rows, so every role fits the Deck's height.
     col(
-        props!(gap: BLOCK_GAP),
+        props!(gap: GAP_SMALL / 2.0),
         roles(theme).chunks(SWATCHES_PER_ROW).map(|line| {
             row(
                 props!(gap: BLOCK_GAP),

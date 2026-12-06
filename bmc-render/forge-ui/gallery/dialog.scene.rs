@@ -1,0 +1,225 @@
+// Copyright (C) 2026  Braiins Forge s.r.o.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+//
+// Braiins Systems s.r.o. and Braiins Forge s.r.o. each reserve the right
+// to grant any party a license to this program, or any part thereof,
+// under any terms, and such a grant shall be considered distinct from
+// the grant above.
+
+//! The dialog in each size its viewports give it, and as a form over the whole Deck.
+
+use bmc_forge_ui::dialog::{self, DialogBody, DialogSize};
+use bmc_forge_ui::pill_button::Emphasis;
+use bmc_forge_ui::shape::RADIUS_LARGE;
+use bmc_forge_ui::spacing::{BLOCK_GAP, GAP_SMALL};
+use bmc_forge_ui::{Availability, Dialog, PillButton, Theme, TypeRole, icons};
+use bmc_gallery::prelude::*;
+
+scene_meta! { title: "Forge UI / Dialog" }
+
+const LAYOUTS: [&str; 3] = ["large-and-round", "medium-and-small", "form"];
+/// The form's Save, disabled as it is until the form is valid.
+const SAVE: [&str; 2] = ["enabled", "disabled"];
+const DECK: (f32, f32) = (1_280.0, 480.0);
+const ROUND: f32 = 480.0;
+const DIAL_RADIUS: f32 = 176.0;
+const FORM_SIZE: (f32, f32) = (952.0, 440.0);
+const FORM_COLUMN: f32 = 464.0;
+
+fn rectangle(width: f32, height: f32) -> dialog::Viewport {
+    dialog::Viewport {
+        width,
+        height,
+        shape: ViewportShape::Rectangular,
+    }
+}
+
+/// Tiles for the dialog to dim, some lit in the accent.
+fn page(theme: &Theme, width: f32, height: f32) -> Node {
+    let tile = |name, lit| {
+        let fill = if lit {
+            theme.accent.primary_container
+        } else {
+            theme.scheme.surface_container_highest
+        };
+        col(
+            props!(flex: 1, padding: BLOCK_GAP, background: fill, border_radius: RADIUS_LARGE),
+            [text(name, TypeRole::LABEL.style(theme.scheme.on_surface))],
+        )
+    };
+    col(
+        props!(width: width, height: height, padding: BLOCK_GAP, gap: GAP_SMALL, background: theme.scheme.surface),
+        [
+            row(
+                props!(flex: 1, gap: GAP_SMALL),
+                [tile("Kitchen", true), tile("Living room", false)],
+            ),
+            row(
+                props!(flex: 1, gap: GAP_SMALL),
+                [tile("Hall", false), tile("Bedroom", true)],
+            ),
+        ],
+    )
+}
+
+fn confirmation(pending: Option<&str>) -> Dialog<'_> {
+    Dialog {
+        key: "confirm",
+        title: Some("Delete alarm?"),
+        body: DialogBody::Text("The 06:30 alarm will be removed. This can't be undone."),
+        leading: None,
+        actions: vec![
+            PillButton {
+                label: "Cancel",
+                key: "cancel",
+                ..PillButton::default()
+            },
+            PillButton {
+                label: "Delete",
+                emphasis: Emphasis::Filled,
+                pending,
+                key: "delete",
+                ..PillButton::default()
+            },
+        ],
+        outside_key: Some("outside"),
+    }
+}
+
+fn in_viewport(theme: &Theme, viewport: dialog::Viewport, dialog: &Dialog<'_>) -> Node {
+    let radius = match viewport.shape {
+        ViewportShape::Round => viewport.width / 2.0,
+        ViewportShape::Rectangular => 0.0,
+    };
+    let page = page(theme, viewport.width, viewport.height);
+    col(
+        props!(width: viewport.width, height: viewport.height, border_radius: radius, background: theme.scheme.surface),
+        [dialog.view(theme, page, viewport)],
+    )
+}
+
+fn sizes(theme: &Theme, layout: &str) -> Node {
+    let round = dialog::Viewport {
+        width: ROUND,
+        height: ROUND,
+        shape: ViewportShape::Round,
+    };
+    let viewports = if layout == "large-and-round" {
+        vec![(rectangle(638.0, 480.0), None), (round, None)]
+    } else {
+        vec![
+            (rectangle(638.0, 238.0), Some("Deleting…")),
+            (rectangle(317.0, 238.0), None),
+        ]
+    };
+    row(
+        props!(gap: BLOCK_GAP, flex: 1, background: theme.scheme.surface_container_low),
+        viewports
+            .into_iter()
+            .map(|(viewport, pending)| in_viewport(theme, viewport, &confirmation(pending))),
+    )
+}
+
+/// The alarm editor's shape, with placeholders for what it draws itself.
+fn form(theme: &Theme, save: Availability) -> Node {
+    let scheme = &theme.scheme;
+    let viewport = rectangle(DECK.0, DECK.1);
+    let placeholder = |height| {
+        col(
+            props!(height: height, background: scheme.surface_container_highest, border_radius: RADIUS_LARGE),
+            [],
+        )
+    };
+    let title_role = DialogSize::from_viewport(viewport).title_role();
+    let column = col(
+        props!(width: FORM_COLUMN, gap: BLOCK_GAP),
+        [
+            row(
+                props!(cross_align: CrossAlign::End, wrap: true),
+                [
+                    text("Edit alarm", title_role.style(scheme.on_surface)),
+                    spacer(1.0),
+                    text(
+                        "Rings in 9h 30m",
+                        TypeRole::BODY_SMALL.style(scheme.on_surface_variant),
+                    ),
+                ],
+            ),
+            placeholder(96.0),
+            placeholder(56.0),
+        ],
+    );
+    let dial = col(
+        props!(
+            width: 2.0 * DIAL_RADIUS,
+            height: 2.0 * DIAL_RADIUS,
+            border_radius: DIAL_RADIUS,
+            background: scheme.surface_container_highest,
+        ),
+        [],
+    );
+    let editor = Dialog {
+        key: "editor",
+        title: None,
+        body: DialogBody::Form {
+            content: row(
+                props!(justify_content: Justify::SpaceBetween),
+                [column, dial],
+            ),
+            size: FORM_SIZE,
+            actions_width: FORM_COLUMN,
+        },
+        leading: Some(PillButton {
+            icon: ensure_registered(&icons::DELETE),
+            label: "Delete",
+            key: "delete",
+            ..PillButton::default()
+        }),
+        actions: vec![
+            PillButton {
+                label: "Cancel",
+                key: "cancel",
+                ..PillButton::default()
+            },
+            PillButton {
+                label: "Save",
+                emphasis: Emphasis::Filled,
+                availability: save,
+                key: "save",
+                ..PillButton::default()
+            },
+        ],
+        outside_key: None,
+    };
+    in_viewport(theme, viewport, &editor)
+}
+
+#[scene(default)]
+fn dialog(ctx: &mut SceneCtx, ui: &mut Ui) {
+    let layout = LAYOUTS[ctx.select("Layout", &LAYOUTS, 0).get()];
+    let save = if ctx.select("Save", &SAVE, 0).get() == 1 {
+        Availability::Disabled
+    } else {
+        Availability::Enabled
+    };
+    let theme = Theme::default();
+    ctx.node_stage(ui, Full, move || {
+        if layout == "form" {
+            form(&theme, save)
+        } else {
+            sizes(&theme, layout)
+        }
+    });
+}

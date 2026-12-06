@@ -83,10 +83,34 @@ pub(crate) fn ripples_in(node: &Node) -> Vec<(Color, Vec<(f32, f32)>)> {
         .collect()
 }
 
+/// The props of every row in the tree, outermost first.
+pub(crate) fn row_props(node: &Node) -> Vec<PropsData> {
+    let mut found = Vec::new();
+    if let Node::Row(props, _) = node {
+        found.push(*props);
+    }
+    found.extend(children(node).iter().flat_map(row_props));
+    found
+}
+
 fn children(node: &Node) -> &[Node] {
-    if let Node::Row(_, children) | Node::Column(_, children) = node {
-        children
-    } else {
-        &[]
+    match node {
+        Node::Row(_, children)
+        | Node::Column(_, children)
+        | Node::Center(_, children)
+        | Node::Scroll { children, .. }
+        | Node::Modal { body: children, .. } => children,
+        Node::Dimmed { child, .. } | Node::Tag { content: child, .. } => {
+            std::slice::from_ref(child)
+        }
+        Node::Paragraph { .. }
+        | Node::Spacer { .. }
+        | Node::Canvas { .. }
+        | Node::Button { .. }
+        | Node::Switcher { .. }
+        | Node::ProgressBar { .. }
+        | Node::Notification { .. }
+        | Node::RelTime { .. }
+        | Node::Skeleton(_) => &[],
     }
 }

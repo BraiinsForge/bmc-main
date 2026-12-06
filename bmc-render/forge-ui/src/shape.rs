@@ -27,6 +27,9 @@ pub const RADIUS_LARGE: f32 = 20.0;
 /// The small rounding, where grouped rows meet.
 pub const RADIUS_SMALL: f32 = 6.0;
 
+/// The extra-large rounding, of a dialog's panel.
+pub const RADIUS_EXTRA_LARGE: f32 = 28.0;
+
 /// The radius that turns a rectangle `height` tall into a pill.
 #[must_use]
 pub fn pill(height: f32) -> f32 {
