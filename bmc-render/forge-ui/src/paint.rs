@@ -152,6 +152,50 @@ pub(crate) fn quarter_arc(
     })
 }
 
+/// A filled rounded rectangle as two rects and four corner discs, rounder than a polygon could be.
+pub(crate) fn rounded_rect(
+    left: f32,
+    top: f32,
+    width: f32,
+    height: f32,
+    radius: f32,
+    color: Color,
+) -> Vec<Draw> {
+    let fill = Fill::Solid(color);
+    let (right, bottom) = (left + width, top + height);
+    let mut draws = vec![
+        Draw::Rect {
+            x: left + radius,
+            y: top,
+            w: width - 2.0 * radius,
+            h: height,
+            fill,
+        },
+        Draw::Rect {
+            x: left,
+            y: top + radius,
+            w: width,
+            h: height - 2.0 * radius,
+            fill,
+        },
+    ];
+    draws.extend(
+        [
+            (left + radius, top + radius),
+            (right - radius, top + radius),
+            (left + radius, bottom - radius),
+            (right - radius, bottom - radius),
+        ]
+        .map(|(cx, cy)| Draw::Circle {
+            cx,
+            cy,
+            r: radius,
+            fill,
+        }),
+    );
+    draws
+}
+
 #[cfg(test)]
 mod tests {
     use super::{RIPPLE_SAG, clipped_ripple, rounded_outline};

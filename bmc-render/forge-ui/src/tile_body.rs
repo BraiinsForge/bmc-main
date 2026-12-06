@@ -23,10 +23,11 @@
 
 use std::f32::consts::TAU;
 
-use bmc_ui::{ArcCap, ArcSegments, Color, Draw, Fill};
+use bmc_ui::{ArcCap, ArcSegments, Color, Draw};
 
+use crate::Theme;
 use crate::motion::RippleSample;
-use crate::{Theme, paint};
+use crate::paint;
 
 const RING_GAP: f32 = 6.0;
 const RING_WIDTH: f32 = 6.0;
@@ -58,45 +59,14 @@ impl TileBody {
     /// The body's draws, under which the control draws its own content.
     #[must_use]
     pub fn draws(&self, theme: &Theme) -> Vec<Draw> {
-        let mut draws = self
-            .fill
-            .map_or_else(Vec::new, |fill| self.rounded_fill(fill));
+        let mut draws = self.fill.map_or_else(Vec::new, |fill| {
+            paint::rounded_rect(0.0, 0.0, self.width, self.height, self.radius, fill)
+        });
         if let Some(ripple) = self.ripple {
             let outline = paint::rounded_outline((0.0, 0.0), self.width, self.height, self.radius);
             draws.push(paint::clipped_ripple(ripple, theme, &outline));
         }
         draws.extend(self.ring.map(ring));
-        draws
-    }
-
-    /// Two rects and four corner discs, rounder than a polygon could be.
-    fn rounded_fill(&self, color: Color) -> Vec<Draw> {
-        let (w, h, r) = (self.width, self.height, self.radius);
-        let fill = Fill::Solid(color);
-        let mut draws = vec![
-            Draw::Rect {
-                x: r,
-                y: 0.0,
-                w: w - 2.0 * r,
-                h,
-                fill,
-            },
-            Draw::Rect {
-                x: 0.0,
-                y: r,
-                w,
-                h: h - 2.0 * r,
-                fill,
-            },
-        ];
-        draws.extend(
-            [(r, r), (w - r, r), (r, h - r), (w - r, h - r)].map(|(cx, cy)| Draw::Circle {
-                cx,
-                cy,
-                r,
-                fill,
-            }),
-        );
         draws
     }
 }

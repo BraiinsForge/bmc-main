@@ -34,6 +34,8 @@ pub mod motion;
 mod paint;
 pub mod shape;
 pub mod spacing;
+pub mod state;
+pub mod switch;
 #[cfg(test)]
 mod test_support;
 pub mod theme;
@@ -41,5 +43,7 @@ pub mod tile_body;
 pub mod typography;
 
 pub use motion::{Ripple, RippleSample};
+pub use state::{Availability, Toggle};
+pub use switch::Switch;
 pub use theme::{Accent, AccentPreset, Scheme, Theme};
 pub use typography::TypeRole;
