@@ -55,6 +55,14 @@ frames = 4
 "Held for (ms)" = 1000
 
 [[shot]]
+name = "slider"
+scene = "bmc_gallery::slider::Slider"
+frames = 4
+
+[shot.knobs]
+Value = 0.4
+
+[[shot]]
 name = "tile-body-off"
 scene = "bmc_gallery::tile_body::Tile Body"
 frames = 4

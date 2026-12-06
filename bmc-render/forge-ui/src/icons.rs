@@ -65,6 +65,7 @@ pub type Icon = bmc_ui::Svg<bmc_ui::EmbeddedSource>;
 
 /// Back.
 pub const ARROW_LEFT: Icon = include_svg!(bmc_ui, "assets/mdi/arrow-left.svg");
+pub const BRIGHTNESS: Icon = include_svg!(bmc_ui, "assets/mdi/brightness-6.svg");
 pub const CHEVRON_DOWN: Icon = include_svg!(bmc_ui, "assets/mdi/chevron-down.svg");
 pub const CHEVRON_RIGHT: Icon = include_svg!(bmc_ui, "assets/mdi/chevron-right.svg");
 pub const CHEVRON_UP: Icon = include_svg!(bmc_ui, "assets/mdi/chevron-up.svg");
@@ -75,3 +76,4 @@ pub const LIGHTBULB: Icon = include_svg!(bmc_ui, "assets/mdi/lightbulb.svg");
 pub const LIGHTBULB_OUTLINE: Icon = include_svg!(bmc_ui, "assets/mdi/lightbulb-outline.svg");
 pub const PLUS: Icon = include_svg!(bmc_ui, "assets/mdi/plus.svg");
 pub const RESTART: Icon = include_svg!(bmc_ui, "assets/mdi/restart.svg");
+pub const VOLUME: Icon = include_svg!(bmc_ui, "assets/mdi/volume-high.svg");

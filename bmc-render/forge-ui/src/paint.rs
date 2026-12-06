@@ -164,6 +164,11 @@ pub(crate) fn rounded_outline(
         .collect()
 }
 
+/// The part of a closed polygon left of `right_edge`.
+pub(crate) fn clip_right(points: &[(f32, f32)], right_edge: f32) -> Vec<(f32, f32)> {
+    clip_half_plane(points, |(x, _)| right_edge - x)
+}
+
 /// The part of a closed polygon inside a convex `outline`, one edge at a time.
 pub(crate) fn clip_to_convex(points: &[(f32, f32)], outline: &[(f32, f32)]) -> Vec<(f32, f32)> {
     #[expect(
