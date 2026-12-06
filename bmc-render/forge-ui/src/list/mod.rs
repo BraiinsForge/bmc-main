@@ -21,14 +21,14 @@
 //! Grouped list rows: rows a little apart, rounded large at the group's ends
 //! and small where they meet, with no separator lines.
 
-use bmc_ui::{Color, CrossAlign, Draw, Node, Span, SvgId, canvas, col, props, row};
+use bmc_ui::{Color, CrossAlign, Draw, Node, Span, SvgId, TextAlign, canvas, col, props, row};
 
 use crate::layout::{hit_area, icon_slot, line, over_the_whole, space};
 use crate::motion::RippleSample;
 use crate::paint::rounded_rect;
 use crate::shape::{RADIUS_LARGE, RADIUS_SMALL, Radii};
 use crate::spacing::ROW_GAP;
-use crate::state::Availability;
+use crate::state::{Availability, Toggle};
 use crate::switch::{HEIGHT as SWITCH_HEIGHT, WIDTH as SWITCH_WIDTH};
 use crate::tile_body::TileBody;
 use crate::{Switch, Theme, TypeRole};
@@ -49,8 +49,13 @@ const TITLE_BAR_SHARE: f32 = 0.6;
 /// The share of the title bar a supporting bar takes.
 const SUPPORTING_BAR_SHARE: f32 = 0.7;
 const TITLE_BAR_MAX: f32 = 300.0;
-/// A navigating row's value and chevron, or its chevron alone.
-const NAVIGATE_BAR: f32 = 112.0;
+/// A value's bar, as long as a short value.
+const VALUE_BAR: f32 = 80.0;
+
+/// A row of one line, its title.
+pub const ONE_LINE_HEIGHT: f32 = 64.0;
+/// A row of two lines, its title and a supporting line.
+pub const TWO_LINE_HEIGHT: f32 = 88.0;
 
 /// Whether a row shows its content, or bars in its place while its data has not arrived.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -67,7 +72,13 @@ pub enum RowForm {
 pub enum Trailing<'a> {
     None,
     /// A switch with a key of its own, so the row can do something else under a tap.
-    Switch(Switch<'a>),
+    /// It is as available as its row.
+    Switch {
+        state: Toggle,
+        key: &'a str,
+    },
+    /// A value the row only shows, such as an IP address.
+    Value(&'a str),
     /// A row that opens a page: its current value, if it has one, then a chevron.
     Navigate {
         value: Option<&'a str>,
@@ -87,7 +98,6 @@ pub struct ListRow<'a> {
     /// The press under the finger. A disabled row shows none.
     pub ripple: Option<RippleSample>,
     pub key: &'a str,
-    pub height: f32,
     pub form: RowForm,
 }
 
@@ -123,10 +133,20 @@ impl ListGroup<'_> {
 }
 
 impl ListRow<'_> {
+    /// One line or two, from whether the row has a supporting line.
+    #[must_use]
+    pub fn height(&self) -> f32 {
+        if self.supporting.is_some() {
+            TWO_LINE_HEIGHT
+        } else {
+            ONE_LINE_HEIGHT
+        }
+    }
+
     fn view(&self, theme: &Theme, width: f32, radii: Radii) -> Node {
         if self.form == RowForm::Skeleton {
             return canvas(
-                props!(width: width, height: self.height),
+                props!(width: width, height: self.height()),
                 self.skeleton(theme, width, radii),
             );
         }
@@ -150,7 +170,7 @@ impl ListRow<'_> {
         children.extend(self.trailing(theme));
         children.push(space(PADDING));
         row(
-            props!(width: width, height: self.height, cross_align: CrossAlign::Center),
+            props!(width: width, height: self.height(), cross_align: CrossAlign::Center),
             children,
         )
     }
@@ -158,7 +178,7 @@ impl ListRow<'_> {
     fn body(&self, theme: &Theme, width: f32, radii: Radii) -> Vec<Draw> {
         TileBody {
             width,
-            height: self.height,
+            height: self.height(),
             radii,
             fill: Some(self.color(theme, theme.scheme.surface_container_low)),
             ripple: self
@@ -176,7 +196,7 @@ impl ListRow<'_> {
             0.0,
             0.0,
             width,
-            self.height,
+            self.height(),
             radii,
             scheme.surface_container_low,
         );
@@ -190,7 +210,7 @@ impl ListRow<'_> {
                 scheme.surface_container_highest,
             ));
         };
-        let middle = self.height / 2.0;
+        let middle = self.height() / 2.0;
         let mut words_left = PADDING;
         if self.icon.is_some() {
             bar(
@@ -203,34 +223,33 @@ impl ListRow<'_> {
             words_left += ICON_SIZE + ICON_GAP;
         }
         let right = width - PADDING;
-        let words_right = match self.trailing {
-            Trailing::None => right,
-            Trailing::Switch(_) => {
-                let radius = SWITCH_HEIGHT / 2.0;
-                bar(
-                    right - SWITCH_WIDTH,
-                    middle - radius,
-                    SWITCH_WIDTH,
-                    SWITCH_HEIGHT,
-                    radius,
-                );
-                right - SWITCH_WIDTH - WORDS_GAP
-            }
-            Trailing::Navigate { value, .. } => {
-                let bar_width = if value.is_some() {
-                    NAVIGATE_BAR
-                } else {
-                    ICON_SIZE
-                };
-                bar(
-                    right - bar_width,
-                    middle - TITLE_BAR_HEIGHT / 2.0,
-                    bar_width,
-                    TITLE_BAR_HEIGHT,
-                    RADIUS_SMALL,
-                );
-                right - bar_width - WORDS_GAP
-            }
+        let text_bar = match self.trailing {
+            Trailing::Value(_) => Some(VALUE_BAR),
+            Trailing::Navigate { value: Some(_), .. } => Some(VALUE_BAR + TRAILING_GAP + ICON_SIZE),
+            Trailing::Navigate { value: None, .. } => Some(ICON_SIZE),
+            Trailing::None | Trailing::Switch { .. } => None,
+        };
+        let words_right = if let Trailing::Switch { .. } = self.trailing {
+            let radius = SWITCH_HEIGHT / 2.0;
+            bar(
+                right - SWITCH_WIDTH,
+                middle - radius,
+                SWITCH_WIDTH,
+                SWITCH_HEIGHT,
+                radius,
+            );
+            right - SWITCH_WIDTH - WORDS_GAP
+        } else if let Some(bar_width) = text_bar {
+            bar(
+                right - bar_width,
+                middle - TITLE_BAR_HEIGHT / 2.0,
+                bar_width,
+                TITLE_BAR_HEIGHT,
+                RADIUS_SMALL,
+            );
+            right - bar_width - WORDS_GAP
+        } else {
+            right
         };
         let title_width = ((words_right - words_left) * TITLE_BAR_SHARE).min(TITLE_BAR_MAX);
         if self.supporting.is_some() {
@@ -271,27 +290,55 @@ impl ListRow<'_> {
                 vec![Span::plain(supporting)],
             ));
         }
-        col(props!(flex: 1), lines)
+        // Beside a value the title keeps its whole width, and the value takes what it leaves:
+        // the title is ours, the value can be any length, such as a network's name.
+        let shows_value = matches!(
+            self.trailing,
+            Trailing::Value(_) | Trailing::Navigate { value: Some(_), .. }
+        );
+        let props = if shows_value {
+            props!()
+        } else {
+            props!(flex: 1)
+        };
+        col(props, lines)
     }
 
     fn trailing(&self, theme: &Theme) -> Vec<Node> {
         match self.trailing {
             Trailing::None => Vec::new(),
-            Trailing::Switch(switch) => vec![switch.view(theme)],
+            Trailing::Switch { state, key } => vec![
+                Switch {
+                    state,
+                    availability: self.availability,
+                    key,
+                }
+                .view(theme),
+            ],
+            Trailing::Value(value) => vec![self.value(theme, value)],
             Trailing::Navigate { value, chevron } => {
-                let secondary = self.color(theme, theme.scheme.on_surface_variant);
-                let mut nodes = Vec::new();
-                if let Some(value) = value {
-                    nodes.push(line(
-                        TypeRole::BODY_SMALL.style(secondary),
-                        vec![Span::plain(value)],
-                    ));
+                let mut nodes: Vec<Node> = value
+                    .map(|value| self.value(theme, value))
+                    .into_iter()
+                    .collect();
+                if value.is_some() {
                     nodes.push(space(TRAILING_GAP));
                 }
-                nodes.push(icon_slot(chevron, ICON_SIZE, secondary));
+                nodes.push(icon_slot(
+                    chevron,
+                    ICON_SIZE,
+                    self.color(theme, theme.scheme.on_surface_variant),
+                ));
                 nodes
             }
         }
+    }
+
+    fn value(&self, theme: &Theme, value: &str) -> Node {
+        let mut style =
+            TypeRole::BODY_SMALL.style(self.color(theme, theme.scheme.on_surface_variant));
+        style.align = TextAlign::Right;
+        col(props!(flex: 1), [line(style, vec![Span::plain(value)])])
     }
 
     fn color(&self, theme: &Theme, color: Color) -> Color {

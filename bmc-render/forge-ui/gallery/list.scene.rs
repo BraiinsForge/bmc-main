@@ -20,17 +20,15 @@
 
 //! Grouped list rows with every kind of trailing part, pressed and disabled.
 
-use bmc_forge_ui::list::{RowForm, Trailing};
+use bmc_forge_ui::list::{ONE_LINE_HEIGHT, RowForm, Trailing};
 use bmc_forge_ui::motion::{Ripple, RippleSample};
 use bmc_forge_ui::spacing::{BLOCK_GAP, SCREEN_MARGIN};
-use bmc_forge_ui::{Availability, ListGroup, ListRow, Switch, Theme, Toggle, icons};
+use bmc_forge_ui::{Availability, ListGroup, ListRow, Theme, Toggle, icons};
 use bmc_gallery::prelude::*;
 
 scene_meta! { title: "Forge UI / List" }
 
 const WIDTH: f32 = 600.0;
-const ONE_LINE: f32 = 64.0;
-const TWO_LINES: f32 = 88.0;
 const BASE: ListRow<'static> = ListRow {
     icon: None,
     title: "",
@@ -39,7 +37,6 @@ const BASE: ListRow<'static> = ListRow {
     availability: Availability::Enabled,
     ripple: None,
     key: "",
-    height: ONE_LINE,
     form: RowForm::Content,
 };
 
@@ -56,12 +53,10 @@ fn ms(slider: f32) -> u32 {
 fn loading() -> ListGroup<'static> {
     let row = ListRow {
         supporting: Some(""),
-        trailing: Trailing::Switch(Switch {
+        trailing: Trailing::Switch {
             state: Toggle::Off,
-            availability: Availability::Enabled,
             key: "",
-        }),
-        height: TWO_LINES,
+        },
         form: RowForm::Skeleton,
         ..BASE
     };
@@ -83,9 +78,9 @@ fn list(ctx: &mut SceneCtx, ui: &mut Ui) {
     // Pressed near the right end, so the shot shows the ripple cut at the rounding.
     let mut ripple = Ripple::from_hit(TouchHit {
         x: WIDTH * 0.9,
-        y: ONE_LINE * 0.8,
+        y: ONE_LINE_HEIGHT * 0.8,
         width: WIDTH,
-        height: ONE_LINE,
+        height: ONE_LINE_HEIGHT,
     });
     ripple.advance(pressed_ms);
     let ripple = ripple.sample();
@@ -126,11 +121,10 @@ fn settings(ripple: Option<RippleSample>) -> ListGroup<'static> {
             ListRow {
                 icon: ensure_registered(&icons::LIGHTBULB_OUTLINE),
                 title: "LED follows the alarm",
-                trailing: Trailing::Switch(Switch {
+                trailing: Trailing::Switch {
                     state: Toggle::On,
-                    availability: Availability::Enabled,
                     key: "led-switch",
-                }),
+                },
                 key: "led",
                 ..BASE
             },
@@ -163,6 +157,12 @@ fn settings(ripple: Option<RippleSample>) -> ListGroup<'static> {
                 key: "long",
                 ..BASE
             },
+            ListRow {
+                title: "IP address",
+                trailing: Trailing::Value("192.168.1.42"),
+                key: "value only",
+                ..BASE
+            },
         ],
     }
 }
@@ -186,26 +186,22 @@ fn alarms() -> ListGroup<'static> {
             ListRow {
                 title: "06:30",
                 supporting: Some("Weekdays · in 9h 12m"),
-                trailing: Trailing::Switch(Switch {
+                trailing: Trailing::Switch {
                     state: Toggle::On,
-                    availability: Availability::Enabled,
                     key: "alarm-1-switch",
-                }),
+                },
                 key: "alarm-1",
-                height: TWO_LINES,
                 ..BASE
             },
             ListRow {
                 title: "08:00",
                 supporting: Some("Needs the clock set"),
-                trailing: Trailing::Switch(Switch {
+                trailing: Trailing::Switch {
                     state: Toggle::Off,
-                    availability: Availability::Disabled,
                     key: "alarm-2-switch",
-                }),
+                },
                 availability: Availability::Disabled,
                 key: "alarm-2",
-                height: TWO_LINES,
                 ..BASE
             },
         ],

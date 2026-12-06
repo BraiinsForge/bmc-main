@@ -20,7 +20,7 @@
 
 //! The pager beside a page of alarm-height rows, on its first page, a middle one and its last.
 
-use bmc_forge_ui::list::{RowForm, Trailing};
+use bmc_forge_ui::list::{RowForm, TWO_LINE_HEIGHT, Trailing};
 use bmc_forge_ui::pager::PagerArrow;
 use bmc_forge_ui::spacing::{BLOCK_GAP, ROW_GAP, SCREEN_MARGIN};
 use bmc_forge_ui::{Availability, ListGroup, ListRow, Pager, Theme, icons};
@@ -28,14 +28,13 @@ use bmc_gallery::prelude::*;
 
 scene_meta! { title: "Forge UI / Pager" }
 
-const ROW_HEIGHT: f32 = 88.0;
 const ROWS_PER_PAGE: u8 = 4;
 const LIST_WIDTH: f32 = 800.0;
 
 #[scene(default)]
 fn pager(ctx: &mut SceneCtx, ui: &mut Ui) {
     let theme = Theme::default();
-    let list_height = f32::from(ROWS_PER_PAGE) * (ROW_HEIGHT + ROW_GAP) - ROW_GAP;
+    let list_height = f32::from(ROWS_PER_PAGE) * (TWO_LINE_HEIGHT + ROW_GAP) - ROW_GAP;
     ctx.node_stage(ui, Full, move || {
         let up = ensure_registered(&icons::CHEVRON_UP);
         let down = ensure_registered(&icons::CHEVRON_DOWN);
@@ -67,7 +66,6 @@ fn pager(ctx: &mut SceneCtx, ui: &mut Ui) {
             availability: Availability::Enabled,
             ripple: None,
             key: time,
-            height: ROW_HEIGHT,
             form: RowForm::Content,
         });
         row(

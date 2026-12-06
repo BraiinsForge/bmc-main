@@ -20,17 +20,16 @@
 
 use bmc_ui::{Color, Draw, Fill, Node, interaction_keys};
 
-use super::{ListGroup, ListRow, RowForm, Trailing};
+use super::{ICON_SIZE, ListGroup, ListRow, ONE_LINE_HEIGHT, RowForm, TWO_LINE_HEIGHT, Trailing};
+use crate::Theme;
 use crate::contrast::wcag_ratio;
 use crate::motion::RippleSample;
 use crate::shape::{RADIUS_LARGE, RADIUS_SMALL};
 use crate::spacing::ROW_GAP;
 use crate::state::{Availability, Toggle};
 use crate::test_support::{canvases, mask_count, paragraphs, ripples_in};
-use crate::{Switch, Theme};
 
 const WIDTH: f32 = 600.0;
-const HEIGHT: f32 = 64.0;
 
 fn list_row(key: &'static str) -> ListRow<'static> {
     ListRow {
@@ -41,7 +40,6 @@ fn list_row(key: &'static str) -> ListRow<'static> {
         availability: Availability::Enabled,
         ripple: None,
         key,
-        height: HEIGHT,
         form: RowForm::Content,
     }
 }
@@ -169,11 +167,10 @@ fn a_disabled_row_fades_its_title_towards_the_surface() {
 #[test]
 fn a_row_and_its_switch_answer_to_their_own_keys() {
     let with_switch = ListRow {
-        trailing: Trailing::Switch(Switch {
+        trailing: Trailing::Switch {
             state: Toggle::On,
-            availability: Availability::Enabled,
             key: "alarm-1-switch",
-        }),
+        },
         ..list_row("alarm-1")
     };
     assert_eq!(
@@ -185,11 +182,10 @@ fn a_row_and_its_switch_answer_to_their_own_keys() {
 fn skeleton(supporting: Option<&'static str>) -> ListRow<'static> {
     ListRow {
         supporting,
-        trailing: Trailing::Switch(Switch {
+        trailing: Trailing::Switch {
             state: Toggle::On,
-            availability: Availability::Enabled,
             key: "alarm-1-switch",
-        }),
+        },
         form: RowForm::Skeleton,
         ..list_row("alarm-1")
     }
@@ -226,7 +222,7 @@ fn a_skeleton_row_keeps_its_height() {
         .into_iter()
         .next()
         .expect("BUG: a skeleton row is one canvas");
-    assert!((props.height - HEIGHT).abs() < f32::EPSILON);
+    assert!((props.height - ONE_LINE_HEIGHT).abs() < f32::EPSILON);
 }
 
 #[test]
@@ -266,4 +262,163 @@ fn a_skeleton_draws_a_bar_for_the_supporting_line() {
     let one_line = bar_draws(&group(vec![skeleton(None)]));
     let two_lines = bar_draws(&group(vec![skeleton(Some("Weekdays"))]));
     assert!(two_lines > one_line, "a second bar under the title");
+}
+
+fn skeleton_ending(trailing: Trailing<'static>) -> Node {
+    group(vec![ListRow {
+        trailing,
+        form: RowForm::Skeleton,
+        ..list_row("info")
+    }])
+}
+
+/// Where the bar at the row's right end starts.
+fn trailing_bar_left(node: &Node) -> f32 {
+    let bar = Fill::Solid(Theme::default().scheme.surface_container_highest);
+    canvases(node)
+        .iter()
+        .flat_map(|(_, draws)| draws)
+        .filter_map(|draw| {
+            if let Draw::Rect { x, fill, .. } = draw
+                && *fill == bar
+            {
+                Some(*x)
+            } else if let Draw::Circle { cx, r, fill, .. } = draw
+                && *fill == bar
+            {
+                Some(cx - r)
+            } else {
+                None
+            }
+        })
+        .filter(|left| *left > WIDTH / 2.0)
+        .fold(f32::INFINITY, f32::min)
+}
+
+#[test]
+fn a_skeleton_keeps_no_room_for_a_chevron_a_value_row_has_not() {
+    let value = trailing_bar_left(&skeleton_ending(Trailing::Value("192.168.1.42")));
+    let navigate = trailing_bar_left(&skeleton_ending(Trailing::Navigate {
+        value: Some("English"),
+        chevron: None,
+    }));
+    assert!(value > navigate);
+}
+
+#[test]
+fn a_value_row_ends_at_its_value() {
+    let node = group(vec![ListRow {
+        trailing: Trailing::Value("192.168.1.42"),
+        ..list_row("ip")
+    }]);
+    let Node::Row(_, children) = &rows(&node)[0] else {
+        panic!("a list row is a row");
+    };
+    assert!(
+        matches!(
+            children.iter().rev().nth(1),
+            Some(Node::Column(_, value)) if matches!(value.as_slice(), [Node::Paragraph { .. }])
+        ),
+        "the value meets the end padding, with no chevron or gap after it"
+    );
+}
+
+/// The `flex` of the row's text columns in order: the words', then the value's if it shows one.
+fn text_flexes(list_row: ListRow<'static>) -> Vec<f32> {
+    let node = group(vec![list_row]);
+    let Node::Row(_, children) = &rows(&node)[0] else {
+        panic!("a list row is a row");
+    };
+    children
+        .iter()
+        .filter_map(|child| {
+            let Node::Column(props, inner) = child else {
+                return None;
+            };
+            let holds_text = inner
+                .iter()
+                .any(|node| matches!(node, Node::Paragraph { .. }));
+            holds_text.then_some(props.flex)
+        })
+        .collect()
+}
+
+#[test]
+fn beside_a_value_the_title_keeps_its_width_and_the_value_takes_the_rest() {
+    let flexes = text_flexes(ListRow {
+        trailing: Trailing::Value("A network name long enough to fill the row"),
+        ..list_row("wifi")
+    });
+    assert_eq!(flexes, [0.0, 1.0]);
+}
+
+#[test]
+fn without_a_value_the_title_takes_the_row() {
+    let flexes = text_flexes(ListRow {
+        trailing: Trailing::Switch {
+            state: Toggle::On,
+            key: "wifi-switch",
+        },
+        ..list_row("wifi")
+    });
+    assert_eq!(flexes, [1.0]);
+}
+
+#[test]
+fn a_navigating_row_keeps_its_chevrons_room_before_the_icon_registers() {
+    let node = group(vec![ListRow {
+        trailing: Trailing::Navigate {
+            value: None,
+            chevron: None,
+        },
+        ..list_row("language")
+    }]);
+    let (slot, _) = canvases(&rows(&node)[0])
+        .into_iter()
+        .rev()
+        .nth(1)
+        .expect("BUG: a navigating row ends in its chevron's slot and the end padding");
+    assert!(
+        (slot.width - ICON_SIZE).abs() < f32::EPSILON
+            && (slot.height - ICON_SIZE).abs() < f32::EPSILON,
+        "the chevron's square slot, drawn empty"
+    );
+}
+
+#[test]
+fn a_row_with_a_supporting_line_is_two_lines_tall() {
+    let two_lines = ListRow {
+        supporting: Some("Weekdays"),
+        ..list_row("alarm")
+    };
+    assert!((two_lines.height() - TWO_LINE_HEIGHT).abs() < f32::EPSILON);
+    assert!((list_row("wifi").height() - ONE_LINE_HEIGHT).abs() < f32::EPSILON);
+}
+
+#[test]
+fn a_disabled_row_disables_its_switch() {
+    let theme = Theme::default();
+    let lit = |availability| {
+        let node = group(vec![ListRow {
+            availability,
+            trailing: Trailing::Switch {
+                state: Toggle::On,
+                key: "led-switch",
+            },
+            ..list_row("led")
+        }]);
+        let accent = Fill::Solid(theme.accent.primary_container);
+        canvases(&node)
+            .iter()
+            .flat_map(|(_, draws)| draws)
+            .any(|draw| {
+                matches!(draw,
+                Draw::Rect { fill, .. } | Draw::Circle { fill, .. } if *fill == accent)
+            })
+    };
+    assert!(lit(Availability::Enabled), "an on switch shows the accent");
+    assert!(
+        !lit(Availability::Disabled),
+        "a disabled row's switch does not"
+    );
 }
