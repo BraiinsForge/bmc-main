@@ -61,13 +61,14 @@ fn category_item(ctx: &mut SceneCtx, ui: &mut Ui) {
             key,
         };
         let english = [
-            item(&icons::RESTART, "Alarms", "2 set · next at 06:30", Selection::Selected, "alarms"),
+            item(&icons::ALARM, "Alarms", "2 set · next at 06:30", Selection::Selected, "alarms"),
             item(&icons::BRIGHTNESS, "Display", "Brightness 70 %", Selection::Unselected, "display"),
             CategoryItem {
                 ripple,
                 ..item(&icons::VOLUME, "Sound", "Volume 40 %", Selection::Unselected, "sound")
             },
             item(&icons::LIGHTBULB_OUTLINE, "LED", "Rainbow", Selection::Unselected, "led"),
+            item(&icons::WIFI, "Network", "Home", Selection::Unselected, "network"),
             item(&icons::COG, "System", "Version 26.12", Selection::Unselected, "system"),
         ];
         let german = [

@@ -63,6 +63,7 @@ pub type Icon = bmc_ui::Svg<bmc_ui::PackageSource>;
 #[cfg(not(target_arch = "wasm32"))]
 pub type Icon = bmc_ui::Svg<bmc_ui::EmbeddedSource>;
 
+pub const ALARM: Icon = include_svg!(bmc_ui, "assets/mdi/alarm.svg");
 /// Back.
 pub const ARROW_LEFT: Icon = include_svg!(bmc_ui, "assets/mdi/arrow-left.svg");
 pub const BRIGHTNESS: Icon = include_svg!(bmc_ui, "assets/mdi/brightness-6.svg");
@@ -77,4 +78,11 @@ pub const LIGHTBULB: Icon = include_svg!(bmc_ui, "assets/mdi/lightbulb.svg");
 pub const LIGHTBULB_OUTLINE: Icon = include_svg!(bmc_ui, "assets/mdi/lightbulb-outline.svg");
 pub const PLUS: Icon = include_svg!(bmc_ui, "assets/mdi/plus.svg");
 pub const RESTART: Icon = include_svg!(bmc_ui, "assets/mdi/restart.svg");
+/// A device's name on the network.
+pub const TAG_OUTLINE: Icon = include_svg!(bmc_ui, "assets/mdi/tag-outline.svg");
 pub const VOLUME: Icon = include_svg!(bmc_ui, "assets/mdi/volume-high.svg");
+/// Night mode.
+pub const WEATHER_NIGHT: Icon = include_svg!(bmc_ui, "assets/mdi/weather-night.svg");
+/// An address on the network.
+pub const WEB: Icon = include_svg!(bmc_ui, "assets/mdi/web.svg");
+pub const WIFI: Icon = include_svg!(bmc_ui, "assets/mdi/wifi.svg");

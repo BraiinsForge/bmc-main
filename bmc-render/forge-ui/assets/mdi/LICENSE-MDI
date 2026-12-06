@@ -1,7 +1,7 @@
 The SVG files in this directory are Material Design Icons by Pictogrammers
 (https://pictogrammers.com/library/mdi/), from the @mdi/svg 7.4.47 package.
 The contours of arrow-left, chevron-down, chevron-right, lightbulb-outline,
-plus and restart run the
+plus, restart and weather-night, and the inner dot of tag-outline, run the
 other way round, so they fill at the right weight on the device; the shapes
 are otherwise unchanged. The package's license notice follows, then the
 Apache License 2.0 the icons are distributed under.
