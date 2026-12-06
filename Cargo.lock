@@ -815,6 +815,8 @@ version = "0.1.0"
 dependencies = [
  "bmc-render-macros",
  "bmc-ui",
+ "qrcodegen",
+ "rqrr",
 ]
 
 [[package]]

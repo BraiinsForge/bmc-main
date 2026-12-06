@@ -97,6 +97,11 @@ scene = "bmc_gallery::pager::Pager"
 frames = 4
 
 [[shot]]
+name = "qr-card"
+scene = "bmc_gallery::qr_card::QR Card"
+frames = 4
+
+[[shot]]
 name = "tile-body-off"
 scene = "bmc_gallery::tile_body::Tile Body"
 frames = 4
