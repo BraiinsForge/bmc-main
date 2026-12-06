@@ -71,6 +71,14 @@ frames = 4
 "Pressed for (ms)" = 300
 
 [[shot]]
+name = "nav-tile"
+scene = "bmc_gallery::nav_tile::Nav Tile"
+frames = 4
+
+[shot.knobs]
+"Pressed for (ms)" = 300
+
+[[shot]]
 name = "tile-body-off"
 scene = "bmc_gallery::tile_body::Tile Body"
 frames = 4

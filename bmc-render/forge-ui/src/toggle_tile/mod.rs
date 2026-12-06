@@ -38,11 +38,11 @@ use crate::tile_body::{HoldRing, TileBody};
 use crate::{Scheme, Theme, TypeRole};
 
 pub const HEIGHT: f32 = 104.0;
-const ICON_SIZE: f32 = 32.0;
-const ICON_CENTRE_X: f32 = 50.0;
-const TEXT_X: f32 = 92.0;
+pub(crate) const ICON_SIZE: f32 = 32.0;
+pub(crate) const ICON_CENTRE_X: f32 = 50.0;
+pub(crate) const TEXT_X: f32 = 92.0;
 const END_PADDING: f32 = 20.0;
-const LINE_GAP: f32 = 2.0;
+pub(crate) const LINE_GAP: f32 = 2.0;
 /// A hold's hint at rest, dimmer than the title, so a hold let go early can light it,
 /// yet still 3:1 on the accent's fill.
 const HINT_AT_REST: f32 = 0.7;
