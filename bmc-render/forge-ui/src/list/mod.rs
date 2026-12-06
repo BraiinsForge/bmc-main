@@ -25,10 +25,11 @@ use bmc_ui::{Color, CrossAlign, Draw, Node, Span, SvgId, canvas, col, props, row
 
 use crate::layout::{hit_area, icon_slot, line, over_the_whole, space};
 use crate::motion::RippleSample;
-use crate::shape::Radii;
-use crate::shape::{RADIUS_LARGE, RADIUS_SMALL};
+use crate::paint::rounded_rect;
+use crate::shape::{RADIUS_LARGE, RADIUS_SMALL, Radii};
 use crate::spacing::ROW_GAP;
 use crate::state::Availability;
+use crate::switch::{HEIGHT as SWITCH_HEIGHT, WIDTH as SWITCH_WIDTH};
 use crate::tile_body::TileBody;
 use crate::{Switch, Theme, TypeRole};
 
@@ -39,6 +40,27 @@ const ICON_GAP: f32 = 16.0;
 const WORDS_GAP: f32 = 16.0;
 /// Between a row's value and its chevron.
 const TRAILING_GAP: f32 = 8.0;
+const TITLE_BAR_HEIGHT: f32 = 22.0;
+const SUPPORTING_BAR_HEIGHT: f32 = 16.0;
+/// Between a two-line row's bars and its middle.
+const BAR_GAP: f32 = 4.0;
+/// The share of the words' room a title bar takes.
+const TITLE_BAR_SHARE: f32 = 0.6;
+/// The share of the title bar a supporting bar takes.
+const SUPPORTING_BAR_SHARE: f32 = 0.7;
+const TITLE_BAR_MAX: f32 = 300.0;
+/// A navigating row's value and chevron, or its chevron alone.
+const NAVIGATE_BAR: f32 = 112.0;
+
+/// Whether a row shows its content, or bars in its place while its data has not arrived.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RowForm {
+    #[default]
+    Content,
+    /// Static bars where the words and the trailing control would be.
+    /// Nothing moves and nothing answers a touch; the caller decides when to show it.
+    Skeleton,
+}
 
 /// What a row shows at its right end.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -66,6 +88,7 @@ pub struct ListRow<'a> {
     pub ripple: Option<RippleSample>,
     pub key: &'a str,
     pub height: f32,
+    pub form: RowForm,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -101,6 +124,12 @@ impl ListGroup<'_> {
 
 impl ListRow<'_> {
     fn view(&self, theme: &Theme, width: f32, radii: Radii) -> Node {
+        if self.form == RowForm::Skeleton {
+            return canvas(
+                props!(width: width, height: self.height),
+                self.skeleton(theme, width, radii),
+            );
+        }
         let mut children = vec![
             canvas(over_the_whole(), self.body(theme, width, radii)),
             hit_area(self.key),
@@ -138,6 +167,97 @@ impl ListRow<'_> {
             ring: None,
         }
         .draws(theme)
+    }
+
+    /// The body with bars where the icon, the words and the trailing control would be.
+    fn skeleton(&self, theme: &Theme, width: f32, radii: Radii) -> Vec<Draw> {
+        let scheme = &theme.scheme;
+        let mut draws = rounded_rect(
+            0.0,
+            0.0,
+            width,
+            self.height,
+            radii,
+            scheme.surface_container_low,
+        );
+        let mut bar = |left: f32, top: f32, bar_width: f32, bar_height: f32, radius: f32| {
+            draws.extend(rounded_rect(
+                left,
+                top,
+                bar_width,
+                bar_height,
+                Radii::all(radius),
+                scheme.surface_container_highest,
+            ));
+        };
+        let middle = self.height / 2.0;
+        let mut words_left = PADDING;
+        if self.icon.is_some() {
+            bar(
+                words_left,
+                middle - ICON_SIZE / 2.0,
+                ICON_SIZE,
+                ICON_SIZE,
+                ICON_SIZE / 2.0,
+            );
+            words_left += ICON_SIZE + ICON_GAP;
+        }
+        let right = width - PADDING;
+        let words_right = match self.trailing {
+            Trailing::None => right,
+            Trailing::Switch(_) => {
+                let radius = SWITCH_HEIGHT / 2.0;
+                bar(
+                    right - SWITCH_WIDTH,
+                    middle - radius,
+                    SWITCH_WIDTH,
+                    SWITCH_HEIGHT,
+                    radius,
+                );
+                right - SWITCH_WIDTH - WORDS_GAP
+            }
+            Trailing::Navigate { value, .. } => {
+                let bar_width = if value.is_some() {
+                    NAVIGATE_BAR
+                } else {
+                    ICON_SIZE
+                };
+                bar(
+                    right - bar_width,
+                    middle - TITLE_BAR_HEIGHT / 2.0,
+                    bar_width,
+                    TITLE_BAR_HEIGHT,
+                    RADIUS_SMALL,
+                );
+                right - bar_width - WORDS_GAP
+            }
+        };
+        let title_width = ((words_right - words_left) * TITLE_BAR_SHARE).min(TITLE_BAR_MAX);
+        if self.supporting.is_some() {
+            bar(
+                words_left,
+                middle - BAR_GAP - TITLE_BAR_HEIGHT,
+                title_width,
+                TITLE_BAR_HEIGHT,
+                RADIUS_SMALL,
+            );
+            bar(
+                words_left,
+                middle + BAR_GAP,
+                title_width * SUPPORTING_BAR_SHARE,
+                SUPPORTING_BAR_HEIGHT,
+                RADIUS_SMALL,
+            );
+        } else {
+            bar(
+                words_left,
+                middle - TITLE_BAR_HEIGHT / 2.0,
+                title_width,
+                TITLE_BAR_HEIGHT,
+                RADIUS_SMALL,
+            );
+        }
+        draws
     }
 
     fn words(&self, theme: &Theme) -> Node {

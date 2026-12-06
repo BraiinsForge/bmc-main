@@ -18,9 +18,10 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
-use bmc_ui::{Draw, Node, interaction_keys};
+use bmc_ui::{Color, Draw, Fill, Node, interaction_keys};
 
-use super::{ListGroup, ListRow, Trailing};
+use super::{ListGroup, ListRow, RowForm, Trailing};
+use crate::contrast::wcag_ratio;
 use crate::motion::RippleSample;
 use crate::shape::{RADIUS_LARGE, RADIUS_SMALL};
 use crate::spacing::ROW_GAP;
@@ -41,6 +42,7 @@ fn list_row(key: &'static str) -> ListRow<'static> {
         ripple: None,
         key,
         height: HEIGHT,
+        form: RowForm::Content,
     }
 }
 
@@ -178,4 +180,90 @@ fn a_row_and_its_switch_answer_to_their_own_keys() {
         interaction_keys(&group(vec![with_switch])),
         ["alarm-1", "alarm-1-switch"]
     );
+}
+
+fn skeleton(supporting: Option<&'static str>) -> ListRow<'static> {
+    ListRow {
+        supporting,
+        trailing: Trailing::Switch(Switch {
+            state: Toggle::On,
+            availability: Availability::Enabled,
+            key: "alarm-1-switch",
+        }),
+        form: RowForm::Skeleton,
+        ..list_row("alarm-1")
+    }
+}
+
+/// How many draws of the tree lie in the bars' colour.
+fn bar_draws(node: &Node) -> usize {
+    let bar = Theme::default().scheme.surface_container_highest;
+    canvases(node)
+        .iter()
+        .flat_map(|(_, draws)| draws)
+        .filter(|draw| {
+            matches!(draw,
+                Draw::Rect { fill: Fill::Solid(color), .. } | Draw::Circle { fill: Fill::Solid(color), .. }
+                    if *color == bar)
+        })
+        .count()
+}
+
+#[test]
+fn a_skeleton_row_answers_no_touch() {
+    assert!(interaction_keys(&group(vec![skeleton(None)])).is_empty());
+}
+
+#[test]
+fn a_skeleton_row_shows_no_words() {
+    assert!(paragraphs(&group(vec![skeleton(Some("Weekdays"))])).is_empty());
+}
+
+#[test]
+fn a_skeleton_row_keeps_its_height() {
+    let node = group(vec![skeleton(None)]);
+    let (props, _) = canvases(&node)
+        .into_iter()
+        .next()
+        .expect("BUG: a skeleton row is one canvas");
+    assert!((props.height - HEIGHT).abs() < f32::EPSILON);
+}
+
+#[test]
+fn a_skeletons_bars_stand_out_from_its_row_as_the_qr_skeleton_does() {
+    let row = Theme::default().scheme.surface_container_low;
+    let bars: Vec<Color> = canvases(&group(vec![skeleton(Some("Weekdays"))]))
+        .iter()
+        .flat_map(|(_, draws)| draws)
+        .filter_map(|draw| {
+            let (Draw::Rect {
+                fill: Fill::Solid(color),
+                ..
+            }
+            | Draw::Circle {
+                fill: Fill::Solid(color),
+                ..
+            }) = draw
+            else {
+                return None;
+            };
+            Some(*color)
+        })
+        .filter(|color| *color != row)
+        .collect();
+    assert!(!bars.is_empty(), "a skeleton draws its bars");
+    for bar in bars {
+        let ratio = wcag_ratio(bar, row);
+        assert!(
+            ratio >= 1.5,
+            "a bar at {ratio:.2}:1 fades into its row from a metre away"
+        );
+    }
+}
+
+#[test]
+fn a_skeleton_draws_a_bar_for_the_supporting_line() {
+    let one_line = bar_draws(&group(vec![skeleton(None)]));
+    let two_lines = bar_draws(&group(vec![skeleton(Some("Weekdays"))]));
+    assert!(two_lines > one_line, "a second bar under the title");
 }

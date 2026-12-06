@@ -20,7 +20,7 @@
 
 //! Grouped list rows with every kind of trailing part, pressed and disabled.
 
-use bmc_forge_ui::list::Trailing;
+use bmc_forge_ui::list::{RowForm, Trailing};
 use bmc_forge_ui::motion::{Ripple, RippleSample};
 use bmc_forge_ui::spacing::{BLOCK_GAP, SCREEN_MARGIN};
 use bmc_forge_ui::{Availability, ListGroup, ListRow, Switch, Theme, Toggle, icons};
@@ -40,6 +40,7 @@ const BASE: ListRow<'static> = ListRow {
     ripple: None,
     key: "",
     height: ONE_LINE,
+    form: RowForm::Content,
 };
 
 #[expect(
@@ -51,11 +52,33 @@ fn ms(slider: f32) -> u32 {
     slider as u32
 }
 
+/// Four alarm rows waiting for their data.
+fn loading() -> ListGroup<'static> {
+    let row = ListRow {
+        supporting: Some(""),
+        trailing: Trailing::Switch(Switch {
+            state: Toggle::Off,
+            availability: Availability::Enabled,
+            key: "",
+        }),
+        height: TWO_LINES,
+        form: RowForm::Skeleton,
+        ..BASE
+    };
+    ListGroup {
+        width: WIDTH,
+        rows: vec![row; 4],
+    }
+}
+
+const ALARMS: [&str; 2] = ["loaded", "skeleton"];
+
 #[scene(default)]
 fn list(ctx: &mut SceneCtx, ui: &mut Ui) {
     let pressed_ms = ms(ctx
         .slider("Pressed for (ms)", 300.0, 0.0, 700.0, 10.0)
         .get());
+    let skeleton = ctx.select("Alarms", &ALARMS, 0).get() == 1;
     let theme = Theme::default();
     // Pressed near the right end, so the shot shows the ripple cut at the rounding.
     let mut ripple = Ripple::from_hit(TouchHit {
@@ -71,10 +94,14 @@ fn list(ctx: &mut SceneCtx, ui: &mut Ui) {
             props!(padding: SCREEN_MARGIN, gap: BLOCK_GAP, background: theme.scheme.surface, flex: 1),
             [
                 settings(ripple).view(&theme),
-                col(
-                    props!(gap: BLOCK_GAP),
-                    [lone().view(&theme), alarms().view(&theme)],
-                ),
+                if skeleton {
+                    loading().view(&theme)
+                } else {
+                    col(
+                        props!(gap: BLOCK_GAP),
+                        [lone().view(&theme), alarms().view(&theme)],
+                    )
+                },
             ],
         )
     });

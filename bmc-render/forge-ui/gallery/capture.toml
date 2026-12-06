@@ -195,3 +195,12 @@ frames = 4
 
 [shot.knobs]
 "Pressed for (ms)" = 300
+
+[[shot]]
+name = "list-skeleton"
+scene = "bmc_gallery::list::List"
+frames = 4
+
+[shot.knobs]
+Alarms = "skeleton"
+"Pressed for (ms)" = 0

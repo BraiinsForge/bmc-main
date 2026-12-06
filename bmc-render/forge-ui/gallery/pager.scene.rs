@@ -20,7 +20,7 @@
 
 //! The pager beside a page of alarm-height rows, on its first page, a middle one and its last.
 
-use bmc_forge_ui::list::Trailing;
+use bmc_forge_ui::list::{RowForm, Trailing};
 use bmc_forge_ui::pager::PagerArrow;
 use bmc_forge_ui::spacing::{BLOCK_GAP, ROW_GAP, SCREEN_MARGIN};
 use bmc_forge_ui::{Availability, ListGroup, ListRow, Pager, Theme, icons};
@@ -68,6 +68,7 @@ fn pager(ctx: &mut SceneCtx, ui: &mut Ui) {
             ripple: None,
             key: time,
             height: ROW_HEIGHT,
+            form: RowForm::Content,
         });
         row(
             props!(padding: SCREEN_MARGIN, gap: BLOCK_GAP, background: theme.scheme.surface, flex: 1),
