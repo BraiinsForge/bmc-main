@@ -187,3 +187,11 @@ frames = 4
 
 [shot.knobs]
 Pressed = "minute up"
+
+[[shot]]
+name = "day-chips"
+scene = "bmc_gallery::day_chips::Day Chips"
+frames = 4
+
+[shot.knobs]
+"Pressed for (ms)" = 300
