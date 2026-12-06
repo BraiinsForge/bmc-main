@@ -30,10 +30,12 @@
 
 #[cfg(test)]
 mod contrast;
+pub mod motion;
 pub mod shape;
 pub mod spacing;
 pub mod theme;
 pub mod typography;
 
+pub use motion::{Ripple, RippleSample};
 pub use theme::{Accent, AccentPreset, Scheme, Theme};
 pub use typography::TypeRole;
