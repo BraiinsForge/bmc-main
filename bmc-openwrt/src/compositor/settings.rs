@@ -26,9 +26,15 @@
 //! compositor loop drains and forwards to bmc. The cached state and request
 //! buffer are testable without live Wayland resources.
 
-use ::deck_settings_v1::server::deck_settings_v1::{self, Capability, DeckSettingsV1};
-use bmc::compositor::DeclineReason;
+use std::collections::HashMap;
+
+use ::deck_settings_v1::server::deck_settings_v1::{self, Capability, DeckSettingsV1, Weekday};
+use bmc::compositor::{
+    AlarmEdit, AlarmListItem, AlarmNextRing, AlarmOutcome, AlarmTicket, DeclineReason,
+};
 use bmc_platform::{HardwareCapabilities, HardwareProfile, Product};
+use bmc_shared_time::time::WeekDay;
+use bmc_widget_protocol::SettingUpdate;
 use smithay::reexports::wayland_server::{
     Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource,
 };
@@ -38,13 +44,17 @@ use super::wire_text::wire_text;
 
 /// A control request from the overlay, drained by the compositor loop and
 /// forwarded to bmc through the widget action channel.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SettingsAction {
     SetBrightness(u8),
     SetVolume(u8),
     ToggleNightMode,
     Restart,
     ReconfigureWifi,
+    Alarm {
+        ticket: AlarmTicket,
+        edit: AlarmEdit,
+    },
 }
 
 /// Tracks bound settings resources and the values replayed to late binders.
@@ -57,7 +67,16 @@ pub struct SettingsState {
     pub last_volume: Option<u8>,
     pub last_wifi_ap: Option<String>,
     pub last_night_mode: Option<(bool, Option<String>)>,
+    pub last_time_system: Option<bool>,
+    pub last_utc_offset: Option<i32>,
+    /// The last alarm list and its generation.
+    pub last_alarms: Option<(u64, Vec<AlarmListItem>)>,
+    pub last_system_version: Option<String>,
+    pub last_first_day_of_week: Option<WeekDay>,
     pub pending_actions: Vec<SettingsAction>,
+    /// Alarm requests bmc has not answered yet: the tray that asked, and the serial it chose.
+    awaiting_alarm_results: HashMap<AlarmTicket, (DeckSettingsV1, u32)>,
+    next_alarm_ticket: u64,
 }
 
 /// The wl_seat-style capability set for a hardware product.
@@ -72,7 +91,56 @@ pub fn caps_for_profile(
         Product::Bmm100 | Product::Bmm101 => Capability::Brightness,
     };
     caps.set(Capability::Sound, hardware_capabilities.sound_supported);
+    caps.set(Capability::Alarms, hardware_capabilities.alarm_supported);
     caps
+}
+
+fn emit_alarms(resource: &DeckSettingsV1, alarms: &[AlarmListItem]) {
+    resource.alarms_begin();
+    for alarm in alarms {
+        let AlarmNextRing {
+            utc_seconds,
+            weekday,
+            snoozed,
+        } = alarm.next_ring.unwrap_or(AlarmNextRing {
+            utc_seconds: 0,
+            weekday: 0,
+            snoozed: false,
+        });
+        resource.alarm(
+            wire_text(alarm.id.as_str()),
+            alarm.hour,
+            alarm.minute,
+            alarm.days_mask,
+            u32::from(alarm.enabled),
+            utc_seconds,
+            weekday,
+            u32::from(snoozed),
+        );
+    }
+    resource.alarms_done();
+}
+
+/// `caps` less the bits a client bound at `version` does not know. A client that cannot ask
+/// for alarms is not told the device has them.
+fn caps_known_at(caps: Capability, version: u32) -> Capability {
+    let mut known = caps;
+    if version < deck_settings_v1::REQ_ADD_ALARM_SINCE {
+        known.remove(Capability::Alarms);
+    }
+    known
+}
+
+fn weekday(day: WeekDay) -> Weekday {
+    match day {
+        WeekDay::Monday => Weekday::Monday,
+        WeekDay::Tuesday => Weekday::Tuesday,
+        WeekDay::Wednesday => Weekday::Wednesday,
+        WeekDay::Thursday => Weekday::Thursday,
+        WeekDay::Friday => Weekday::Friday,
+        WeekDay::Saturday => Weekday::Saturday,
+        WeekDay::Sunday => Weekday::Sunday,
+    }
 }
 
 impl SettingsState {
@@ -84,8 +152,130 @@ impl SettingsState {
             last_volume: None,
             last_wifi_ap: None,
             last_night_mode: None,
+            last_time_system: None,
+            last_utc_offset: None,
+            last_alarms: None,
+            last_system_version: None,
+            last_first_day_of_week: None,
             pending_actions: Vec::new(),
+            awaiting_alarm_results: HashMap::new(),
+            next_alarm_ticket: 0,
         }
+    }
+
+    /// The live resources bound at a version that knows an event added in `since`.
+    fn resources_since(&self, since: u32) -> impl Iterator<Item = &DeckSettingsV1> {
+        self.resources.iter().filter(move |r| r.version() >= since)
+    }
+
+    /// Record whether the device shows a 24-hour clock and emit it to every resource that knows the event.
+    pub fn set_time_system(&mut self, hour24: bool) {
+        self.last_time_system = Some(hour24);
+        self.prune();
+        for r in self.resources_since(deck_settings_v1::EVT_TIME_SYSTEM_SINCE) {
+            r.time_system(u32::from(hour24));
+        }
+    }
+
+    /// Record the weekday the user's week starts on and emit it to every resource that knows the event.
+    pub fn set_first_day_of_week(&mut self, day: WeekDay) {
+        self.last_first_day_of_week = Some(day);
+        self.prune();
+        for r in self.resources_since(deck_settings_v1::EVT_FIRST_DAY_OF_WEEK_SINCE) {
+            r.first_day_of_week(weekday(day));
+        }
+    }
+
+    /// Take the settings tray's share of a setting bmc broadcasts to the widgets:
+    /// the 12- or 24-hour clock and the week's first day.
+    pub fn on_setting(&mut self, setting: &SettingUpdate) {
+        match setting {
+            SettingUpdate::TimeFormat(format) => self.set_time_system(format.is_24()),
+            SettingUpdate::FirstDayOfWeek(day) => self.set_first_day_of_week(*day),
+            SettingUpdate::Timezone(_)
+            | SettingUpdate::NightMode(_)
+            | SettingUpdate::DateFormat(_)
+            | SettingUpdate::NumberFormat(_)
+            | SettingUpdate::TemperatureUnit(_)
+            | SettingUpdate::UnitSystem(_)
+            | SettingUpdate::NextAlarm(_)
+            | SettingUpdate::Language(_)
+            | SettingUpdate::Languages(_) => {}
+        }
+    }
+
+    /// Record the clock's offset from UTC and emit it to every live v5 resource.
+    pub fn set_utc_offset(&mut self, seconds: i32) {
+        self.last_utc_offset = Some(seconds);
+        self.prune();
+        for r in self.resources_since(deck_settings_v1::EVT_UTC_OFFSET_SINCE) {
+            r.utc_offset(seconds);
+        }
+    }
+
+    /// Record the alarm list and emit it to every live v5 resource, unless it is not newer.
+    /// bmc sends lists from two tasks, so an older one can arrive last.
+    pub fn set_alarms(&mut self, generation: u64, alarms: Vec<AlarmListItem>) {
+        if !self.caps.contains(Capability::Alarms)
+            || self
+                .last_alarms
+                .as_ref()
+                .is_some_and(|(last, _)| *last >= generation)
+        {
+            return;
+        }
+        self.prune();
+        for r in self.resources_since(deck_settings_v1::EVT_ALARMS_BEGIN_SINCE) {
+            emit_alarms(r, &alarms);
+        }
+        self.last_alarms = Some((generation, alarms));
+    }
+
+    /// Record the system version and emit it to every resource that knows the event.
+    pub fn set_system_version(&mut self, version: String) {
+        self.prune();
+        for r in self.resources_since(deck_settings_v1::EVT_SYSTEM_VERSION_SINCE) {
+            r.system_version(wire_text(version.as_str()));
+        }
+        self.last_system_version = Some(version);
+    }
+
+    /// Queue an alarm request for bmc under a fresh ticket.
+    /// Without the alarms capability it is answered here, as failed.
+    fn request_alarm(&mut self, resource: &DeckSettingsV1, serial: u32, edit: AlarmEdit) {
+        if !self.caps.contains(Capability::Alarms) {
+            tracing::warn!(?edit, "refusing an alarm request: no alarms capability");
+            resource.alarm_result(serial, deck_settings_v1::AlarmOutcome::Failed, None);
+            return;
+        }
+        let ticket = AlarmTicket(self.next_alarm_ticket);
+        self.next_alarm_ticket += 1;
+        self.awaiting_alarm_results
+            .insert(ticket, (resource.clone(), serial));
+        self.pending_actions
+            .push(SettingsAction::Alarm { ticket, edit });
+    }
+
+    /// Answer the tray that asked under `ticket`, if it is still there.
+    pub fn alarm_result(&mut self, ticket: AlarmTicket, outcome: AlarmOutcome, id: Option<String>) {
+        let Some((resource, serial)) = self.awaiting_alarm_results.remove(&ticket) else {
+            tracing::warn!(
+                ?ticket,
+                "dropping an answer to an alarm request nobody is waiting for"
+            );
+            return;
+        };
+        if !resource.is_alive() {
+            return;
+        }
+        let outcome = match outcome {
+            AlarmOutcome::Ok => deck_settings_v1::AlarmOutcome::Ok,
+            AlarmOutcome::NotFound => deck_settings_v1::AlarmOutcome::NotFound,
+            AlarmOutcome::Failed => deck_settings_v1::AlarmOutcome::Failed,
+            AlarmOutcome::NotSaved => deck_settings_v1::AlarmOutcome::NotSaved,
+            AlarmOutcome::NotScheduled => deck_settings_v1::AlarmOutcome::NotScheduled,
+        };
+        resource.alarm_result(serial, outcome, id);
     }
 
     /// Drop dead resources. Pure over the resource list. The disconnect
@@ -195,7 +385,7 @@ impl GlobalDispatch<DeckSettingsV1, ()> for CompositorState {
         // wifi_ap empty-on-unknown is fine: empty legitimately means "setup
         // inactive".
         if resource.version() >= 2 {
-            resource.capabilities(state.settings.caps);
+            resource.capabilities(caps_known_at(state.settings.caps, resource.version()));
         }
         if let Some(b) = state.settings.last_brightness {
             resource.brightness(u32::from(b));
@@ -213,6 +403,33 @@ impl GlobalDispatch<DeckSettingsV1, ()> for CompositorState {
         resource.wifi_ap(wire_text(
             state.settings.last_wifi_ap.clone().unwrap_or_default(),
         ));
+        let settings = &state.settings;
+        let knows = |since| resource.version() >= since;
+        if let Some(hour24) = settings.last_time_system
+            && knows(deck_settings_v1::EVT_TIME_SYSTEM_SINCE)
+        {
+            resource.time_system(u32::from(hour24));
+        }
+        if let Some(seconds) = settings.last_utc_offset
+            && knows(deck_settings_v1::EVT_UTC_OFFSET_SINCE)
+        {
+            resource.utc_offset(seconds);
+        }
+        if let Some((_, alarms)) = &settings.last_alarms
+            && knows(deck_settings_v1::EVT_ALARMS_BEGIN_SINCE)
+        {
+            emit_alarms(&resource, alarms);
+        }
+        if let Some(version) = &settings.last_system_version
+            && knows(deck_settings_v1::EVT_SYSTEM_VERSION_SINCE)
+        {
+            resource.system_version(wire_text(version.as_str()));
+        }
+        if let Some(day) = settings.last_first_day_of_week
+            && knows(deck_settings_v1::EVT_FIRST_DAY_OF_WEEK_SINCE)
+        {
+            resource.first_day_of_week(weekday(day));
+        }
         state.settings.resources.push(resource);
     }
 }
@@ -271,6 +488,53 @@ impl Dispatch<DeckSettingsV1, ()> for CompositorState {
                     .pending_actions
                     .push(SettingsAction::ReconfigureWifi);
             }
+            deck_settings_v1::Request::AddAlarm {
+                serial,
+                hour,
+                minute,
+                days_mask,
+            } => state.settings.request_alarm(
+                resource,
+                serial,
+                AlarmEdit::Add {
+                    hour,
+                    minute,
+                    days_mask,
+                },
+            ),
+            deck_settings_v1::Request::EditAlarm {
+                serial,
+                id,
+                hour,
+                minute,
+                days_mask,
+            } => state.settings.request_alarm(
+                resource,
+                serial,
+                AlarmEdit::Reschedule {
+                    id,
+                    hour,
+                    minute,
+                    days_mask,
+                },
+            ),
+            deck_settings_v1::Request::SetAlarmEnabled {
+                serial,
+                id,
+                enabled,
+            } => state.settings.request_alarm(
+                resource,
+                serial,
+                AlarmEdit::SetEnabled {
+                    id,
+                    enabled: enabled != 0,
+                },
+            ),
+            deck_settings_v1::Request::RemoveAlarm { serial, id } => {
+                state
+                    .settings
+                    .request_alarm(resource, serial, AlarmEdit::Remove { id });
+            }
             deck_settings_v1::Request::Destroy => {
                 // Remove this session by resource identity, mirroring
                 // screen_edge.rs — do not rely on `is_alive` timing during the
@@ -303,6 +567,15 @@ mod tests {
     // live Wayland resources, so they are exercised by the on-device path, not
     // faked here (a unit test that re-implements the clamp can never fail). The
     // two tests below cover the genuinely pure surface.
+
+    #[test]
+    fn a_client_too_old_to_ask_for_alarms_is_not_told_of_them() {
+        let caps = Capability::Brightness | Capability::Alarms;
+        assert_eq!(
+            (caps_known_at(caps, 4), caps_known_at(caps, 5)),
+            (Capability::Brightness, caps)
+        );
+    }
 
     #[test]
     fn caches_last_values_for_late_bind() {
@@ -358,17 +631,20 @@ mod tests {
         assert!(all.contains(Capability::Brightness));
         assert!(all.contains(Capability::Sound));
         assert!(all.contains(Capability::WifiSetup));
+        assert!(all.contains(Capability::Alarms));
 
         let bfm = caps_for_product(Product::Bfm100);
         assert!(bfm.contains(Capability::Brightness));
         assert!(!bfm.contains(Capability::Sound));
         assert!(bfm.contains(Capability::WifiSetup));
+        assert!(!bfm.contains(Capability::Alarms));
 
         for p in [Product::Bmm100, Product::Bmm101] {
             let bmm = caps_for_product(p);
             assert!(bmm.contains(Capability::Brightness));
             assert!(!bmm.contains(Capability::Sound));
             assert!(!bmm.contains(Capability::WifiSetup));
+            assert!(!bmm.contains(Capability::Alarms));
         }
     }
 }
@@ -383,13 +659,18 @@ mod bind_wire_test {
     use std::sync::Arc;
 
     use ::deck_settings_v1::client::deck_settings_v1::{self as client_api, DeclineReason};
-    use bmc::compositor::DeclineReason as BmcDeclineReason;
+    use bmc::compositor::{
+        AlarmEdit, AlarmListItem, AlarmNextRing, AlarmOutcome, DeclineReason as BmcDeclineReason,
+    };
     use bmc_platform::{HardwareProfile, Product};
+    use bmc_shared_time::time::{TimeSystem, WeekDay};
+    use bmc_widget_protocol::SettingUpdate;
     use smithay::reexports::wayland_server::Display;
     use wayland_client::backend::WaylandError;
     use wayland_client::protocol::wl_registry;
     use wayland_client::{Connection, Dispatch, EventQueue, QueueHandle, WEnum};
 
+    use super::SettingsAction;
     use crate::compositor::state::{ClientState, CompositorState};
 
     #[derive(Default)]
@@ -398,6 +679,8 @@ mod bind_wire_test {
         settings: Option<client_api::DeckSettingsV1>,
         sentences: Vec<String>,
         reasons: Vec<WEnum<DeclineReason>>,
+        /// The v5 events, one line each, in arrival order.
+        v5_events: Vec<String>,
     }
 
     impl Dispatch<wl_registry::WlRegistry, ()> for TestClient {
@@ -435,82 +718,331 @@ mod bind_wire_test {
             _: &Connection,
             _: &QueueHandle<Self>,
         ) {
-            if let client_api::Event::RestartDeclined { reason } = event {
-                state.sentences.push(reason);
-            } else if let client_api::Event::RestartDeclinedReason { reason } = event {
-                state.reasons.push(reason);
+            match event {
+                client_api::Event::RestartDeclined { reason } => state.sentences.push(reason),
+                client_api::Event::RestartDeclinedReason { reason } => state.reasons.push(reason),
+                client_api::Event::AlarmsBegin => state.v5_events.push("alarms_begin".to_owned()),
+                client_api::Event::Alarm {
+                    id,
+                    hour,
+                    minute,
+                    days_mask,
+                    enabled,
+                    next_ring_utc,
+                    next_ring_weekday,
+                    snoozed,
+                } => state.v5_events.push(format!(
+                    "alarm {id} {hour:02}:{minute:02} days={days_mask:#b} on={enabled} \
+                     ring={next_ring_utc} weekday={next_ring_weekday} snoozed={snoozed}"
+                )),
+                client_api::Event::AlarmsDone => state.v5_events.push("alarms_done".to_owned()),
+                client_api::Event::AlarmResult {
+                    serial,
+                    outcome,
+                    id,
+                } => state
+                    .v5_events
+                    .push(format!("alarm_result {serial} {outcome:?} {id:?}")),
+                client_api::Event::TimeSystem { hour24 } => {
+                    state.v5_events.push(format!("time_system {hour24}"));
+                }
+                client_api::Event::UtcOffset { seconds } => {
+                    state.v5_events.push(format!("utc_offset {seconds}"));
+                }
+                client_api::Event::SystemVersion { version } => {
+                    state.v5_events.push(format!("system_version {version}"));
+                }
+                client_api::Event::FirstDayOfWeek { day } => {
+                    state.v5_events.push(format!("first_day_of_week {day:?}"));
+                }
+                client_api::Event::Brightness { .. }
+                | client_api::Event::WifiAp { .. }
+                | client_api::Event::Capabilities { .. }
+                | client_api::Event::Volume { .. }
+                | client_api::Event::NightMode { .. }
+                | client_api::Event::Preempted { .. }
+                | _ => {}
             }
+        }
+    }
+
+    /// A tray bound to a fresh compositor over a real socket pair.
+    struct Wire {
+        display: Display<CompositorState>,
+        compositor: CompositorState,
+        conn: Connection,
+        queue: EventQueue<TestClient>,
+        client: TestClient,
+    }
+
+    impl Wire {
+        /// Bind a tray at `bind_version` to the compositor of `product`,
+        /// once `before_bind` has set the compositor up.
+        fn bind(
+            product: Product,
+            bind_version: u32,
+            before_bind: impl FnOnce(&mut CompositorState),
+        ) -> Self {
+            let mut display: Display<CompositorState> =
+                Display::new().expect("BUG: test Wayland display should initialize");
+            let mut compositor = CompositorState::new(
+                &display,
+                480,
+                1280,
+                480,
+                1280,
+                60_000,
+                "test-seat",
+                &HardwareProfile::for_product(product),
+            );
+            before_bind(&mut compositor);
+            let (server_stream, client_stream) =
+                UnixStream::pair().expect("BUG: unix socket pair should be creatable");
+            display
+                .handle()
+                .insert_client(server_stream, Arc::new(ClientState::default()))
+                .expect("BUG: test client stream should be insertable into a fresh display");
+            let conn = Connection::from_socket(client_stream)
+                .expect("BUG: test client socket should form a valid connection");
+            let mut queue: EventQueue<TestClient> = conn.new_event_queue();
+            let qh = queue.handle();
+            let mut client = TestClient {
+                bind_version,
+                ..TestClient::default()
+            };
+
+            conn.display().get_registry(&qh, ());
+            // The registry's globals, then the bind and what it replays.
+            for _ in 0..2 {
+                conn.flush()
+                    .expect("BUG: test client flush should succeed on a live socket pair");
+                display
+                    .dispatch_clients(&mut compositor)
+                    .expect("BUG: test server dispatch should succeed on a live socket pair");
+                display
+                    .flush_clients()
+                    .expect("BUG: test server flush should succeed on a live socket pair");
+                queue
+                    .blocking_dispatch(&mut client)
+                    .expect("BUG: test client dispatch should succeed once the server has replied");
+            }
+            assert!(
+                client.settings.is_some(),
+                "BUG: deck_settings_v1 global should have been advertised"
+            );
+            Self {
+                display,
+                compositor,
+                conn,
+                queue,
+                client,
+            }
+        }
+
+        fn settings(&self) -> &client_api::DeckSettingsV1 {
+            self.client
+                .settings
+                .as_ref()
+                .expect("BUG: bind asserted the settings object")
+        }
+
+        fn deliver_requests(&mut self) {
+            self.conn
+                .flush()
+                .expect("BUG: test client flush should succeed on a live socket pair");
+            self.display
+                .dispatch_clients(&mut self.compositor)
+                .expect("BUG: test server dispatch should succeed on a live socket pair");
+        }
+
+        fn deliver_events(&mut self) {
+            self.display
+                .flush_clients()
+                .expect("BUG: test server flush should succeed on a live socket pair");
+            // What the server sent is already in the socket. Read only that,
+            // so an emit that sends nothing fails the test rather than hanging it.
+            if let Some(guard) = self.queue.prepare_read() {
+                match guard.read() {
+                    Ok(_) => {}
+                    Err(WaylandError::Io(error)) if error.kind() == ErrorKind::WouldBlock => {}
+                    Err(error) => panic!("BUG: test client read failed: {error}"),
+                }
+            }
+            self.queue
+                .dispatch_pending(&mut self.client)
+                .expect("BUG: test client dispatch should succeed on what it has read");
         }
     }
 
     /// What a tray bound at `bind_version` hears of a restart declined for an upgrade in progress.
     fn decline_as_seen_at(bind_version: u32) -> TestClient {
-        let mut display: Display<CompositorState> =
-            Display::new().expect("BUG: test Wayland display should initialize");
-        let mut compositor = CompositorState::new(
-            &display,
-            480,
-            1280,
-            480,
-            1280,
-            60_000,
-            "test-seat",
-            &HardwareProfile::for_product(Product::Bmc100),
-        );
-        let (server_stream, client_stream) =
-            UnixStream::pair().expect("BUG: unix socket pair should be creatable");
-        display
-            .handle()
-            .insert_client(server_stream, Arc::new(ClientState::default()))
-            .expect("BUG: test client stream should be insertable into a fresh display");
-        let conn = Connection::from_socket(client_stream)
-            .expect("BUG: test client socket should form a valid connection");
-        let mut queue: EventQueue<TestClient> = conn.new_event_queue();
-        let qh = queue.handle();
-        let mut client = TestClient {
-            bind_version,
-            ..TestClient::default()
-        };
-
-        conn.display().get_registry(&qh, ());
-        // The registry's globals, then the bind and what it replays.
-        for _ in 0..2 {
-            conn.flush()
-                .expect("BUG: test client flush should succeed on a live socket pair");
-            display
-                .dispatch_clients(&mut compositor)
-                .expect("BUG: test server dispatch should succeed on a live socket pair");
-            display
-                .flush_clients()
-                .expect("BUG: test server flush should succeed on a live socket pair");
-            queue
-                .blocking_dispatch(&mut client)
-                .expect("BUG: test client dispatch should succeed once the server has replied");
-        }
-        assert!(
-            client.settings.is_some(),
-            "BUG: deck_settings_v1 global should have been advertised"
-        );
-
-        compositor
+        let mut wire = Wire::bind(Product::Bmc100, bind_version, |_| {});
+        wire.compositor
             .settings
             .restart_declined(BmcDeclineReason::UpgradeInProgress);
-        display
-            .flush_clients()
-            .expect("BUG: test server flush should succeed on a live socket pair");
-        // What the server sent is already in the socket. Read only that,
-        // so a decline that sends nothing fails the test rather than hanging it.
-        if let Some(guard) = queue.prepare_read() {
-            match guard.read() {
-                Ok(_) => {}
-                Err(WaylandError::Io(error)) if error.kind() == ErrorKind::WouldBlock => {}
-                Err(error) => panic!("BUG: test client read failed: {error}"),
-            }
+        wire.deliver_events();
+        wire.client
+    }
+
+    fn morning_alarm() -> AlarmListItem {
+        AlarmListItem {
+            id: "morning".to_owned(),
+            hour: 6,
+            minute: 30,
+            days_mask: 0b001_1111,
+            enabled: true,
+            next_ring: Some(AlarmNextRing {
+                utc_seconds: 1_800_000_000,
+                weekday: 2,
+                snoozed: true,
+            }),
         }
-        queue
-            .dispatch_pending(&mut client)
-            .expect("BUG: test client dispatch should succeed on what it has read");
-        client
+    }
+
+    fn with_alarm_state(compositor: &mut CompositorState) {
+        let settings = &mut compositor.settings;
+        settings.on_setting(&SettingUpdate::TimeFormat(TimeSystem::Hour24));
+        settings.set_utc_offset(3600);
+        settings.set_alarms(1, vec![morning_alarm()]);
+        settings.set_system_version("26.12.0".to_owned());
+        settings.on_setting(&SettingUpdate::FirstDayOfWeek(WeekDay::Sunday));
+    }
+
+    #[test]
+    fn a_v5_tray_is_replayed_the_alarm_state_on_bind() {
+        let wire = Wire::bind(Product::Bmc100, 5, with_alarm_state);
+
+        assert_eq!(
+            wire.client.v5_events,
+            [
+                "time_system 1",
+                "utc_offset 3600",
+                "alarms_begin",
+                "alarm morning 06:30 days=0b11111 on=1 ring=1800000000 weekday=2 snoozed=1",
+                "alarms_done",
+                "system_version 26.12.0",
+                "first_day_of_week Value(Sunday)",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_v4_tray_hears_nothing_of_alarms() {
+        let wire = Wire::bind(Product::Bmc100, 4, with_alarm_state);
+
+        assert!(
+            wire.client.v5_events.is_empty(),
+            "{:?}",
+            wire.client.v5_events
+        );
+    }
+
+    #[test]
+    fn a_changed_first_day_of_week_reaches_a_bound_tray() {
+        let mut wire = Wire::bind(Product::Bmc100, 5, with_alarm_state);
+
+        wire.compositor
+            .settings
+            .on_setting(&SettingUpdate::FirstDayOfWeek(WeekDay::Monday));
+        wire.deliver_events();
+
+        assert_eq!(
+            wire.client.v5_events.last().map(String::as_str),
+            Some("first_day_of_week Value(Monday)")
+        );
+    }
+
+    #[test]
+    fn a_changed_clock_reaches_a_bound_tray() {
+        let mut wire = Wire::bind(Product::Bmc100, 5, with_alarm_state);
+
+        wire.compositor
+            .settings
+            .on_setting(&SettingUpdate::TimeFormat(TimeSystem::Hour12));
+        wire.deliver_events();
+
+        assert_eq!(
+            wire.client.v5_events.last().map(String::as_str),
+            Some("time_system 0")
+        );
+    }
+
+    #[test]
+    fn a_v4_tray_hears_no_change_of_the_v5_state_either() {
+        let mut wire = Wire::bind(Product::Bmc100, 4, |_| {});
+
+        with_alarm_state(&mut wire.compositor);
+        wire.deliver_events();
+
+        assert!(
+            wire.client.v5_events.is_empty(),
+            "{:?}",
+            wire.client.v5_events
+        );
+    }
+
+    /// bmc's watch and a request's answer each send the list, so an older one can arrive last.
+    #[test]
+    fn an_alarm_list_not_newer_than_the_last_is_dropped() {
+        let mut wire = Wire::bind(Product::Bmc100, 5, |_| {});
+
+        wire.compositor
+            .settings
+            .set_alarms(2, vec![morning_alarm()]);
+        wire.compositor.settings.set_alarms(1, Vec::new());
+        wire.compositor
+            .settings
+            .set_alarms(2, vec![morning_alarm()]);
+        wire.deliver_events();
+
+        let lists = wire
+            .client
+            .v5_events
+            .iter()
+            .filter(|event| *event == "alarms_begin")
+            .count();
+        assert_eq!(lists, 1, "{:?}", wire.client.v5_events);
+    }
+
+    #[test]
+    fn an_alarm_answer_reaches_the_tray_under_its_serial() {
+        let mut wire = Wire::bind(Product::Bmc100, 5, |_| {});
+        wire.settings().add_alarm(42, 7, 0, 0);
+        wire.deliver_requests();
+
+        let actions = wire.compositor.settings.drain_actions();
+        let [SettingsAction::Alarm { ticket, edit }] = actions.as_slice() else {
+            panic!("an add_alarm must queue one alarm action, got {actions:?}");
+        };
+        let ticket = *ticket;
+        assert_eq!(
+            *edit,
+            AlarmEdit::Add {
+                hour: 7,
+                minute: 0,
+                days_mask: 0
+            }
+        );
+        wire.compositor
+            .settings
+            .alarm_result(ticket, AlarmOutcome::Ok, Some("new".to_owned()));
+        wire.deliver_events();
+
+        assert_eq!(
+            wire.client.v5_events,
+            [r#"alarm_result 42 Value(Ok) Some("new")"#]
+        );
+    }
+
+    #[test]
+    fn without_alarms_a_request_is_answered_failed_at_once() {
+        let mut wire = Wire::bind(Product::Bmm101, 5, |_| {});
+        wire.settings().remove_alarm(9, "morning".to_owned());
+        wire.deliver_requests();
+        wire.deliver_events();
+
+        assert!(wire.compositor.settings.drain_actions().is_empty());
+        assert_eq!(wire.client.v5_events, ["alarm_result 9 Value(Failed) None"]);
     }
 
     #[test]

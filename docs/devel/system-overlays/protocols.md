@@ -72,24 +72,49 @@ D-Bus/PipeWire/UPower, and bmc owns the hardware drivers, so the overlay relays 
 The BDK-343 `dismiss` request is **dropped** in the re-home: hide is owned by `deck_screen_edge_v1` (`activate()` →
 `hidden`), so a compositor-driven dismiss is redundant.
 
-### `deck_settings_v1` (version 4)
+### `deck_settings_v1` (version 5)
 
 The main members; the `.xml` has the v2 controls (volume, night mode, restart, `capabilities`) and every detail.
 
-| Member                            | Kind    | Since | Notes                                                     |
-| --------------------------------- | ------- | ----- | --------------------------------------------------------- |
-| `set_brightness(value)`           | request | 1     | 0–100; bmc applies it night-mode-aware                    |
-| `reconfigure_wifi`                | request | 1     | Enter WiFi setup mode; progress via `wifi_ap`             |
-| `brightness(value)`               | event   | 1     | Effective 0–100; on bind and on change                    |
-| `wifi_ap(ssid)`                   | event   | 1     | Setup-AP SSID, empty when inactive; on bind and on change |
-| `preempted(active)`               | event   | 3     | Modal overlay covers the screen; tray retracts, no replay |
-| `restart_declined_reason(reason)` | event   | 4     | Tray words it; below 4, `restart_declined` in English     |
+| Member                                                                                                                  | Kind    | Since | Notes                                                           |
+| ----------------------------------------------------------------------------------------------------------------------- | ------- | ----- | --------------------------------------------------------------- |
+| `set_brightness(value)`                                                                                                 | request | 1     | 0–100; bmc applies it night-mode-aware                          |
+| `reconfigure_wifi`                                                                                                      | request | 1     | Enter WiFi setup mode; progress via `wifi_ap`                   |
+| `brightness(value)`                                                                                                     | event   | 1     | Effective 0–100; on bind and on change                          |
+| `wifi_ap(ssid)`                                                                                                         | event   | 1     | Setup-AP SSID, empty when inactive; on bind and on change       |
+| `preempted(active)`                                                                                                     | event   | 3     | Modal overlay covers the screen; tray retracts, no replay       |
+| `restart_declined_reason(reason)`                                                                                       | event   | 4     | Tray words it; below 4, `restart_declined` in English           |
+| `add_alarm`, `edit_alarm`, `set_alarm_enabled`, `remove_alarm`                                                          | request | 5     | Each carries a `serial`; needs the `alarms` capability          |
+| `alarm_result(serial, outcome, id)`                                                                                     | event   | 5     | Exactly one per alarm request, to the asker, no replay          |
+| `alarms_begin`, `alarm(id, hour, minute, days_mask, enabled, next_ring_utc, next_ring_weekday, snoozed)`, `alarms_done` | event   | 5     | One complete list; on bind and after every change               |
+| `time_system(hour24)`                                                                                                   | event   | 5     | 12 or 24 hours; on bind and on change                           |
+| `utc_offset(seconds)`                                                                                                   | event   | 5     | On bind, on a time zone change and at a DST switch              |
+| `system_version(version)`                                                                                               | event   | 5     | The web app's system version; on bind                           |
+| `first_day_of_week(day)`                                                                                                | event   | 5     | The `weekday` enum, Monday 1 to Sunday 7; on bind and on change |
+
+**Alarms (v5).** The tray lists and edits the device's alarms without a time zone of its own. bmc sends each alarm with
+its next ring, worked out where the zone is: a UTC instant (Unix seconds; Wayland has no 64-bit integers) and the
+weekday the device's clock shows then, both 0 while the alarm is off or bmc has no ring worked out for it, and whether
+that ring is a pending snooze. For a draft time that bmc has not seen, such as the editor's "rings in", the tray adds
+`utc_offset` to its own UTC clock; only a draft spanning a DST switch can then be an hour off. Days travel as a mask,
+Monday in bit 0 through Sunday in bit 6, and an empty mask rings once. The tray shows them from the user's
+`first_day_of_week`.
+
+Every alarm request carries a `serial` the tray picks and gets exactly one `alarm_result` back with it, so a Save, a
+switch flip or a delete knows how it ended and an add learns the new alarm's id. The list that shows a change goes out
+before the `ok` that confirms it. The outcome is a kind the tray words itself, as `restart_declined_reason` is: `ok`,
+`not_found`, or a refusal naming the step that failed, `not_saved` for storing the change and `not_scheduled` for
+setting the alarm to ring or taking it off, with `failed` for any other. A request with no answer in time the tray takes
+as refused, and says it took too long. The new-alarm defaults (sound, snooze, enabled) are bmc's, shared with the web
+app; an edit changes the time and days and turns the alarm on, since a time set for an alarm is one it is meant to ring
+at.
 
 **Responsibility split.** The overlay sends `set_brightness` / `reconfigure_wifi` (and the v2 controls); the compositor
 forwards them to bmc over the existing action channel and emits `brightness` / `wifi_ap` (and the v2 events) back when
-bmc broadcasts. The compositor caches the last brightness and SSID so a late-binding overlay receives current values
-immediately on bind. Brightness is applied by bmc night-mode-aware — bmc owns the *effective* value — which is exactly
-why the overlay routes through bmc rather than writing the backlight sysfs itself.
+bmc broadcasts. The compositor caches the last brightness and SSID, and the v5 alarm list, time format, UTC offset,
+first day of the week and system version, so a late-binding overlay receives current values immediately on bind.
+Brightness is applied by bmc night-mode-aware — bmc owns the *effective* value — which is exactly why the overlay routes
+through bmc rather than writing the backlight sysfs itself.
 
 `preempted` is different in kind: it does not come from bmc but from the compositor's own view of the layer stack, and
 it is *generic* — any full-screen modal overlay drives it, so the tray learns "something took the screen" without

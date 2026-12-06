@@ -10,7 +10,7 @@
     dismiss request is dropped: hide is owned by deck_screen_edge_v1.
   </copyright>
 
-  <interface name="deck_settings_v1" version="4">
+  <interface name="deck_settings_v1" version="5">
     <description summary="Deck settings control interface">
       Lightweight compositor-relayed IPC for the settings-tray overlay to control
       system state it must not touch directly. The target platform (OpenWrt/ARMv7)
@@ -61,13 +61,14 @@
 
     <enum name="capability" bitfield="true" since="2">
       <description summary="optional control surfaces this compositor supports">
-        Which controls the overlay should offer. Computed statically from the
-        hardware product; a control whose bit is unset has no backing hardware
-        or firmware path on this device.
+        Which controls the overlay should offer. Computed from the hardware
+        product and the features its firmware supports; a control whose bit is
+        unset has no backing hardware or firmware path on this device.
       </description>
       <entry name="brightness" value="1" summary="display brightness slider"/>
       <entry name="sound" value="2" summary="sound volume slider"/>
       <entry name="wifi_setup" value="4" summary="WiFi reconfigure/reconnect"/>
+      <entry name="alarms" value="8" summary="alarm list and editing" since="5"/>
     </enum>
 
     <request name="set_volume" since="2">
@@ -163,6 +164,145 @@
         on bind.
       </description>
       <arg name="reason" type="uint" enum="decline_reason" summary="why the restart was declined"/>
+    </event>
+
+    <request name="add_alarm" since="5">
+      <description summary="add an alarm">
+        Add an enabled alarm with the device's default sound and snooze. Days
+        hold Monday in bit 0 through Sunday in bit 6; no days means it rings
+        once. Answered by one alarm_result carrying the same serial and the new
+        alarm's id. Needs the alarms capability.
+      </description>
+      <arg name="serial" type="uint" summary="chosen by the client, echoed in alarm_result"/>
+      <arg name="hour" type="uint" summary="0-23"/>
+      <arg name="minute" type="uint" summary="0-59"/>
+      <arg name="days_mask" type="uint" summary="Monday bit 0 to Sunday bit 6, 0 = once"/>
+    </request>
+
+    <request name="edit_alarm" since="5">
+      <description summary="move an alarm to another time and days">
+        Change an alarm's time and days and turn it on, as a time set for an
+        alarm is one it is meant to ring at. Its name, sound and snooze stay as
+        they are. Answered by one alarm_result. Needs the alarms capability.
+      </description>
+      <arg name="serial" type="uint" summary="chosen by the client, echoed in alarm_result"/>
+      <arg name="id" type="string" summary="the alarm, as the alarm event named it"/>
+      <arg name="hour" type="uint" summary="0-23"/>
+      <arg name="minute" type="uint" summary="0-59"/>
+      <arg name="days_mask" type="uint" summary="Monday bit 0 to Sunday bit 6, 0 = once"/>
+    </request>
+
+    <request name="set_alarm_enabled" since="5">
+      <description summary="turn an alarm on or off">
+        Answered by one alarm_result. Needs the alarms capability.
+      </description>
+      <arg name="serial" type="uint" summary="chosen by the client, echoed in alarm_result"/>
+      <arg name="id" type="string" summary="the alarm, as the alarm event named it"/>
+      <arg name="enabled" type="uint" summary="1 = on, 0 = off"/>
+    </request>
+
+    <request name="remove_alarm" since="5">
+      <description summary="delete an alarm">
+        Answered by one alarm_result. Needs the alarms capability.
+      </description>
+      <arg name="serial" type="uint" summary="chosen by the client, echoed in alarm_result"/>
+      <arg name="id" type="string" summary="the alarm, as the alarm event named it"/>
+    </request>
+
+    <event name="time_system" since="5">
+      <description summary="whether the device shows a 24-hour clock">
+        Emitted on bind once known and again whenever the setting changes.
+      </description>
+      <arg name="hour24" type="uint" summary="1 = 24-hour clock, 0 = 12-hour clock"/>
+    </event>
+
+    <event name="utc_offset" since="5">
+      <description summary="the device clock's current offset from UTC">
+        The offset the device's time zone has now, for a client that has no
+        time zone of its own. Emitted on bind once known, and again when the
+        time zone changes or daylight saving time starts or ends.
+      </description>
+      <arg name="seconds" type="int" summary="local time minus UTC, in seconds"/>
+    </event>
+
+    <event name="alarms_begin" since="5">
+      <description summary="a list of the device's alarms starts">
+        The alarm events up to the next alarms_done make up one complete list
+        of the device's alarms, replacing the previous one. Sent on bind once
+        known and again after every change: the client's own requests, edits
+        from the web app, and an alarm that switches itself off after ringing
+        once. Only with the alarms capability.
+      </description>
+    </event>
+
+    <event name="alarm" since="5">
+      <description summary="one alarm of the list">
+        next_ring_utc is when the alarm rings next, a pending snooze included,
+        in seconds since the Unix epoch; next_ring_weekday is the weekday the
+        device's clock shows then, Monday 1 through Sunday 7. Both are 0 while
+        the alarm has no next ring: while it is off, and while the device has
+        none worked out for it. snoozed is 1 while that next ring is a pending
+        snooze rather than the alarm's own time.
+      </description>
+      <arg name="id" type="string" summary="the alarm's identifier"/>
+      <arg name="hour" type="uint" summary="0-23"/>
+      <arg name="minute" type="uint" summary="0-59"/>
+      <arg name="days_mask" type="uint" summary="Monday bit 0 to Sunday bit 6, 0 = once"/>
+      <arg name="enabled" type="uint" summary="1 = on, 0 = off"/>
+      <arg name="next_ring_utc" type="uint" summary="Unix seconds, 0 while off"/>
+      <arg name="next_ring_weekday" type="uint" summary="Monday 1 to Sunday 7, 0 while off"/>
+      <arg name="snoozed" type="uint" summary="1 = the next ring is a snooze, 0 = it is not"/>
+    </event>
+
+    <event name="alarms_done" since="5">
+      <description summary="the list of alarms is complete"/>
+    </event>
+
+    <enum name="alarm_outcome" since="5">
+      <description summary="how an alarm request ended"/>
+      <entry name="ok" value="0" summary="done; the list already shows it"/>
+      <entry name="not_found" value="1" summary="the alarm no longer exists"/>
+      <entry name="failed" value="2" summary="the device could not make the change"/>
+      <entry name="not_saved" value="3" summary="the device could not store the change"/>
+      <entry name="not_scheduled" value="4" summary="the device could not set the alarm to ring, or take it off"/>
+    </enum>
+
+    <event name="alarm_result" since="5">
+      <description summary="the answer to an alarm request">
+        Sent exactly once for each add_alarm, edit_alarm, set_alarm_enabled
+        and remove_alarm, to the client that sent it, after the alarm list that
+        shows the change. Not state: never replayed on bind.
+      </description>
+      <arg name="serial" type="uint" summary="the request's serial"/>
+      <arg name="outcome" type="uint" enum="alarm_outcome" summary="how it ended"/>
+      <arg name="id" type="string" allow-null="true" summary="the alarm it concerned; for add_alarm the new one, null when none was made"/>
+    </event>
+
+    <event name="system_version" since="5">
+      <description summary="the device's system version">
+        The version the web app shows as the system version, as display text.
+        Emitted on bind once known.
+      </description>
+      <arg name="version" type="string" summary="system version, e.g. 26.12.0"/>
+    </event>
+
+    <enum name="weekday" since="5">
+      <description summary="a day of the week"/>
+      <entry name="monday" value="1"/>
+      <entry name="tuesday" value="2"/>
+      <entry name="wednesday" value="3"/>
+      <entry name="thursday" value="4"/>
+      <entry name="friday" value="5"/>
+      <entry name="saturday" value="6"/>
+      <entry name="sunday" value="7"/>
+    </enum>
+
+    <event name="first_day_of_week" since="5">
+      <description summary="the weekday the user's week starts on">
+        The day a client lists first when it shows the seven days of a week.
+        Emitted on bind once known and again whenever the setting changes.
+      </description>
+      <arg name="day" type="uint" enum="weekday" summary="the week's first day"/>
     </event>
   </interface>
 </protocol>

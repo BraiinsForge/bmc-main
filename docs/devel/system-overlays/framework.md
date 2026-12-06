@@ -40,6 +40,11 @@ Optional:
     Settings events from the compositor, delivered before `tick`.
   - `on_preempted(active)` — A modal full-screen overlay took (or released) the screen; delivered over
     `deck_settings_v1`, before `tick`. A transient overlay retracts on `true`.
+  - `on_time_system` / `on_utc_offset` / `on_alarms` / `on_alarm_result` / `on_system_version` — The v5 settings events,
+    before `tick`. In one pass the list comes before every answer, and every answer is delivered, one per alarm request
+    the overlay sent.
+  - `on_first_day_of_week(day)` — The user's first day of the week, as a `Weekday`, with the other v5 settings events. A
+    day this framework does not know is dropped.
   - `drain_settings_requests` — Control requests to send this pass, drained after `render`.
 - `uses_alarm() -> bool` — Whether to bind `deck_alarm_v1`; gates the alarm hooks below.
   - `on_alarm_ring(time, label, snooze_allowed)` / `on_alarm_stop` — Firing-alarm events from the compositor, delivered

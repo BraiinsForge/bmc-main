@@ -137,6 +137,9 @@ struct State {
         reason = "outer Option latches event-arrived; inner Option carries active/inactive SSID"
     )]
     pending_wifi_ap: Option<Option<String>>,
+    pending_settings_v5: crate::overlay::SettingsV5Events,
+    /// The alarm list arriving between `alarms_begin` and `alarms_done`.
+    alarms_arriving: Option<Vec<crate::overlay::SettingsAlarm>>,
 
     /// Whether this overlay opted into `deck_alarm_v1` (its
     /// `SystemOverlay::uses_alarm`).
@@ -255,6 +258,8 @@ impl Default for State {
             pending_restart_declined: None,
             pending_preempted: None,
             pending_wifi_ap: None,
+            pending_settings_v5: crate::overlay::SettingsV5Events::default(),
+            alarms_arriving: None,
             wants_alarm: false,
             alarm: None,
             pending_alarm_event: None,
@@ -847,6 +852,40 @@ impl LayerSurfaceClient {
         self.state.pending_wifi_ap.take()
     }
 
+    /// Hand the `deck_settings_v1` events received since the last round to an overlay that binds it.
+    pub(crate) fn deliver_settings_events(&mut self, overlay: &mut dyn crate::SystemOverlay) {
+        if !overlay.uses_settings() {
+            return;
+        }
+        // Capabilities go first: the wire sends them first on bind, and the
+        // trait promises them before any other settings event.
+        if let Some(caps) = self.take_capabilities() {
+            overlay.on_capabilities(caps);
+        }
+        if let Some(v) = self.take_brightness() {
+            overlay.on_brightness(v);
+        }
+        if let Some(ap) = self.take_wifi_ap() {
+            overlay.on_wifi_ap(ap.as_deref());
+        }
+        if let Some(v) = self.take_volume() {
+            overlay.on_volume(v);
+        }
+        if let Some((active, until)) = self.take_night_mode() {
+            overlay.on_night_mode(active, until.as_deref());
+        }
+        if let Some(reason) = self.take_restart_declined() {
+            overlay.on_restart_declined(reason);
+        }
+        if let Some(active) = self.take_preempted() {
+            overlay.on_preempted(active);
+        }
+        crate::overlay::deliver_settings_v5_events(
+            overlay,
+            std::mem::take(&mut self.state.pending_settings_v5),
+        );
+    }
+
     pub fn take_alarm_event(&mut self) -> Option<AlarmEvent> {
         self.state.pending_alarm_event.take()
     }
@@ -918,18 +957,63 @@ impl LayerSurfaceClient {
             .settings
             .as_ref()
             .context("deck_settings_v1 not bound")?;
-        let v2 = settings.version() >= 2;
+        let since = match &req {
+            SettingsRequest::SetBrightness(_) | SettingsRequest::ReconfigureWifi => 1,
+            SettingsRequest::SetVolume(_) => deck_settings_v1::REQ_SET_VOLUME_SINCE,
+            SettingsRequest::ToggleNightMode => deck_settings_v1::REQ_TOGGLE_NIGHT_MODE_SINCE,
+            SettingsRequest::Restart => deck_settings_v1::REQ_RESTART_SINCE,
+            SettingsRequest::AddAlarm { .. } => deck_settings_v1::REQ_ADD_ALARM_SINCE,
+            SettingsRequest::EditAlarm { .. } => deck_settings_v1::REQ_EDIT_ALARM_SINCE,
+            SettingsRequest::SetAlarmEnabled { .. } => {
+                deck_settings_v1::REQ_SET_ALARM_ENABLED_SINCE
+            }
+            SettingsRequest::RemoveAlarm { .. } => deck_settings_v1::REQ_REMOVE_ALARM_SINCE,
+        };
+        if settings.version() < since {
+            tracing::warn!(
+                ?req,
+                bound = settings.version(),
+                since,
+                "dropping a settings request the compositor does not know"
+            );
+            return Ok(());
+        }
         match req {
             SettingsRequest::SetBrightness(v) => settings.set_brightness(u32::from(v)),
-            SettingsRequest::SetVolume(v) if v2 => settings.set_volume(u32::from(v)),
-            SettingsRequest::ToggleNightMode if v2 => settings.toggle_night_mode(),
-            SettingsRequest::Restart if v2 => settings.restart(),
-            SettingsRequest::SetVolume(_)
-            | SettingsRequest::ToggleNightMode
-            | SettingsRequest::Restart => {
-                tracing::warn!(?req, "dropping v2 settings request on a v1 compositor");
-            }
+            SettingsRequest::SetVolume(v) => settings.set_volume(u32::from(v)),
+            SettingsRequest::ToggleNightMode => settings.toggle_night_mode(),
+            SettingsRequest::Restart => settings.restart(),
             SettingsRequest::ReconfigureWifi => settings.reconfigure_wifi(),
+            SettingsRequest::AddAlarm {
+                serial,
+                hour,
+                minute,
+                days_mask,
+            } => settings.add_alarm(
+                serial,
+                u32::from(hour),
+                u32::from(minute),
+                u32::from(days_mask),
+            ),
+            SettingsRequest::EditAlarm {
+                serial,
+                id,
+                hour,
+                minute,
+                days_mask,
+            } => settings.edit_alarm(
+                serial,
+                id,
+                u32::from(hour),
+                u32::from(minute),
+                u32::from(days_mask),
+            ),
+            SettingsRequest::SetAlarmEnabled {
+                serial,
+                id,
+                enabled,
+            } => settings.set_alarm_enabled(serial, id, u32::from(enabled)),
+            SettingsRequest::RemoveAlarm { serial, id } => settings.remove_alarm(serial, id),
         }
         self.flush()
     }
@@ -1139,7 +1223,7 @@ impl Dispatch<wl_registry::WlRegistry, ()> for State {
                 }
                 "deck_settings_v1" if state.wants_settings => {
                     let settings =
-                        registry.bind::<DeckSettingsV1, _, _>(name, version.min(4), qh, ());
+                        registry.bind::<DeckSettingsV1, _, _>(name, version.min(5), qh, ());
                     state.settings = Some(settings);
                 }
                 "deck_alarm_v1" if state.wants_alarm => {
@@ -1244,6 +1328,49 @@ impl Dispatch<DeckAutoHideScreenEdgeV1, ()> for State {
     }
 }
 
+/// The numbers of one `alarm` event.
+struct WireAlarm {
+    id: String,
+    hour: u32,
+    minute: u32,
+    days_mask: u32,
+    enabled: u32,
+    next_ring_utc: u32,
+    next_ring_weekday: u32,
+    snoozed: u32,
+}
+
+/// An `alarm` event as the overlay reads it. Out-of-range numbers saturate,
+/// and a next ring on a weekday that does not exist is dropped, as nothing could word it.
+fn settings_alarm(wire: WireAlarm) -> crate::overlay::SettingsAlarm {
+    let narrow = |value: u32| u8::try_from(value).unwrap_or(u8::MAX);
+    let next_ring = if wire.next_ring_utc == 0 {
+        None
+    } else if let Ok(weekday) = crate::overlay::Weekday::try_from(wire.next_ring_weekday) {
+        Some(crate::overlay::AlarmNextRing {
+            utc: std::time::UNIX_EPOCH
+                + std::time::Duration::from_secs(u64::from(wire.next_ring_utc)),
+            weekday,
+            snoozed: wire.snoozed != 0,
+        })
+    } else {
+        tracing::warn!(
+            id = wire.id,
+            weekday = wire.next_ring_weekday,
+            "alarm rings on no weekday"
+        );
+        None
+    };
+    crate::overlay::SettingsAlarm {
+        id: wire.id,
+        hour: narrow(wire.hour),
+        minute: narrow(wire.minute),
+        days_mask: narrow(wire.days_mask),
+        enabled: wire.enabled != 0,
+        next_ring,
+    }
+}
+
 impl Dispatch<DeckSettingsV1, ()> for State {
     fn event(
         state: &mut Self,
@@ -1275,6 +1402,7 @@ impl Dispatch<DeckSettingsV1, ()> for State {
                     brightness: caps.contains(Capability::Brightness),
                     sound: caps.contains(Capability::Sound),
                     wifi_setup: caps.contains(Capability::WifiSetup),
+                    alarms: caps.contains(Capability::Alarms),
                 });
             }
             deck_settings_v1::Event::NightMode { active, until } => {
@@ -1292,8 +1420,90 @@ impl Dispatch<DeckSettingsV1, ()> for State {
             deck_settings_v1::Event::Preempted { active } => {
                 state.pending_preempted = Some(active != 0);
             }
+            deck_settings_v1::Event::TimeSystem { hour24 } => {
+                state.pending_settings_v5.time_system = Some(hour24 != 0);
+            }
+            deck_settings_v1::Event::UtcOffset { seconds } => {
+                state.pending_settings_v5.utc_offset = Some(seconds);
+            }
+            deck_settings_v1::Event::AlarmsBegin => state.alarms_arriving = Some(Vec::new()),
+            deck_settings_v1::Event::Alarm {
+                id,
+                hour,
+                minute,
+                days_mask,
+                enabled,
+                next_ring_utc,
+                next_ring_weekday,
+                snoozed,
+            } => state.receive_alarm(settings_alarm(WireAlarm {
+                id,
+                hour,
+                minute,
+                days_mask,
+                enabled,
+                next_ring_utc,
+                next_ring_weekday,
+                snoozed,
+            })),
+            deck_settings_v1::Event::AlarmsDone => state.finish_alarms(),
+            deck_settings_v1::Event::AlarmResult {
+                serial,
+                outcome,
+                id,
+            } => state.receive_alarm_result(serial, outcome, id),
+            deck_settings_v1::Event::SystemVersion { version } => {
+                state.pending_settings_v5.system_version = Some(version);
+            }
+            deck_settings_v1::Event::FirstDayOfWeek { day } => match day {
+                WEnum::Value(day) => state.pending_settings_v5.first_day_of_week = Some(day),
+                WEnum::Unknown(raw) => tracing::warn!(raw, "first day of the week is no weekday"),
+            },
             other => tracing::debug!(?other, "unhandled deck_settings_v1 event"),
         }
+    }
+}
+
+impl State {
+    fn receive_alarm(&mut self, alarm: crate::overlay::SettingsAlarm) {
+        if let Some(arriving) = self.alarms_arriving.as_mut() {
+            arriving.push(alarm);
+        } else {
+            tracing::warn!(
+                alarm.id,
+                "dropping an alarm sent outside alarms_begin/alarms_done"
+            );
+        }
+    }
+
+    fn finish_alarms(&mut self) {
+        if let Some(alarms) = self.alarms_arriving.take() {
+            self.pending_settings_v5.alarms = Some(alarms);
+        } else {
+            tracing::warn!("alarms_done without alarms_begin");
+        }
+    }
+
+    fn receive_alarm_result(
+        &mut self,
+        serial: u32,
+        outcome: WEnum<crate::overlay::AlarmOutcome>,
+        id: Option<String>,
+    ) {
+        let outcome = match outcome {
+            WEnum::Value(outcome) => outcome,
+            WEnum::Unknown(raw) => {
+                tracing::warn!(raw, "unknown alarm outcome, read as failed");
+                crate::overlay::AlarmOutcome::Failed
+            }
+        };
+        self.pending_settings_v5
+            .alarm_results
+            .push(crate::overlay::AlarmResult {
+                serial,
+                outcome,
+                id,
+            });
     }
 }
 
@@ -1766,6 +1976,78 @@ impl Dispatch<wl_touch::WlTouch, ()> for State {
 mod tests {
     use super::*;
     use ::deck_upgrade_v1::client::deck_upgrade_v1::{Event, Kind, Phase};
+
+    fn wire_alarm(id: &str, next_ring_utc: u32) -> WireAlarm {
+        WireAlarm {
+            id: id.to_owned(),
+            hour: 6,
+            minute: 30,
+            days_mask: 0b001_1111,
+            enabled: 1,
+            next_ring_utc,
+            next_ring_weekday: 2,
+            snoozed: 1,
+        }
+    }
+
+    fn alarm(id: &str, next_ring_utc: u32) -> crate::overlay::SettingsAlarm {
+        settings_alarm(wire_alarm(id, next_ring_utc))
+    }
+
+    #[test]
+    fn an_alarm_that_is_off_has_no_next_ring() {
+        assert_eq!(alarm("off", 0).next_ring, None);
+    }
+
+    #[test]
+    fn a_next_ring_is_unix_seconds() {
+        const RING_UTC: u32 = 1_800_000_000;
+        assert_eq!(
+            alarm("on", RING_UTC).next_ring,
+            Some(crate::overlay::AlarmNextRing {
+                utc: std::time::UNIX_EPOCH + std::time::Duration::from_secs(u64::from(RING_UTC)),
+                weekday: crate::overlay::Weekday::Tuesday,
+                snoozed: true,
+            })
+        );
+    }
+
+    #[test]
+    fn a_next_ring_on_no_weekday_is_dropped() {
+        let alarm = settings_alarm(WireAlarm {
+            next_ring_weekday: 8,
+            ..wire_alarm("on", 1_800_000_000)
+        });
+        assert_eq!(alarm.next_ring, None);
+    }
+
+    #[test]
+    fn the_alarms_between_begin_and_done_make_one_list() {
+        let mut state = State {
+            alarms_arriving: Some(Vec::new()),
+            ..State::default()
+        };
+
+        state.receive_alarm(alarm("a", 0));
+        state.receive_alarm(alarm("b", 0));
+        state.finish_alarms();
+
+        let ids: Option<Vec<String>> = state
+            .pending_settings_v5
+            .alarms
+            .map(|alarms| alarms.into_iter().map(|alarm| alarm.id).collect());
+        assert_eq!(ids, Some(vec!["a".to_owned(), "b".to_owned()]));
+    }
+
+    #[test]
+    fn an_alarm_outside_a_list_is_dropped() {
+        let mut state = State::default();
+
+        state.receive_alarm(alarm("stray", 0));
+        state.finish_alarms();
+
+        assert_eq!(state.pending_settings_v5.alarms, None);
+    }
 
     #[test]
     fn unchanged_placement_needs_no_surface_commit_but_still_checks_remap() {

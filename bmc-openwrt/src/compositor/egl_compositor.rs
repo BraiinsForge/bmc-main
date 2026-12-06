@@ -40,10 +40,11 @@ use super::{
     },
 };
 use bmc::compositor::{
-    AccessPointInfo, ActiveScene, AlarmCommand, Compositor, CompositorError, CompositorEvent,
-    DeclineReason, DeviceInfoCommand, InstanceId, LedRequestStatusEvent, SceneLayout,
-    SettingsCommand, SetupProgress, WidgetAction, WidgetInstanceKey, WidgetRegistration,
-    WifiJoinAnswer, WifiJoinId, WifiScanAnswer, WifiSetupCommand,
+    AccessPointInfo, ActiveScene, AlarmCommand, AlarmListItem, AlarmOutcome, AlarmTicket,
+    Compositor, CompositorError, CompositorEvent, DeclineReason, DeviceInfoCommand, InstanceId,
+    LedRequestStatusEvent, SceneLayout, SettingsCommand, SetupProgress, WidgetAction,
+    WidgetInstanceKey, WidgetRegistration, WifiJoinAnswer, WifiJoinId, WifiScanAnswer,
+    WifiSetupCommand,
 };
 use bmc::manager::BmcState;
 use bmc_platform::TouchTransform;
@@ -2646,6 +2647,7 @@ fn handle_command(state: &mut AppState, cmd: CompositorCommand) {
             } else if let SettingUpdate::Languages(languages) = &setting {
                 state.compositor.localization.set_languages(languages);
             }
+            state.compositor.settings.on_setting(&setting);
             state
                 .compositor
                 .deck_widget_state
@@ -2680,6 +2682,22 @@ fn handle_command(state: &mut AppState, cmd: CompositorCommand) {
         }
         CompositorCommand::RestartDeclined { reason } => {
             state.compositor.settings.restart_declined(reason);
+        }
+        CompositorCommand::SetAlarms { generation, alarms } => {
+            state.compositor.settings.set_alarms(generation, alarms);
+        }
+        CompositorCommand::AlarmResult {
+            ticket,
+            outcome,
+            id,
+        } => {
+            state.compositor.settings.alarm_result(ticket, outcome, id);
+        }
+        CompositorCommand::SetUtcOffset { seconds } => {
+            state.compositor.settings.set_utc_offset(seconds);
+        }
+        CompositorCommand::SetSystemVersion { version } => {
+            state.compositor.settings.set_system_version(version);
         }
         CompositorCommand::UpdateWidgetParams { key, params, files } => {
             tracing::debug!("Updating widget params: {key}");
@@ -2861,6 +2879,7 @@ fn process_protocol_events(state: &mut AppState) {
             SettingsAction::ToggleNightMode => SettingsCommand::ToggleNightMode,
             SettingsAction::Restart => SettingsCommand::Restart,
             SettingsAction::ReconfigureWifi => SettingsCommand::ReconfigureWifi,
+            SettingsAction::Alarm { ticket, edit } => SettingsCommand::Alarm { ticket, edit },
         };
         if let Err(e) = state.settings_tx.send(cmd) {
             tracing::error!(
@@ -3193,6 +3212,43 @@ impl Compositor for EglCompositor {
     ) -> Result<(), CompositorError> {
         self.command_tx
             .send(CompositorCommand::AnswerWifiJoin { join, answer })
+            .map_err(|e| CompositorError::SendError(e.to_string()))
+    }
+
+    fn broadcast_alarms(
+        &self,
+        generation: u64,
+        alarms: Vec<AlarmListItem>,
+    ) -> Result<(), CompositorError> {
+        self.command_tx
+            .send(CompositorCommand::SetAlarms { generation, alarms })
+            .map_err(|e| CompositorError::SendError(e.to_string()))
+    }
+
+    fn broadcast_alarm_result(
+        &self,
+        ticket: AlarmTicket,
+        outcome: AlarmOutcome,
+        id: Option<String>,
+    ) -> Result<(), CompositorError> {
+        self.command_tx
+            .send(CompositorCommand::AlarmResult {
+                ticket,
+                outcome,
+                id,
+            })
+            .map_err(|e| CompositorError::SendError(e.to_string()))
+    }
+
+    fn broadcast_utc_offset(&self, seconds: i32) -> Result<(), CompositorError> {
+        self.command_tx
+            .send(CompositorCommand::SetUtcOffset { seconds })
+            .map_err(|e| CompositorError::SendError(e.to_string()))
+    }
+
+    fn broadcast_system_version(&self, version: String) -> Result<(), CompositorError> {
+        self.command_tx
+            .send(CompositorCommand::SetSystemVersion { version })
             .map_err(|e| CompositorError::SendError(e.to_string()))
     }
 

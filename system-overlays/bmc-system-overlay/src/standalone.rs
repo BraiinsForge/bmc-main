@@ -109,7 +109,7 @@ pub fn run_standalone(mut overlay: Box<dyn SystemOverlay>) -> anyhow::Result<()>
             &mut frames,
             client.take_localization(),
         );
-        deliver_settings_events(&mut client, &mut *overlay);
+        client.deliver_settings_events(&mut *overlay);
         deliver_alarm_events(&mut client, &mut *overlay);
         deliver_device_info_events(&mut client, &mut *overlay);
         deliver_wifi_setup_events(&mut client, &mut *overlay);
@@ -212,35 +212,6 @@ fn drain_screen_edge_events(
     }
     if client.take_hidden() {
         *revealed = false;
-    }
-}
-
-fn deliver_settings_events(client: &mut LayerSurfaceClient, overlay: &mut dyn SystemOverlay) {
-    if !overlay.uses_settings() {
-        return;
-    }
-    // Capabilities go first: the wire sends them first on bind, and the
-    // trait promises them before any other settings event.
-    if let Some(caps) = client.take_capabilities() {
-        overlay.on_capabilities(caps);
-    }
-    if let Some(v) = client.take_brightness() {
-        overlay.on_brightness(v);
-    }
-    if let Some(ap) = client.take_wifi_ap() {
-        overlay.on_wifi_ap(ap.as_deref());
-    }
-    if let Some(v) = client.take_volume() {
-        overlay.on_volume(v);
-    }
-    if let Some((active, until)) = client.take_night_mode() {
-        overlay.on_night_mode(active, until.as_deref());
-    }
-    if let Some(reason) = client.take_restart_declined() {
-        overlay.on_restart_declined(reason);
-    }
-    if let Some(active) = client.take_preempted() {
-        overlay.on_preempted(active);
     }
 }
 

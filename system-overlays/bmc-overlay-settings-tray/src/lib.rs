@@ -1227,6 +1227,7 @@ mod view_tests {
             brightness: true,
             sound: true,
             wifi_setup: true,
+            alarms: true,
         });
         overlay.brightness = 70;
         overlay.ip = Some("192.168.1.42".to_owned());
@@ -1314,6 +1315,7 @@ mod view_tests {
             brightness: true,
             sound: true,
             wifi_setup: true,
+            alarms: true,
         });
         overlay.on_night_mode(true, Some("06:30"));
         assert_eq!(
@@ -1363,6 +1365,7 @@ mod view_tests {
                 brightness: true,
                 sound,
                 wifi_setup,
+                alarms: false,
             });
             let view = overlay.view(now, &english());
             assert_eq!(view.show_volume, sound);
@@ -1721,6 +1724,7 @@ fn deck_tray_pressing_restart() -> (SettingsTrayOverlay, OverlayViewport) {
         brightness: true,
         sound: true,
         wifi_setup: true,
+        alarms: true,
     });
     let viewport = OverlayViewport::rectangular(1_280, 480);
     // Hit regions are the previous frame's, so a touch needs one frame drawn before it.

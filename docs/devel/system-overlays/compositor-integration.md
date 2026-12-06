@@ -170,6 +170,23 @@ The `preempted` event does not come from bmc: `set_preempted(active)` is called 
 check (above) and fans out to bound v3 resources. It is not cached — see the modal-preemption section for why edge-only
 emission is correct.
 
+The v5 alarm requests reach bmc as `SettingsCommand::Alarm { ticket, edit }`. The ticket is the compositor's own: it
+remembers which resource asked under which serial, and bmc hands the ticket back with
+`Compositor::broadcast_alarm_result`, so the answer goes to the tray that asked and bmc never sees a Wayland object. A
+tray that has gone by then gets nothing. Without the `alarms` capability the compositor answers a request `failed`
+itself and bmc never hears of it. The capability follows the hardware's `alarm_supported`, the flag that decides whether
+bmc runs its alarm backend at all.
+
+`broadcast_alarms`, `broadcast_utc_offset` and `broadcast_system_version` are cached and replayed on a v5 bind, after
+the older values. The 12/24-hour clock and the first day of the week need no call of their own: the compositor takes
+them from the `TimeFormat` and `FirstDayOfWeek` settings bmc already broadcasts to the widgets
+(`SettingsState::on_setting`), caches them and replays them the same way. bmc sends the list again just before each
+`alarm_result`, so the tray has the change before the answer. With the list watch sending too, two senders can deliver
+lists out of order, so bmc numbers them and the compositor drops one that is not newer than the last it sent. bmc's side
+lives in `bmc/src/widget/settings_tray/`: a feed that follows the alarm list watch, the time zone (with a once-a-minute
+check that catches daylight saving switches) and the system version, and the handler that applies a request to
+`AlarmController` and answers it.
+
 ## `deck_alarm_v1` dispatch
 
 The compositor creates the `deck_alarm_v1` global and relays between bmc's alarm domain and the alarm overlay, mirroring

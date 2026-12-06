@@ -84,6 +84,7 @@ const BMC100_TRAY: TrayStage = TrayStage {
         brightness: true,
         sound: true,
         wifi_setup: true,
+        alarms: true,
     },
     hostname: "braiins-deck",
     ip: "192.168.1.42",
@@ -102,6 +103,7 @@ const BMM101_TRAY: TrayStage = TrayStage {
         brightness: true,
         sound: false,
         wifi_setup: false,
+        alarms: false,
     },
     hostname: "braiins-mini",
     ip: "10.0.0.42",
@@ -120,6 +122,7 @@ const BFM100_TRAY: TrayStage = TrayStage {
         brightness: true,
         sound: false,
         wifi_setup: true,
+        alarms: false,
     },
     hostname: "braiins-frame",
     ip: "10.0.0.7",
@@ -1496,6 +1499,7 @@ fn settings_tray_screens(ctx: &mut SceneCtx, ui: &mut Ui, stage: TrayStage) {
         wifi_setup: ctx
             .toggle("Wi-Fi setup capability", stage.caps.wifi_setup)
             .get(),
+        alarms: stage.caps.alarms,
     };
     let resting = tray_view(stage, caps);
     let size = stage.viewport.size();
