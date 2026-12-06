@@ -31,9 +31,13 @@
 #[cfg(test)]
 mod contrast;
 pub mod motion;
+mod paint;
 pub mod shape;
 pub mod spacing;
+#[cfg(test)]
+mod test_support;
 pub mod theme;
+pub mod tile_body;
 pub mod typography;
 
 pub use motion::{Ripple, RippleSample};

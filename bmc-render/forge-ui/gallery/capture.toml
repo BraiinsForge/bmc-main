@@ -12,3 +12,23 @@ frames = 4
 
 [shot.knobs]
 Accent = "delicate-white"
+
+[[shot]]
+name = "tile-body-off"
+scene = "bmc_gallery::tile_body::Tile Body"
+frames = 4
+
+[shot.knobs]
+On = false
+"Pressed for (ms)" = 300
+"Ring progress" = 0.6
+
+[[shot]]
+name = "tile-body-on"
+scene = "bmc_gallery::tile_body::Tile Body"
+frames = 4
+
+[shot.knobs]
+On = true
+"Pressed for (ms)" = 300
+"Ring progress" = 0.6

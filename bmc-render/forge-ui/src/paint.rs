@@ -1,0 +1,185 @@
+// Copyright (C) 2026  Braiins Forge s.r.o.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+//
+// Braiins Systems s.r.o. and Braiins Forge s.r.o. each reserve the right
+// to grant any party a license to this program, or any part thereof,
+// under any terms, and such a grant shall be considered distinct from
+// the grant above.
+
+//! Shapes the components share, built from the primitives every host already draws.
+
+use std::f32::consts::{FRAC_PI_2, PI};
+
+use bmc_ui::{Color, Draw, Fill, Interpolation, PathPaint};
+
+use crate::Theme;
+use crate::motion::RippleSample;
+
+/// Straight segments per quarter circle of a rounded outline.
+const CORNER_SEGMENTS: u8 = 24;
+/// How far a clipped ripple's straight edges may fall inside its circle, in px:
+/// below a quarter pixel the anti-aliasing hides the facets.
+const RIPPLE_SAG: f32 = 0.25;
+const MIN_RIPPLE_SEGMENTS: f32 = 48.0;
+const MAX_RIPPLE_SEGMENTS: f32 = 512.0;
+
+/// The press ripple cut to a control's convex `outline`:
+/// a canvas clips only to its rectangle, and the corners keep showing whatever lies under them.
+pub(crate) fn clipped_ripple(ripple: RippleSample, theme: &Theme, outline: &[(f32, f32)]) -> Draw {
+    // A segment spanning angle θ falls r·(1 − cos(θ/2)) inside the circle.
+    let widest = 2.0 * (1.0 - RIPPLE_SAG / ripple.radius.max(RIPPLE_SAG)).acos();
+    let segments = (2.0 * PI / widest)
+        .ceil()
+        .clamp(MIN_RIPPLE_SEGMENTS, MAX_RIPPLE_SEGMENTS);
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a whole count clamped to 48..=512"
+    )]
+    let count = segments as u16;
+    let circle: Vec<(f32, f32)> = (0..count)
+        .map(|i| {
+            let a = 2.0 * PI * f32::from(i) / segments;
+            (
+                ripple.x + ripple.radius * a.cos(),
+                ripple.y + ripple.radius * a.sin(),
+            )
+        })
+        .collect();
+    polygon(
+        clip_to_convex(&circle, outline),
+        theme.scheme.state_layer().scale_alpha(ripple.opacity),
+    )
+}
+
+/// A rounded rectangle's outline at `origin`, clockwise from the middle of its top edge.
+pub(crate) fn rounded_outline(
+    (left, top): (f32, f32),
+    width: f32,
+    height: f32,
+    radius: f32,
+) -> Vec<(f32, f32)> {
+    let (right, bottom) = (left + width, top + height);
+    std::iter::once((left + width / 2.0, top))
+        .chain(
+            [
+                ((right - radius, top + radius), -FRAC_PI_2),
+                ((right - radius, bottom - radius), 0.0),
+                ((left + radius, bottom - radius), FRAC_PI_2),
+                ((left + radius, top + radius), PI),
+            ]
+            .into_iter()
+            .flat_map(|(centre, start)| quarter_arc(centre, radius, start)),
+        )
+        .collect()
+}
+
+/// The part of a closed polygon inside a convex `outline`, one edge at a time.
+pub(crate) fn clip_to_convex(points: &[(f32, f32)], outline: &[(f32, f32)]) -> Vec<(f32, f32)> {
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "an outline has a few hundred points at most"
+    )]
+    let count = outline.len() as f32;
+    let (sum_x, sum_y) = outline
+        .iter()
+        .fold((0.0, 0.0), |(sx, sy), &(x, y)| (sx + x, sy + y));
+    let centre = (sum_x / count, sum_y / count);
+    let next = outline.iter().cycle().skip(1);
+    outline
+        .iter()
+        .zip(next)
+        .fold(points.to_vec(), |clipped, (&(ax, ay), &(bx, by))| {
+            let side = |(x, y): (f32, f32)| (bx - ax) * (y - ay) - (by - ay) * (x - ax);
+            let inward = side(centre).signum();
+            clip_half_plane(&clipped, |point| side(point) * inward)
+        })
+}
+
+/// Sutherland–Hodgman against one half-plane: `distance` is positive inside it, negative outside,
+/// and linear, so a crossing lies where it is zero.
+fn clip_half_plane(points: &[(f32, f32)], distance: impl Fn((f32, f32)) -> f32) -> Vec<(f32, f32)> {
+    let inside = |point| distance(point) >= 0.0;
+    let crossing = |p @ (x0, y0): (f32, f32), q @ (x1, y1): (f32, f32)| {
+        let t = distance(p) / (distance(p) - distance(q));
+        (x0 + (x1 - x0) * t, y0 + (y1 - y0) * t)
+    };
+    let mut clipped = Vec::with_capacity(points.len());
+    let previous_points = points.iter().cycle().skip(points.len().saturating_sub(1));
+    for (&current, &previous) in points.iter().zip(previous_points) {
+        match (inside(previous), inside(current)) {
+            (true, true) => clipped.push(current),
+            (true, false) => clipped.push(crossing(previous, current)),
+            (false, true) => {
+                clipped.push(crossing(previous, current));
+                clipped.push(current);
+            }
+            (false, false) => {}
+        }
+    }
+    clipped
+}
+
+pub(crate) fn polygon(points: Vec<(f32, f32)>, color: Color) -> Draw {
+    Draw::Path {
+        points,
+        paint: PathPaint::Fill(Fill::Solid(color)),
+        closed: true,
+        interpolation: Interpolation::Linear,
+    }
+}
+
+pub(crate) fn quarter_arc(
+    (cx, cy): (f32, f32),
+    r: f32,
+    start: f32,
+) -> impl Iterator<Item = (f32, f32)> {
+    (0..=CORNER_SEGMENTS).map(move |i| {
+        let a = start + FRAC_PI_2 * f32::from(i) / f32::from(CORNER_SEGMENTS);
+        (cx + r * a.cos(), cy + r * a.sin())
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{RIPPLE_SAG, clipped_ripple, rounded_outline};
+    use crate::Theme;
+    use crate::motion::RippleSample;
+    use crate::test_support::ripples;
+
+    #[test]
+    fn a_wide_ripple_stays_round() {
+        let ripple = RippleSample {
+            x: 1_000.0,
+            y: 1_000.0,
+            radius: 800.0,
+            opacity: 1.0,
+        };
+        let room = rounded_outline((0.0, 0.0), 2_000.0, 2_000.0, 20.0);
+        let draws = [clipped_ripple(ripple, &Theme::default(), &room)];
+        let [(_, points)] = ripples(&draws)
+            .try_into()
+            .expect("BUG: one ripple was drawn");
+        let next = points.iter().cycle().skip(1);
+        for (&(ax, ay), &(bx, by)) in points.iter().zip(next) {
+            let middle = (ax.midpoint(bx), ay.midpoint(by));
+            let sag = ripple.radius - (middle.0 - ripple.x).hypot(middle.1 - ripple.y);
+            assert!(
+                sag <= RIPPLE_SAG + 0.01,
+                "an edge falls {sag} px inside the circle"
+            );
+        }
+    }
+}
