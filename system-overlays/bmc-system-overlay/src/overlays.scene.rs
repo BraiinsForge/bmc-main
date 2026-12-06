@@ -597,6 +597,12 @@ render_states!(
     TRAY_NO_SIGNAL,
     TRAY_CABLE,
     TRAY_CABLE_SETUP,
+    TRAY_SETTINGS_ALARMS,
+    TRAY_SETTINGS_NETWORK,
+    TRAY_SETTINGS_NETWORK_HOLDING,
+    TRAY_SETTINGS_NETWORK_FAILED,
+    TRAY_SETTINGS_NETWORK_SETUP,
+    TRAY_SETTINGS_SYSTEM,
 );
 
 #[expect(
@@ -1479,6 +1485,72 @@ mod wifi_setup_bmm101 {
     }
 }
 
+/// One card for each Settings page and each state of the Network page's hold.
+fn settings_cards(
+    stage: TrayStage,
+    caps: SettingsCaps,
+) -> Vec<(
+    &'static str,
+    SettingsTrayView,
+    &'static LocalKey<RefCell<SettingsTrayRenderState>>,
+)> {
+    use bmc_overlay_settings_tray::ui::settings::{
+        Category, HoldFeedback, ReconfigureHint, Screen,
+    };
+    let on = |category| {
+        let mut view = tray_view(stage, caps);
+        view.screen = Screen::Settings(category);
+        view.system_version = Some("26.12.0".to_owned());
+        view
+    };
+    let network = |edit: fn(&mut SettingsTrayView)| {
+        let mut view = on(Category::Network);
+        edit(&mut view);
+        view
+    };
+    vec![
+        (
+            "Settings › Alarms, before the list arrives",
+            on(Category::Alarms),
+            &TRAY_SETTINGS_ALARMS,
+        ),
+        (
+            "Settings › Network",
+            network(|_| {}),
+            &TRAY_SETTINGS_NETWORK,
+        ),
+        (
+            "Settings › Network, holding Reconfigure Wi-Fi",
+            network(|view| {
+                view.reconfigure = ReconfigureHint::Holding { seconds_left: 3 };
+                view.reconfigure_feedback = HoldFeedback {
+                    ring: Some(0.4),
+                    ..HoldFeedback::default()
+                };
+            }),
+            &TRAY_SETTINGS_NETWORK_HOLDING,
+        ),
+        (
+            "Settings › Network, setup failed",
+            network(|view| view.reconfigure = ReconfigureHint::Failed),
+            &TRAY_SETTINGS_NETWORK_FAILED,
+        ),
+        (
+            "Settings › Network, setup running",
+            network(|view| {
+                view.setup_ssid = Some("Braiins-Deck-Setup-A1B2C3".to_owned());
+                view.reconfigure = ReconfigureHint::SetupRunning;
+            }),
+            &TRAY_SETTINGS_NETWORK_SETUP,
+        ),
+        (
+            "Settings › System",
+            on(Category::System),
+            &TRAY_SETTINGS_SYSTEM,
+        ),
+    ]
+}
+
 /// Every tray state on one stage: the tray at rest, each control group's variants,
 /// and the worst case with every group on at once.
 /// The capability knobs start at the stage's set and turn each bit on or off.
@@ -1643,6 +1715,9 @@ fn settings_tray_screens(ctx: &mut SceneCtx, ui: &mut Ui, stage: TrayStage) {
             &TRAY_CABLE_SETUP,
         ),
     ]);
+    if bmc_overlay_settings_tray::ui::offers_settings(shape, stage.viewport.width) {
+        cards.extend(settings_cards(stage, caps));
+    }
 
     ui.heading("Settings tray");
     let sizes = matrix_sizes(size, cards.len());

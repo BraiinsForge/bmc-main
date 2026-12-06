@@ -117,6 +117,7 @@ pub(super) fn build(panel: Panel, view: WifiView<'_>) -> Node {
         ControlIcons::default(),
         Controls::default(),
         None,
+        None,
     )
 }
 
@@ -137,6 +138,7 @@ pub(super) fn build_with_controls(
         ControlIcons::default(),
         controls,
         status,
+        None,
     )
 }
 
@@ -166,13 +168,13 @@ pub(super) fn children(node: &Node) -> Option<&[Node]> {
         Node::Tag { content, .. } | Node::Dimmed { child: content, .. } => {
             Some(std::slice::from_ref(&**content))
         }
+        Node::Modal { body, .. } => Some(body),
         Node::Paragraph { .. }
         | Node::Button { .. }
         | Node::Spacer { .. }
         | Node::Canvas { .. }
         | Node::Notification { .. }
         | Node::RelTime { .. }
-        | Node::Modal { .. }
         | Node::ProgressBar { .. }
         | Node::Switcher { .. }
         | Node::Skeleton(_) => None,
@@ -354,6 +356,36 @@ pub(super) fn collect_texts(node: &Node, out: &mut Vec<String>) {
             collect_texts(k, out);
         }
     }
+}
+
+/// Every paragraph in the tree with its style, its spans joined into one text,
+/// a no-break space read as the space it stands for.
+pub(super) fn paragraphs(node: &Node) -> Vec<(String, TextStyle)> {
+    if let Node::Paragraph {
+        spans, base_style, ..
+    } = node
+    {
+        let text = spans
+            .iter()
+            .map(|span| span.text.replace('\u{a0}', " "))
+            .collect();
+        return vec![(text, *base_style)];
+    }
+    children(node)
+        .into_iter()
+        .flatten()
+        .flat_map(paragraphs)
+        .collect()
+}
+
+/// Every paragraph's text, in tree order.
+pub(super) fn texts(node: &Node) -> Vec<String> {
+    paragraphs(node).into_iter().map(|(text, _)| text).collect()
+}
+
+/// Whether a paragraph reads exactly `text`.
+pub(super) fn shows(node: &Node, text: &str) -> bool {
+    texts(node).iter().any(|shown| shown == text)
 }
 
 /// The style of the paragraph holding `needle`.

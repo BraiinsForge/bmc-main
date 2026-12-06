@@ -35,6 +35,16 @@ use bmc_render::ui::{
 };
 use bmc_system_overlay::DisplayShape;
 
+/// One line of `words` in `style`, cut with an ellipsis where it runs out of room.
+pub(crate) fn line(mut style: TextStyle, words: impl Into<String>) -> Node {
+    style.text_overflow = TextOverflow::Ellipsis;
+    Node::Paragraph {
+        props: PropsData::default(),
+        base_style: style,
+        spans: vec![bmc_render::ui::Span::plain(words)],
+    }
+}
+
 pub(super) fn text_style(size: u32, color: Color) -> TextStyle {
     TextStyle {
         size,
@@ -138,6 +148,15 @@ pub(super) fn ethernet(intl: &Intl) -> String {
         intl,
         default_message: "Ethernet",
         description: "Settings tray, in place of the network name while the device is online through its cable",
+    )
+}
+
+/// In place of the network name while no Wi-Fi is configured.
+pub(super) fn not_configured(intl: &Intl) -> String {
+    format_message!(
+        intl,
+        default_message: "Not configured",
+        description: "Settings tray, in place of the network name when no Wi-Fi is configured",
     )
 }
 

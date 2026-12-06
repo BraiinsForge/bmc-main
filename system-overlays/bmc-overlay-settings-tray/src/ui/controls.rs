@@ -438,6 +438,7 @@ mod tests {
                     ControlIcons::default(),
                     controls,
                     None,
+                    None,
                 ),
                 &mut out,
             );
@@ -663,6 +664,7 @@ mod tests {
                 ControlIcons::default(),
                 all_controls(),
                 status,
+                None,
             );
             #[expect(clippy::cast_precision_loss, reason = "panel sizes are small")]
             let panel_w = panel.width as f32;

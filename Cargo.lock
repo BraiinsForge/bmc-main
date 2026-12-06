@@ -1311,6 +1311,7 @@ name = "bmc-overlay-settings-tray"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "bmc-forge-ui",
  "bmc-intl",
  "bmc-net-observe",
  "bmc-render",

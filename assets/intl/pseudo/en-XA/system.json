@@ -54,6 +54,11 @@
     "translation": "[Ɓȧȧƈķ]",
     "description": "Device-info Wi-Fi setup, the on-screen keyboard's button that closes it unchanged and returns to the form of a network typed in by hand; keep it short"
   },
+  "/SXti4NZCR": {
+    "source": "Settings",
+    "translation": "[Şḗḗŧŧīƞɠş]",
+    "description": "Settings, the title at the top left, beside the Back button"
+  },
   "/UsRkMLyI2": {
     "source": "Setting up…",
     "translation": "[Şḗḗŧŧīƞɠ ŭŭƥ…]",
@@ -73,6 +78,11 @@
     "source": "Restart the device?",
     "translation": "[Řḗḗşŧȧȧřŧ ŧħḗḗ ḓḗḗṽīƈḗḗ?]",
     "description": "Settings tray notice title while the restart button is held"
+  },
+  "/yxVoKK146": {
+    "source": "Reconfigure Wi-Fi",
+    "translation": "[Řḗḗƈǿǿƞƒīɠŭŭřḗḗ Ẇī-Ƒī]",
+    "description": "Settings › Network, the title of the row a 5-second hold on starts Wi-Fi setup over"
   },
   "0/a3gsKAgV": {
     "source": "Initial Setup",
@@ -329,6 +339,11 @@
     "translation": "[Ħǿǿşŧƞȧȧḿḗḗ]",
     "description": "Settings tray, label of the device's host name"
   },
+  "9N98hvEj3B": {
+    "source": "Alarms",
+    "translation": "[Ȧŀȧȧřḿş]",
+    "description": "Settings, the alarms category: its entry in the category list and its page's title"
+  },
   "9Tuj5FXuUB": {
     "source": "Problem with connection",
     "translation": "[Ƥřǿǿƀŀḗḗḿ ẇīŧħ ƈǿǿƞƞḗḗƈŧīǿǿƞ]",
@@ -348,6 +363,11 @@
     "source": "Continue with defaults",
     "translation": "[Ƈǿǿƞŧīƞŭŭḗḗ ẇīŧħ ḓḗḗƒȧȧŭŭŀŧş]",
     "description": "Device-info setup, a button on the settings step that finishes the setup on the device itself, keeping the settings it already has, instead of in a web browser; keep it short"
+  },
+  "BMkojZoTtL": {
+    "source": "Settings",
+    "translation": "[Şḗḗŧŧīƞɠş]",
+    "description": "Settings tray, the button at the top of the main page that opens Settings"
   },
   "BsQpa08si4": {
     "source": "Color is required for this effect type.",
@@ -544,6 +564,11 @@
     "translation": "[ǾƑƑĿĪȠḖ]",
     "description": "Small chip in the screen corner while the device has no network connection; shown in capitals where the script has them"
   },
+  "IA55l4u9ci": {
+    "source": "Wi-Fi",
+    "translation": "[Ẇī-Ƒī]",
+    "description": "Settings › Network, label of the Wi-Fi network the Deck is on"
+  },
   "IDaiHN/uXI": {
     "source": "Unexpected Boser response!",
     "translation": "[Ŭƞḗḗẋƥḗḗƈŧḗḗḓ Ɓǿǿşḗḗř řḗḗşƥǿǿƞşḗḗ!]",
@@ -703,6 +728,11 @@
     "source": "Choose a temperature unit",
     "translation": "[Ƈħǿǿǿǿşḗḗ ȧȧ ŧḗḗḿƥḗḗřȧȧŧŭŭřḗḗ ŭŭƞīŧ]",
     "description": "Error under the temperature unit field when nothing is chosen"
+  },
+  "OLau2upAmc": {
+    "source": "Network",
+    "translation": "[Ƞḗḗŧẇǿǿřķ]",
+    "description": "Settings, the network category: its entry in the category list and its page's title"
   },
   "OWV4zp14B/": {
     "source": "Activating packages",
@@ -1169,6 +1199,11 @@
     "translation": "[Ĵǿǿīƞ]",
     "description": "Device-info Wi-Fi setup, the on-screen keyboard's confirm key: join the network with the typed password; the key is narrow on a small screen, so keep it to one very short word"
   },
+  "asFL31JH22": {
+    "source": "System",
+    "translation": "[Şẏşŧḗḗḿ]",
+    "description": "Settings, the system category: its entry in the category list and its page's title"
+  },
   "awDGbtfzaX": {
     "source": "Widget install failed. See the device log for details.",
     "translation": "[Ẇīḓɠḗḗŧ īƞşŧȧȧŀŀ ƒȧȧīŀḗḗḓ. Şḗḗḗḗ ŧħḗḗ ḓḗḗṽīƈḗḗ ŀǿǿɠ ƒǿǿř ḓḗḗŧȧȧīŀş.]",
@@ -1264,10 +1299,20 @@
     "translation": "[Ŧħīş ḓḗḗṽīƈḗḗ ḓǿǿḗḗş ƞǿǿŧ şŭŭƥƥǿǿřŧ ŧħȧȧŧ şīẑḗḗ.]",
     "description": "Error when placing a widget at a size the display has no slot for"
   },
+  "dLoYGRR8T9": {
+    "source": "Couldn't start setup. Try again.",
+    "translation": "[Ƈǿǿŭŭŀḓƞ'ŧ şŧȧȧřŧ şḗḗŧŭŭƥ. Ŧřẏ ȧȧɠȧȧīƞ.]",
+    "description": "Settings › Network, under Reconfigure Wi-Fi for a few seconds after Wi-Fi setup failed to start"
+  },
   "dcysy6W8xK": {
     "source": "Restart",
     "translation": "[Řḗḗşŧȧȧřŧ]",
     "description": "Settings tray, label under the restart button"
+  },
+  "ddjBqgy8qw": {
+    "source": "Not available on this Deck",
+    "translation": "[Ƞǿǿŧ ȧȧṽȧȧīŀȧȧƀŀḗḗ ǿǿƞ ŧħīş Ḓḗḗƈķ]",
+    "description": "Settings › Network, under Reconfigure Wi-Fi on a Deck that cannot start Wi-Fi setup from here"
   },
   "dfahNQHOhF": {
     "source": "Switching to the Ethernet cable...",
@@ -1283,6 +1328,11 @@
     "source": "Missing value!",
     "translation": "[Ḿīşşīƞɠ ṽȧȧŀŭŭḗḗ!]",
     "description": "Error under a required form field left empty"
+  },
+  "eEe1/2UczJ": {
+    "source": "Starting setup…",
+    "translation": "[Şŧȧȧřŧīƞɠ şḗḗŧŭŭƥ…]",
+    "description": "Settings › Network, under Reconfigure Wi-Fi while the Deck starts Wi-Fi setup"
   },
   "eZrOynbkr2": {
     "source": "None",
@@ -1449,6 +1499,11 @@
     "translation": "[Ƈħǿǿǿǿşḗḗ ȧȧ ŧīḿḗḗ ƒǿǿřḿȧȧŧ]",
     "description": "Error under the 12 or 24 hour clock field when nothing is chosen"
   },
+  "kFvzlayWSA": {
+    "source": "Hold {seconds} s to choose another network",
+    "translation": "[Ħǿǿŀḓ {seconds} ş ŧǿǿ ƈħǿǿǿǿşḗḗ ȧȧƞǿǿŧħḗḗř ƞḗḗŧẇǿǿřķ]",
+    "description": "Settings › Network, under Reconfigure Wi-Fi at rest; seconds is how long to hold, such as 5"
+  },
   "kKApfGOChP": {
     "source": "Choose a date format",
     "translation": "[Ƈħǿǿǿǿşḗḗ ȧȧ ḓȧȧŧḗḗ ƒǿǿřḿȧȧŧ]",
@@ -1488,6 +1543,11 @@
     "source": "Cannot check for upgrade: the firmware index cannot be downloaded.",
     "translation": "[Ƈȧȧƞƞǿǿŧ ƈħḗḗƈķ ƒǿǿř ŭŭƥɠřȧȧḓḗḗ: ŧħḗḗ ƒīřḿẇȧȧřḗḗ īƞḓḗḗẋ ƈȧȧƞƞǿǿŧ ƀḗḗ ḓǿǿẇƞŀǿǿȧȧḓḗḗḓ.]",
     "description": "Error when checking for an upgrade and the list of firmware versions cannot be downloaded"
+  },
+  "l26EQsIzVD": {
+    "source": "Setup is on: join its network from your phone",
+    "translation": "[Şḗḗŧŭŭƥ īş ǿǿƞ: ĵǿǿīƞ īŧş ƞḗḗŧẇǿǿřķ ƒřǿǿḿ ẏǿǿŭŭř ƥħǿǿƞḗḗ]",
+    "description": "Settings › Network, under Reconfigure Wi-Fi while Wi-Fi setup already runs; the network is named in the row above"
   },
   "l2ai8dU0pS": {
     "source": "Boser failed to handle the upgrade request.",
@@ -1668,6 +1728,11 @@
     "source": "Night Mode: Off",
     "translation": "[Ƞīɠħŧ Ḿǿǿḓḗḗ: Ǿƒƒ]",
     "description": "Settings tray, label under the night mode button while inactive"
+  },
+  "ptUzeYn6hp": {
+    "source": "Version {version}",
+    "translation": "[Ṽḗḗřşīǿǿƞ {version}]",
+    "description": "Settings, under the system category's name: the system version, such as 26.12.0"
   },
   "q04io6RENt": {
     "source": "This account is of a different type!",
@@ -1859,6 +1924,11 @@
     "translation": "[Ȧƥƥŀẏīƞɠ]",
     "description": "Upgrade overlay, short title before a percentage on a small display: applying firmware"
   },
+  "va5wmb35vC": {
+    "source": "IP address",
+    "translation": "[ĪƤ ȧȧḓḓřḗḗşş]",
+    "description": "Settings › Network, label of the Deck's IP address"
+  },
   "vvZ41n1Csg": {
     "source": "Choose a timezone",
     "translation": "[Ƈħǿǿǿǿşḗḗ ȧȧ ŧīḿḗḗẑǿǿƞḗḗ]",
@@ -1888,6 +1958,11 @@
     "source": "Invalid scene ID!",
     "translation": "[Īƞṽȧȧŀīḓ şƈḗḗƞḗḗ ĪḒ!]",
     "description": "Error for a request naming a scene by a malformed ID"
+  },
+  "x56PknHu17": {
+    "source": "Setup starts in {seconds} s · release to cancel",
+    "translation": "[Şḗḗŧŭŭƥ şŧȧȧřŧş īƞ {seconds} ş · řḗḗŀḗḗȧȧşḗḗ ŧǿǿ ƈȧȧƞƈḗḗŀ]",
+    "description": "Settings › Network, under Reconfigure Wi-Fi while it is held; seconds counts down to 1"
   },
   "xCLk12kuRj": {
     "source": "Problem Occurred",

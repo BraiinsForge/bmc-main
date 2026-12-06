@@ -241,6 +241,7 @@ mod tests {
             ControlIcons::default(),
             all_controls(),
             None,
+            None,
         )
     }
 

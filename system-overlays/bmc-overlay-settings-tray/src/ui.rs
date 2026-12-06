@@ -24,8 +24,8 @@
 
 use std::time::Duration;
 
-use bmc_intl::{Intl, format_message};
-use bmc_render::ui::{Color, Node, PropsData, SvgId, col};
+use bmc_intl::Intl;
+use bmc_render::ui::{Color, Justify, Node, PropsData, SvgId, col, row};
 use bmc_system_overlay::DisplayShape;
 
 mod compact;
@@ -33,6 +33,7 @@ mod controls;
 mod notice;
 mod parts;
 mod round;
+pub mod settings;
 mod station;
 mod wide;
 
@@ -572,6 +573,17 @@ enum Layout {
     Round,
 }
 
+/// Whether a tray `width` wide offers Settings: only the Deck's wide layout has room for it.
+#[must_use]
+pub fn offers_settings(shape: DisplayShape, width: u32) -> bool {
+    layout_for(&Panel {
+        shape,
+        width,
+        height: 0,
+        wifi_button: false,
+    }) == Layout::Wide
+}
+
 fn layout_for(panel: &Panel) -> Layout {
     match panel.shape {
         DisplayShape::Round => Layout::Round,
@@ -630,14 +642,11 @@ pub fn build_tree(
     controls_icons: ControlIcons,
     controls: Controls<'_>,
     status: Option<&Status>,
+    settings_pill: Option<Node>,
 ) -> Node {
     let tier = tier_for(&panel);
     let notice = Notice::new(status);
-    let no_network = format_message!(
-        intl,
-        default_message: "Not configured",
-        description: "Settings tray, in place of the network name when no Wi-Fi is configured",
-    );
+    let no_network = parts::not_configured(intl);
     let content = Content {
         intl,
         hostname,
@@ -659,6 +668,18 @@ pub fn build_tree(
     // Last child: absolute positioning takes it out of flow, and rendering
     // follows child order, so it paints on top of everything.
     children.push(notice.close(close_button(&panel, tier, controls_icons.close)));
+    if let Some(pill) = settings_pill {
+        children.push(notice.close(row(
+            PropsData {
+                inset_top: WIDE_TOP_PAD,
+                inset_left: 0.0,
+                inset_right: 0.0,
+                justify_content: Justify::Center,
+                ..PropsData::default()
+            },
+            vec![pill],
+        )));
+    }
     col(
         PropsData {
             background: SCRIM,
@@ -938,6 +959,7 @@ mod tests {
                     ControlIcons::default(),
                     all_controls(),
                     status,
+                    None,
                 );
                 let kids = children(&tree).expect("BUG: root must be a container");
 
@@ -1004,6 +1026,7 @@ mod tests {
                     ControlIcons::default(),
                     all_controls(),
                     None,
+                    None,
                 );
                 let mut qrs = Vec::new();
                 qr_texts(&tree, &mut qrs);
@@ -1037,6 +1060,7 @@ mod tests {
                 WifiView::Cable,
                 ControlIcons::default(),
                 Controls::default(),
+                None,
                 None,
             );
             let mut ids = Vec::new();
@@ -1073,6 +1097,7 @@ mod tests {
                     WifiView::Idle,
                     ControlIcons::default(),
                     all_controls(),
+                    None,
                     None,
                 );
                 let mut texts = Vec::new();
@@ -1264,6 +1289,7 @@ mod tests {
                 ControlIcons::default(),
                 Controls::default(),
                 None,
+                None,
             );
             let large = layout_for(&panel) == Layout::Wide;
 
@@ -1311,6 +1337,7 @@ mod tests {
             ControlIcons::default(),
             all_controls(),
             Some(&status_at(Action::Restart, holding(progress))),
+            None,
         )
     }
 
@@ -1381,6 +1408,7 @@ mod tests {
                         ControlIcons::default(),
                         all_controls(),
                         status.as_ref(),
+                        None,
                     );
                     assert!(
                         tree_static_key(&tree).is_ok(),

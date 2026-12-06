@@ -26,6 +26,9 @@ use bmc_render::renderer::Renderer;
 use bmc_render::ui::{Svg, SvgId};
 use bmc_system_overlay::register_icon;
 
+use bmc_forge_ui::icons as forge;
+
+use crate::ui::settings::ForgeIcons;
 use crate::ui::{ControlIcons, WifiIcons};
 
 const SOUND_LOW: Svg = include_svg!("assets/controls/sound-low.svg");
@@ -47,6 +50,7 @@ const WIFI_SIGNAL_STRONG: Svg = include_svg!("assets/icons/wifi/signal-strong.sv
 pub struct TrayIcons {
     pub wifi: WifiIcons,
     pub controls: ControlIcons,
+    pub forge: ForgeIcons,
 }
 
 #[must_use]
@@ -80,6 +84,16 @@ pub fn register_icons(renderer: &mut dyn Renderer) -> TrayIcons {
             },
             restart: reg(&RESTART),
             close: reg(&CLOSE),
+        },
+        forge: ForgeIcons {
+            alarm: reg(&forge::ALARM),
+            back: reg(&forge::ARROW_LEFT),
+            close: reg(&forge::CLOSE),
+            cog: reg(&forge::COG),
+            ethernet: reg(&forge::ETHERNET),
+            tag: reg(&forge::TAG_OUTLINE),
+            web: reg(&forge::WEB),
+            wifi: reg(&forge::WIFI),
         },
     }
 }
