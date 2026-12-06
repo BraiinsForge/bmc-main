@@ -153,3 +153,37 @@ frames = 4
 
 [shot.knobs]
 Layout = "form"
+
+[[shot]]
+name = "time-wheel-24h"
+scene = "bmc_gallery::time_wheel::Time Wheel"
+frames = 4
+
+[[shot]]
+name = "time-wheel-12h-rolling"
+scene = "bmc_gallery::time_wheel::Time Wheel"
+frames = 4
+
+[shot.knobs]
+Clock = "12 h"
+Hour = 0
+"Rolled up (px)" = 30
+
+[[shot]]
+name = "time-wheel-12h-across-noon"
+scene = "bmc_gallery::time_wheel::Time Wheel"
+frames = 4
+
+[shot.knobs]
+Clock = "12 h"
+Hour = 11
+Rolled = "hour"
+"Rolled up (px)" = 50
+
+[[shot]]
+name = "time-wheel-pressed"
+scene = "bmc_gallery::time_wheel::Time Wheel"
+frames = 4
+
+[shot.knobs]
+Pressed = "minute up"

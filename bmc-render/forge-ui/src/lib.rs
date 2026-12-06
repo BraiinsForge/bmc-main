@@ -52,6 +52,7 @@ pub mod switch;
 mod test_support;
 pub mod theme;
 pub mod tile_body;
+pub mod time_wheel;
 pub mod toggle_tile;
 pub mod typography;
 
@@ -69,5 +70,6 @@ pub use slider::Slider;
 pub use state::{Availability, Toggle};
 pub use switch::Switch;
 pub use theme::{Accent, AccentPreset, Scheme, Theme};
+pub use time_wheel::TimeWheel;
 pub use toggle_tile::ToggleTile;
 pub use typography::TypeRole;

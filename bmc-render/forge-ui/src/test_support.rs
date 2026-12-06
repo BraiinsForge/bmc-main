@@ -93,6 +93,20 @@ pub(crate) fn row_props(node: &Node) -> Vec<PropsData> {
     found
 }
 
+/// The draws of the canvas answering to `key`.
+pub(crate) fn draws_of<'n>(node: &'n Node, key: &str) -> Option<&'n [Draw]> {
+    if let Node::Canvas {
+        touch_key: Some(found),
+        draws,
+        ..
+    } = node
+        && found == key
+    {
+        return Some(draws);
+    }
+    children(node).iter().find_map(|child| draws_of(child, key))
+}
+
 fn children(node: &Node) -> &[Node] {
     match node {
         Node::Row(_, children)

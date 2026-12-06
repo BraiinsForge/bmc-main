@@ -22,7 +22,9 @@
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
-use bmc_ui::{Color, Draw, Fill, Interpolation, PathPaint, SvgId};
+use bmc_ui::{
+    Color, Draw, Fill, Interpolation, PathPaint, SvgId, TextAlign, TextStyle, VerticalAlign,
+};
 
 use crate::Theme;
 use crate::motion::RippleSample;
@@ -76,6 +78,13 @@ pub(crate) fn clipped_ripple(ripple: RippleSample, theme: &Theme, outline: &[(f3
         clip_to_convex(&circle, outline),
         theme.scheme.state_layer().scale_alpha(ripple.opacity),
     )
+}
+
+/// `text` centred on (`cx`, `cy`) in a canvas.
+pub(crate) fn centred_text(text: &str, (cx, cy): (f32, f32), mut style: TextStyle) -> Draw {
+    style.align = TextAlign::Center;
+    style.vertical_align = VerticalAlign::Center;
+    Draw::text(cx, cy, text, style)
 }
 
 /// The surface over the four corners outside a rounded rectangle at `origin`:

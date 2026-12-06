@@ -20,9 +20,9 @@
 
 //! The states several components share.
 
-use bmc_ui::Color;
+use bmc_ui::{Color, FontWeight};
 
-use crate::Scheme;
+use crate::{Scheme, Theme};
 
 /// A two-state control's state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,6 +34,32 @@ pub enum Toggle {
 impl From<bool> for Toggle {
     fn from(on: bool) -> Self {
         if on { Self::On } else { Self::Off }
+    }
+}
+
+/// How a pill-shaped choice draws.
+pub(crate) struct ChoiceLook {
+    pub fill: Color,
+    /// The label's colour, on `fill`.
+    pub ink: Color,
+    pub weight: FontWeight,
+}
+
+impl Toggle {
+    /// The accent's fill and bold when on, grey and regular when off.
+    pub(crate) fn choice_look(self, theme: &Theme) -> ChoiceLook {
+        match self {
+            Self::On => ChoiceLook {
+                fill: theme.accent.primary_container,
+                ink: theme.accent.on_primary_container,
+                weight: FontWeight::BOLD,
+            },
+            Self::Off => ChoiceLook {
+                fill: theme.scheme.surface_container_highest,
+                ink: theme.scheme.on_surface_variant,
+                weight: FontWeight::REGULAR,
+            },
+        }
     }
 }
 
