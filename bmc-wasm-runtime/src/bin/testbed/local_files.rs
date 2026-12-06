@@ -21,12 +21,10 @@
 //! Local files the operator names for the widget's file params.
 
 use std::collections::{BTreeMap, HashMap};
-use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use bmc_widget_manifest::{FileHash, ItemShape, Manifest, ParamKey, ParamValue, Scalar, Shape};
-use sha2::{Digest as _, Sha256};
 
 use super::TestbedApp;
 use super::view::{Delivery, ViewCommand};
@@ -111,10 +109,7 @@ impl LocalFiles {
         {
             return Some(hash.clone());
         }
-        let mut hasher = Sha256::new();
-        std::io::copy(&mut File::open(path).ok()?, &mut hasher).ok()?;
-        let hash = FileHash::parse(&format!("{:x}", hasher.finalize()))
-            .expect("BUG: a SHA-256 in lower hex is a file id");
+        let hash = bmc_wasm_runtime::hash_file(path).ok()?;
         self.hashed
             .insert(path.to_path_buf(), (stamp.0, stamp.1, hash.clone()));
         Some(hash)

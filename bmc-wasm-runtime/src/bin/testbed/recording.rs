@@ -291,9 +291,11 @@ impl RecordingState {
         let invalid = bmc_wasm_runtime::unified_fixture::validate_fixture(&fixture)
             .err()
             .map(|e| format!("the fixture did not validate: {e:#}"));
-        let unreplayable = self
-            .showed_files
-            .then(|| "the take showed local files, which replay cannot open".to_owned());
+        let unreplayable = self.showed_files.then(|| {
+            "the take showed local files: commit them beside the capture \
+                 and list them in the fixture's `files`, or replay cannot open them"
+                .to_owned()
+        });
         let warning = invalid
             .into_iter()
             .chain(unreplayable)
@@ -417,7 +419,7 @@ pub(crate) struct RecordingMode {
 pub(super) struct Saved {
     pub(super) summary: String,
     /// The fixture is on disk and bound, but failed validation
-    /// or cannot replay the local files the take showed.
+    /// or showed local files the config must list for replay to open them.
     pub(super) warning: Option<String>,
 }
 
@@ -1632,9 +1634,9 @@ mod naming_tests {
     }
 
     /// A fixture carries a file param's hash but not the file,
-    /// so the picture a take showed is one its replay cannot open.
+    /// so replay opens the picture a take showed only once the config lists it.
     #[test]
-    fn saving_a_take_that_showed_a_file_warns_that_replay_cannot_open_it() {
+    fn saving_a_take_that_showed_a_file_warns_to_list_it() {
         let save = |files: std::collections::HashMap<_, _>, mid_take| {
             let mut mode = choosing(Vec::new());
             let target = target("bmc100:full");
@@ -1664,7 +1666,7 @@ mod naming_tests {
                 .expect("BUG: a take is running")
                 .expect("BUG: a tempdir widget root takes the fixture")
                 .warning
-                .is_some_and(|w| w.contains("local files"))
+                .is_some_and(|w| w.contains("local files") && w.contains("`files`"))
         };
         let none = std::collections::HashMap::new;
         let one = || {

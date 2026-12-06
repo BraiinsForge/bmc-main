@@ -25,6 +25,7 @@ widgets-wasm/<widget>/
     config.toml                 # opts the widget into wasm-regression
     fixtures/<dataset>.jsonl.gz # one per recorded dataset
     baselines.7z                # compressed reference frames
+    files/<picture>             # optional, the stored files a dataset lists in `files`
     README.md                   # optional, for a set worth explaining
 ```
 
@@ -189,6 +190,22 @@ recording session needs one real authenticated egress pass. Write the fields the
 derives the rest as bmc does, such as a `generic-userpass` slot's `basic`. The fixture stays secret-free by
 construction: recording sees only the placeholder form, and substitution happens at the wire hop. Replay never needs the
 secret — recorded fetches are served by method + URL before substitution would run.
+
+For a widget with a file param, pick a local file in the Params panel. The fixture records the file's SHA-256, as the
+web app names the picture it uploads, but not the file. The widget opens that file itself, not the web app's re-encode,
+so pick one as the web app would upload it: a JPEG of at most 4 MiB, scaled to the display, upright, with no EXIF or
+other metadata. Commit that same file beside the capture, not the copy a device stores, and list it in the dataset's
+entry, so replay hands the widget a stored file under that hash:
+
+```toml
+[fixtures.bmc100-full-shown]
+path = "fixtures/bmc100-full-shown.jsonl.gz"
+target = "bmc100:full"
+files = ["files/picture.jpg"]
+```
+
+A listed file that is missing, lies outside the capture directory or is named by no param fails the run. A hash in the
+params that no listed file has stays unopenable, which is how a fixture captures the widget's view of a missing file.
 
 Repeat per target you want covered. Each recording is an independent dataset; datasets do not share state.
 

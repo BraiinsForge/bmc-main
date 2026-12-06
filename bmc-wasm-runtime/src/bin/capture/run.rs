@@ -31,7 +31,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Result, bail, ensure};
 use glow::HasContext;
 #[cfg(target_os = "linux")]
 use glutin::config::ConfigTemplateBuilder;
@@ -533,6 +533,27 @@ fn run_unified_capture(
     // to typed defaults instead of failing load.
     let initial_system = fixture.header.initial_system.clone();
 
+    let files = config
+        .fixtures
+        .get(&ctx.dataset)
+        .map_or(&[][..], |entry| &entry.files)
+        .iter()
+        .map(|path| {
+            let hash = bmc_wasm_runtime::hash_file(path)
+                .with_context(|| format!("failed to read {}", path.display()))?;
+            // Online previews take the manifest defaults, which name no stored file.
+            ensure!(
+                ctx.online || fixture_names_file(fixture, hash.as_str()),
+                "dataset '{}' lists {}, but no param of its fixture names its SHA-256 {}: \
+                 list the picture as it was picked, not a device's re-encoded copy",
+                ctx.dataset,
+                path.display(),
+                hash.as_str(),
+            );
+            Ok((hash, path.clone()))
+        })
+        .collect::<Result<HashMap<_, _>>>()?;
+
     // Build runtime config
     let mut rt_config = RuntimeConfig {
         kv_store_path: Some(kv_dir),
@@ -546,6 +567,7 @@ fn run_unified_capture(
         params: initial_params,
         system: initial_system,
         credentials: bmc_wasm_runtime::parse_credentials_json(&fixture.header.initial_credentials),
+        files,
         ..RuntimeConfig::default()
     };
     if !fetch_interceptor.is_empty() {
@@ -1343,6 +1365,32 @@ fn prepare_unified_kv_dir(
     kv_dir
 }
 
+/// Whether a param the fixture delivers names the stored file `id`, at any depth:
+/// a list or object param may hold a file param of its own.
+fn fixture_names_file(fixture: &UnifiedFixture, id: &str) -> bool {
+    fn names(value: &serde_json::Value, id: &str) -> bool {
+        match value {
+            serde_json::Value::String(text) => text == id,
+            serde_json::Value::Array(items) => items.iter().any(|item| names(item, id)),
+            serde_json::Value::Object(fields) => fields.values().any(|field| names(field, id)),
+            serde_json::Value::Null | serde_json::Value::Bool(_) | serde_json::Value::Number(_) => {
+                false
+            }
+        }
+    }
+    let delivered = fixture.events.iter().filter_map(|event| {
+        if let UnifiedEvent::ParamDelivery { params } = &event.event {
+            Some(params)
+        } else {
+            None
+        }
+    });
+    std::iter::once(&fixture.header.initial_params)
+        .chain(delivered)
+        .flat_map(serde_json::Map::values)
+        .any(|value| names(value, id))
+}
+
 /// Per-tag bucket cap for the replay blob cache, matching the device's flash cap.
 const CAPTURE_CACHE_MAX_BYTES: u64 = 16 * 1_024 * 1_024;
 
@@ -2084,6 +2132,13 @@ pub fn write_default_capture_config(dir: &Path) -> Result<()> {
 # target = "bfm100:full"
 # settle_delay = 40
 # kv = { theme = "dark" }
+
+# A dataset whose params name a stored file lists it, relative to this directory:
+#
+# [fixtures.bmc100-full-shown]
+# path = "fixtures/bmc100-full-shown.jsonl.gz"
+# target = "bmc100:full"
+# files = ["files/picture.jpg"]
 "#;
 
     std::fs::write(&path, template)
@@ -2095,6 +2150,67 @@ pub fn write_default_capture_config(dir: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const PICTURE: &str = "8a2d34782d2a9abeede15c12c8241c22f2d6e45331b6b2c686431ade9b427433";
+
+    fn fixture_with(
+        initial: serde_json::Value,
+        delivered: Option<serde_json::Value>,
+    ) -> UnifiedFixture {
+        let params = |value: serde_json::Value| {
+            value
+                .as_object()
+                .cloned()
+                .expect("BUG: params are a JSON object")
+        };
+        UnifiedFixture {
+            header: FixtureHeader {
+                time: "2026-12-03T12:00:00+00:00".into(),
+                kv: HashMap::new(),
+                initial_params: params(initial),
+                initial_system: SystemSnapshot::default(),
+                initial_credentials: serde_json::Map::new(),
+            },
+            events: delivered
+                .into_iter()
+                .map(|value| TimelineEvent {
+                    at_ms: 100,
+                    event: UnifiedEvent::ParamDelivery {
+                        params: params(value),
+                    },
+                })
+                .collect(),
+        }
+    }
+
+    /// A listed file no param names would replay as the widget's missing-file view,
+    /// which a re-capture would then freeze.
+    #[test]
+    fn a_file_no_param_names_is_not_named() {
+        let fixture = fixture_with(
+            serde_json::json!({ "picture": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef" }),
+            None,
+        );
+        assert!(!fixture_names_file(&fixture, PICTURE));
+    }
+
+    #[test]
+    fn a_file_a_later_delivery_names_is_named() {
+        let fixture = fixture_with(
+            serde_json::json!({ "picture": null }),
+            Some(serde_json::json!({ "picture": PICTURE })),
+        );
+        assert!(fixture_names_file(&fixture, PICTURE));
+    }
+
+    #[test]
+    fn a_file_named_inside_a_list_param_is_named() {
+        let fixture = fixture_with(
+            serde_json::json!({ "slides": [{ "caption": "Lake", "picture": PICTURE }] }),
+            None,
+        );
+        assert!(fixture_names_file(&fixture, PICTURE));
+    }
 
     #[test]
     fn offline_io_drain_fails_at_its_ceiling() {

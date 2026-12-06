@@ -67,6 +67,9 @@ pub struct FixtureEntry {
     pub kv: HashMap<String, String>,
     /// Overrides the config-wide `settle_delay` for this dataset.
     pub settle_delay: Option<u32>,
+    /// The pictures the widget may open, as picked before the web app re-encodes them;
+    /// relative to the config directory until [`load_from_capture_dir`] resolves them.
+    pub files: Vec<PathBuf>,
 }
 
 #[derive(Debug, Default)]
@@ -138,6 +141,9 @@ fn try_load_from_dir(capture_dir: &Path) -> Result<Option<CaptureConfig>> {
     })?;
     // Resolve relative fixture paths against the config directory.
     config.config_dir = Some(capture_dir.to_owned());
+    let root = capture_dir
+        .canonicalize()
+        .with_context(|| format!("failed to resolve {}", capture_dir.display()))?;
     for (dataset, entry) in &mut config.fixtures {
         if entry.path.is_relative() {
             entry.path = capture_dir.join(&entry.path);
@@ -154,6 +160,27 @@ fn try_load_from_dir(capture_dir: &Path) -> Result<Option<CaptureConfig>> {
             }
             .into());
         }
+        for file in &mut entry.files {
+            *file = capture_dir.join(&*file);
+            let refusal = match file.canonicalize() {
+                Ok(real) if !real.is_file() => Some("lists a missing file"),
+                // A file whose real path leaves the capture directory may lie outside the widget's,
+                // which CI builds alone.
+                Ok(real) if !real.starts_with(&root) => {
+                    Some("lists a file outside the capture directory")
+                }
+                Ok(_) => None,
+                Err(_) => Some("lists a missing file"),
+            };
+            if let Some(refusal) = refusal {
+                return Err(ConfigError {
+                    path: candidate.clone(),
+                    message: format!("fixture '{dataset}' {refusal}: {}", file.display()),
+                    hint: None,
+                }
+                .into());
+            }
+        }
     }
     Ok(Some(config))
 }
@@ -164,7 +191,7 @@ fn try_load_from_dir(capture_dir: &Path) -> Result<Option<CaptureConfig>> {
 const KNOWN_CONFIG_KEYS: &[&str] = &["settle_delay", "fixtures"];
 
 /// All known keys inside a `[fixtures.<name>]` table.
-const KNOWN_FIXTURE_KEYS: &[&str] = &["path", "target", "kv", "settle_delay"];
+const KNOWN_FIXTURE_KEYS: &[&str] = &["path", "target", "kv", "settle_delay", "files"];
 
 pub fn parse_capture_config(content: &str) -> Result<CaptureConfig> {
     let table: toml::Table = content.parse().context("capture.toml is not valid TOML")?;
@@ -292,11 +319,22 @@ fn parse_fixture_entry(dataset: &str, entry: &toml::Table) -> Result<FixtureEntr
         None => HashMap::new(),
     };
 
+    let files = match entry.get("files") {
+        Some(toml::Value::Array(items)) => items
+            .iter()
+            .map(|item| item.as_str().map(PathBuf::from))
+            .collect::<Option<Vec<_>>>()
+            .context("'files' must be an array of paths")?,
+        Some(_) => bail!("'files' must be an array of paths"),
+        None => Vec::new(),
+    };
+
     Ok(FixtureEntry {
         path: PathBuf::from(path),
         target,
         kv,
         settle_delay: parse_optional_u32(entry, "settle_delay")?,
+        files,
     })
 }
 
@@ -627,5 +665,95 @@ mod tests {
             crate::platform_catalog::DisplayShape::Round
         );
         assert_eq!((target.viewport.width, target.viewport.height), (480, 480));
+    }
+
+    #[test]
+    fn a_fixtures_files_must_be_paths() {
+        let toml = r#"
+            [fixtures.bmc100-full]
+            path = "fixtures/bmc100-full.jsonl.gz"
+            target = "bmc100:full"
+            files = [7]
+        "#;
+        let err = parse_capture_config(toml).expect_err("BUG: a number is no path");
+        let msg = format!("{err:#}");
+        assert!(msg.contains("'files'"), "should name the bad key: {msg}");
+    }
+
+    /// Writes `config.toml` and its one fixture into `dir`, with the given `files` line.
+    fn write_capture(dir: &Path, files_key: &str) {
+        std::fs::create_dir_all(dir.join("fixtures")).expect("BUG: fixtures dir");
+        std::fs::write(dir.join("fixtures/bmc100-full.jsonl.gz"), b"").expect("BUG: fixture file");
+        std::fs::write(
+            dir.join("config.toml"),
+            format!(
+                "[fixtures.bmc100-full]\n\
+                 path = \"fixtures/bmc100-full.jsonl.gz\"\n\
+                 target = \"bmc100:full\"\n\
+                 {files_key}\n"
+            ),
+        )
+        .expect("BUG: config.toml");
+    }
+
+    /// A capture dir holding `config.toml`, one fixture, and the named files.
+    fn capture_dir(files_key: &str, present: &[&str]) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().expect("BUG: tempdir");
+        for file in present {
+            let path = dir.path().join(file);
+            std::fs::create_dir_all(path.parent().expect("BUG: a file has a parent"))
+                .expect("BUG: file dir");
+            std::fs::write(path, b"picture").expect("BUG: listed file");
+        }
+        write_capture(dir.path(), files_key);
+        dir
+    }
+
+    /// A file reached outside the capture directory passes a local capture
+    /// and goes missing in CI's build of the widget alone.
+    #[test]
+    fn a_file_outside_the_capture_dir_fails_the_load() {
+        let root = tempfile::tempdir().expect("BUG: tempdir");
+        let outside = root.path().join("lake.jpg");
+        std::fs::write(&outside, b"picture").expect("BUG: outside file");
+        let capture = root.path().join("capture");
+        std::fs::create_dir_all(capture.join("files")).expect("BUG: files dir");
+        std::os::unix::fs::symlink(&outside, capture.join("files/link.jpg")).expect("BUG: symlink");
+        let absolute = outside.to_str().expect("BUG: a tempdir path is UTF-8");
+        for listed in [absolute, "../lake.jpg", "files/link.jpg"] {
+            write_capture(&capture, &format!("files = [\"{listed}\"]"));
+            let err = load_from_capture_dir(&capture)
+                .expect_err("BUG: a file outside the capture directory is refused");
+            let msg = format!("{err:#}");
+            assert!(
+                msg.contains("outside the capture directory"),
+                "{listed} lies outside the capture directory: {msg}"
+            );
+        }
+    }
+
+    /// Replay runs from anywhere, so a file listed beside the capture must not
+    /// be looked up against the working directory.
+    #[test]
+    fn a_fixtures_files_resolve_against_the_capture_dir() {
+        let dir = capture_dir(r#"files = ["files/picture.jpg"]"#, &["files/picture.jpg"]);
+        let config = load_from_capture_dir(dir.path()).expect("BUG: the listed file exists");
+        assert_eq!(
+            config.fixtures["bmc100-full"].files,
+            [dir.path().join("files/picture.jpg")]
+        );
+    }
+
+    /// A missing picture would replay as the widget's "missing file" view,
+    /// which a baseline could then freeze as if it were the intended one.
+    #[test]
+    fn a_missing_listed_file_fails_the_load() {
+        let dir = capture_dir(r#"files = ["files/gone.jpg"]"#, &[]);
+        let err = load_from_capture_dir(dir.path()).expect_err("BUG: the listed file is missing");
+        let msg = format!("{err:#}");
+        assert!(
+            msg.contains("gone.jpg"),
+            "should name the missing file: {msg}"
+        );
     }
 }

@@ -143,7 +143,8 @@ view shows without touching anything.
 **A file takes a local path** — in a file param, a list item or a row field, the testbed hands the widget the file's
 SHA-256 as the value and the path in its files map, as the device does for an upload. A path the testbed cannot read
 stays as typed, and the sidebar refuses it as not a SHA-256; `~` is not expanded, so give the path in full. A take
-records the hashes but not the files, so its fixture replays the widget without them, and Save warns about it.
+records the hashes but not the files: commit each file beside the capture and list it in the dataset's `files`, as
+[the regression-testing guide](../../docs/devel/wasm-widgets/regression-testing.md) shows, and Save reminds you.
 
 **hello-widget has no unit tests:** its round-layout coverage rests on the baselines.
 

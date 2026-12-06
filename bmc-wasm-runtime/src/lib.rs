@@ -233,6 +233,20 @@ pub fn parse_files_json(
         .collect()
 }
 
+/// The id a picture goes by once uploaded: the SHA-256 of its bytes as picked, before the web app re-encodes them.
+///
+/// # Errors
+/// When the file cannot be read.
+pub fn hash_file(path: &std::path::Path) -> std::io::Result<bmc_widget_manifest::FileHash> {
+    use sha2::Digest as _;
+    let mut hasher = sha2::Sha256::new();
+    std::io::copy(&mut std::fs::File::open(path)?, &mut hasher)?;
+    Ok(
+        bmc_widget_manifest::FileHash::parse(&format!("{:x}", hasher.finalize()))
+            .expect("BUG: a SHA-256 in lower hex is a file id"),
+    )
+}
+
 /// Parse the wayland `deck_widget.params` map into the typed `BTreeMap` shape
 /// that [`WasmWidgetRuntime::set_params`] expects.
 ///
@@ -346,6 +360,22 @@ mod files_parse_tests {
             files,
             std::collections::HashMap::from([(ok, std::path::PathBuf::from("/ok"))]),
             "one bad entry must not hide the files that parse"
+        );
+    }
+
+    /// The web app names an upload by the SHA-256 of the file as picked, so a local file
+    /// must hash the same way for the params a recording carries to find it.
+    #[test]
+    fn a_file_is_named_by_the_sha256_of_its_bytes() {
+        let dir = tempfile::tempdir().expect("BUG: tempdir");
+        let path = dir.path().join("abc");
+        std::fs::write(&path, b"abc").expect("BUG: write the file");
+
+        assert_eq!(
+            hash_file(&path)
+                .expect("BUG: the file was just written")
+                .as_str(),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
     }
 }

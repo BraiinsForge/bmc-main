@@ -66,7 +66,8 @@ subcommands:
    clocks; capture binary increments by fixed 16ms.
 
 3. **Widget-colocated capture data** — each widget has a `capture/` directory containing `config.toml` (capture
-   settings), `fixtures/` (recorded network data), and `baselines.7z` (compressed reference images).
+   settings), `fixtures/` (recorded network data), `baselines.7z` (compressed reference images), and `files/` (the
+   stored files a dataset lists, if any).
 
 4. **Auto-readiness via I/O completion** — capture renders until all I/O resolves. Each `Capture` event then renders
    `settle_delay` further frames (advancing the replay clock by 16ms each and injecting any events they cover), drains
