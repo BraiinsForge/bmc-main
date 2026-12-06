@@ -39,11 +39,24 @@ const ICON_GAP: f32 = 8.0;
 const LEADING_PADDING_BESIDE_ICON: f32 = 20.0;
 const PADDING: f32 = 24.0;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// How strongly a button stands out from the buttons beside it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Emphasis {
+    /// The grey pill most buttons are.
+    #[default]
+    Tonal,
+    /// In the accent, for the one action a dialog confirms.
+    Filled,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PillButton<'a> {
     /// `None` for a label alone.
     pub icon: Option<SvgId>,
     pub label: &'a str,
+    pub emphasis: Emphasis,
+    /// Read in place of `label` while the button's request is out, such as "Deleting…".
+    pub pending: Option<&'a str>,
     pub availability: Availability,
     /// The press under the finger. A disabled button shows none.
     pub ripple: Option<RippleSample>,
@@ -54,13 +67,18 @@ impl PillButton<'_> {
     #[must_use]
     pub fn view(&self, theme: &Theme) -> Node {
         let scheme = &theme.scheme;
-        let (fill, content, ripple_sample) = match self.availability {
-            Availability::Enabled => (
+        let (fill, content, ripple_sample) = match (self.availability, self.emphasis) {
+            (Availability::Enabled, Emphasis::Tonal) => (
                 scheme.surface_container_highest,
                 scheme.on_surface,
                 self.ripple,
             ),
-            Availability::Disabled => (scheme.surface_container, scheme.outline_variant, None),
+            (Availability::Enabled, Emphasis::Filled) => (
+                theme.accent.primary_container,
+                theme.accent.on_primary_container,
+                self.ripple,
+            ),
+            (Availability::Disabled, _) => (scheme.surface_container, scheme.outline_variant, None),
         };
         let mut children = Vec::new();
         if let Some(icon) = self.icon {
@@ -71,7 +89,7 @@ impl PillButton<'_> {
             children.push(space(PADDING));
         }
         children.push(text(
-            typography::unbroken(self.label),
+            typography::unbroken(self.pending.unwrap_or(self.label)),
             TypeRole::LABEL.style(content),
         ));
         children.push(space(PADDING));
@@ -120,13 +138,13 @@ fn press(sample: RippleSample, theme: &Theme) -> [Node; 3] {
 
 #[cfg(test)]
 mod tests {
-    use bmc_ui::{Node, PropsData, interaction_keys};
+    use bmc_ui::{Color, Node, PropsData, interaction_keys};
 
-    use super::PillButton;
+    use super::{Emphasis, PillButton};
     use crate::Theme;
     use crate::motion::RippleSample;
     use crate::state::Availability;
-    use crate::test_support::{canvases, mask_count};
+    use crate::test_support::{canvases, mask_count, paragraphs};
 
     const RIPPLE: RippleSample = RippleSample {
         x: 30.0,
@@ -137,12 +155,27 @@ mod tests {
 
     fn button(availability: Availability, ripple: Option<RippleSample>) -> PillButton<'static> {
         PillButton {
-            icon: None,
             label: "Settings",
             availability,
             ripple,
             key: "settings",
+            ..PillButton::default()
         }
+    }
+
+    fn background(node: &Node) -> Color {
+        let Node::Row(props, _) = node else {
+            panic!("a pill is a row the host lays out");
+        };
+        props.background
+    }
+
+    fn label(node: &Node) -> String {
+        let (_, spans) = paragraphs(node)
+            .into_iter()
+            .next()
+            .expect("BUG: a pill has a label");
+        spans.into_iter().map(|span| span.text).collect()
     }
 
     #[test]
@@ -186,5 +219,47 @@ mod tests {
     fn the_whole_pill_answers_to_its_key() {
         let node = button(Availability::Enabled, None).view(&Theme::default());
         assert_eq!(interaction_keys(&node), ["settings"]);
+    }
+
+    #[test]
+    fn a_filled_pill_lies_in_the_accent() {
+        let theme = Theme::default();
+        let filled = PillButton {
+            emphasis: Emphasis::Filled,
+            ..button(Availability::Enabled, None)
+        };
+        assert_eq!(
+            background(&filled.view(&theme)),
+            theme.accent.primary_container
+        );
+    }
+
+    #[test]
+    fn a_disabled_filled_pill_greys_out_like_a_tonal_one() {
+        let theme = Theme::default();
+        let filled = PillButton {
+            emphasis: Emphasis::Filled,
+            ..button(Availability::Disabled, None)
+        };
+        let tonal = button(Availability::Disabled, None);
+        assert_eq!(
+            background(&filled.view(&theme)),
+            background(&tonal.view(&theme))
+        );
+    }
+
+    #[test]
+    fn a_pending_pill_reads_its_pending_label() {
+        let pending = PillButton {
+            pending: Some("Deleting…"),
+            ..button(Availability::Enabled, None)
+        };
+        assert_eq!(label(&pending.view(&Theme::default())), "Deleting…");
+    }
+
+    #[test]
+    fn a_pill_reads_its_label_when_nothing_is_pending() {
+        let node = button(Availability::Enabled, None).view(&Theme::default());
+        assert_eq!(label(&node), "Settings");
     }
 }

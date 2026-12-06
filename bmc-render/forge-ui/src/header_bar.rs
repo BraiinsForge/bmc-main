@@ -91,11 +91,9 @@ mod tests {
             back: back.then(|| button("back")),
             title: "Alarms",
             action: action.then_some(PillButton {
-                icon: None,
                 label: "Add alarm",
-                availability: Availability::Enabled,
-                ripple: None,
                 key: "add-alarm",
+                ..PillButton::default()
             }),
             close: button("close"),
             width: 1232.0,

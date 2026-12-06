@@ -18,10 +18,10 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
-//! The pill button in every state it has, and at the widths its labels give it.
+//! The pill button in every state and emphasis it has, and at the widths its labels give it.
 
 use bmc_forge_ui::motion::Ripple;
-use bmc_forge_ui::pill_button::HEIGHT;
+use bmc_forge_ui::pill_button::{Emphasis, HEIGHT};
 use bmc_forge_ui::spacing::{BLOCK_GAP, GAP_SMALL, SCREEN_MARGIN};
 use bmc_forge_ui::{Availability, PillButton, Theme, TypeRole, icons};
 use bmc_gallery::prelude::*;
@@ -55,19 +55,44 @@ fn pill_button(ctx: &mut SceneCtx, ui: &mut Ui) {
     ctx.node_stage(ui, Full, move || {
         let cog = ensure_registered(&icons::COG);
         let plus = ensure_registered(&icons::PLUS);
+        let tonal = |key, icon, label| PillButton {
+            icon,
+            label,
+            key,
+            ..PillButton::default()
+        };
+        let filled = |key, label| PillButton {
+            label,
+            emphasis: Emphasis::Filled,
+            key,
+            ..PillButton::default()
+        };
         let states = [
-            ("settings", cog, "Settings", Availability::Enabled, None),
-            ("add alarm", plus, "Add alarm", Availability::Enabled, None),
-            ("label only", None, "Done", Availability::Enabled, None),
-            ("pressed", cog, "Settings", Availability::Enabled, ripple),
-            ("disabled", plus, "Add alarm", Availability::Disabled, None),
-            (
-                "long label",
-                cog,
-                "Einstellungen",
-                Availability::Enabled,
-                None,
-            ),
+            tonal("settings", cog, "Settings"),
+            tonal("add alarm", plus, "Add alarm"),
+            tonal("label only", None, "Done"),
+            PillButton {
+                ripple,
+                ..tonal("pressed", cog, "Settings")
+            },
+            PillButton {
+                availability: Availability::Disabled,
+                ..tonal("disabled", plus, "Add alarm")
+            },
+            tonal("long label", cog, "Einstellungen"),
+            filled("filled", "Save"),
+            PillButton {
+                ripple,
+                ..filled("filled pressed", "Delete")
+            },
+            PillButton {
+                pending: Some("Deleting…"),
+                ..filled("filled pending", "Delete")
+            },
+            PillButton {
+                availability: Availability::Disabled,
+                ..filled("filled disabled", "Save")
+            },
         ];
         row(
             props!(
@@ -77,22 +102,15 @@ fn pill_button(ctx: &mut SceneCtx, ui: &mut Ui) {
                 flex: 1,
                 wrap: true,
             ),
-            states.map(|(name, icon, label, availability, ripple)| {
+            states.map(|button| {
                 col(
                     props!(gap: GAP_SMALL, cross_align: CrossAlign::Start),
                     [
                         text(
-                            name,
+                            button.key,
                             TypeRole::CAPTION_SMALL.style(theme.scheme.on_surface_variant),
                         ),
-                        PillButton {
-                            icon,
-                            label,
-                            availability,
-                            ripple,
-                            key: name,
-                        }
-                        .view(&theme),
+                        button.view(&theme),
                     ],
                 )
             }),

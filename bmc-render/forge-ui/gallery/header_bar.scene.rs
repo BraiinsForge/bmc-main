@@ -42,9 +42,8 @@ fn header_bar(ctx: &mut SceneCtx, ui: &mut Ui) {
         let action = |label, key| PillButton {
             icon: ensure_registered(&icons::PLUS),
             label,
-            availability: Availability::Enabled,
-            ripple: None,
             key,
+            ..PillButton::default()
         };
         let sub_page = HeaderBar {
             back: Some(button(&icons::ARROW_LEFT, "back")),
