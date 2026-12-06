@@ -30,6 +30,7 @@
 
 #[cfg(test)]
 mod contrast;
+pub mod icons;
 pub mod motion;
 mod paint;
 pub mod shape;

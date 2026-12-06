@@ -5,7 +5,13 @@ edition = "2024"
 license = "GPL-3.0-or-later"
 description = "Forge Material: the Forge design language's components, drawn from bmc-ui primitives."
 
+# The icons are compiled in by `include_svg!`;
+# the nix source filter keeps only rust/toml/lock otherwise.
+[package.metadata.nix]
+include = ["assets/**"]
+
 [dependencies]
+bmc-render-macros = { path = "../macros" }
 bmc-ui.workspace = true
 
 [lints]
