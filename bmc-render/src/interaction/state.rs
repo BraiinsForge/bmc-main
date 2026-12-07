@@ -40,6 +40,15 @@ pub struct RegionHit {
     pub local: (f32, f32),
 }
 
+/// A click [`InteractionState::resolve_events`] found, with the region it hit then.
+#[derive(Debug, Clone)]
+struct PendingClick {
+    key: String,
+    /// Where the finger lifted, in absolute coordinates.
+    pos: (f32, f32),
+    bounds: Rect,
+}
+
 impl RegionHit {
     fn new(key: String, bounds: Rect, pos: (f32, f32)) -> Self {
         Self {
@@ -123,10 +132,7 @@ pub struct InteractionState {
     touch_down_key: Option<String>,
 
     /// Pending click to be consumed by matching button().
-    pending_click: Option<String>,
-
-    /// Click position (absolute) for the pending click.
-    pending_click_pos: Option<(f32, f32)>,
+    pending_click: Option<PendingClick>,
 
     /// Last touch position for drag tracking.
     last_touch_pos: Option<(f32, f32)>,
@@ -158,7 +164,6 @@ impl InteractionState {
             strokes: Vec::new(),
             touch_down_key: None,
             pending_click: None,
-            pending_click_pos: None,
             last_touch_pos: None,
             drag_delta_y: 0.0,
             scroll_pos: None,
@@ -191,7 +196,6 @@ impl InteractionState {
         // button vanished (paged away, view switched) or was disabled. Drop
         // it so it cannot fire on a much later frame that redraws the key.
         self.pending_click = None;
-        self.pending_click_pos = None;
 
         self.frame_events.clear();
         self.strokes.clear();
@@ -217,9 +221,13 @@ impl InteractionState {
                     if let Some(down_key) = &self.touch_down_key
                         && let Some((ux, uy)) = self.last_touch_pos
                         && self.hit_test(ux, uy).as_ref() == Some(down_key)
+                        && let Some(bounds) = self.region_bounds(down_key)
                     {
-                        self.pending_click = Some(down_key.clone());
-                        self.pending_click_pos = Some((ux, uy));
+                        self.pending_click = Some(PendingClick {
+                            key: down_key.clone(),
+                            pos: (ux, uy),
+                            bounds,
+                        });
                         self.end_stroke(StrokeEnd::LiftedOn);
                     } else {
                         self.end_stroke(StrokeEnd::LiftedOff);
@@ -275,17 +283,9 @@ impl InteractionState {
     }
 
     /// Take the click [`Self::resolve_events`] found, so no button in the walk reports it again.
-    /// Call it before [`Self::begin_walk`], which clears the regions the click hit.
     pub fn take_click(&mut self) -> Option<RegionHit> {
-        let key = self.pending_click.take()?;
-        let pos = self
-            .pending_click_pos
-            .take()
-            .expect("BUG: a pending click always carries its position");
-        let bounds = self
-            .region_bounds(&key)
-            .expect("BUG: a click is taken before the walk clears the region it hit");
-        Some(RegionHit::new(key, bounds, pos))
+        let click = self.pending_click.take()?;
+        Some(RegionHit::new(click.key, click.bounds, click.pos))
     }
 
     /// Each finger's contact through the events [`Self::resolve_events`]
@@ -326,7 +326,6 @@ impl InteractionState {
         self.strokes.clear();
         self.touch_down_key = None;
         self.pending_click = None;
-        self.pending_click_pos = None;
         self.last_touch_pos = None;
         self.drag_delta_y = 0.0;
         self.scroll_pos = None;
@@ -376,12 +375,9 @@ impl InteractionState {
         );
 
         // Check and consume pending click
-        if self.pending_click.as_deref() == Some(key) {
-            self.pending_click = None;
-            let pos = self
-                .pending_click_pos
-                .take()
-                .map(|(cx, cy)| (cx - bounds.x, cy - bounds.y));
+        if let Some(click) = self.pending_click.take_if(|click| click.key == key) {
+            let (cx, cy) = click.pos;
+            let pos = Some((cx - bounds.x, cy - bounds.y));
             self.action_log.push(ActionEvent::Click {
                 key: key.to_owned(),
                 pos,
