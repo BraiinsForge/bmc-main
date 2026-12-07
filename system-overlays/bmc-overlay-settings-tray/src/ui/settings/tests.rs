@@ -53,6 +53,7 @@ fn screen(category: Category, alarms: bool, network: NetworkPage<'_>) -> Node {
         system_version: Some("26.12.0"),
         alarms: &AlarmData::default(),
         alarm_list: &AlarmListView::default(),
+        editor: None,
         system: &SystemView::default(),
     }
     .view()
@@ -209,6 +210,7 @@ fn system_page(system: &SystemView) -> Node {
         system_version: Some("26.12.0"),
         alarms: &AlarmData::default(),
         alarm_list: &AlarmListView::default(),
+        editor: None,
         system,
     }
     .view()

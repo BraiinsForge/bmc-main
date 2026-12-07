@@ -85,6 +85,7 @@ fn screen(data: &AlarmData, list: &AlarmListView) -> Node {
         system_version: None,
         alarms: data,
         alarm_list: list,
+        editor: None,
         system: &SystemView::default(),
     }
     .view()

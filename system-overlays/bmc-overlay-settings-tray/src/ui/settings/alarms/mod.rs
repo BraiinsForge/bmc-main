@@ -20,6 +20,7 @@
 
 //! Settings › Alarms: the alarm list, and the editor over it.
 
+pub mod editor;
 #[cfg(test)]
 mod tests;
 

@@ -28,6 +28,7 @@
 //! swipes behind it while up. It dismisses via its close button, an inactivity timeout,
 //! or an upward swipe on any screen but the Deck's Settings.
 
+pub mod alarm_editor;
 #[cfg_attr(
     not(test),
     expect(
@@ -57,6 +58,7 @@ use bmc_system_overlay::{
 
 use crate::dismiss::Pt;
 use crate::fsm::{ButtonState, FsmAction, RestartAction, RestartState};
+use crate::ui::settings::alarms::editor::EditorView;
 use crate::ui::settings::alarms::{AlarmData, AlarmListView};
 use crate::ui::settings::clock::HourFormat;
 use crate::ui::settings::system::{RestartHint, SystemView};
@@ -334,6 +336,8 @@ pub struct SettingsTrayView {
     pub offers_alarms: bool,
     pub alarm_data: AlarmData,
     pub alarm_list: AlarmListView,
+    /// The alarm editor, while it is open.
+    pub editor: Option<EditorView>,
     pub system: SystemView,
     pub system_version: Option<String>,
     /// The control under the finger and its ripple.
@@ -373,6 +377,7 @@ impl SettingsTrayView {
             offers_alarms: true,
             alarm_data: AlarmData::default(),
             alarm_list: AlarmListView::default(),
+            editor: None,
             system: SystemView::default(),
             system_version: None,
             press: None,
@@ -1919,6 +1924,7 @@ fn settings_tree(
         system_version: view.system_version.as_deref(),
         alarms: &view.alarm_data,
         alarm_list: &view.alarm_list,
+        editor: view.editor.as_ref(),
         system: &SystemView {
             icons: icons.system,
             hint: if view.show_restart {

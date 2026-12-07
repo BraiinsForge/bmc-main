@@ -81,6 +81,7 @@ pub fn register_icons(renderer: &mut dyn Renderer, viewport: OverlayViewport) ->
             chevron_up: reg(&forge::CHEVRON_UP),
             close: reg(&forge::CLOSE),
             cog: reg(&forge::COG),
+            delete: reg(&forge::DELETE),
             ethernet: reg(&forge::ETHERNET),
             tag: reg(&forge::TAG_OUTLINE),
             web: reg(&forge::WEB),

@@ -132,6 +132,7 @@ pub struct ForgeIcons {
     pub chevron_up: Option<SvgId>,
     pub close: Option<SvgId>,
     pub cog: Option<SvgId>,
+    pub delete: Option<SvgId>,
     pub ethernet: Option<SvgId>,
     pub tag: Option<SvgId>,
     pub web: Option<SvgId>,
@@ -154,12 +155,17 @@ pub struct SettingsScreen<'a> {
     pub system_version: Option<&'a str>,
     pub alarms: &'a alarms::AlarmData,
     pub alarm_list: &'a alarms::AlarmListView,
+    /// The alarm editor, while it is open over the alarm list.
+    pub editor: Option<&'a alarms::editor::EditorView>,
     pub system: &'a system::SystemView,
 }
 
 impl SettingsScreen<'_> {
     #[must_use]
     pub fn view(&self) -> Node {
+        if let (Category::Alarms, Some(editor)) = (self.category, self.editor) {
+            return alarms::editor::page(self, editor);
+        }
         let column_width = category_item::WIDTH;
         let pane_width = self.width - 2.0 * SCREEN_MARGIN - column_width - SCREEN_MARGIN;
         col(
