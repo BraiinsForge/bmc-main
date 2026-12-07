@@ -26,8 +26,6 @@
 //! FBO rendering (flip-clock) or a shared femtovg FBO retargeted at each
 //! export buffer (wasm).
 
-use std::cell::RefCell;
-use std::collections::HashMap;
 use std::ffi::c_void;
 use std::fmt;
 use std::fs::OpenOptions;
@@ -46,6 +44,10 @@ use smithay::{
         AsRaw, BufferObject, BufferObjectFlags, Device as GbmDevice, Format as GbmFormat,
     },
 };
+
+mod stencil_pool;
+
+use stencil_pool::{StencilLease, StencilPool};
 
 /// Default GPU render node.
 const GPU_PATH: &str = "/dev/dri/renderD128";
@@ -172,18 +174,10 @@ pub struct EglContext {
     egl_destroy_image: EglDestroyImageKhr,
     /// `glEGLImageTargetTexture2DOES` extension.
     gl_image_target_texture: GlEglImageTargetTexture2DOes,
-    /// Stencil renderbuffers shared by every export buffer of a given size.
-    ///
-    /// femtovg needs a stencil attachment but keeps nothing in it between draws,
-    /// and the cross-process GPU lock serialises renders,
-    /// so one per size serves every framebuffer of that size that attaches it.
-    ///
-    /// Keyed by size because GLES 2.0 requires every attachment on a framebuffer
-    /// to share dimensions, which makes a mismatch impossible by construction.
-    /// Entries live as long as the context; a size that falls out of use strands
-    /// one renderbuffer, bounded by the handful of viewport sizes a layout can
-    /// produce.
-    stencil_pool: RefCell<HashMap<(u32, u32), glow::Renderbuffer>>,
+    /// Stencils the export buffers lease by size.
+    /// Entries live as long as the context: a size that falls out of use strands one renderbuffer,
+    /// bounded by the handful of viewport sizes a layout can produce.
+    stencil_pool: StencilPool,
 }
 
 impl fmt::Debug for EglContext {
@@ -257,20 +251,8 @@ impl EglContext {
             egl_create_image,
             egl_destroy_image,
             gl_image_target_texture,
-            stencil_pool: RefCell::new(HashMap::new()),
+            stencil_pool: StencilPool::default(),
         })
-    }
-
-    /// The stencil renderbuffer shared by export buffers of `width`x`height`,
-    /// allocating it on first use. See [`Self::stencil_pool`].
-    fn shared_stencil(&self, width: u32, height: u32) -> Result<glow::Renderbuffer> {
-        if let Some(rbo) = self.stencil_pool.borrow().get(&(width, height)) {
-            return Ok(*rbo);
-        }
-        let rbo = self.make_renderbuffer(glow::STENCIL_INDEX8, width, height)?;
-        self.stencil_pool.borrow_mut().insert((width, height), rbo);
-        tracing::debug!("Allocated shared {width}x{height} stencil renderbuffer");
-        Ok(rbo)
     }
 
     /// Get the glow OpenGL ES context.
@@ -422,7 +404,7 @@ impl EglContext {
         // A failure from here on has to give back the EGLImage and texture
         // above: leaking them makes the next attempt likelier to fail the same
         // way.
-        let (fbo, depth_rb, stencil_rb) =
+        let (fbo, depth_rb, stencil) =
             match self.make_export_fbo(texture, width, height, attachment) {
                 Ok(attachments) => attachments,
                 Err(error) => {
@@ -441,7 +423,7 @@ impl EglContext {
             texture,
             fbo,
             depth_rb,
-            stencil_rb,
+            stencil,
             width,
             height,
             cached_fd: None,
@@ -454,9 +436,8 @@ impl EglContext {
     /// Create this buffer's framebuffer and attach colour, the pooled stencil
     /// and an optional depth renderbuffer.
     ///
-    /// Owns what it creates: on failure the framebuffer and any depth
-    /// renderbuffer are destroyed before returning. The stencil is not — it
-    /// belongs to the pool and outlives every buffer that borrows it.
+    /// Owns what it creates: on failure the framebuffer and any depth renderbuffer
+    /// are destroyed before returning.
     fn make_export_fbo(
         &self,
         texture: glow::Texture,
@@ -466,7 +447,7 @@ impl EglContext {
     ) -> Result<(
         glow::Framebuffer,
         Option<glow::Renderbuffer>,
-        Option<glow::Renderbuffer>,
+        Option<StencilLease>,
     )> {
         unsafe {
             let fbo = self
@@ -482,9 +463,9 @@ impl EglContext {
                 0,
             );
 
-            let stencil_rb = if attachment == Attachment::Stencil {
-                let rb = match self.shared_stencil(width, height) {
-                    Ok(rb) => rb,
+            let stencil = if attachment == Attachment::Stencil {
+                let lease = match self.stencil_pool.acquire(&self.gl, width, height) {
+                    Ok(lease) => lease,
                     Err(error) => {
                         self.gl.delete_framebuffer(fbo);
                         return Err(error);
@@ -494,15 +475,15 @@ impl EglContext {
                     glow::FRAMEBUFFER,
                     glow::STENCIL_ATTACHMENT,
                     glow::RENDERBUFFER,
-                    Some(rb),
+                    Some(lease.rbo()),
                 );
-                Some(rb)
+                Some(lease)
             } else {
                 None
             };
 
             let depth_rb = if attachment == Attachment::Depth {
-                match self.make_renderbuffer(glow::DEPTH_COMPONENT16, width, height) {
+                match make_renderbuffer(&self.gl, glow::DEPTH_COMPONENT16, width, height) {
                     Ok(rb) => {
                         self.gl.framebuffer_renderbuffer(
                             glow::FRAMEBUFFER,
@@ -529,7 +510,7 @@ impl EglContext {
                 }
                 anyhow::bail!("Export framebuffer incomplete: 0x{status:x}");
             }
-            Ok((fbo, depth_rb, stencil_rb))
+            Ok((fbo, depth_rb, stencil))
         }
     }
 
@@ -566,9 +547,9 @@ impl EglContext {
         tracing::debug!("Allocating {width}x{height} widget export buffer ({attachment:?})");
 
         let texture = self.make_staging_texture(width, height)?;
-        let stencil_rbo = if attachment == Attachment::Stencil {
-            match self.shared_stencil(width, height) {
-                Ok(rbo) => Some(rbo),
+        let stencil = if attachment == Attachment::Stencil {
+            match self.stencil_pool.acquire(&self.gl, width, height) {
+                Ok(lease) => Some(lease),
                 Err(e) => {
                     unsafe { self.gl.delete_texture(texture) };
                     return Err(e.context("Failed to create stencil RBO"));
@@ -578,7 +559,7 @@ impl EglContext {
             None
         };
         let depth_rbo = if attachment == Attachment::Depth {
-            match self.make_renderbuffer(glow::DEPTH_COMPONENT16, width, height) {
+            match make_renderbuffer(&self.gl, glow::DEPTH_COMPONENT16, width, height) {
                 Ok(rbo) => Some(rbo),
                 Err(e) => {
                     unsafe { self.gl.delete_texture(texture) };
@@ -588,7 +569,11 @@ impl EglContext {
         } else {
             None
         };
-        let fbo = match self.make_widget_export_fbo(texture, stencil_rbo, depth_rbo) {
+        let fbo = match self.make_widget_export_fbo(
+            texture,
+            stencil.as_ref().map(StencilLease::rbo),
+            depth_rbo,
+        ) {
             Ok(fbo) => fbo,
             Err(e) => {
                 unsafe {
@@ -604,7 +589,7 @@ impl EglContext {
         Ok(WidgetExportBuffer {
             texture,
             fbo,
-            stencil_rbo,
+            stencil,
             depth_rbo,
             width,
             height,
@@ -640,52 +625,6 @@ impl EglContext {
                     .tex_parameter_i32(glow::TEXTURE_2D, name, value as i32);
             }
             Ok(tex)
-        }
-    }
-
-    /// Allocate a renderbuffer, failing if the driver could not back it.
-    ///
-    /// `glRenderbufferStorage` reports `GL_OUT_OF_MEMORY` rather than failing
-    /// the handle, so an unchecked allocation returns a name with no storage and
-    /// every framebuffer it attaches to comes back incomplete. Caching such a
-    /// handle in [`Self::shared_stencil`] would turn one transient OOM into
-    /// every later buffer of that size being unusable.
-    #[expect(clippy::cast_possible_wrap, reason = "GL dimensions fit in i32")]
-    fn make_renderbuffer(
-        &self,
-        format: u32,
-        width: u32,
-        height: u32,
-    ) -> Result<glow::Renderbuffer> {
-        unsafe {
-            let rbo = self
-                .gl
-                .create_renderbuffer()
-                .map_err(|e| anyhow::anyhow!("create_renderbuffer failed: {e}"))?;
-            self.gl.bind_renderbuffer(glow::RENDERBUFFER, Some(rbo));
-            self.drain_gl_errors();
-            self.gl
-                .renderbuffer_storage(glow::RENDERBUFFER, format, width as i32, height as i32);
-            let error = self.gl.get_error();
-            if error != glow::NO_ERROR {
-                self.gl.delete_renderbuffer(rbo);
-                anyhow::bail!(
-                    "renderbuffer_storage({format:#x}) for {width}x{height} failed: 0x{error:x}"
-                );
-            }
-            Ok(rbo)
-        }
-    }
-
-    /// Discard errors an earlier call left queued, so the next check can only
-    /// report its own. Bounded because a lost context reports the same error
-    /// forever.
-    unsafe fn drain_gl_errors(&self) {
-        const MAX_DRAIN: usize = 8;
-        for _ in 0..MAX_DRAIN {
-            if unsafe { self.gl.get_error() } == glow::NO_ERROR {
-                return;
-            }
         }
     }
 
@@ -750,7 +689,6 @@ impl EglContext {
     pub fn destroy_widget_export_buffer(&self, buf: WidgetExportBuffer) {
         unsafe {
             self.gl.delete_framebuffer(buf.fbo);
-            // The stencil attachment belongs to the pool and outlives this buffer.
             if let Some(rbo) = buf.depth_rbo {
                 self.gl.delete_renderbuffer(rbo);
             }
@@ -774,7 +712,6 @@ impl EglContext {
             if let Some(depth_rb) = buf.depth_rb {
                 self.gl.delete_renderbuffer(depth_rb);
             }
-            // `stencil_rb` belongs to the pool and outlives this buffer.
             self.gl.delete_texture(buf.texture);
             (self.egl_destroy_image)(self.egl_display_raw, buf.egl_image);
         }
@@ -841,6 +778,47 @@ impl EglContext {
     }
 }
 
+/// Allocate a renderbuffer, failing if the driver could not back it.
+///
+/// `glRenderbufferStorage` reports `GL_OUT_OF_MEMORY` rather than failing the handle,
+/// so an unchecked allocation returns a name with no storage,
+/// and every framebuffer it attaches to comes back incomplete.
+#[expect(clippy::cast_possible_wrap, reason = "GL dimensions fit in i32")]
+fn make_renderbuffer(
+    gl: &glow::Context,
+    format: u32,
+    width: u32,
+    height: u32,
+) -> Result<glow::Renderbuffer> {
+    unsafe {
+        let rbo = gl
+            .create_renderbuffer()
+            .map_err(|e| anyhow::anyhow!("create_renderbuffer failed: {e}"))?;
+        gl.bind_renderbuffer(glow::RENDERBUFFER, Some(rbo));
+        drain_gl_errors(gl);
+        gl.renderbuffer_storage(glow::RENDERBUFFER, format, width as i32, height as i32);
+        let error = gl.get_error();
+        if error != glow::NO_ERROR {
+            gl.delete_renderbuffer(rbo);
+            anyhow::bail!(
+                "renderbuffer_storage({format:#x}) for {width}x{height} failed: 0x{error:x}"
+            );
+        }
+        Ok(rbo)
+    }
+}
+
+/// Discard errors an earlier call left queued, so the next check reports only its own.
+/// Bounded because a lost context reports the same error forever.
+unsafe fn drain_gl_errors(gl: &glow::Context) {
+    const MAX_DRAIN: usize = 8;
+    for _ in 0..MAX_DRAIN {
+        if unsafe { gl.get_error() } == glow::NO_ERROR {
+            return;
+        }
+    }
+}
+
 /// A DMA-BUF-exportable render buffer: GBM BO + EGLImage + GL texture + FBO.
 ///
 /// Created via [`EglContext::allocate_export_buffer`]. Bind `fbo` as the GL
@@ -858,11 +836,9 @@ pub struct ExportBuffer {
     pub fbo: glow::Framebuffer,
     /// GL depth renderbuffer (only allocated when [`Depth::Enabled`]).
     depth_rb: Option<glow::Renderbuffer>,
-    /// Stencil renderbuffer (`STENCIL_INDEX8`), when the caller asked for one:
+    /// Pooled stencil (`STENCIL_INDEX8`), when the caller asked for one:
     /// femtovg's fills need it, a widget rendering its own 3D does not.
-    /// Borrowed from [`WidgetEglContext::stencil_pool`], so destroying this
-    /// buffer must not free it.
-    stencil_rb: Option<glow::Renderbuffer>,
+    stencil: Option<StencilLease>,
     /// Buffer width in pixels.
     pub width: u32,
     /// Buffer height in pixels.
@@ -905,7 +881,7 @@ impl ExportBuffer {
     /// together.
     #[must_use]
     pub fn stencil_rb(&self) -> Option<glow::Renderbuffer> {
-        self.stencil_rb
+        self.stencil.as_ref().map(StencilLease::rbo)
     }
 }
 
@@ -924,11 +900,9 @@ pub struct WidgetExportBuffer {
     /// GL color texture (regular `glTexImage2D` storage, not EGLImage).
     texture: glow::Texture,
     fbo: glow::Framebuffer,
-    /// Stencil renderbuffer, present when constructed with [`Stencil::Enabled`].
-    /// Borrowed from the context's pool, so destroying this buffer must not free
-    /// it; the handle is kept because a frame that borrows the framebuffer has
-    /// to re-attach it.
-    stencil_rbo: Option<glow::Renderbuffer>,
+    /// Pooled stencil, present when constructed with [`Stencil::Enabled`];
+    /// kept because a frame that borrows the framebuffer has to re-attach it.
+    stencil: Option<StencilLease>,
     /// Optional depth renderbuffer (`DEPTH_COMPONENT16`). Allocated only when
     /// constructed with [`Depth::Enabled`].
     depth_rbo: Option<glow::Renderbuffer>,
@@ -966,7 +940,7 @@ impl WidgetExportBuffer {
     /// [`Stencil::Disabled`].
     #[must_use]
     pub fn stencil_rb(&self) -> Option<glow::Renderbuffer> {
-        self.stencil_rbo
+        self.stencil.as_ref().map(StencilLease::rbo)
     }
 
     /// GL color texture backing the staging FBO.
