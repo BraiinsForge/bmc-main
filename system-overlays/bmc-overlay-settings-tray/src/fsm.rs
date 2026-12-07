@@ -38,7 +38,7 @@ pub(crate) const WIFI_HOLD: Duration = Duration::from_secs(5);
 /// about 20 s more, and its button stays off until the wait covers that.
 pub(crate) const RECONFIGURE_TIMEOUT: Duration = Duration::from_secs(30);
 /// Max wait after firing restart before giving up and showing the error.
-const RESTART_TIMEOUT: Duration = Duration::from_secs(10);
+pub(crate) const RESTART_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long the transient failure message stays up.
 pub(crate) const ERROR_DISPLAY: Duration = Duration::from_secs(3);
 

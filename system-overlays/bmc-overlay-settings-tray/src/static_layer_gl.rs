@@ -281,6 +281,45 @@ fn a_restart_hold_paints_as_a_full_paint_does() {
     );
 }
 
+/// The Deck's System page as its Restart hold fills the ring, a tray-drawn motion
+/// that builds every frame anew.
+#[test]
+fn a_restart_hold_on_the_decks_system_page_paints_as_a_full_paint_does() {
+    const DECK: (u32, u32) = (1_280, 480);
+    const FRAMES: u8 = 12;
+    let caps = bmc_system_overlay::SettingsCaps {
+        brightness: true,
+        sound: true,
+        wifi_setup: true,
+        alarms: true,
+    };
+    let intl = bmc_intl::formatter(bmc_intl::Language::default());
+    let viewport = OverlayViewport::rectangular(DECK.0, DECK.1);
+    let _ = assert_layered_run_matches_full_paint(DECK, |run| {
+        let mut state = SettingsTrayRenderState::new(run.now());
+        for frame in 0..=FRAMES {
+            let mut view = SettingsTrayView {
+                screen: Screen::Settings(Category::System),
+                ..SettingsTrayView::resting()
+            }
+            .with_caps(Some(caps));
+            view.system.hint = RestartHint::Holding { seconds_left: 3 };
+            view.system.feedback = HoldFeedback {
+                ring: Some(f32::from(frame) / f32::from(FRAMES)),
+                ..HoldFeedback::default()
+            };
+            run.paint(
+                FrameKind::Fresh,
+                &mut state,
+                |state| Some(&mut state.tree),
+                |state, renderer, frame| {
+                    render_settings_tray(renderer, viewport, state, &view, &intl, frame)
+                },
+            );
+        }
+    });
+}
+
 /// Each step of a slow drag repaints the whole track, and the replays between steps
 /// repaint only the track, so the old thumb is always inside it.
 #[test]
@@ -320,7 +359,8 @@ fn a_slow_slider_drag_repaints_only_the_track() {
 fn moving_damage_on_the_tray_paints_as_a_full_paint_does() {
     let intl = bmc_intl::formatter(bmc_intl::Language::default());
     let viewport = OverlayViewport::rectangular(BMM101.0, BMM101.1);
-    let _ = assert_moving_damage_matches_full_paint(BMM101, icons::register_icons, |icons| {
+    let register = |renderer: &mut dyn Renderer| icons::register_icons(renderer, viewport);
+    let _ = assert_moving_damage_matches_full_paint(BMM101, register, |icons| {
         tray_tree(&view(FIRST_IP, 50, None), viewport, *icons, &intl, None)
     });
 }

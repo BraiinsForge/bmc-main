@@ -4,10 +4,25 @@
     "translation": "[Ƒȧȧīŀḗḗḓ ŧǿǿ ƈħḗḗƈķ ƈŭŭřřḗḗƞŧ ƥȧȧşşẇǿǿřḓ!]",
     "description": "Error when the device could not compare the current password while changing or removing it, so it may well be right"
   },
+  "+Jkee/5wl/": {
+    "source": "Restarting in {seconds} s · release to cancel",
+    "translation": "[Řḗḗşŧȧȧřŧīƞɠ īƞ {seconds} ş · řḗḗŀḗḗȧȧşḗḗ ŧǿǿ ƈȧȧƞƈḗḗŀ]",
+    "description": "Settings › System, under Restart while it is held; seconds counts down to 1"
+  },
+  "+OY+KcJvEj": {
+    "source": "System version {version}",
+    "translation": "[Şẏşŧḗḗḿ ṽḗḗřşīǿǿƞ {version}]",
+    "description": "Settings › System, under the product's name: the installed system version, such as 26.12.0"
+  },
   "+SR1j9Py5N": {
     "source": "Starting setup Wi-Fi...",
     "translation": "[Şŧȧȧřŧīƞɠ şḗḗŧŭŭƥ Ẇī-Ƒī...]",
     "description": "Device-info setup title while the device's own network is coming up"
+  },
+  "+VdwzdCxqV": {
+    "source": "Can't restart now: {reason}",
+    "translation": "[Ƈȧȧƞ'ŧ řḗḗşŧȧȧřŧ ƞǿǿẇ: {reason}]",
+    "description": "Settings › System, under Restart for a few seconds after the Deck refused to restart; reason is the Deck's own sentence, such as An upgrade is in progress"
   },
   "+oTfHJv+oS": {
     "source": "Choose the first day of the week",
@@ -208,6 +223,11 @@
     "source": "WPA",
     "translation": "[ẆƤȦ]",
     "description": "Device-info Wi-Fi setup, a security type; WPA is a product name"
+  },
+  "4WXe3dZV5g": {
+    "source": "Restart",
+    "translation": "[Řḗḗşŧȧȧřŧ]",
+    "description": "Settings › System, the title of the row a 5-second hold on restarts the Deck"
   },
   "5E2DQVd7xu": {
     "source": "This widget has been stopped",
@@ -1154,6 +1174,11 @@
     "translation": "[Ŧħīş īş ǿǿƞŀẏ ȧȧṽȧȧīŀȧȧƀŀḗḗ ẇħīŀḗḗ ŧħḗḗ ḓḗḗṽīƈḗḗ īş ƀḗḗīƞɠ şḗḗŧ ŭŭƥ.]",
     "description": "Error when the setup's language picker is used on a device that has finished its setup"
   },
+  "Z1ozCQx36G": {
+    "source": "Hold {seconds} s to restart the Deck",
+    "translation": "[Ħǿǿŀḓ {seconds} ş ŧǿǿ řḗḗşŧȧȧřŧ ŧħḗḗ Ḓḗḗƈķ]",
+    "description": "Settings › System, under Restart at rest; seconds is how long to hold, such as 5"
+  },
   "Z2SM+pi5sw": {
     "source": "Security",
     "translation": "[Şḗḗƈŭŭřīŧẏ]",
@@ -1193,6 +1218,11 @@
     "source": "Starting...",
     "translation": "[Şŧȧȧřŧīƞɠ...]",
     "description": "Device-info Wi-Fi setup, shown with the switch segment 'Set up in a web browser' while the device's own setup network is still coming up, so that way cannot be picked yet: under its name, or in its place on a small screen; keep it as short as the English"
+  },
+  "ZxZt5SFxDI": {
+    "source": "Couldn't restart. Try again.",
+    "translation": "[Ƈǿǿŭŭŀḓƞ'ŧ řḗḗşŧȧȧřŧ. Ŧřẏ ȧȧɠȧȧīƞ.]",
+    "description": "Settings › System, under Restart for a few seconds after the Deck did not restart"
   },
   "ZytF+u89Vc": {
     "source": "Keep the device plugged in and online during the update",
@@ -1298,6 +1328,11 @@
     "source": "Connect",
     "translation": "[Ƈǿǿƞƞḗḗƈŧ]",
     "description": "Device-info Wi-Fi setup, the button that joins the network typed into the form; keep it short"
+  },
+  "cO2q6MNGXD": {
+    "source": "Not available on this Deck",
+    "translation": "[Ƞǿǿŧ ȧȧṽȧȧīŀȧȧƀŀḗḗ ǿǿƞ ŧħīş Ḓḗḗƈķ]",
+    "description": "Settings › System, under Restart on a Deck whose system cannot restart it from here"
   },
   "cO4YOH0q/x": {
     "source": "Widget package rejected: \"{path}\" is larger than the {limit}-byte limit.",
@@ -1678,6 +1713,11 @@
     "source": "Rebooting",
     "translation": "[Řḗḗƀǿǿǿǿŧīƞɠ]",
     "description": "Upgrade overlay title while the device restarts into the upgrade"
+  },
+  "nJN1drErrE": {
+    "source": "Restarting…",
+    "translation": "[Řḗḗşŧȧȧřŧīƞɠ…]",
+    "description": "Settings › System, under Restart once the hold completed, while the Deck goes down"
   },
   "nQBiEek1ql": {
     "source": "{days} {hours}",

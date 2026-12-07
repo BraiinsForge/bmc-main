@@ -25,6 +25,7 @@ pub mod alarms;
 pub mod clock;
 mod hold_row;
 mod network;
+pub mod system;
 #[cfg(test)]
 mod tests;
 
@@ -149,6 +150,7 @@ pub struct SettingsScreen<'a> {
     pub network: NetworkPage<'a>,
     pub system_version: Option<&'a str>,
     pub alarms: &'a alarms::AlarmData,
+    pub system: &'a system::SystemView,
 }
 
 impl SettingsScreen<'_> {
@@ -292,7 +294,8 @@ impl SettingsScreen<'_> {
     fn pane(&self, width: f32) -> Node {
         match self.category {
             Category::Network => self.network.view(self, width),
-            Category::Alarms | Category::System => col(props!(width: width), []),
+            Category::Alarms => col(props!(width: width), []),
+            Category::System => system::page(self, width),
         }
     }
 }

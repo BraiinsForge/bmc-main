@@ -22,6 +22,7 @@ use bmc_forge_ui::Theme;
 use bmc_render::ui::{Draw, Node, SvgId, interaction_keys};
 
 use super::alarms::AlarmData;
+use super::system::{RestartHint, SystemView};
 use super::{
     Category, Connection, ForgeIcons, HoldFeedback, NetworkPage, ReconfigureHint, SettingsScreen,
 };
@@ -51,6 +52,7 @@ fn screen(category: Category, alarms: bool, network: NetworkPage<'_>) -> Node {
         network,
         system_version: Some("26.12.0"),
         alarms: &AlarmData::default(),
+        system: &SystemView::default(),
     }
     .view()
 }
@@ -189,6 +191,94 @@ fn a_deck_that_cannot_start_setup_says_so_and_takes_no_ring() {
 fn the_system_entry_sums_up_the_version() {
     let tree = screen(Category::Network, true, network());
     assert!(shows(&tree, "Version 26.12.0"));
+}
+
+fn system_page(system: &SystemView) -> Node {
+    let intl = english();
+    SettingsScreen {
+        intl: &intl,
+        theme: &Theme::default(),
+        width: 1_280.0,
+        height: 480.0,
+        category: Category::System,
+        categories: Category::offered(true),
+        icons: ForgeIcons::default(),
+        press: None,
+        network: network(),
+        system_version: Some("26.12.0"),
+        alarms: &AlarmData::default(),
+        system,
+    }
+    .view()
+}
+
+fn restart(hint: RestartHint) -> SystemView {
+    SystemView {
+        hint,
+        ..SystemView::default()
+    }
+}
+
+#[test]
+fn the_system_page_names_the_deck_and_its_version() {
+    let tree = system_page(&SystemView::default());
+    for text in ["Braiins Deck", "System version 26.12.0"] {
+        assert!(shows(&tree, text), "{text} missing from {:?}", texts(&tree));
+    }
+}
+
+#[test]
+fn a_resting_restart_row_says_how_long_to_hold_and_draws_no_ring() {
+    let tree = system_page(&SystemView::default());
+    assert!(shows(&tree, "Hold 5 s to restart the Deck"));
+    assert_eq!(arcs(&tree), 0);
+}
+
+#[test]
+fn a_restart_hold_counts_down_under_its_ring() {
+    let tree = system_page(&SystemView {
+        feedback: HoldFeedback {
+            ring: Some(0.4),
+            ..HoldFeedback::default()
+        },
+        ..restart(RestartHint::Holding { seconds_left: 3 })
+    });
+    assert!(shows(&tree, "Restarting in 3 s · release to cancel"));
+    assert_eq!(arcs(&tree), 1);
+}
+
+#[test]
+fn a_completed_hold_says_the_deck_is_restarting() {
+    let tree = system_page(&restart(RestartHint::Restarting));
+    assert!(shows(&tree, "Restarting…"));
+}
+
+#[test]
+fn a_declined_restart_gives_bmcs_reason() {
+    let tree = system_page(&SystemView {
+        declined_reason: Some("An upgrade is in progress".to_owned()),
+        ..restart(RestartHint::Declined)
+    });
+    assert!(shows(&tree, "Can't restart now: An upgrade is in progress"));
+}
+
+#[test]
+fn a_failed_restart_asks_to_try_again() {
+    let tree = system_page(&restart(RestartHint::Failed));
+    assert!(shows(&tree, "Couldn't restart. Try again."));
+}
+
+#[test]
+fn a_compositor_that_cannot_restart_says_so_and_takes_no_ring() {
+    let tree = system_page(&SystemView {
+        feedback: HoldFeedback {
+            ring: Some(0.4),
+            ..HoldFeedback::default()
+        },
+        ..restart(RestartHint::Unavailable)
+    });
+    assert!(shows(&tree, "Not available on this Deck"));
+    assert_eq!(arcs(&tree), 0);
 }
 
 #[test]

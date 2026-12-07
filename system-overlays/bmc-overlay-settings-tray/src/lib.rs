@@ -50,6 +50,7 @@ use crate::dismiss::Pt;
 use crate::fsm::{ButtonState, FsmAction, RestartAction, RestartState};
 use crate::ui::settings::alarms::AlarmData;
 use crate::ui::settings::clock::HourFormat;
+use crate::ui::settings::system::{RestartHint, SystemView};
 use crate::ui::settings::{
     Category, Connection, HoldFeedback, NetworkPage, ReconfigureHint, Screen, SettingsScreen,
 };
@@ -323,6 +324,7 @@ pub struct SettingsTrayView {
     /// Whether the compositor lists alarms, which gives Settings its Alarms category.
     pub offers_alarms: bool,
     pub alarm_data: AlarmData,
+    pub system: SystemView,
     pub system_version: Option<String>,
     /// The control under the finger and its ripple.
     pub press: Option<(String, RippleSample)>,
@@ -360,6 +362,7 @@ impl SettingsTrayView {
             screen: Screen::Main,
             offers_alarms: true,
             alarm_data: AlarmData::default(),
+            system: SystemView::default(),
             system_version: None,
             press: None,
             dragging: None,
@@ -534,6 +537,7 @@ fn ripples(key: &str) -> bool {
             | ui::WIFI_RECONFIG_KEY
             | ui::NIGHT_MODE_KEY
             | ui::main_page::ALARMS_KEY
+            | ui::RESTART_KEY
     ) || Category::from_key(key).is_some()
 }
 
@@ -602,8 +606,70 @@ impl Press {
     }
 }
 
+/// A hold-to-act row's feedback: the ring drawn alongside its state machine, which decides,
+/// and the row's shake after a hold let go early or a press it refused.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+struct HoldMotion {
+    hold: Option<Hold>,
+    shake: Option<Shake>,
+}
+
+impl HoldMotion {
+    fn start(&mut self, length: HoldLength, now: Duration) {
+        self.hold = Some(Hold::new(length, now));
+        self.shake = None;
+    }
+
+    /// The state machine went back to rest: a ring let go early drains and shakes the row.
+    fn release(&mut self, now: Duration) {
+        if self.hold.as_mut().is_some_and(|hold| hold.release(now)) {
+            self.refuse(now);
+        }
+    }
+
+    /// The row says no.
+    fn refuse(&mut self, now: Duration) {
+        self.shake = Some(Shake::new(now));
+    }
+
+    /// Lets go of the ring and the shake once each stands still at `now`.
+    fn settle(&mut self, now: Duration) {
+        if let Some(hold) = self.hold.as_mut() {
+            // The state machine acts; polling only lets a full ring stand, then go.
+            let _ = hold.poll(now);
+        }
+        self.hold = self.hold.filter(|hold| hold.moving(now));
+        self.shake = self.shake.filter(|shake| shake.moving(now));
+    }
+
+    fn moving(&self, now: Duration) -> bool {
+        self.hold.is_some_and(|hold| hold.moving(now))
+            || self.shake.is_some_and(|shake| shake.moving(now))
+    }
+
+    fn feedback(&self, now: Duration) -> HoldFeedback {
+        let shake = self.shake.map(|shake| shake.sample(now));
+        HoldFeedback {
+            ring: self.hold.and_then(|hold| hold.ring(now)),
+            shake: shake.map_or(0.0, |shake| shake.offset),
+            lit: shake.map_or(0.0, |shake| shake.emphasis),
+        }
+    }
+}
+
 const WIFI_HOLD_LENGTH: HoldLength =
     HoldLength::from_total(fsm::WIFI_HOLD).expect("BUG: the Wi-Fi hold outlasts the ring's delay");
+const RESTART_HOLD_LENGTH: HoldLength = HoldLength::from_total(fsm::RESTART_HOLD)
+    .expect("BUG: the restart hold outlasts the ring's delay");
+
+/// The whole seconds a `hold` begun at `since` has left at `now`, as a hint counts them down.
+fn seconds_left(hold: Duration, since: Instant, now: Instant) -> u64 {
+    hold.saturating_sub(now.saturating_duration_since(since))
+        .as_millis()
+        .div_ceil(1_000)
+        .try_into()
+        .unwrap_or(u64::MAX)
+}
 
 /// Step size for the ± volume/brightness buttons, matching the stable tray.
 const STEP: u8 = 10;
@@ -683,14 +749,16 @@ pub struct SettingsTrayOverlay {
     alarm_data: AlarmData,
     press: Option<Press>,
     motion_clock: MotionClock,
-    /// The Reconfigure Wi-Fi ring, drawn alongside its state machine, which decides.
-    reconfigure_hold: Option<Hold>,
-    /// The row's shake after a hold let go early.
-    reconfigure_shake: Option<Shake>,
+    /// The Reconfigure Wi-Fi row's ring and shake.
+    reconfigure_motion: HoldMotion,
     /// The Reconfigure Wi-Fi hint the last frame drew, so a tick sees when it is out of date.
     drawn_reconfigure: ReconfigureHint,
     /// Whether the last frame drew the night tile waiting.
     drawn_night_pending: bool,
+    /// The Restart row's ring and shake.
+    restart_motion: HoldMotion,
+    /// The Restart hint the last frame drew, so a tick sees when it is out of date.
+    drawn_restart: RestartHint,
 
     env: Box<dyn Env>,
 }
@@ -739,10 +807,11 @@ impl SettingsTrayOverlay {
             alarm_data: AlarmData::default(),
             press: None,
             motion_clock: MotionClock::new(now),
-            reconfigure_hold: None,
-            reconfigure_shake: None,
+            reconfigure_motion: HoldMotion::default(),
             drawn_reconfigure: ReconfigureHint::Rest,
             drawn_night_pending: false,
+            restart_motion: HoldMotion::default(),
+            drawn_restart: RestartHint::Rest,
             env: Box::new(OsEnv),
         }
     }
@@ -783,13 +852,42 @@ impl SettingsTrayOverlay {
                 .map(|sample| (press.key.clone(), sample))
         });
         view.reconfigure = self.reconfigure_hint(now);
-        let shake = self.reconfigure_shake.map(|shake| shake.sample(motion_now));
-        view.reconfigure_feedback = HoldFeedback {
-            ring: self.reconfigure_hold.and_then(|hold| hold.ring(motion_now)),
-            shake: shake.map_or(0.0, |shake| shake.offset),
-            lit: shake.map_or(0.0, |shake| shake.emphasis),
+        view.reconfigure_feedback = self.reconfigure_motion.feedback(motion_now);
+        let restart = self.restart_hint(now);
+        view.system = SystemView {
+            hint: restart,
+            declined_reason: (restart == RestartHint::Declined)
+                .then(|| self.declined_sentence(intl))
+                .flatten(),
+            feedback: self.restart_motion.feedback(motion_now),
+            ..SystemView::default()
         };
         view.with_caps(self.caps)
+    }
+
+    /// What the Restart row's hint says at `now`.
+    fn restart_hint(&self, now: Instant) -> RestartHint {
+        match self.restart {
+            RestartState::Holding { since } => RestartHint::Holding {
+                seconds_left: seconds_left(fsm::RESTART_HOLD, since, now),
+            },
+            RestartState::Pending { since } if now >= since + PENDING_SHOWS_AFTER => {
+                RestartHint::Restarting
+            }
+            RestartState::Pending { .. }
+            | RestartState::Idle {
+                message_since: None,
+            } => RestartHint::Rest,
+            RestartState::Idle {
+                message_since: Some(_),
+            }
+            | RestartState::Cooldown { .. } => match self.declined_reason {
+                Some(RestartDeclined::Reason(_) | RestartDeclined::Worded(_)) => {
+                    RestartHint::Declined
+                }
+                Some(RestartDeclined::Unknown) | None => RestartHint::Failed,
+            },
+        }
     }
 
     /// What the Reconfigure Wi-Fi row's hint says at `now`.
@@ -799,16 +897,9 @@ impl SettingsTrayOverlay {
         }
         match self.button {
             ButtonState::Active => ReconfigureHint::SetupRunning,
-            ButtonState::Holding { since } => {
-                let left = fsm::WIFI_HOLD.saturating_sub(now.saturating_duration_since(since));
-                ReconfigureHint::Holding {
-                    seconds_left: left
-                        .as_millis()
-                        .div_ceil(1_000)
-                        .try_into()
-                        .unwrap_or(u64::MAX),
-                }
-            }
+            ButtonState::Holding { since } => ReconfigureHint::Holding {
+                seconds_left: seconds_left(fsm::WIFI_HOLD, since, now),
+            },
             ButtonState::Pending { since } if now >= since + PENDING_SHOWS_AFTER => {
                 ReconfigureHint::Starting
             }
@@ -825,17 +916,18 @@ impl SettingsTrayOverlay {
     /// and follows the touches resolved for its frame.
     fn advance_motion(&mut self, touches: &TouchInput, now: Instant) {
         let now = self.motion_clock.at(now);
-        if let Some(hold) = self.reconfigure_hold.as_mut() {
-            // The state machine acts; polling only lets a full ring stand, then go.
-            let _ = hold.poll(now);
-        }
+        self.reconfigure_motion.settle(now);
+        self.restart_motion.settle(now);
         self.dragging = ui::main_page::MainSlider::ALL
             .into_iter()
             .find(|slider| touches.held(slider.key()).is_some());
         let started = Press::track(&mut self.press, touches, now);
         // A row that cannot act says no to a press.
         if started.as_deref() == Some(ui::WIFI_RECONFIG_KEY) && !self.reconfigure_answers() {
-            self.reconfigure_shake = Some(Shake::new(now));
+            self.reconfigure_motion.refuse(now);
+        }
+        if started.as_deref() == Some(ui::RESTART_KEY) && !self.restart_answers() {
+            self.restart_motion.refuse(now);
         }
         if self
             .press
@@ -844,8 +936,15 @@ impl SettingsTrayOverlay {
         {
             self.press = None;
         }
-        self.reconfigure_hold = self.reconfigure_hold.filter(|hold| hold.moving(now));
-        self.reconfigure_shake = self.reconfigure_shake.filter(|shake| shake.moving(now));
+    }
+
+    /// Lets go of every ripple, ring and shake: only the Deck's layout draws them,
+    /// and elsewhere they would rebuild every frame for nothing.
+    fn drop_motion(&mut self) {
+        self.press = None;
+        self.reconfigure_motion = HoldMotion::default();
+        self.restart_motion = HoldMotion::default();
+        self.dragging = None;
     }
 
     /// Whether the press or hold feedback still moves, so each frame must be built anew.
@@ -854,10 +953,8 @@ impl SettingsTrayOverlay {
         self.press
             .as_ref()
             .is_some_and(|press| press.ripple.moving(now))
-            || self.reconfigure_hold.is_some_and(|hold| hold.moving(now))
-            || self
-                .reconfigure_shake
-                .is_some_and(|shake| shake.moving(now))
+            || self.reconfigure_motion.moving(now)
+            || self.restart_motion.moving(now)
     }
 
     /// Start or end the Reconfigure Wi-Fi ring as its state machine went from `before` at `now`.
@@ -865,20 +962,37 @@ impl SettingsTrayOverlay {
         let now = self.motion_clock.at(now);
         match (before, self.button) {
             (ButtonState::Holding { .. }, ButtonState::Idle { error_since: None }) => {
-                if self
-                    .reconfigure_hold
-                    .as_mut()
-                    .is_some_and(|hold| hold.release(now))
-                {
-                    self.reconfigure_shake = Some(Shake::new(now));
-                }
+                self.reconfigure_motion.release(now);
             }
             (
                 ButtonState::Idle { .. } | ButtonState::Pending { .. } | ButtonState::Active,
                 ButtonState::Holding { .. },
             ) => {
-                self.reconfigure_hold = Some(Hold::new(WIFI_HOLD_LENGTH, now));
-                self.reconfigure_shake = None;
+                self.reconfigure_motion.start(WIFI_HOLD_LENGTH, now);
+            }
+            _ => {}
+        }
+    }
+
+    /// Start or end the Restart ring as its state machine went from `before` at `now`.
+    fn follow_restart(&mut self, before: RestartState, now: Instant) {
+        let now = self.motion_clock.at(now);
+        match (before, self.restart) {
+            (
+                RestartState::Holding { .. },
+                RestartState::Idle {
+                    message_since: None,
+                },
+            ) => {
+                self.restart_motion.release(now);
+            }
+            (
+                RestartState::Idle { .. }
+                | RestartState::Pending { .. }
+                | RestartState::Cooldown { .. },
+                RestartState::Holding { .. },
+            ) => {
+                self.restart_motion.start(RESTART_HOLD_LENGTH, now);
             }
             _ => {}
         }
@@ -959,13 +1073,18 @@ impl SettingsTrayOverlay {
             self.follow_reconfigure(prev, now);
         }
 
-        let restart_pressed = self.render_state.tree.is_pressed(ui::RESTART_KEY);
+        let tree = &self.render_state.tree;
+        let restart_pressed = self.restart_offered() && tree.is_pressed(ui::RESTART_KEY);
         let prev_restart = self.restart;
         if self.restart.tick(restart_pressed, now) == RestartAction::SendRestart {
             self.pending_requests.push(SettingsRequest::Restart);
         }
         if self.restart != prev_restart {
             self.content_dirty = true;
+            // The BMM layouts' button draws its hold from the state machine alone.
+            if self.screen == Screen::Settings(Category::System) {
+                self.follow_restart(prev_restart, now);
+            }
         }
         if !self.restart.shows_message() {
             self.declined_reason = None;
@@ -1169,9 +1288,25 @@ impl SettingsTrayOverlay {
         self.caps.is_some_and(|caps| caps.wifi_setup)
     }
 
-    /// Whether a hold on Reconfigure Wi-Fi would act: setup is offered and not running already.
+    /// Whether the compositor takes a restart request: every v2 one does.
+    fn restart_offered(&self) -> bool {
+        self.caps.is_some()
+    }
+
+    /// Whether a hold on Reconfigure Wi-Fi would act: setup is offered, and neither starting nor running already.
     fn reconfigure_answers(&self) -> bool {
-        self.reconfigure_offered() && !self.setup_running()
+        self.reconfigure_offered()
+            && !self.setup_running()
+            && !matches!(self.button, ButtonState::Pending { .. })
+    }
+
+    /// Whether a hold on Restart would act: the compositor takes it, and no restart is on its way.
+    fn restart_answers(&self) -> bool {
+        self.restart_offered()
+            && !matches!(
+                self.restart,
+                RestartState::Pending { .. } | RestartState::Cooldown { .. }
+            )
     }
 
     /// Whether Wi-Fi setup is up. The setup network says so, as the button's state forgets it on a reveal.
@@ -1210,6 +1345,9 @@ impl SettingsTrayOverlay {
             self.restart = RestartState::default();
             self.content_dirty = true;
         }
+        // Their rings would otherwise fill on through the slide-out, on a hold that can no longer act.
+        self.reconfigure_motion = HoldMotion::default();
+        self.restart_motion = HoldMotion::default();
     }
 
     /// When a hold FSM next changes on its own: a hold completing,
@@ -1279,8 +1417,8 @@ impl SystemOverlay for SettingsTrayOverlay {
         }
         self.screen = Screen::Main;
         self.press = None;
-        self.reconfigure_hold = None;
-        self.reconfigure_shake = None;
+        self.reconfigure_motion = HoldMotion::default();
+        self.restart_motion = HoldMotion::default();
         self.slide.start_reveal();
     }
 
@@ -1315,8 +1453,11 @@ impl SystemOverlay for SettingsTrayOverlay {
     }
 
     fn on_restart_declined(&mut self, reason: RestartDeclined) {
+        let now = Instant::now();
         self.declined_reason = Some(reason);
-        self.restart.on_declined(Instant::now());
+        self.restart.on_declined(now);
+        // bmc's refusal is the row's "no", as a press it refuses itself.
+        self.restart_motion.refuse(self.motion_clock.at(now));
         self.content_dirty = true;
     }
 
@@ -1405,6 +1546,11 @@ impl SystemOverlay for SettingsTrayOverlay {
         {
             self.content_dirty = true;
         }
+        if self.screen == Screen::Settings(Category::System)
+            && self.restart_hint(now) != self.drawn_restart
+        {
+            self.content_dirty = true;
+        }
         // Report not-visible only once the panel has fully slid off, keeping
         // the surface mapped for the duration of the animation.
         self.slide.advance(now);
@@ -1432,6 +1578,15 @@ impl SystemOverlay for SettingsTrayOverlay {
             | ButtonState::Holding { .. }
             | ButtonState::Active => None,
         };
+        let restart_pending_shows = match self.restart {
+            RestartState::Pending { since } if now < since + PENDING_SHOWS_AFTER => {
+                Some(since + PENDING_SHOWS_AFTER)
+            }
+            RestartState::Pending { .. }
+            | RestartState::Idle { .. }
+            | RestartState::Holding { .. }
+            | RestartState::Cooldown { .. } => None,
+        };
         let night_edge = self.night_request.map(|(_, since)| {
             if now < since + PENDING_SHOWS_AFTER {
                 since + PENDING_SHOWS_AFTER
@@ -1440,10 +1595,16 @@ impl SystemOverlay for SettingsTrayOverlay {
             }
         });
         let next_wake = visible.then(|| {
-            [slide_frame, fsm_edge, pending_shows, night_edge]
-                .into_iter()
-                .flatten()
-                .fold(now + NETWORK_REFRESH, Instant::min)
+            [
+                slide_frame,
+                fsm_edge,
+                pending_shows,
+                restart_pending_shows,
+                night_edge,
+            ]
+            .into_iter()
+            .flatten()
+            .fold(now + NETWORK_REFRESH, Instant::min)
         });
         // A stop the throttle held back goes out on the tick it comes due,
         // and a still finger raises nothing to bring that tick sooner.
@@ -1465,7 +1626,7 @@ impl SystemOverlay for SettingsTrayOverlay {
     fn prewarm(&mut self, renderer: &mut dyn Renderer, viewport: OverlayViewport, intl: &Intl) {
         // One full off-screen render at host startup, so the first screen-edge
         // reveal does not stall mid-swipe paying these one-time costs: the
-        // Wi-Fi SVG icon compile/upload, rasterizing the panel's text into the
+        // icons' compile and upload, rasterizing the panel's text into the
         // shared glyph atlas, and the first tree layout. `render_settings_tray`
         // registers the icons on its first line, so this single pass warms all
         // three; the painted pixels are discarded (the host exports no prewarm
@@ -1510,10 +1671,15 @@ impl SystemOverlay for SettingsTrayOverlay {
         if touches.arrived && self.slide.accepts_input() {
             self.advance_buttons(now);
         }
-        self.advance_motion(&touches, now);
+        if ui::offers_settings(viewport.shape, viewport.width) {
+            self.advance_motion(&touches, now);
+        } else {
+            self.drop_motion();
+        }
         let view = self.view(now, intl);
         self.drawn_reconfigure = self.reconfigure_hint(now);
         self.drawn_night_pending = view.night_pending;
+        self.drawn_restart = self.restart_hint(now);
         let outcome = render_settings_tray(
             renderer,
             viewport,
@@ -1742,6 +1908,15 @@ fn settings_tree(
         },
         system_version: view.system_version.as_deref(),
         alarms: &view.alarm_data,
+        system: &SystemView {
+            icons: icons.system,
+            hint: if view.show_restart {
+                view.system.hint
+            } else {
+                RestartHint::Unavailable
+            },
+            ..view.system.clone()
+        },
     }
     .view()
 }
@@ -1756,7 +1931,7 @@ pub fn render_settings_tray(
 ) -> RenderOutcome {
     let icons = *state
         .icons
-        .get_or_insert_with(|| icons::register_icons(renderer));
+        .get_or_insert_with(|| icons::register_icons(renderer, viewport));
 
     let pressed = view
         .pressed_key
@@ -2302,6 +2477,13 @@ mod view_tests {
 /// A BMM101-sized tray with every control, one frame drawn, and a finger just put down on Restart.
 #[cfg(test)]
 fn tray_pressing_restart() -> (SettingsTrayOverlay, OverlayViewport) {
+    tray_pressing("Restart")
+}
+
+/// A BMM101-sized tray with every control, one frame drawn, and a finger just put down
+/// on the button captioned `caption`.
+#[cfg(test)]
+fn tray_pressing(caption: &str) -> (SettingsTrayOverlay, OverlayViewport) {
     use bmc_render::renderer::test_support::ShapingRecorder;
 
     let mut overlay = SettingsTrayOverlay::new(None, Instant::now());
@@ -2319,8 +2501,8 @@ fn tray_pressing_restart() -> (SettingsTrayOverlay, OverlayViewport) {
     let label = warm_up
         .paragraphs
         .iter()
-        .find(|paragraph| paragraph.text == "Restart")
-        .expect("BUG: the BMM101 tray captions its restart button");
+        .find(|paragraph| paragraph.text == caption)
+        .unwrap_or_else(|| panic!("BUG: the BMM101 tray captions a button {caption:?}"));
     // The button sits right above its caption.
     let (x, y) = (label.x + label.max_width / 2.0, label.y - 16.0);
     overlay.on_touch(TouchEvent::Down {
@@ -2958,6 +3140,22 @@ mod replay_tests {
                 .iter()
                 .any(|paragraph| paragraph.text == "Network"),
             "the frame that took the tap draws the category column"
+        );
+    }
+
+    #[test]
+    fn a_reconfigure_hold_on_the_bmm_tray_replays_its_tree() {
+        const FRAMES: usize = 20;
+        let (mut overlay, viewport) = tray_pressing("Reconfigure Wi-Fi");
+        let replays = drive_frames(&mut overlay, viewport, FRAMES);
+        assert!(
+            matches!(overlay.button, ButtonState::Holding { .. }),
+            "the finger still holds Reconfigure"
+        );
+        assert_eq!(
+            replays,
+            FRAMES - 1,
+            "the Deck's tray-drawn ring is not drawn here, so nothing rebuilds"
         );
     }
 
@@ -3710,6 +3908,15 @@ mod settings_tests {
     }
 
     #[test]
+    fn a_refused_restart_shakes_its_row() {
+        let mut overlay = in_settings(Instant::now());
+        overlay.on_restart_declined(RestartDeclined::Reason(
+            bmc_system_overlay::DeclineReason::UpgradeInProgress,
+        ));
+        assert!(overlay.restart_motion.shake.is_some());
+    }
+
+    #[test]
     fn settings_opens_on_alarms() {
         let overlay = in_settings(Instant::now());
         assert_eq!(overlay.screen, Screen::Settings(Category::Alarms));
@@ -3886,7 +4093,10 @@ mod settings_tests {
         let _ = overlay.tick(t0 + fsm::WIFI_HOLD + Duration::from_secs(1));
         assert_eq!(overlay.button, ButtonState::default());
         assert!(overlay.drain_settings_requests().is_empty());
-        assert!(overlay.reconfigure_shake.is_some(), "the row says no");
+        assert!(
+            overlay.reconfigure_motion.shake.is_some(),
+            "the row says no"
+        );
     }
 
     #[test]
@@ -3928,7 +4138,7 @@ mod settings_tests {
         let released = t0 + Duration::from_secs(1);
         overlay.button = ButtonState::default();
         overlay.follow_reconfigure(ButtonState::Holding { since: t0 }, released);
-        assert!(overlay.reconfigure_shake.is_some());
+        assert!(overlay.reconfigure_motion.shake.is_some());
         let feedback = overlay.view(released, &english()).reconfigure_feedback;
         assert!(feedback.ring.is_some(), "the ring drains from where it was");
     }
@@ -3991,6 +4201,147 @@ mod settings_tests {
         );
     }
 
+    fn on_system(t0: Instant) -> SettingsTrayOverlay {
+        let mut overlay = in_settings(t0);
+        nav(&mut overlay, Nav::Category(Category::System), t0);
+        overlay
+    }
+
+    /// Renders the System page and puts a finger down on its Restart row.
+    fn press_restart(overlay: &mut SettingsTrayOverlay) -> RenderOutcome {
+        let viewport = OverlayViewport::rectangular(1_280, 480);
+        let mut warm_up = ShapingRecorder::new(1_280.0, 480.0);
+        let _ = overlay.render(&mut warm_up, viewport, &english(), FrameKind::Fresh);
+        let title = warm_up
+            .paragraphs
+            .iter()
+            .find(|paragraph| paragraph.text == "Restart")
+            .expect("BUG: the System page draws its Restart row");
+        overlay.on_touch(TouchEvent::Down {
+            id: 0,
+            x: f64::from(title.x + 10.0),
+            y: f64::from(title.y + 10.0),
+        });
+        overlay.render(
+            &mut ShapingRecorder::new(1_280.0, 480.0),
+            viewport,
+            &english(),
+            FrameKind::Fresh,
+        )
+    }
+
+    /// Touches through real frames: the row the System page draws takes the hold.
+    #[test]
+    fn holding_the_restart_row_starts_its_state_machine() {
+        let mut overlay = on_system(Instant::now());
+        let outcome = press_restart(&mut overlay);
+        assert!(matches!(overlay.restart, RestartState::Holding { .. }));
+        assert_eq!(
+            outcome.next,
+            NextFrame::Rebuild,
+            "the ripple and the ring are drawn anew each frame"
+        );
+    }
+
+    #[test]
+    fn a_compositor_without_restart_never_starts_it_from_the_row() {
+        let t0 = Instant::now();
+        let mut overlay = SettingsTrayOverlay::new(None, t0);
+        overlay.env = Box::new(NoNetworkEnv);
+        nav(&mut overlay, Nav::OpenSettings, t0);
+        nav(&mut overlay, Nav::Category(Category::System), t0);
+        let _ = press_restart(&mut overlay);
+        let _ = overlay.tick(t0 + fsm::RESTART_HOLD + Duration::from_secs(1));
+        assert_eq!(overlay.restart, RestartState::default());
+        assert!(overlay.drain_settings_requests().is_empty());
+        assert!(overlay.restart_motion.shake.is_some(), "the row says no");
+    }
+
+    #[test]
+    fn a_restart_hold_counts_down() {
+        let t0 = Instant::now();
+        let mut overlay = on_system(t0);
+        overlay.restart = RestartState::Holding { since: t0 };
+        assert_eq!(
+            overlay.restart_hint(t0 + Duration::from_millis(2_100)),
+            RestartHint::Holding { seconds_left: 3 }
+        );
+    }
+
+    #[test]
+    fn a_restart_let_go_early_drains_and_shakes() {
+        let t0 = Instant::now();
+        let mut overlay = on_system(t0);
+        overlay.restart = RestartState::Holding { since: t0 };
+        overlay.follow_restart(RestartState::default(), t0);
+        let released = t0 + Duration::from_secs(1);
+        overlay.restart = RestartState::default();
+        overlay.follow_restart(RestartState::Holding { since: t0 }, released);
+        assert!(overlay.restart_motion.shake.is_some());
+        let feedback = overlay.view(released, &english()).system.feedback;
+        assert!(feedback.ring.is_some(), "the ring drains from where it was");
+    }
+
+    #[test]
+    fn a_quick_restart_never_shows_the_wait() {
+        let t0 = Instant::now();
+        let mut overlay = on_system(t0);
+        overlay.restart = RestartState::Pending { since: t0 };
+        assert_eq!(overlay.restart_hint(t0), RestartHint::Rest);
+        assert_eq!(
+            overlay.restart_hint(t0 + PENDING_SHOWS_AFTER),
+            RestartHint::Restarting
+        );
+    }
+
+    #[test]
+    fn the_restart_wait_showing_repaints_the_system_page() {
+        let t0 = Instant::now();
+        let mut overlay = on_system(t0);
+        overlay.restart = RestartState::Pending { since: t0 };
+        let early = overlay.tick(t0);
+        assert_eq!(early.next_wake, Some(t0 + PENDING_SHOWS_AFTER));
+        overlay.content_dirty = false;
+        let shown = overlay.tick(t0 + PENDING_SHOWS_AFTER);
+        assert!(shown.wants_render);
+    }
+
+    #[test]
+    fn a_declined_restart_reaches_the_page_with_bmcs_reason() {
+        let t0 = Instant::now();
+        let mut overlay = on_system(t0);
+        overlay.on_restart_declined(RestartDeclined::Reason(
+            bmc_system_overlay::DeclineReason::UpgradeInProgress,
+        ));
+        let system = overlay.view(Instant::now(), &english()).system;
+        assert_eq!(system.hint, RestartHint::Declined);
+        assert_eq!(
+            system.declined_reason.as_deref(),
+            Some("An upgrade is in progress")
+        );
+    }
+
+    #[test]
+    fn a_decline_the_tray_has_no_words_for_reads_as_a_failure() {
+        let t0 = Instant::now();
+        let mut overlay = on_system(t0);
+        overlay.on_restart_declined(RestartDeclined::Unknown);
+        assert_eq!(overlay.restart_hint(Instant::now()), RestartHint::Failed);
+    }
+
+    #[test]
+    fn a_restart_bmc_never_answers_fails_and_clears() {
+        let t0 = Instant::now();
+        let mut overlay = on_system(t0);
+        overlay.restart = RestartState::Pending { since: t0 };
+        let timed_out = t0 + fsm::RESTART_TIMEOUT;
+        let _ = overlay.tick(timed_out);
+        assert_eq!(overlay.restart_hint(timed_out), RestartHint::Failed);
+        let cleared = timed_out + fsm::ERROR_DISPLAY;
+        let _ = overlay.tick(cleared);
+        assert_eq!(overlay.restart_hint(cleared), RestartHint::Rest);
+    }
+
     #[test]
     fn setup_running_when_the_tray_reopens_keeps_the_row_from_starting_it_again() {
         let t0 = Instant::now();
@@ -4021,5 +4372,39 @@ mod settings_tests {
         );
         let _ = overlay.tick(t0 + fsm::WIFI_HOLD + Duration::from_secs(1));
         assert!(overlay.drain_settings_requests().is_empty());
+    }
+
+    #[test]
+    fn a_press_on_restart_while_one_is_on_its_way_shakes_its_row() {
+        let t0 = Instant::now();
+        let mut overlay = in_settings(t0);
+        nav(&mut overlay, Nav::Category(Category::System), t0);
+        overlay.restart = RestartState::Pending { since: t0 };
+        overlay.advance_motion(&touches(Some(ui::RESTART_KEY), None), t0);
+        assert!(overlay.restart_motion.shake.is_some());
+    }
+
+    #[test]
+    fn a_press_on_reconfigure_while_setup_starts_shakes_its_row() {
+        let t0 = Instant::now();
+        let mut overlay = in_settings(t0);
+        nav(&mut overlay, Nav::Category(Category::Network), t0);
+        overlay.button = ButtonState::Pending { since: t0 };
+        overlay.advance_motion(&touches(Some(ui::WIFI_RECONFIG_KEY), None), t0);
+        assert!(overlay.reconfigure_motion.shake.is_some());
+    }
+
+    #[test]
+    fn a_dismiss_drops_the_ring_of_a_live_hold() {
+        let t0 = Instant::now();
+        let mut overlay = in_settings(t0);
+        nav(&mut overlay, Nav::Category(Category::System), t0);
+        overlay
+            .restart_motion
+            .start(crate::RESTART_HOLD_LENGTH, overlay.motion_clock.at(t0));
+        overlay.begin_dismiss();
+        let later = overlay.motion_clock.at(t0 + Duration::from_secs(1));
+        overlay.restart_motion.settle(later);
+        assert_eq!(overlay.restart_motion.feedback(later).ring, None);
     }
 }

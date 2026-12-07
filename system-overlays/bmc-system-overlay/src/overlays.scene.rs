@@ -579,8 +579,38 @@ fn upgrade_stage(
     );
 }
 
+/// A tray card's retained state, one per product.
+/// The tray keeps the icons of the layout it first drew,
+/// so a state the products' scenes shared would leave the next one's icon slots empty.
+struct TrayCardStates {
+    created: Instant,
+    by_product: Vec<(Product, SettingsTrayRenderState)>,
+}
+
+impl TrayCardStates {
+    fn new(created: Instant) -> Self {
+        Self {
+            created,
+            by_product: Vec::new(),
+        }
+    }
+
+    fn for_product(&mut self, product: Product) -> &mut SettingsTrayRenderState {
+        let at = self
+            .by_product
+            .iter()
+            .position(|(p, _)| *p == product)
+            .unwrap_or_else(|| {
+                self.by_product
+                    .push((product, SettingsTrayRenderState::new(self.created)));
+                self.by_product.len() - 1
+            });
+        &mut self.by_product[at].1
+    }
+}
+
 render_states!(
-    SettingsTrayRenderState;
+    TrayCardStates;
     TRAY_RESTING,
     TRAY_NIGHT_MODE_ACTIVE,
     TRAY_NIGHT_MODE_UNSCHEDULED,
@@ -604,6 +634,10 @@ render_states!(
     TRAY_SETTINGS_NETWORK_FAILED,
     TRAY_SETTINGS_NETWORK_SETUP,
     TRAY_SETTINGS_SYSTEM,
+    TRAY_SETTINGS_SYSTEM_HOLDING,
+    TRAY_SETTINGS_SYSTEM_RESTARTING,
+    TRAY_SETTINGS_SYSTEM_DECLINED,
+    TRAY_SETTINGS_SYSTEM_FAILED,
 );
 
 #[expect(
@@ -614,7 +648,8 @@ render_states!(
 fn settings_tray_cell(
     view: SettingsTrayView,
     shape: DisplayShape,
-    state_key: &'static LocalKey<RefCell<SettingsTrayRenderState>>,
+    product: Product,
+    state_key: &'static LocalKey<RefCell<TrayCardStates>>,
     flat: bool,
 ) -> CustomRenderFn {
     Box::new(move |r, _interaction, w, h, _delta| {
@@ -625,11 +660,11 @@ fn settings_tray_cell(
             shape,
         };
         let intl = intl();
-        state_key.with_borrow_mut(|state| {
+        state_key.with_borrow_mut(|states| {
             let _ = render_settings_tray(
                 r,
                 viewport,
-                state,
+                states.for_product(product),
                 &view,
                 &intl,
                 OverlayFrame::unlayered(FrameKind::Fresh),
@@ -1493,8 +1528,9 @@ fn settings_cards(
 ) -> Vec<(
     &'static str,
     SettingsTrayView,
-    &'static LocalKey<RefCell<SettingsTrayRenderState>>,
+    &'static LocalKey<RefCell<TrayCardStates>>,
 )> {
+    use bmc_overlay_settings_tray::ui::settings::system::RestartHint;
     use bmc_overlay_settings_tray::ui::settings::{
         Category, HoldFeedback, ReconfigureHint, Screen,
     };
@@ -1506,6 +1542,11 @@ fn settings_cards(
     };
     let network = |edit: fn(&mut SettingsTrayView)| {
         let mut view = on(Category::Network);
+        edit(&mut view);
+        view
+    };
+    let system = |edit: fn(&mut SettingsTrayView)| {
+        let mut view = on(Category::System);
         edit(&mut view);
         view
     };
@@ -1544,10 +1585,35 @@ fn settings_cards(
             }),
             &TRAY_SETTINGS_NETWORK_SETUP,
         ),
+        ("Settings › System", system(|_| {}), &TRAY_SETTINGS_SYSTEM),
         (
-            "Settings › System",
-            on(Category::System),
-            &TRAY_SETTINGS_SYSTEM,
+            "Settings › System, holding Restart",
+            system(|view| {
+                view.system.hint = RestartHint::Holding { seconds_left: 3 };
+                view.system.feedback = HoldFeedback {
+                    ring: Some(0.4),
+                    ..HoldFeedback::default()
+                };
+            }),
+            &TRAY_SETTINGS_SYSTEM_HOLDING,
+        ),
+        (
+            "Settings › System, restarting",
+            system(|view| view.system.hint = RestartHint::Restarting),
+            &TRAY_SETTINGS_SYSTEM_RESTARTING,
+        ),
+        (
+            "Settings › System, restart declined",
+            system(|view| {
+                view.system.hint = RestartHint::Declined;
+                view.system.declined_reason = Some("An upgrade is in progress".to_owned());
+            }),
+            &TRAY_SETTINGS_SYSTEM_DECLINED,
+        ),
+        (
+            "Settings › System, restart failed",
+            system(|view| view.system.hint = RestartHint::Failed),
+            &TRAY_SETTINGS_SYSTEM_FAILED,
         ),
     ]
 }
@@ -1737,7 +1803,7 @@ fn settings_tray_screens(ctx: &mut SceneCtx, ui: &mut Ui, stage: TrayStage) {
             ctx.custom_stage(
                 ui,
                 size,
-                settings_tray_cell(view.clone(), shape, state, flat),
+                settings_tray_cell(view.clone(), shape, stage.product, state, flat),
             );
         });
     });
