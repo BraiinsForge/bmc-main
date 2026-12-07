@@ -87,10 +87,69 @@ impl Weekday {
     }
 }
 
-/// The day's two-letter name, such as "Mo".
-// TODO(BDK-1204): CLDR's short day names through bmc-intl, in place of these English ones.
-/// The day's abbreviated name, such as "Tue".
-// TODO(BDK-1204): CLDR's abbreviated day names through bmc-intl, in place of these English ones.
+/// The day's two-letter name, such as "Mo", for a day chip or an alarm's day letters.
+#[must_use]
+pub fn weekday_label(intl: &Intl, day: Weekday) -> String {
+    match day {
+        Weekday::Monday => format_message!(
+            intl,
+            default_message: "Mo",
+            description: "Monday, shortened to fit a small round button and a row of seven day letters; two letters, or one character",
+        ),
+        Weekday::Tuesday => format_message!(
+            intl,
+            default_message: "Tu",
+            description: "Tuesday, shortened to fit a small round button and a row of seven day letters; two letters, or one character",
+        ),
+        Weekday::Wednesday => format_message!(
+            intl,
+            default_message: "We",
+            description: "Wednesday, shortened to fit a small round button and a row of seven day letters; two letters, or one character",
+        ),
+        Weekday::Thursday => format_message!(
+            intl,
+            default_message: "Th",
+            description: "Thursday, shortened to fit a small round button and a row of seven day letters; two letters, or one character",
+        ),
+        Weekday::Friday => format_message!(
+            intl,
+            default_message: "Fr",
+            description: "Friday, shortened to fit a small round button and a row of seven day letters; two letters, or one character",
+        ),
+        Weekday::Saturday => format_message!(
+            intl,
+            default_message: "Sa",
+            description: "Saturday, shortened to fit a small round button and a row of seven day letters; two letters, or one character",
+        ),
+        Weekday::Sunday => format_message!(
+            intl,
+            default_message: "Su",
+            description: "Sunday, shortened to fit a small round button and a row of seven day letters; two letters, or one character",
+        ),
+    }
+}
+
+/// When the next alarm rings, as "Next: Tue 07:00", the whole phrase one message
+/// so a language can word the day as its grammar wants it there.
+#[must_use]
+pub fn next_ring_label(intl: &Intl, day: Weekday, time: &str) -> String {
+    let day = match day {
+        Weekday::Monday => "mon",
+        Weekday::Tuesday => "tue",
+        Weekday::Wednesday => "wed",
+        Weekday::Thursday => "thu",
+        Weekday::Friday => "fri",
+        Weekday::Saturday => "sat",
+        Weekday::Sunday => "sun",
+    };
+    format_message!(
+        intl,
+        default_message: "Next: {day, select, mon {Mon} tue {Tue} wed {Wed} thu {Thu} fri {Fri} sat {Sat} other {Sun}} {time}",
+        description: "Settings tray, when the next alarm rings: under Alarms in Settings and on the main page's Alarms tile; day picks the weekday (other is Sunday), each branch the day's short name; time is a time of day such as 07:00 or 7:00 AM",
+        values: { day: day, time: time },
+    )
+}
+
 /// How the user reads the time, as bmc reports the setting.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum HourFormat {
@@ -165,8 +224,24 @@ pub fn duration_label(intl: &Intl, minutes: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{HourFormat, Weekday, duration_label, time_label};
+    use super::{HourFormat, Weekday, duration_label, next_ring_label, time_label};
     use crate::ui::test_support::english;
+
+    #[test]
+    fn the_next_ring_names_its_day() {
+        assert_eq!(
+            next_ring_label(&english(), Weekday::Tuesday, "07:00"),
+            "Next: Tue 07:00"
+        );
+    }
+
+    #[test]
+    fn the_next_ring_names_sunday_through_the_other_branch() {
+        assert_eq!(
+            next_ring_label(&english(), Weekday::Sunday, "07:00"),
+            "Next: Sun 07:00"
+        );
+    }
 
     #[test]
     fn a_12_hour_clock_reads_midnight_as_12_am() {

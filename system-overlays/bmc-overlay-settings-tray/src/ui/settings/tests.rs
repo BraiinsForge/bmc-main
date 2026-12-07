@@ -21,7 +21,7 @@
 use bmc_forge_ui::Theme;
 use bmc_render::ui::{Draw, Node, SvgId, interaction_keys};
 
-use super::alarms::AlarmData;
+use super::alarms::{AlarmData, AlarmListView};
 use super::system::{RestartHint, SystemView};
 use super::{
     Category, Connection, ForgeIcons, HoldFeedback, NetworkPage, ReconfigureHint, SettingsScreen,
@@ -52,6 +52,7 @@ fn screen(category: Category, alarms: bool, network: NetworkPage<'_>) -> Node {
         network,
         system_version: Some("26.12.0"),
         alarms: &AlarmData::default(),
+        alarm_list: &AlarmListView::default(),
         system: &SystemView::default(),
     }
     .view()
@@ -207,6 +208,7 @@ fn system_page(system: &SystemView) -> Node {
         network: network(),
         system_version: Some("26.12.0"),
         alarms: &AlarmData::default(),
+        alarm_list: &AlarmListView::default(),
         system,
     }
     .view()

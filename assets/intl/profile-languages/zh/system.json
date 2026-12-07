@@ -129,6 +129,11 @@
     "translation": "此设备不提供该语言。",
     "description": "Error under the language picker when the chosen language is not on the device"
   },
+  "1Mz8fvbMNZ": {
+    "source": "Mo",
+    "translation": "一",
+    "description": "Monday, shortened to fit a small round button and a row of seven day letters; two letters, or one character"
+  },
   "1TqChrpE9v": {
     "source": "Cannot check for upgrade: package index fetch failed.",
     "translation": "无法检查升级：获取软件包索引失败。",
@@ -254,6 +259,11 @@
     "translation": "正在构建软件包",
     "description": "Upgrade overlay title while the packages are built"
   },
+  "5fBIOLew5F": {
+    "source": "Sa",
+    "translation": "六",
+    "description": "Saturday, shortened to fit a small round button and a row of seven day letters; two letters, or one character"
+  },
   "5fIY5JPOR4": {
     "source": "Invalid timezone!",
     "translation": "时区无效！",
@@ -289,6 +299,11 @@
     "translation": "软件包升级失败！",
     "description": "Error when an upgrade of the device's software packages did not finish"
   },
+  "6lE/D5/Uxt": {
+    "source": "Su",
+    "translation": "日",
+    "description": "Sunday, shortened to fit a small round button and a row of seven day letters; two letters, or one character"
+  },
   "6t/8ij3Sy+": {
     "source": "Choose your Wi-Fi",
     "translation": "选择您的 Wi-Fi",
@@ -298,6 +313,11 @@
     "source": "Same as item {position}!",
     "translation": "与第 {position} 项相同！",
     "description": "Error on a widget list row's field; position is the earlier row's number"
+  },
+  "7eLl7jEfOp": {
+    "source": "{page}/{count}",
+    "translation": "{page}/{count}",
+    "description": "Settings › Alarms, between the alarm list's up and down arrows: the page shown and how many there are, such as 2/3; page and count are whole numbers"
   },
   "7ggyx5LkEZ": {
     "source": "Failed to read the network settings!",
@@ -374,10 +394,20 @@
     "translation": "连接出现问题",
     "description": "Device-info title when the boot connect got no address"
   },
+  "9UQSOTvJsr": {
+    "source": "Add one here or in the web app.",
+    "translation": "可在此处或网页应用中添加。",
+    "description": "Settings › Alarms, under No alarms in the middle of the empty page; the Add alarm button follows"
+  },
   "9UibXl5+5Q": {
     "source": "Continue",
     "translation": "继续",
     "description": "Device-info setup, the confirm button of the dialog titled \"Continue with defaults?\"; keep it short"
+  },
+  "A9GCc35KcO": {
+    "source": "Fr",
+    "translation": "五",
+    "description": "Friday, shortened to fit a small round button and a row of seven day letters; two letters, or one character"
   },
   "A9NSGYZlJ8": {
     "source": "Password for {network}",
@@ -453,6 +483,11 @@
     "source": "Restarting the device…",
     "translation": "正在重启设备…",
     "description": "Settings tray notice title after the restart hold completed"
+  },
+  "EMSnOHa7GF": {
+    "source": "No alarms",
+    "translation": "没有闹钟",
+    "description": "Settings › Alarms, the title in the middle of the page when the Deck has no alarms"
   },
   "EUUzbYRCy6": {
     "source": "Must be a timezone",
@@ -554,6 +589,11 @@
     "translation": "无法连接 Braiins Pool，因此无法验证此令牌。",
     "description": "Error under an account's token field when the Braiins Pool service did not answer the check; Braiins Pool is a product name"
   },
+  "GZWrEvzTYz": {
+    "source": "No alarms",
+    "translation": "没有闹钟",
+    "description": "Settings, under the alarms category's name when the Deck has no alarms"
+  },
   "Gb8+pfX61H": {
     "source": "Invalid field name: {key}!",
     "translation": "字段名称无效：{key}！",
@@ -618,6 +658,11 @@
     "source": "Choose a snooze duration",
     "translation": "请选择贪睡时长",
     "description": "Error under an alarm's snooze duration field when nothing is chosen"
+  },
+  "IlM2PfpVIA": {
+    "source": "Loading alarms…",
+    "translation": "正在加载闹钟…",
+    "description": "Settings › Alarms, the disabled Add alarm button beside the title while the alarm list has not arrived"
   },
   "IyPL5sYhJO": {
     "source": "Choose a transition effect",
@@ -704,11 +749,6 @@
     "translation": "此位置不存在！",
     "description": "Error on a widget's row or column in a combined scene"
   },
-  "LmOJe5rX2r": {
-    "source": "Wi-Fi Connection",
-    "translation": "Wi-Fi 连接",
-    "description": "Settings tray, header over the connected network"
-  },
   "LyJkem2Xkh": {
     "source": "or scan the QR code",
     "translation": "或扫描二维码",
@@ -783,6 +823,11 @@
     "source": "This widget is not installed.",
     "translation": "此小组件未安装。",
     "description": "Error when adding or editing a widget whose package is gone from the device"
+  },
+  "P+UosMugNf": {
+    "source": "Tu",
+    "translation": "二",
+    "description": "Tuesday, shortened to fit a small round button and a row of seven day letters; two letters, or one character"
   },
   "P8lT7FDrGZ": {
     "source": "Starting Wi-Fi setup…",
@@ -1009,6 +1054,11 @@
     "translation": "记录待安装的小组件失败！",
     "description": "Error when the device could not save which widget it is about to install"
   },
+  "UOuMMNBfp3": {
+    "source": "Once",
+    "translation": "仅一次",
+    "description": "Settings › Alarms, in an alarm's row in place of the weekdays: the alarm rings only once"
+  },
   "UPbI9LCXjB": {
     "source": "Could not run the check, so this token is unverified.",
     "translation": "无法执行检查，因此无法验证此令牌。",
@@ -1053,6 +1103,11 @@
     "source": "Wi-Fi SSID",
     "translation": "Wi-Fi 名称",
     "description": "Device-info label above the name of the Wi-Fi network joined or offered"
+  },
+  "Vw0NUdhbaa": {
+    "source": "Th",
+    "translation": "四",
+    "description": "Thursday, shortened to fit a small round button and a row of seven day letters; two letters, or one character"
   },
   "WHbVPT51W7": {
     "source": "Your device is being set up...",
@@ -1143,11 +1198,6 @@
     "source": "Restart {device_name} to try again",
     "translation": "请重启 {device_name} 后重试",
     "description": "Device-info setup failure line asking the user to restart; device_name is the product name"
-  },
-  "YCJHkln//6": {
-    "source": "Join this network from your phone to reconfigure Wi-Fi.",
-    "translation": "用手机加入此网络以重新配置 Wi-Fi。",
-    "description": "Settings tray, hint under the setup network's name"
   },
   "YJr+4bxqGL": {
     "source": "Cannot check for upgrade: package index is unusable.",
@@ -1284,6 +1334,11 @@
     "translation": "无法检查升级：软件包服务器配置不可用。",
     "description": "Error when checking for an upgrade and the list of package servers cannot be read"
   },
+  "b7VKuiTkDr": {
+    "source": "Snoozed · in {duration}",
+    "translation": "贪睡中 · {duration}后",
+    "description": "Settings › Alarms, in a snoozed alarm's row and under Alarms in Settings: how long until the snooze rings; duration is abbreviated such as 4m"
+  },
   "bA+NA4ng2v": {
     "source": "{time} PM",
     "translation": "下午 {time}",
@@ -1303,6 +1358,11 @@
     "source": "This is only available once the device has finished its setup.",
     "translation": "设备完成初始设置后才能使用此功能。",
     "description": "Error when a network setting is used before the device's first-time setup is done"
+  },
+  "bnaWI/VxIK": {
+    "source": "We",
+    "translation": "三",
+    "description": "Wednesday, shortened to fit a small round button and a row of seven day letters; two letters, or one character"
   },
   "bnxAOQxJ+J": {
     "source": "Volume",
@@ -1429,6 +1489,16 @@
     "translation": "{duration}后",
     "description": "Relative time label for a moment ahead; duration is 7m 30s or 7m"
   },
+  "fEcHbt303Z": {
+    "source": "Next: {day, select, mon {Mon} tue {Tue} wed {Wed} thu {Thu} fri {Fri} sat {Sat} other {Sun}} {time}",
+    "translation": "下次：{day, select, mon {周一} tue {周二} wed {周三} thu {周四} fri {周五} sat {周六} other {周日}} {time}",
+    "description": "Settings tray, when the next alarm rings: under Alarms in Settings and on the main page's Alarms tile; day picks the weekday (other is Sunday), each branch the day's short name; time is a time of day such as 07:00 or 7:00 AM"
+  },
+  "fSLXeUo9lJ": {
+    "source": "Add alarm",
+    "translation": "添加闹钟",
+    "description": "Settings › Alarms, the button that opens the editor for a new alarm"
+  },
   "faJwJl6HJU": {
     "source": "Failed to get hostname!",
     "translation": "获取主机名失败！",
@@ -1443,6 +1513,11 @@
     "source": "{count, plural, one {The duration must be at least {count} second.} other {The duration must be at least {count} seconds.}}",
     "translation": "{count, plural, other {时长不得少于 {count} 秒。}}",
     "description": "Error when setting how long a scene shows; count is the fewest seconds allowed"
+  },
+  "gNG7kOZl4V": {
+    "source": "Couldn't save it",
+    "translation": "无法保存",
+    "description": "Settings › Alarms, in an alarm's row for a few seconds after its switch flipped back because the Deck could not store the change"
   },
   "gVSC85AlCJ": {
     "source": "Could not connect. Please try again.",
@@ -1524,6 +1599,11 @@
     "translation": "显示或隐藏状态栏秒数失败！",
     "description": "Error when the device could not store whether its status bar clock shows seconds"
   },
+  "iAogaGq93G": {
+    "source": "Couldn't turn on",
+    "translation": "无法开启",
+    "description": "Settings › Alarms, in an alarm's row for a few seconds after the Deck failed to turn the alarm on"
+  },
   "iFHWZn2mVh": {
     "source": "Failed to detach the account from its widgets!",
     "translation": "解除账户与小组件的关联失败！",
@@ -1543,6 +1623,11 @@
     "source": "Open the page that appears",
     "translation": "打开出现的页面",
     "description": "Settings tray main page in Wi-Fi setup mode, step 2, after joining the setup network"
+  },
+  "j2DAYeK0pf": {
+    "source": "All alarms off",
+    "translation": "闹钟均已关闭",
+    "description": "Settings, under the alarms category's name when the Deck has alarms but every one is turned off"
   },
   "jWfTPPZy4b": {
     "source": "Failed to save the time format!",
@@ -1688,6 +1773,11 @@
     "source": "Failed to play the sound!",
     "translation": "播放铃声失败！",
     "description": "Error when the device could not play the sound chosen to preview"
+  },
+  "mIxv+jSn8A": {
+    "source": "in {duration}",
+    "translation": "{duration}后",
+    "description": "Settings › Alarms, in an alarm's row: how long until it rings next; duration is abbreviated hours and minutes such as 9h 30m"
   },
   "miWTwyBX3v": {
     "source": "Incorrect username or password!",
@@ -1844,6 +1934,11 @@
     "translation": "网络名称",
     "description": "Device-info Wi-Fi setup, the title over the on-screen keyboard, and the placeholder in its empty field, for the name of a network typed in by hand"
   },
+  "qbH95oXq4g": {
+    "source": "Took too long",
+    "translation": "响应超时",
+    "description": "Settings › Alarms, in an alarm's row for a few seconds after its switch flipped back because the Deck did not answer in time"
+  },
   "qiQbGTKfBS": {
     "source": "Widget package rejected: \"{name}\" is not a UTF-8 name.",
     "translation": "小组件软件包被拒绝：“{name}”不是 UTF-8 名称。",
@@ -1984,6 +2079,11 @@
     "translation": "正在准备更新",
     "description": "Upgrade overlay title before the upgrade reports its first phase"
   },
+  "uI+4Pmrkyz": {
+    "source": "Couldn't take it off",
+    "translation": "无法取消响铃",
+    "description": "Settings › Alarms, in an alarm's row for a few seconds after turning it off failed because the Deck could not stop it from ringing"
+  },
   "uXBrrdcdSV": {
     "source": "On",
     "translation": "开",
@@ -2094,6 +2194,11 @@
     "translation": "全屏小组件无法移动。",
     "description": "Error when changing the position of a full screen scene's widget"
   },
+  "xVRIE0Ki/r": {
+    "source": "Couldn't turn off",
+    "translation": "无法关闭",
+    "description": "Settings › Alarms, in an alarm's row for a few seconds after the Deck failed to turn the alarm off"
+  },
   "xYNABT+9uf": {
     "source": "Cannot check for upgrade: package upgrade cannot be realized.",
     "translation": "无法检查升级：软件包升级无法完成。",
@@ -2138,6 +2243,11 @@
     "source": "Must be an uploaded file",
     "translation": "必须是已上传的文件",
     "description": "Error under a picture widget setting that holds no upload"
+  },
+  "yhM2gpvShi": {
+    "source": "Couldn't set it to ring",
+    "translation": "无法设置响铃",
+    "description": "Settings › Alarms, in an alarm's row for a few seconds after turning it on failed because the Deck could not set it to ring"
   },
   "yxOMHDEIqG": {
     "source": "WPA / WPA2",

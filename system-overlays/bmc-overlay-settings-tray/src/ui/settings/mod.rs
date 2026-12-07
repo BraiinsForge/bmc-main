@@ -125,8 +125,11 @@ impl Category {
 /// The library's icons the tray draws, as the renderer registered them.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ForgeIcons {
+    pub add: Option<SvgId>,
     pub alarm: Option<SvgId>,
     pub back: Option<SvgId>,
+    pub chevron_down: Option<SvgId>,
+    pub chevron_up: Option<SvgId>,
     pub close: Option<SvgId>,
     pub cog: Option<SvgId>,
     pub ethernet: Option<SvgId>,
@@ -150,6 +153,7 @@ pub struct SettingsScreen<'a> {
     pub network: NetworkPage<'a>,
     pub system_version: Option<&'a str>,
     pub alarms: &'a alarms::AlarmData,
+    pub alarm_list: &'a alarms::AlarmListView,
     pub system: &'a system::SystemView,
 }
 
@@ -220,6 +224,10 @@ impl SettingsScreen<'_> {
     /// The selected category's title and Close, over the pane.
     fn pane_bar(&self, width: f32) -> Node {
         let title = self.category.title(self.intl);
+        let action = match self.category {
+            Category::Alarms => alarms::header_action(self),
+            Category::Network | Category::System => None,
+        };
         row(
             props!(width: width),
             [
@@ -227,7 +235,7 @@ impl SettingsScreen<'_> {
                 HeaderBar {
                     back: None,
                     title: &title,
-                    action: None,
+                    action: action.as_ref().map(|action| action.button(self)),
                     close: IconButton {
                         icon: self.icons.close,
                         availability: Availability::Enabled,
@@ -278,7 +286,7 @@ impl SettingsScreen<'_> {
     /// The line under a category's title in the column.
     fn summary(&self, category: Category) -> Option<String> {
         match category {
-            Category::Alarms => None,
+            Category::Alarms => alarms::summary(self),
             Category::Network => Some(self.network.connection.name(self.intl)),
             Category::System => self.system_version.map(|version| {
                 format_message!(
@@ -293,8 +301,8 @@ impl SettingsScreen<'_> {
 
     fn pane(&self, width: f32) -> Node {
         match self.category {
+            Category::Alarms => alarms::page(self, width),
             Category::Network => self.network.view(self, width),
-            Category::Alarms => col(props!(width: width), []),
             Category::System => system::page(self, width),
         }
     }

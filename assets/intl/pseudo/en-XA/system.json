@@ -129,6 +129,11 @@
     "translation": "[Ŧħīş ŀȧȧƞɠŭŭȧȧɠḗḗ īş ƞǿǿŧ ȧȧṽȧȧīŀȧȧƀŀḗḗ ǿǿƞ ŧħīş ḓḗḗṽīƈḗḗ.]",
     "description": "Error under the language picker when the chosen language is not on the device"
   },
+  "1Mz8fvbMNZ": {
+    "source": "Mo",
+    "translation": "[Ḿǿǿ]",
+    "description": "Monday, shortened to fit a small round button and a row of seven day letters; two letters, or one character"
+  },
   "1TqChrpE9v": {
     "source": "Cannot check for upgrade: package index fetch failed.",
     "translation": "[Ƈȧȧƞƞǿǿŧ ƈħḗḗƈķ ƒǿǿř ŭŭƥɠřȧȧḓḗḗ: ƥȧȧƈķȧȧɠḗḗ īƞḓḗḗẋ ƒḗḗŧƈħ ƒȧȧīŀḗḗḓ.]",
@@ -254,6 +259,11 @@
     "translation": "[Ɓŭŭīŀḓīƞɠ ƥȧȧƈķȧȧɠḗḗş]",
     "description": "Upgrade overlay title while the packages are built"
   },
+  "5fBIOLew5F": {
+    "source": "Sa",
+    "translation": "[Şȧȧ]",
+    "description": "Saturday, shortened to fit a small round button and a row of seven day letters; two letters, or one character"
+  },
   "5fIY5JPOR4": {
     "source": "Invalid timezone!",
     "translation": "[Īƞṽȧȧŀīḓ ŧīḿḗḗẑǿǿƞḗḗ!]",
@@ -289,6 +299,11 @@
     "translation": "[Ƥȧȧƈķȧȧɠḗḗ ŭŭƥɠřȧȧḓḗḗ ƒȧȧīŀḗḗḓ!]",
     "description": "Error when an upgrade of the device's software packages did not finish"
   },
+  "6lE/D5/Uxt": {
+    "source": "Su",
+    "translation": "[Şŭŭ]",
+    "description": "Sunday, shortened to fit a small round button and a row of seven day letters; two letters, or one character"
+  },
   "6t/8ij3Sy+": {
     "source": "Choose your Wi-Fi",
     "translation": "[Ƈħǿǿǿǿşḗḗ ẏǿǿŭŭř Ẇī-Ƒī]",
@@ -298,6 +313,11 @@
     "source": "Same as item {position}!",
     "translation": "[Şȧȧḿḗḗ ȧȧş īŧḗḗḿ {position}!]",
     "description": "Error on a widget list row's field; position is the earlier row's number"
+  },
+  "7eLl7jEfOp": {
+    "source": "{page}/{count}",
+    "translation": "[{page}/{count}]",
+    "description": "Settings › Alarms, between the alarm list's up and down arrows: the page shown and how many there are, such as 2/3; page and count are whole numbers"
   },
   "7ggyx5LkEZ": {
     "source": "Failed to read the network settings!",
@@ -374,10 +394,20 @@
     "translation": "[Ƥřǿǿƀŀḗḗḿ ẇīŧħ ƈǿǿƞƞḗḗƈŧīǿǿƞ]",
     "description": "Device-info title when the boot connect got no address"
   },
+  "9UQSOTvJsr": {
+    "source": "Add one here or in the web app.",
+    "translation": "[Ȧḓḓ ǿǿƞḗḗ ħḗḗřḗḗ ǿǿř īƞ ŧħḗḗ ẇḗḗƀ ȧȧƥƥ.]",
+    "description": "Settings › Alarms, under No alarms in the middle of the empty page; the Add alarm button follows"
+  },
   "9UibXl5+5Q": {
     "source": "Continue",
     "translation": "[Ƈǿǿƞŧīƞŭŭḗḗ]",
     "description": "Device-info setup, the confirm button of the dialog titled \"Continue with defaults?\"; keep it short"
+  },
+  "A9GCc35KcO": {
+    "source": "Fr",
+    "translation": "[Ƒř]",
+    "description": "Friday, shortened to fit a small round button and a row of seven day letters; two letters, or one character"
   },
   "A9NSGYZlJ8": {
     "source": "Password for {network}",
@@ -453,6 +483,11 @@
     "source": "Restarting the device…",
     "translation": "[Řḗḗşŧȧȧřŧīƞɠ ŧħḗḗ ḓḗḗṽīƈḗḗ…]",
     "description": "Settings tray notice title after the restart hold completed"
+  },
+  "EMSnOHa7GF": {
+    "source": "No alarms",
+    "translation": "[Ƞǿǿ ȧȧŀȧȧřḿş]",
+    "description": "Settings › Alarms, the title in the middle of the page when the Deck has no alarms"
   },
   "EUUzbYRCy6": {
     "source": "Must be a timezone",
@@ -554,6 +589,11 @@
     "translation": "[Ƈǿǿŭŭŀḓ ƞǿǿŧ řḗḗȧȧƈħ Ɓřȧȧīīƞş Ƥǿǿǿǿŀ, şǿǿ ŧħīş ŧǿǿķḗḗƞ īş ŭŭƞṽḗḗřīƒīḗḗḓ.]",
     "description": "Error under an account's token field when the Braiins Pool service did not answer the check; Braiins Pool is a product name"
   },
+  "GZWrEvzTYz": {
+    "source": "No alarms",
+    "translation": "[Ƞǿǿ ȧȧŀȧȧřḿş]",
+    "description": "Settings, under the alarms category's name when the Deck has no alarms"
+  },
   "Gb8+pfX61H": {
     "source": "Invalid field name: {key}!",
     "translation": "[Īƞṽȧȧŀīḓ ƒīḗḗŀḓ ƞȧȧḿḗḗ: {key}!]",
@@ -618,6 +658,11 @@
     "source": "Choose a snooze duration",
     "translation": "[Ƈħǿǿǿǿşḗḗ ȧȧ şƞǿǿǿǿẑḗḗ ḓŭŭřȧȧŧīǿǿƞ]",
     "description": "Error under an alarm's snooze duration field when nothing is chosen"
+  },
+  "IlM2PfpVIA": {
+    "source": "Loading alarms…",
+    "translation": "[Ŀǿǿȧȧḓīƞɠ ȧȧŀȧȧřḿş…]",
+    "description": "Settings › Alarms, the disabled Add alarm button beside the title while the alarm list has not arrived"
   },
   "IyPL5sYhJO": {
     "source": "Choose a transition effect",
@@ -704,11 +749,6 @@
     "translation": "[Ŧħīş şŀǿǿŧ ḓǿǿḗḗş ƞǿǿŧ ḗḗẋīşŧ!]",
     "description": "Error on a widget's row or column in a combined scene"
   },
-  "LmOJe5rX2r": {
-    "source": "Wi-Fi Connection",
-    "translation": "[Ẇī-Ƒī Ƈǿǿƞƞḗḗƈŧīǿǿƞ]",
-    "description": "Settings tray, header over the connected network"
-  },
   "LyJkem2Xkh": {
     "source": "or scan the QR code",
     "translation": "[ǿǿř şƈȧȧƞ ŧħḗḗ ɊŘ ƈǿǿḓḗḗ]",
@@ -783,6 +823,11 @@
     "source": "This widget is not installed.",
     "translation": "[Ŧħīş ẇīḓɠḗḗŧ īş ƞǿǿŧ īƞşŧȧȧŀŀḗḗḓ.]",
     "description": "Error when adding or editing a widget whose package is gone from the device"
+  },
+  "P+UosMugNf": {
+    "source": "Tu",
+    "translation": "[Ŧŭŭ]",
+    "description": "Tuesday, shortened to fit a small round button and a row of seven day letters; two letters, or one character"
   },
   "P8lT7FDrGZ": {
     "source": "Starting Wi-Fi setup…",
@@ -1009,6 +1054,11 @@
     "translation": "[Ƒȧȧīŀḗḗḓ ŧǿǿ řḗḗƈǿǿřḓ ŧħḗḗ ƥḗḗƞḓīƞɠ ẇīḓɠḗḗŧ īƞşŧȧȧŀŀ!]",
     "description": "Error when the device could not save which widget it is about to install"
   },
+  "UOuMMNBfp3": {
+    "source": "Once",
+    "translation": "[Ǿƞƈḗḗ]",
+    "description": "Settings › Alarms, in an alarm's row in place of the weekdays: the alarm rings only once"
+  },
   "UPbI9LCXjB": {
     "source": "Could not run the check, so this token is unverified.",
     "translation": "[Ƈǿǿŭŭŀḓ ƞǿǿŧ řŭŭƞ ŧħḗḗ ƈħḗḗƈķ, şǿǿ ŧħīş ŧǿǿķḗḗƞ īş ŭŭƞṽḗḗřīƒīḗḗḓ.]",
@@ -1053,6 +1103,11 @@
     "source": "Wi-Fi SSID",
     "translation": "[Ẇī-Ƒī ŞŞĪḒ]",
     "description": "Device-info label above the name of the Wi-Fi network joined or offered"
+  },
+  "Vw0NUdhbaa": {
+    "source": "Th",
+    "translation": "[Ŧħ]",
+    "description": "Thursday, shortened to fit a small round button and a row of seven day letters; two letters, or one character"
   },
   "WHbVPT51W7": {
     "source": "Your device is being set up...",
@@ -1143,11 +1198,6 @@
     "source": "Restart {device_name} to try again",
     "translation": "[Řḗḗşŧȧȧřŧ {device_name} ŧǿǿ ŧřẏ ȧȧɠȧȧīƞ]",
     "description": "Device-info setup failure line asking the user to restart; device_name is the product name"
-  },
-  "YCJHkln//6": {
-    "source": "Join this network from your phone to reconfigure Wi-Fi.",
-    "translation": "[Ĵǿǿīƞ ŧħīş ƞḗḗŧẇǿǿřķ ƒřǿǿḿ ẏǿǿŭŭř ƥħǿǿƞḗḗ ŧǿǿ řḗḗƈǿǿƞƒīɠŭŭřḗḗ Ẇī-Ƒī.]",
-    "description": "Settings tray, hint under the setup network's name"
   },
   "YJr+4bxqGL": {
     "source": "Cannot check for upgrade: package index is unusable.",
@@ -1284,6 +1334,11 @@
     "translation": "[Ƈȧȧƞƞǿǿŧ ƈħḗḗƈķ ƒǿǿř ŭŭƥɠřȧȧḓḗḗ: ƥȧȧƈķȧȧɠḗḗ şḗḗřṽḗḗř ƈǿǿƞƒīɠŭŭřȧȧŧīǿǿƞ īş ŭŭƞȧȧṽȧȧīŀȧȧƀŀḗḗ.]",
     "description": "Error when checking for an upgrade and the list of package servers cannot be read"
   },
+  "b7VKuiTkDr": {
+    "source": "Snoozed · in {duration}",
+    "translation": "[Şƞǿǿǿǿẑḗḗḓ · īƞ {duration}]",
+    "description": "Settings › Alarms, in a snoozed alarm's row and under Alarms in Settings: how long until the snooze rings; duration is abbreviated such as 4m"
+  },
   "bA+NA4ng2v": {
     "source": "{time} PM",
     "translation": "[{time} ƤḾ]",
@@ -1303,6 +1358,11 @@
     "source": "This is only available once the device has finished its setup.",
     "translation": "[Ŧħīş īş ǿǿƞŀẏ ȧȧṽȧȧīŀȧȧƀŀḗḗ ǿǿƞƈḗḗ ŧħḗḗ ḓḗḗṽīƈḗḗ ħȧȧş ƒīƞīşħḗḗḓ īŧş şḗḗŧŭŭƥ.]",
     "description": "Error when a network setting is used before the device's first-time setup is done"
+  },
+  "bnaWI/VxIK": {
+    "source": "We",
+    "translation": "[Ẇḗḗ]",
+    "description": "Wednesday, shortened to fit a small round button and a row of seven day letters; two letters, or one character"
   },
   "bnxAOQxJ+J": {
     "source": "Volume",
@@ -1429,6 +1489,16 @@
     "translation": "[īƞ {duration}]",
     "description": "Relative time label for a moment ahead; duration is 7m 30s or 7m"
   },
+  "fEcHbt303Z": {
+    "source": "Next: {day, select, mon {Mon} tue {Tue} wed {Wed} thu {Thu} fri {Fri} sat {Sat} other {Sun}} {time}",
+    "translation": "[Ƞḗḗẋŧ: {day, select, mon {Ḿǿǿƞ} tue {Ŧŭŭḗḗ} wed {Ẇḗḗḓ} thu {Ŧħŭŭ} fri {Ƒřī} sat {Şȧȧŧ} other {Şŭŭƞ}} {time}]",
+    "description": "Settings tray, when the next alarm rings: under Alarms in Settings and on the main page's Alarms tile; day picks the weekday (other is Sunday), each branch the day's short name; time is a time of day such as 07:00 or 7:00 AM"
+  },
+  "fSLXeUo9lJ": {
+    "source": "Add alarm",
+    "translation": "[Ȧḓḓ ȧȧŀȧȧřḿ]",
+    "description": "Settings › Alarms, the button that opens the editor for a new alarm"
+  },
   "faJwJl6HJU": {
     "source": "Failed to get hostname!",
     "translation": "[Ƒȧȧīŀḗḗḓ ŧǿǿ ɠḗḗŧ ħǿǿşŧƞȧȧḿḗḗ!]",
@@ -1443,6 +1513,11 @@
     "source": "{count, plural, one {The duration must be at least {count} second.} other {The duration must be at least {count} seconds.}}",
     "translation": "[{count, plural, one {Ŧħḗḗ ḓŭŭřȧȧŧīǿǿƞ ḿŭŭşŧ ƀḗḗ ȧȧŧ ŀḗḗȧȧşŧ {count} şḗḗƈǿǿƞḓ.} other {Ŧħḗḗ ḓŭŭřȧȧŧīǿǿƞ ḿŭŭşŧ ƀḗḗ ȧȧŧ ŀḗḗȧȧşŧ {count} şḗḗƈǿǿƞḓş.}}]",
     "description": "Error when setting how long a scene shows; count is the fewest seconds allowed"
+  },
+  "gNG7kOZl4V": {
+    "source": "Couldn't save it",
+    "translation": "[Ƈǿǿŭŭŀḓƞ'ŧ şȧȧṽḗḗ īŧ]",
+    "description": "Settings › Alarms, in an alarm's row for a few seconds after its switch flipped back because the Deck could not store the change"
   },
   "gVSC85AlCJ": {
     "source": "Could not connect. Please try again.",
@@ -1524,6 +1599,11 @@
     "translation": "[Ƒȧȧīŀḗḗḓ ŧǿǿ şħǿǿẇ ǿǿř ħīḓḗḗ ŧħḗḗ şḗḗƈǿǿƞḓş īƞ ŧħḗḗ şŧȧȧŧŭŭş ƀȧȧř!]",
     "description": "Error when the device could not store whether its status bar clock shows seconds"
   },
+  "iAogaGq93G": {
+    "source": "Couldn't turn on",
+    "translation": "[Ƈǿǿŭŭŀḓƞ'ŧ ŧŭŭřƞ ǿǿƞ]",
+    "description": "Settings › Alarms, in an alarm's row for a few seconds after the Deck failed to turn the alarm on"
+  },
   "iFHWZn2mVh": {
     "source": "Failed to detach the account from its widgets!",
     "translation": "[Ƒȧȧīŀḗḗḓ ŧǿǿ ḓḗḗŧȧȧƈħ ŧħḗḗ ȧȧƈƈǿǿŭŭƞŧ ƒřǿǿḿ īŧş ẇīḓɠḗḗŧş!]",
@@ -1543,6 +1623,11 @@
     "source": "Open the page that appears",
     "translation": "[Ǿƥḗḗƞ ŧħḗḗ ƥȧȧɠḗḗ ŧħȧȧŧ ȧȧƥƥḗḗȧȧřş]",
     "description": "Settings tray main page in Wi-Fi setup mode, step 2, after joining the setup network"
+  },
+  "j2DAYeK0pf": {
+    "source": "All alarms off",
+    "translation": "[Ȧŀŀ ȧȧŀȧȧřḿş ǿǿƒƒ]",
+    "description": "Settings, under the alarms category's name when the Deck has alarms but every one is turned off"
   },
   "jWfTPPZy4b": {
     "source": "Failed to save the time format!",
@@ -1688,6 +1773,11 @@
     "source": "Failed to play the sound!",
     "translation": "[Ƒȧȧīŀḗḗḓ ŧǿǿ ƥŀȧȧẏ ŧħḗḗ şǿǿŭŭƞḓ!]",
     "description": "Error when the device could not play the sound chosen to preview"
+  },
+  "mIxv+jSn8A": {
+    "source": "in {duration}",
+    "translation": "[īƞ {duration}]",
+    "description": "Settings › Alarms, in an alarm's row: how long until it rings next; duration is abbreviated hours and minutes such as 9h 30m"
   },
   "miWTwyBX3v": {
     "source": "Incorrect username or password!",
@@ -1844,6 +1934,11 @@
     "translation": "[Ƞḗḗŧẇǿǿřķ ƞȧȧḿḗḗ]",
     "description": "Device-info Wi-Fi setup, the title over the on-screen keyboard, and the placeholder in its empty field, for the name of a network typed in by hand"
   },
+  "qbH95oXq4g": {
+    "source": "Took too long",
+    "translation": "[Ŧǿǿǿǿķ ŧǿǿǿǿ ŀǿǿƞɠ]",
+    "description": "Settings › Alarms, in an alarm's row for a few seconds after its switch flipped back because the Deck did not answer in time"
+  },
   "qiQbGTKfBS": {
     "source": "Widget package rejected: \"{name}\" is not a UTF-8 name.",
     "translation": "[Ẇīḓɠḗḗŧ ƥȧȧƈķȧȧɠḗḗ řḗḗĵḗḗƈŧḗḗḓ: \"{name}\" īş ƞǿǿŧ ȧȧ ŬŦƑ-8 ƞȧȧḿḗḗ.]",
@@ -1984,6 +2079,11 @@
     "translation": "[Ƥřḗḗƥȧȧřīƞɠ ŭŭƥḓȧȧŧḗḗ]",
     "description": "Upgrade overlay title before the upgrade reports its first phase"
   },
+  "uI+4Pmrkyz": {
+    "source": "Couldn't take it off",
+    "translation": "[Ƈǿǿŭŭŀḓƞ'ŧ ŧȧȧķḗḗ īŧ ǿǿƒƒ]",
+    "description": "Settings › Alarms, in an alarm's row for a few seconds after turning it off failed because the Deck could not stop it from ringing"
+  },
   "uXBrrdcdSV": {
     "source": "On",
     "translation": "[Ǿƞ]",
@@ -2094,6 +2194,11 @@
     "translation": "[Ȧ ƒŭŭŀŀ şƈřḗḗḗḗƞ ẇīḓɠḗḗŧ ƈȧȧƞƞǿǿŧ ƀḗḗ ḿǿǿṽḗḗḓ.]",
     "description": "Error when changing the position of a full screen scene's widget"
   },
+  "xVRIE0Ki/r": {
+    "source": "Couldn't turn off",
+    "translation": "[Ƈǿǿŭŭŀḓƞ'ŧ ŧŭŭřƞ ǿǿƒƒ]",
+    "description": "Settings › Alarms, in an alarm's row for a few seconds after the Deck failed to turn the alarm off"
+  },
   "xYNABT+9uf": {
     "source": "Cannot check for upgrade: package upgrade cannot be realized.",
     "translation": "[Ƈȧȧƞƞǿǿŧ ƈħḗḗƈķ ƒǿǿř ŭŭƥɠřȧȧḓḗḗ: ƥȧȧƈķȧȧɠḗḗ ŭŭƥɠřȧȧḓḗḗ ƈȧȧƞƞǿǿŧ ƀḗḗ řḗḗȧȧŀīẑḗḗḓ.]",
@@ -2138,6 +2243,11 @@
     "source": "Must be an uploaded file",
     "translation": "[Ḿŭŭşŧ ƀḗḗ ȧȧƞ ŭŭƥŀǿǿȧȧḓḗḗḓ ƒīŀḗḗ]",
     "description": "Error under a picture widget setting that holds no upload"
+  },
+  "yhM2gpvShi": {
+    "source": "Couldn't set it to ring",
+    "translation": "[Ƈǿǿŭŭŀḓƞ'ŧ şḗḗŧ īŧ ŧǿǿ řīƞɠ]",
+    "description": "Settings › Alarms, in an alarm's row for a few seconds after turning it on failed because the Deck could not set it to ring"
   },
   "yxOMHDEIqG": {
     "source": "WPA / WPA2",

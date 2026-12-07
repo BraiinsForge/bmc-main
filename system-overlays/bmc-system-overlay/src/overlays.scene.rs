@@ -42,6 +42,7 @@ use bmc_overlay_device_info::{
     TextEntry, TextFrame, Typing, Uplinks, WifiTap, render_device_info, render_text_entry,
 };
 use bmc_overlay_offline::{Connectivity, OfflineView, Status, decide, render_offline};
+use bmc_overlay_settings_tray::ui::settings::clock::HourFormat;
 use bmc_overlay_settings_tray::ui::{Action, BRIGHTNESS_UP_KEY, Hold, Phase, Status as TrayStatus};
 use bmc_overlay_settings_tray::{
     NightModeView, SettingsTrayRenderState, SettingsTrayView, render_settings_tray,
@@ -49,9 +50,10 @@ use bmc_overlay_settings_tray::{
 use bmc_overlay_upgrade::{Surface, SurfaceTier, UpgradeRenderState, UpgradeView, render_upgrade};
 use bmc_platform::{HardwareProfile, Product};
 use bmc_system_overlay::{
-    AccessPoint, DeclineReason, DisplayShape, DownloadProgress, FrameKind, Language, Layering,
-    NextFrame, OverlayFrame, OverlayViewport, SettingsCaps, UpgradeKind, UpgradePhase,
-    WifiConnectDeclineReason, WifiConnectDeclined, WifiNetworkId, WifiSecurity,
+    AccessPoint, AlarmNextRing, DeclineReason, DisplayShape, DownloadProgress, FrameKind, Language,
+    Layering, NextFrame, OverlayFrame, OverlayViewport, SettingsAlarm, SettingsCaps, UpgradeKind,
+    UpgradePhase, Weekday, WifiConnectDeclineReason, WifiConnectDeclined, WifiNetworkId,
+    WifiSecurity,
 };
 
 scene_meta! { title: "Overlays" }
@@ -638,6 +640,14 @@ render_states!(
     TRAY_SETTINGS_SYSTEM_RESTARTING,
     TRAY_SETTINGS_SYSTEM_DECLINED,
     TRAY_SETTINGS_SYSTEM_FAILED,
+    TRAY_ALARMS_EMPTY,
+    TRAY_ALARMS_THREE,
+    TRAY_ALARMS_PAGE_1,
+    TRAY_ALARMS_PAGE_2,
+    TRAY_ALARMS_LOADING,
+    TRAY_ALARMS_SWITCH_FAILED,
+    TRAY_ALARMS_12_HOUR,
+    TRAY_ALARMS_SNOOZED,
 );
 
 #[expect(
@@ -1522,6 +1532,11 @@ mod wifi_setup_bmm101 {
 }
 
 /// One card for each Settings page and each state of the Network page's hold.
+#[expect(
+    clippy::too_many_lines,
+    reason = "a flat catalogue: one card per state, which reads worse split \
+              across helpers than listed page by page"
+)]
 fn settings_cards(
     stage: TrayStage,
     caps: SettingsCaps,
@@ -1530,6 +1545,7 @@ fn settings_cards(
     SettingsTrayView,
     &'static LocalKey<RefCell<TrayCardStates>>,
 )> {
+    use bmc_overlay_settings_tray::ui::settings::alarms::{AlarmData, Failure, RefusedSwitch};
     use bmc_overlay_settings_tray::ui::settings::system::RestartHint;
     use bmc_overlay_settings_tray::ui::settings::{
         Category, HoldFeedback, ReconfigureHint, Screen,
@@ -1538,6 +1554,16 @@ fn settings_cards(
         let mut view = tray_view(stage, caps);
         view.screen = Screen::Settings(category);
         view.system_version = Some("26.12.0".to_owned());
+        view
+    };
+    let alarms = |list: Option<Vec<SettingsAlarm>>, edit: fn(&mut SettingsTrayView)| {
+        let mut view = on(Category::Alarms);
+        view.alarm_data = AlarmData {
+            alarms: list,
+            now: alarm_cards_now(),
+            ..AlarmData::default()
+        };
+        edit(&mut view);
         view
     };
     let network = |edit: fn(&mut SettingsTrayView)| {
@@ -1615,7 +1641,128 @@ fn settings_cards(
             system(|view| view.system.hint = RestartHint::Failed),
             &TRAY_SETTINGS_SYSTEM_FAILED,
         ),
+        (
+            "Settings › Alarms, none",
+            alarms(Some(Vec::new()), |_| {}),
+            &TRAY_ALARMS_EMPTY,
+        ),
+        (
+            "Settings › Alarms, three",
+            alarms(Some(three_alarms()), |_| {}),
+            &TRAY_ALARMS_THREE,
+        ),
+        (
+            "Settings › Alarms, seven on page 1",
+            alarms(Some(seven_alarms()), |_| {}),
+            &TRAY_ALARMS_PAGE_1,
+        ),
+        (
+            "Settings › Alarms, seven on page 2",
+            alarms(Some(seven_alarms()), |view| view.alarm_list.page = 1),
+            &TRAY_ALARMS_PAGE_2,
+        ),
+        (
+            "Settings › Alarms, waiting for the list",
+            alarms(None, |view| view.alarm_list.skeleton = true),
+            &TRAY_ALARMS_LOADING,
+        ),
+        (
+            "Settings › Alarms, a switch failed",
+            alarms(Some(seven_alarms()), |view| {
+                view.alarm_list.refused = Some(RefusedSwitch {
+                    id: "workday".to_owned(),
+                    enabled: false,
+                    failure: Failure::NotScheduled,
+                });
+            }),
+            &TRAY_ALARMS_SWITCH_FAILED,
+        ),
+        (
+            "Settings › Alarms, 12-hour clock",
+            alarms(Some(three_alarms()), |view| {
+                view.alarm_data.clock = HourFormat::H12;
+            }),
+            &TRAY_ALARMS_12_HOUR,
+        ),
+        (
+            "Settings › Alarms, one snoozed",
+            alarms(Some(three_alarms_one_snoozed()), |_| {}),
+            &TRAY_ALARMS_SNOOZED,
+        ),
     ]
+}
+
+/// The moment the alarm cards are drawn for: Monday 21:00.
+fn alarm_cards_now() -> std::time::SystemTime {
+    const NOW_UNIX: u64 = 1_765_227_600;
+    std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(NOW_UNIX)
+}
+
+/// An alarm that rings next on `next`'s weekday, its minutes from now, or that is off with no `next`.
+fn sample_alarm(
+    id: &str,
+    (hour, minute): (u8, u8),
+    days_mask: u8,
+    next: Option<(Weekday, u64)>,
+) -> SettingsAlarm {
+    SettingsAlarm {
+        id: id.to_owned(),
+        hour,
+        minute,
+        days_mask,
+        enabled: next.is_some(),
+        next_ring: next.map(|(weekday, in_minutes)| AlarmNextRing {
+            utc: alarm_cards_now() + std::time::Duration::from_secs(in_minutes * 60),
+            weekday,
+            snoozed: false,
+        }),
+    }
+}
+
+/// One on weekdays, one once, and one off.
+fn three_alarms() -> Vec<SettingsAlarm> {
+    vec![
+        sample_alarm(
+            "workday",
+            (6, 30),
+            0b001_1111,
+            Some((Weekday::Tuesday, 570)),
+        ),
+        sample_alarm("dentist", (8, 15), 0, Some((Weekday::Tuesday, 675))),
+        sample_alarm("weekend", (9, 0), 0b110_0000, None),
+    ]
+}
+
+fn seven_alarms() -> Vec<SettingsAlarm> {
+    let mut alarms = three_alarms();
+    alarms.extend([
+        sample_alarm("gym", (7, 0), 0b001_0101, Some((Weekday::Wednesday, 2_040))),
+        sample_alarm("nap", (14, 0), 0b100_0000, None),
+        sample_alarm(
+            "pills",
+            (20, 0),
+            0b111_1111,
+            Some((Weekday::Tuesday, 1_380)),
+        ),
+        sample_alarm(
+            "early",
+            (5, 0),
+            0b000_1000,
+            Some((Weekday::Thursday, 3_360)),
+        ),
+    ]);
+    alarms
+}
+
+/// The three alarms, the weekday one snoozed this morning: it rings again in 4 minutes.
+fn three_alarms_one_snoozed() -> Vec<SettingsAlarm> {
+    let mut alarms = three_alarms();
+    alarms[0].next_ring = Some(AlarmNextRing {
+        utc: alarm_cards_now() + std::time::Duration::from_mins(4),
+        weekday: Weekday::Monday,
+        snoozed: true,
+    });
+    alarms
 }
 
 /// Every tray state on one stage: the tray at rest, each control group's variants,

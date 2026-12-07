@@ -74,8 +74,11 @@ pub fn register_icons(renderer: &mut dyn Renderer, viewport: OverlayViewport) ->
     let deck_pages = crate::ui::offers_settings(viewport.shape, viewport.width);
     let (main, forge, system) = if deck_pages {
         let forge = ForgeIcons {
+            add: reg(&forge::PLUS),
             alarm: reg(&forge::ALARM),
             back: reg(&forge::ARROW_LEFT),
+            chevron_down: reg(&forge::CHEVRON_DOWN),
+            chevron_up: reg(&forge::CHEVRON_UP),
             close: reg(&forge::CLOSE),
             cog: reg(&forge::COG),
             ethernet: reg(&forge::ETHERNET),

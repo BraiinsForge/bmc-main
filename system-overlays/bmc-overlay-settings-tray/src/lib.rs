@@ -28,6 +28,14 @@
 //! swipes behind it while up. It dismisses via its close button, an inactivity timeout,
 //! or an upward swipe on any screen but the Deck's Settings.
 
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the alarm screens drive it once they are wired to bmc"
+    )
+)]
+mod alarm_list;
 mod dismiss;
 mod fsm;
 mod icons;
@@ -49,7 +57,7 @@ use bmc_system_overlay::{
 
 use crate::dismiss::Pt;
 use crate::fsm::{ButtonState, FsmAction, RestartAction, RestartState};
-use crate::ui::settings::alarms::AlarmData;
+use crate::ui::settings::alarms::{AlarmData, AlarmListView};
 use crate::ui::settings::clock::HourFormat;
 use crate::ui::settings::system::{RestartHint, SystemView};
 use crate::ui::settings::{
@@ -325,6 +333,7 @@ pub struct SettingsTrayView {
     /// Whether the compositor lists alarms, which gives Settings its Alarms category.
     pub offers_alarms: bool,
     pub alarm_data: AlarmData,
+    pub alarm_list: AlarmListView,
     pub system: SystemView,
     pub system_version: Option<String>,
     /// The control under the finger and its ripple.
@@ -363,6 +372,7 @@ impl SettingsTrayView {
             screen: Screen::Main,
             offers_alarms: true,
             alarm_data: AlarmData::default(),
+            alarm_list: AlarmListView::default(),
             system: SystemView::default(),
             system_version: None,
             press: None,
@@ -1908,6 +1918,7 @@ fn settings_tree(
         },
         system_version: view.system_version.as_deref(),
         alarms: &view.alarm_data,
+        alarm_list: &view.alarm_list,
         system: &SystemView {
             icons: icons.system,
             hint: if view.show_restart {
