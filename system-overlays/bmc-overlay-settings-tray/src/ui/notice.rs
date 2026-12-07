@@ -303,7 +303,7 @@ mod tests {
             pressed: Some(RESTART_KEY),
             ..all_controls()
         };
-        for panel in [wide_panel(), narrow_panel(), round_panel()] {
+        for panel in [narrow_panel(), round_panel()] {
             for controls in [all_controls(), pressed_only] {
                 let tree = build_with_controls(panel, controls, None);
                 let mut found = Vec::new();
@@ -325,7 +325,7 @@ mod tests {
     /// until the action has an outcome to show and has shown it.
     #[test]
     fn every_status_dims_everything_around_the_buttons() {
-        for panel in [wide_panel(), narrow_panel(), round_panel()] {
+        for panel in [narrow_panel(), round_panel()] {
             for status in every_status() {
                 let tree = build_with_controls(panel, all_controls(), Some(&status));
                 let what = format!("{panel:?} {status:?}");
@@ -420,7 +420,7 @@ mod tests {
     /// so it takes the size of the section it ends.
     #[test]
     fn the_notice_stretches_over_its_section() {
-        for panel in [wide_panel(), narrow_panel(), round_panel()] {
+        for panel in [narrow_panel(), round_panel()] {
             let tree = build_with_controls(panel, all_controls(), Some(&held_status()));
             let mut found = Vec::new();
             overlays(&tree, &mut found);
@@ -447,18 +447,14 @@ mod tests {
     /// The notice reads once, over the section that precedes the first button row.
     #[test]
     fn the_notice_sits_above_the_buttons() {
-        for panel in [wide_panel(), narrow_panel(), round_panel()] {
+        for panel in [narrow_panel(), round_panel()] {
             let tree = build_with_controls(panel, all_controls(), Some(&held_status()));
             let mut found = Vec::new();
             overlays(&tree, &mut found);
             let [Node::Column(_, lines)] = found.as_slice() else {
                 panic!("{panel:?}: the notice reads once")
             };
-            let size = if layout_for(&panel) == Layout::Wide {
-                WIDE_NOTICE_SIZE
-            } else {
-                NOTICE_SIZE
-            };
+            let size = NOTICE_SIZE;
             let styles: Vec<_> = lines
                 .iter()
                 .map(|line| {
@@ -516,16 +512,6 @@ mod tests {
                 notice_index < first_row,
                 "{panel:?}: the notice precedes the buttons in flow"
             );
-            if layout_for(&panel) == Layout::Wide {
-                let Node::Column(_, top_kids) = &root_kids[0] else {
-                    panic!("the top half is a column")
-                };
-                assert!(
-                    top_kids.last().is_some_and(is_absolute),
-                    "the notice ends the top half itself, so it spans the half \
-                     and not just the header's height"
-                );
-            }
         }
     }
 

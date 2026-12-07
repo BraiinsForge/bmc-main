@@ -23,7 +23,7 @@
 
 use super::{
     CIRCLE_FILL, CIRCLE_PRESSED, CLOSE_GLYPH, CLOSE_KEY, CLOSE_TARGET, HOLD_ALPHA_FULL_AT,
-    HOLD_FILL, Hold, ICON_PRESSED_TINT, Panel, Tier, WIDE_QR_QUIET_ZONE, WifiIcons, WifiView,
+    HOLD_FILL, Hold, ICON_PRESSED_TINT, Panel, QR_QUIET_ZONE, Tier, WifiIcons, WifiView,
 };
 use std::time::Duration;
 
@@ -51,18 +51,6 @@ pub(super) fn text_style(size: u32, color: Color) -> TextStyle {
         color,
         ..TextStyle::default()
     }
-}
-
-/// A runtime string on one line, ending in "…" past `max_width` px.
-pub(super) fn capped_text(s: &str, size: u32, max_width: u32) -> Node {
-    text(
-        s,
-        TextStyle {
-            max_width,
-            text_overflow: TextOverflow::Ellipsis,
-            ..text_style(size, WHITE)
-        },
-    )
 }
 
 pub(super) fn fixed_width(width: f32) -> Node {
@@ -423,7 +411,7 @@ pub(super) fn ip_qr(ip: &str, size: f32) -> Node {
             style: QrStyle {
                 dark: BLACK,
                 light: WHITE,
-                quiet_zone: WIDE_QR_QUIET_ZONE,
+                quiet_zone: QR_QUIET_ZONE,
             },
             text: format!("http://{ip}"),
         }],
@@ -665,7 +653,7 @@ mod tests {
                 ..Controls::default()
             };
             let status = status_at(Action::Restart, holding(progress));
-            let tree = build_with_controls(wide_panel(), controls, Some(&status));
+            let tree = build_with_controls(round_panel(), controls, Some(&status));
             assert!(
                 find_canvas(&tree, RESTART_KEY).is_some(),
                 "the restart button remains present at every hold progress",
@@ -673,7 +661,7 @@ mod tests {
             find_hold_circle_for_key(&tree, RESTART_KEY)
         };
         let resting = build_with_controls(
-            wide_panel(),
+            round_panel(),
             Controls {
                 restart: true,
                 ..Controls::default()

@@ -25,7 +25,7 @@
 use std::time::Duration;
 
 use bmc_intl::Intl;
-use bmc_render::ui::{Color, Justify, Node, PropsData, SvgId, col, row};
+use bmc_render::ui::{Color, Node, PropsData, SvgId, col};
 use bmc_system_overlay::DisplayShape;
 
 mod compact;
@@ -36,7 +36,6 @@ mod parts;
 mod round;
 pub mod settings;
 mod station;
-mod wide;
 
 #[cfg(test)]
 mod test_support;
@@ -46,7 +45,6 @@ use controls::{control_groups, control_rows};
 use notice::Notice;
 use parts::close_button;
 use round::round_children;
-use wide::wide_children;
 
 /// Stable touch key for the WiFi reconfiguration hold button.
 pub const WIFI_RECONFIG_KEY: &str = "wifi_reconfig";
@@ -175,43 +173,13 @@ const CLOSE_TARGET: f32 = 48.0;
 /// Edge length of the close glyph inside its touch target.
 const CLOSE_GLYPH: f32 = 24.0;
 
-/// Gap between the two buttons of a ± pair on the Large tier.
-const STEP_GAP_LARGE: f32 = 12.0;
+/// A ± pair's fixed text-block width, so a caption swap never shifts the centred row.
+const PAIR_W: f32 = 236.0;
 
-/// Fixed text-block widths on the Large tier so caption swaps never shift
-/// the centered-row math.
-const LARGE_PAIR_W: f32 = 236.0;
-const LARGE_SINGLE_W: f32 = 180.0;
-
-/// BMM101's single-button width. Three groups and their gaps must fit 480px,
-/// which three of the Large tier's 180 do not.
+/// BMM101's single-button width: three groups and their gaps must fit 480px.
 const BMM101_SINGLE_W: f32 = 146.0;
 
-/// Stable geometry of the Large tier's top info section: panel top padding,
-/// left inset, and the right inset keeping the section clear of the close
-/// target (26px edge + 48px glyph + 32px spacing).
-const WIDE_TOP_PAD: f32 = 33.0;
-const WIDE_INFO_LEFT_PAD: f32 = 32.0;
-const WIDE_INFO_RIGHT_PAD: f32 = 106.0;
-
-/// Size of the gray headers above the Large tier's info values.
-const INFO_HEADER_SIZE: u32 = 16;
-
-/// Gap between an info header and its value.
-const INFO_HEADER_GAP: f32 = 4.0;
-
-/// Widths past which the runtime strings in the Large tier's info blocks end in "…".
-const WIDE_HOSTNAME_WIDTH: u32 = 320;
-const WIDE_SSID_WIDTH: u32 = 400;
-
-/// Edge length of the IP QR code, and of the canvas it is drawn on.
-/// An `http://<ipv4>` payload fits the 26 bytes a version-2 symbol holds
-/// at the renderer's ECC level, so the grid is always 25 modules
-/// plus the quiet zone. That puts a module at ~4.4px — 0.51mm
-/// at the panel's 217 DPI, well clear of what a phone camera resolves.
-const WIDE_QR_SIZE: f32 = 144.0;
-
-/// The same 25-module symbol as [`WIDE_QR_SIZE`], shrunk to share its row
+/// The 25-module symbol of a dotted-quad address URL, small enough to share its row
 /// with the address table. With the quiet zone the grid is 33 modules,
 /// so one is 2.9 px: 0.45 mm at BMM101's 165 DPI, the smallest code the tray draws.
 const COMPACT_QR_SIZE: f32 = 96.0;
@@ -246,33 +214,7 @@ const SLIDER_TRACK_H: f32 = 8.0;
 /// Modules of blank margin around the IP QR code; ISO/IEC 18004 asks four.
 /// Finder-pattern detection measures the light run just outside the pattern,
 /// so a thin margin costs detection outright rather than just contrast.
-const WIDE_QR_QUIET_ZONE: u8 = 4;
-
-/// Gap between the IP address and hostname blocks stacked beside the QR code.
-/// The stack stays shorter than the code, so the code sets the header height.
-const WIDE_INFO_STACK_GAP: f32 = 20.0;
-
-/// Gap between the QR code and the address stack beside it.
-const WIDE_INFO_GAP: f32 = 32.0;
-
-/// Gap between the WiFi signal icon and the SSID beside it.
-const WIDE_WIFI_GAP: f32 = 16.0;
-
-/// Size of the SETUP badge in the Large tier's WiFi block.
-const WIDE_SETUP_BADGE_SIZE: u32 = 14;
-
-/// Size of the values in the Large tier's info blocks.
-const WIDE_INFO_VALUE_SIZE: u32 = 24;
-
-/// Size of the notice lines over the Large tier's top half,
-/// a step above its largest text so the notice reads first.
-const WIDE_NOTICE_SIZE: u32 = 32;
-
-/// Side of the WiFi signal icon in the Large tier's header.
-const WIDE_WIFI_ICON_SIZE: f32 = 32.0;
-
-/// Gap between the Large tier's control rows.
-const WIDE_ROW_GAP: f32 = 16.0;
+const QR_QUIET_ZONE: u8 = 4;
 
 /// Line-height factor the renderer applies to text nodes.
 const LINE_H: f32 = 1.4;
@@ -535,26 +477,12 @@ struct Captions {
     size: u32,
 }
 
-/// Narrowest panel that takes the Deck's labeled layout; everything below is compact.
-const WIDE_MIN_WIDTH: u32 = 960;
+/// Narrowest panel that takes the Deck's pages, built from the Forge library;
+/// everything below draws the compact or the round layout.
+const SETTINGS_MIN_WIDTH: u32 = 960;
 
 fn tier_for(panel: &Panel) -> Tier {
-    if panel.width >= WIDE_MIN_WIDTH {
-        // BMC100.
-        Tier {
-            circle: 112.0,
-            icon: 48.0,
-            pair_gap: STEP_GAP_LARGE,
-            group_gap: 20.0,
-            captions: Some(Captions {
-                pair_w: LARGE_PAIR_W,
-                single_w: LARGE_SINGLE_W,
-                size: 20,
-            }),
-            value_size: 24,
-            padding: 24.0,
-        }
-    } else if matches!(panel.shape, DisplayShape::Rectangular) {
+    if matches!(panel.shape, DisplayShape::Rectangular) {
         // BMM101. The 12pt caption is what keeps the widest label on one
         // line; see `the_widest_label_fits_a_bmm101_group`.
         Tier {
@@ -563,7 +491,7 @@ fn tier_for(panel: &Panel) -> Tier {
             pair_gap: 20.0,
             group_gap: 20.0,
             captions: Some(Captions {
-                pair_w: LARGE_PAIR_W,
+                pair_w: PAIR_W,
                 single_w: BMM101_SINGLE_W,
                 size: 12,
             }),
@@ -585,11 +513,9 @@ fn tier_for(panel: &Panel) -> Tier {
     }
 }
 
-/// Which arrangement a panel gets, decided once from its shape and width.
+/// Which arrangement a panel below the Deck's width gets, decided once from its shape.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Layout {
-    /// The Deck's 1280×480: labeled buttons in one row under an info header.
-    Wide,
     /// The BMM101 rectangle: the address table on top,
     /// the brightness slider under it, labeled buttons last.
     Compact,
@@ -597,21 +523,16 @@ enum Layout {
     Round,
 }
 
-/// Whether a tray `width` wide offers Settings: only the Deck's wide layout has room for it.
+/// Whether a tray `width` wide draws the Deck's pages, Settings among them,
+/// rather than [`build_tree`]'s layouts: only the Deck has room for them.
 #[must_use]
 pub fn offers_settings(shape: DisplayShape, width: u32) -> bool {
-    layout_for(&Panel {
-        shape,
-        width,
-        height: 0,
-        wifi_button: false,
-    }) == Layout::Wide
+    shape == DisplayShape::Rectangular && width >= SETTINGS_MIN_WIDTH
 }
 
 fn layout_for(panel: &Panel) -> Layout {
     match panel.shape {
         DisplayShape::Round => Layout::Round,
-        DisplayShape::Rectangular if panel.width >= WIDE_MIN_WIDTH => Layout::Wide,
         DisplayShape::Rectangular => Layout::Compact,
     }
 }
@@ -666,7 +587,6 @@ pub fn build_tree(
     controls_icons: ControlIcons,
     controls: Controls<'_>,
     status: Option<&Status>,
-    settings_pill: Option<Node>,
 ) -> Node {
     let tier = tier_for(&panel);
     let notice = Notice::new(status);
@@ -685,25 +605,12 @@ pub fn build_tree(
         notice,
     };
     let mut children = match layout_for(&panel) {
-        Layout::Wide => wide_children(content, tier),
         Layout::Compact => compact_children(content, panel, tier),
         Layout::Round => round_children(content, panel, tier),
     };
     // Last child: absolute positioning takes it out of flow, and rendering
     // follows child order, so it paints on top of everything.
     children.push(notice.close(close_button(&panel, tier, controls_icons.close)));
-    if let Some(pill) = settings_pill {
-        children.push(notice.close(row(
-            PropsData {
-                inset_top: WIDE_TOP_PAD,
-                inset_left: 0.0,
-                inset_right: 0.0,
-                justify_content: Justify::Center,
-                ..PropsData::default()
-            },
-            vec![pill],
-        )));
-    }
     col(
         PropsData {
             background: SCRIM,
@@ -796,95 +703,15 @@ mod tests {
     }
 
     #[test]
-    fn layout_follows_shape_then_width() {
-        assert_eq!(layout_for(&wide_panel()), Layout::Wide);
+    fn layout_follows_the_shape() {
         assert_eq!(layout_for(&narrow_panel()), Layout::Compact);
         assert_eq!(layout_for(&round_panel()), Layout::Round);
     }
 
     #[test]
     fn tier_selection_by_panel() {
-        assert_circle(&wide_panel(), 112.0);
         assert_circle(&narrow_panel(), 64.0);
         assert_circle(&round_panel(), 64.0);
-    }
-
-    /// Assert the wide layout's two-equal-flex-halves structure: the control
-    /// block's top edge is the vertical middle by construction, both halves'
-    /// fixed content fits within its half, and the middle clears the close
-    /// target.
-    fn assert_wide_halves(
-        panel: &Panel,
-        tier: Tier,
-        setup: bool,
-        kids: &[Node],
-        close_bottom: f32,
-        panel_h: f32,
-    ) {
-        let [top, bottom, _close] = kids else {
-            panic!("{panel:?}: wide root must be two halves + close");
-        };
-        let (Node::Column(top_props, top_kids), Node::Column(bottom_props, bottom_kids)) =
-            (top, bottom)
-        else {
-            panic!("{panel:?}: halves must be columns");
-        };
-        assert!(top_props.flex > 0.0, "{panel:?}: halves must flex");
-        assert_close(
-            top_props.flex,
-            bottom_props.flex,
-            "equal flex weights pin the middle",
-        );
-        let mut top_keys = Vec::new();
-        canvas_keys(top, &mut top_keys);
-        assert!(
-            !top_keys.iter().any(|k| is_control_key(k)),
-            "{panel:?}: controls live in the bottom half"
-        );
-        let mut bottom_keys = Vec::new();
-        canvas_keys(bottom, &mut bottom_keys);
-        assert!(
-            bottom_keys.iter().any(|k| is_control_key(k)),
-            "{panel:?}: control rows must render"
-        );
-        let top_h: f32 = top_kids
-            .iter()
-            .map(|k| expected_flow_height(k, tier, Layout::Wide, setup))
-            .sum();
-        let bottom_h: f32 = bottom_kids
-            .iter()
-            .map(|k| expected_flow_height(k, tier, Layout::Wide, setup))
-            .sum();
-        assert!(
-            top_h <= panel_h / 2.0 + 1e-3,
-            "{panel:?} setup={setup}: header stack {top_h} overflows its half — \
-             min-content would push the controls below the middle"
-        );
-        assert!(
-            bottom_h <= panel_h / 2.0 + 1e-3,
-            "{panel:?} setup={setup}: control stack {bottom_h} overflows its half"
-        );
-        assert!(
-            panel_h / 2.0 >= close_bottom - 1e-3,
-            "{panel:?}: controls start at the middle, close bottom is {close_bottom}"
-        );
-    }
-
-    /// Expected height of [`wide_header`], derived from the same constants
-    /// the builder uses so the test cannot drift from the layout silently.
-    #[expect(clippy::cast_precision_loss, reason = "text sizes are small")]
-    fn wide_info_height(setup: bool) -> f32 {
-        let header = INFO_HEADER_SIZE as f32 * LINE_H + INFO_HEADER_GAP;
-        let wifi_value = (WIDE_INFO_VALUE_SIZE as f32 * LINE_H).max(WIDE_WIFI_ICON_SIZE);
-        let wifi = if setup {
-            header + wifi_value + 6.0 + INFO_HEADER_SIZE as f32 * LINE_H
-        } else {
-            header + wifi_value
-        };
-        let addresses = 2.0 * (header + WIDE_INFO_VALUE_SIZE as f32 * LINE_H) + WIDE_INFO_STACK_GAP;
-        // The QR is the tallest child but renders only with a known IP,
-        // so folding it in unconditionally bounds the worst case.
-        wifi.max(addresses).max(WIDE_QR_SIZE)
     }
 
     /// Expected height of one flow child of the root column, derived from the
@@ -892,9 +719,9 @@ mod tests {
     /// layout silently. The flex filler reports 0 (its worst case);
     /// so does anything out of flow, such as the hold notice.
     /// A row holding a bare canvas is the disc's station line, so the model
-    /// covers the wide and round layouts only.
+    /// covers the round layout only.
     #[expect(clippy::cast_precision_loss, reason = "text sizes are small")]
-    fn expected_flow_height(node: &Node, tier: Tier, layout: Layout, setup: bool) -> f32 {
+    fn expected_flow_height(node: &Node, tier: Tier) -> f32 {
         let node = undimmed(node);
         if is_absolute(node) {
             return 0.0;
@@ -919,10 +746,7 @@ mod tests {
             && kids.len() > 1
             && !(has_pair || has_single)
         {
-            return kids
-                .iter()
-                .map(|k| expected_flow_height(k, tier, layout, setup))
-                .sum();
+            return kids.iter().map(|k| expected_flow_height(k, tier)).sum();
         }
         if has_pair || has_single {
             let value_gap = if tier.captions.is_some() { 8.0 } else { 2.0 };
@@ -942,11 +766,7 @@ mod tests {
             };
         }
         if has_unkeyed_canvas(node) {
-            return if layout == Layout::Wide {
-                wide_info_height(setup)
-            } else {
-                ROUND_WIFI_ICON_SIZE.max(ROUND_WIFI_TEXT_SIZE as f32 * LINE_H)
-            };
+            return ROUND_WIFI_ICON_SIZE.max(ROUND_WIFI_TEXT_SIZE as f32 * LINE_H);
         }
         let size = max_text_size(node);
         if size > 0 {
@@ -961,7 +781,7 @@ mod tests {
     fn controls_start_below_the_close_target() {
         let long_ssid = "An-Extremely-Long-Setup-Network-Name-420";
         assert_eq!(long_ssid.chars().count(), 40);
-        for panel in [wide_panel(), narrow_panel(), round_panel()] {
+        for panel in [narrow_panel(), round_panel()] {
             let held = held_status();
             for ((view, setup), status) in [
                 (WifiView::Idle, false),
@@ -983,17 +803,12 @@ mod tests {
                     ControlIcons::default(),
                     all_controls(),
                     status,
-                    None,
                 );
                 let kids = children(&tree).expect("BUG: root must be a container");
 
                 let close_bottom = close_origin(&panel, tier).1 + CLOSE_TARGET;
                 #[expect(clippy::cast_precision_loss, reason = "panel sizes are small")]
                 let panel_h = panel.height as f32;
-                if layout_for(&panel) == Layout::Wide {
-                    assert_wide_halves(&panel, tier, setup, kids, close_bottom, panel_h);
-                    continue;
-                }
                 // Its canvas rows are far taller than the model's station line;
                 // `bmm101_controls_fit_between_the_close_target_and_the_bottom_edge`
                 // measures it against the real layout.
@@ -1011,10 +826,9 @@ mod tests {
                         seen_controls = true;
                     }
                     if !seen_controls {
-                        before_controls +=
-                            expected_flow_height(kid, tier, layout_for(&panel), setup);
+                        before_controls += expected_flow_height(kid, tier);
                     }
-                    total += expected_flow_height(kid, tier, layout_for(&panel), setup);
+                    total += expected_flow_height(kid, tier);
                 }
                 assert!(seen_controls, "{panel:?}: control rows must render");
                 assert!(
@@ -1036,7 +850,7 @@ mod tests {
     /// without an IP to encode.
     #[test]
     fn qr_encodes_the_ip_url_on_the_rectangular_layouts() {
-        for panel in [wide_panel(), narrow_panel(), round_panel()] {
+        for panel in [narrow_panel(), round_panel()] {
             for ip in [Some("10.0.0.2"), None] {
                 let tree = build_tree(
                     &english(),
@@ -1050,14 +864,11 @@ mod tests {
                     ControlIcons::default(),
                     all_controls(),
                     None,
-                    None,
                 );
                 let mut qrs = Vec::new();
                 qr_texts(&tree, &mut qrs);
                 let expected: Vec<String> = match layout_for(&panel) {
-                    Layout::Wide | Layout::Compact => {
-                        ip.map(|ip| format!("http://{ip}")).into_iter().collect()
-                    }
+                    Layout::Compact => ip.map(|ip| format!("http://{ip}")).into_iter().collect(),
                     Layout::Round => Vec::new(),
                 };
                 assert_eq!(qrs, expected, "{panel:?} ip={ip:?}");
@@ -1072,7 +883,7 @@ mod tests {
         let cable = distinct_icons()
             .cable
             .expect("BUG: distinct icons are all set");
-        for panel in [wide_panel(), narrow_panel(), round_panel()] {
+        for panel in [narrow_panel(), round_panel()] {
             let tree = build_tree(
                 &english(),
                 Some("braiins-deck"),
@@ -1084,7 +895,6 @@ mod tests {
                 WifiView::Cable,
                 ControlIcons::default(),
                 Controls::default(),
-                None,
                 None,
             );
             let mut ids = Vec::new();
@@ -1108,7 +918,7 @@ mod tests {
     /// have room to label both.
     #[test]
     fn every_layout_shows_the_address_and_only_the_disc_drops_the_hostname() {
-        for panel in [wide_panel(), narrow_panel(), round_panel()] {
+        for panel in [narrow_panel(), round_panel()] {
             for ip in [Some("10.0.0.2"), Some("255.255.255.255"), None] {
                 let tree = build_tree(
                     &english(),
@@ -1121,7 +931,6 @@ mod tests {
                     WifiView::Idle,
                     ControlIcons::default(),
                     all_controls(),
-                    None,
                     None,
                 );
                 let mut texts = Vec::new();
@@ -1176,7 +985,7 @@ mod tests {
                 .sum::<usize>()
         }
         let held = held_status();
-        for panel in [wide_panel(), narrow_panel(), round_panel()] {
+        for panel in [narrow_panel(), round_panel()] {
             let tree = build_with_controls(panel, all_controls(), Some(&held));
             let mut absolute = Vec::new();
             absolute_canvases(&tree, &mut absolute);
@@ -1234,11 +1043,7 @@ mod tests {
     }
 
     #[test]
-    fn wide_and_narrow_both_root_a_column() {
-        assert!(matches!(
-            build(wide_panel(), WifiView::Idle),
-            Node::Column(..)
-        ));
+    fn a_rectangular_panel_roots_a_column() {
         assert!(matches!(
             build(narrow_panel(), WifiView::Idle),
             Node::Column(..)
@@ -1300,7 +1105,7 @@ mod tests {
         let hostname = "braiins-deck-".repeat(6);
         let ssid = "a-network-name-".repeat(5);
         let ip = "10.0.0.2";
-        for panel in [wide_panel(), narrow_panel(), round_panel()] {
+        for panel in [narrow_panel(), round_panel()] {
             let tree = build_tree(
                 &english(),
                 Some(&hostname),
@@ -1313,10 +1118,7 @@ mod tests {
                 ControlIcons::default(),
                 Controls::default(),
                 None,
-                None,
             );
-            let large = layout_for(&panel) == Layout::Wide;
-
             let ssid_style = style_of(&tree, &ssid)
                 .unwrap_or_else(|| panic!("{panel:?}: the SSID must reach the tree whole"));
             assert_eq!(
@@ -1324,23 +1126,13 @@ mod tests {
                 TextOverflow::Ellipsis,
                 "{panel:?}"
             );
-            if large {
-                let hostname_style =
-                    style_of(&tree, &hostname).expect("BUG: the wide tier shows the hostname");
-                assert_eq!(
-                    (hostname_style.max_width, hostname_style.text_overflow),
-                    (WIDE_HOSTNAME_WIDTH, TextOverflow::Ellipsis)
-                );
-                assert_eq!(ssid_style.max_width, WIDE_SSID_WIDTH);
-            } else {
-                let header_style = style_of(&tree, ip)
-                    .unwrap_or_else(|| panic!("{panel:?}: the address heads the panel"));
-                assert_eq!(
-                    header_style.text_overflow,
-                    TextOverflow::Ellipsis,
-                    "{panel:?}"
-                );
-            }
+            let header_style = style_of(&tree, ip)
+                .unwrap_or_else(|| panic!("{panel:?}: the address heads the panel"));
+            assert_eq!(
+                header_style.text_overflow,
+                TextOverflow::Ellipsis,
+                "{panel:?}"
+            );
         }
     }
 
@@ -1361,7 +1153,6 @@ mod tests {
             ControlIcons::default(),
             all_controls(),
             Some(&status_at(Action::Restart, holding(progress))),
-            None,
         )
     }
 
@@ -1371,7 +1162,7 @@ mod tests {
 
     #[test]
     fn an_address_change_under_the_same_hold_moves_the_static_key() {
-        for panel in [wide_panel(), narrow_panel(), round_panel()] {
+        for panel in [narrow_panel(), round_panel()] {
             assert_ne!(
                 static_key(&held_on(panel, "10.0.0.2", 0.5)),
                 static_key(&held_on(panel, "10.0.0.3", 0.5)),
@@ -1382,7 +1173,7 @@ mod tests {
 
     #[test]
     fn the_static_key_holds_when_only_dynamic_content_moves() {
-        for panel in [wide_panel(), narrow_panel(), round_panel()] {
+        for panel in [narrow_panel(), round_panel()] {
             let tree = held_at(panel, 0.5);
             let mut moved = tree.clone();
             assert!(move_dynamic_content(&mut moved) > 0, "{panel:?}");
@@ -1392,7 +1183,7 @@ mod tests {
 
     #[test]
     fn a_hold_rebuilt_further_on_holds_the_static_key() {
-        for panel in [wide_panel(), narrow_panel(), round_panel()] {
+        for panel in [narrow_panel(), round_panel()] {
             assert_eq!(
                 static_key(&held_at(panel, 0.3)),
                 static_key(&held_at(panel, 0.6)),
@@ -1417,7 +1208,7 @@ mod tests {
             },
             WifiView::Cable,
         ];
-        for panel in [wide_panel(), narrow_panel(), round_panel()] {
+        for panel in [narrow_panel(), round_panel()] {
             for view in views {
                 for status in &statuses {
                     let tree = build_tree(
@@ -1432,7 +1223,6 @@ mod tests {
                         ControlIcons::default(),
                         all_controls(),
                         status.as_ref(),
-                        None,
                     );
                     assert!(
                         tree_static_key(&tree).is_ok(),

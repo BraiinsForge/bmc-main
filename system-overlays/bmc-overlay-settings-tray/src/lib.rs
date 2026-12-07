@@ -18,14 +18,15 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
-//! Swipe-from-top quick-settings overlay: round icon controls (±10 step
-//! buttons for brightness and volume, night-mode toggle, hold-to-confirm
-//! restart and WiFi reconfigure) plus WiFi station info. Ported from
-//! the `settings-stub` widget to a native `bmc-render` `Node` overlay.
+//! Swipe-from-top settings tray. On the Deck: a main page of sliders and quick tiles,
+//! and a Settings app with the alarms, the network and the system, built from the Forge UI library.
+//! On the BMM101: the station info over a brightness slider and labelled buttons for night mode,
+//! a hold-to-confirm restart and Wi-Fi reconfigure; on the round BFM100, the same as round icon
+//! controls.
 //!
 //! The surface is fullscreen with a full input region so the tray blocks scene
-//! swipes behind it while up. It dismisses via its close button, an upward
-//! swipe, or an inactivity timeout.
+//! swipes behind it while up. It dismisses via its close button, an inactivity timeout,
+//! or an upward swipe on any screen but the Deck's Settings.
 
 mod dismiss;
 mod fsm;
@@ -1810,7 +1811,6 @@ fn tray_tree(
         icons.controls,
         controls,
         view.status.as_ref(),
-        None,
     )
 }
 

@@ -38,15 +38,6 @@ pub(super) fn round_panel() -> Panel {
     }
 }
 
-pub(super) fn wide_panel() -> Panel {
-    Panel {
-        shape: DisplayShape::Rectangular,
-        width: 1280,
-        height: 480,
-        wifi_button: true,
-    }
-}
-
 pub(super) fn narrow_panel() -> Panel {
     Panel {
         shape: DisplayShape::Rectangular,
@@ -119,7 +110,6 @@ pub(super) fn build(panel: Panel, view: WifiView<'_>) -> Node {
         ControlIcons::default(),
         Controls::default(),
         None,
-        None,
     )
 }
 
@@ -140,7 +130,6 @@ pub(super) fn build_with_controls(
         ControlIcons::default(),
         controls,
         status,
-        None,
     )
 }
 
@@ -402,10 +391,6 @@ pub(super) fn style_of(node: &Node, needle: &str) -> Option<TextStyle> {
     children(node)?
         .iter()
         .find_map(|child| style_of(child, needle))
-}
-
-pub(super) fn text_color(node: &Node, needle: &str) -> Option<Color> {
-    style_of(node, needle).map(|style| style.color)
 }
 
 /// `node` with any [`Node::Dimmed`] wrappers peeled off:
