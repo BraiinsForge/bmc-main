@@ -48,7 +48,7 @@ struct Pooled {
 
 /// A framebuffer's claim on the pooled stencil of its size,
 /// held for as long as the framebuffer attaches it.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct StencilLease(Rc<Pooled>);
 
 impl StencilLease {

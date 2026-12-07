@@ -26,6 +26,7 @@
 //! FBO rendering (flip-clock) or a shared femtovg FBO retargeted at each
 //! export buffer (wasm).
 
+use std::cell::RefCell;
 use std::ffi::c_void;
 use std::fmt;
 use std::fs::OpenOptions;
@@ -875,14 +876,6 @@ impl ExportBuffer {
     pub fn texture(&self) -> glow::Texture {
         self.texture
     }
-
-    /// Stencil renderbuffer, sized to match [`Self::texture`]. GLES 2.0 rejects
-    /// a framebuffer whose attachments disagree on size, so the two travel
-    /// together.
-    #[must_use]
-    pub fn stencil_rb(&self) -> Option<glow::Renderbuffer> {
-        self.stencil.as_ref().map(StencilLease::rbo)
-    }
 }
 
 /// Per-widget render target: a GL color texture, stencil RBO, and FBO.
@@ -900,8 +893,8 @@ pub struct WidgetExportBuffer {
     /// GL color texture (regular `glTexImage2D` storage, not EGLImage).
     texture: glow::Texture,
     fbo: glow::Framebuffer,
-    /// Pooled stencil, present when constructed with [`Stencil::Enabled`];
-    /// kept because a frame that borrows the framebuffer has to re-attach it.
+    /// Lease on the pooled stencil the framebuffer attaches,
+    /// present when allocated with [`Attachment::Stencil`].
     stencil: Option<StencilLease>,
     /// Optional depth renderbuffer (`DEPTH_COMPONENT16`). Allocated only when
     /// constructed with [`Depth::Enabled`].
@@ -933,14 +926,6 @@ impl WidgetExportBuffer {
     #[must_use]
     pub fn fbo_id(&self) -> u32 {
         self.fbo.0.get()
-    }
-
-    /// Stencil renderbuffer backing the staging FBO, for re-attaching it after
-    /// a widget frame borrowed the framebuffer. `None` when built with
-    /// [`Stencil::Disabled`].
-    #[must_use]
-    pub fn stencil_rb(&self) -> Option<glow::Renderbuffer> {
-        self.stencil.as_ref().map(StencilLease::rbo)
     }
 
     /// GL color texture backing the staging FBO.
@@ -1589,7 +1574,11 @@ pub struct SharedRenderScratch {
     staging: WidgetExportBuffer,
     /// The staging stencil, resolved once so no retarget path can be written
     /// against a staging buffer that has none.
-    staging_stencil: glow::Renderbuffer,
+    staging_stencil: StencilLease,
+    /// The stencil the frame FBO attaches.
+    /// The attachment outlives the export buffer it came from until the next retarget,
+    /// so the lease has to as well.
+    attached_stencil: RefCell<StencilLease>,
     blit: BlitResources,
     staging_fbo_id_at_construction: u32,
 }
@@ -1612,7 +1601,8 @@ impl SharedRenderScratch {
             .allocate_widget_export_buffer(max_width, max_height, Attachment::Stencil)
             .context("Failed to allocate SharedRenderScratch staging")?;
         let staging_stencil = staging
-            .stencil_rb()
+            .stencil
+            .clone()
             .expect("BUG: staging allocated with Stencil::Enabled must carry a stencil");
         let blit = match BlitResources::new(ctx.gl()) {
             Ok(blit) => blit,
@@ -1623,6 +1613,7 @@ impl SharedRenderScratch {
         };
         let staging_fbo_id_at_construction = staging.fbo_id();
         Ok(Self {
+            attached_stencil: RefCell::new(staging_stencil.clone()),
             staging,
             staging_stencil,
             blit,
@@ -1665,7 +1656,7 @@ impl SharedRenderScratch {
     pub fn begin_frame(&self, ctx: &EglContext, w: u32, h: u32) -> u32 {
         // Reclaim the FBO: a widget frame may have pointed it at its own
         // export buffer, and femtovg binds this FBO by id on every flush.
-        self.attach(ctx, self.staging.texture(), self.staging_stencil);
+        self.attach(ctx, self.staging.texture(), &self.staging_stencil);
         debug_assert_eq!(
             self.staging.fbo_id(),
             self.staging_fbo_id_at_construction,
@@ -1705,7 +1696,7 @@ impl SharedRenderScratch {
         let bound = self.retarget_to_export(ctx, buffers, w, h, contents);
         if bound.is_err() {
             // The frame FBO may point at a buffer since freed, or one it cannot paint into.
-            self.attach(ctx, self.staging.texture(), self.staging_stencil);
+            self.attach(ctx, self.staging.texture(), &self.staging_stencil);
         }
         bound
     }
@@ -1726,7 +1717,8 @@ impl SharedRenderScratch {
         refuse_unseedable(contents, buffers.allocated_slots())?;
         let (export, seed) = buffers.ensure_current_seeded(ctx)?;
         let stencil = export
-            .stencil_rb()
+            .stencil
+            .as_ref()
             .context("export buffer allocated without the stencil femtovg's fills need")?;
         if preserve && let Some(src) = seed {
             self.seed_export_buffer(ctx, src, export.fbo, w, h);
@@ -1749,7 +1741,7 @@ impl SharedRenderScratch {
         &self,
         ctx: &EglContext,
         texture: glow::Texture,
-        stencil: glow::Renderbuffer,
+        stencil: &StencilLease,
         w: u32,
         h: u32,
         clear: bool,
@@ -1770,7 +1762,7 @@ impl SharedRenderScratch {
     }
 
     /// Bind the shared frame FBO and point it at `texture` + `stencil`.
-    fn attach(&self, ctx: &EglContext, texture: glow::Texture, stencil: glow::Renderbuffer) {
+    fn attach(&self, ctx: &EglContext, texture: glow::Texture, stencil: &StencilLease) {
         let gl = ctx.gl();
         unsafe {
             gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.staging.fbo()));
@@ -1785,9 +1777,10 @@ impl SharedRenderScratch {
                 glow::FRAMEBUFFER,
                 glow::STENCIL_ATTACHMENT,
                 glow::RENDERBUFFER,
-                Some(stencil),
+                Some(stencil.rbo()),
             );
         }
+        self.attached_stencil.replace(stencil.clone());
     }
 
     /// Seed a freshly allocated export buffer, `dest_fbo`, from its sibling's `src`:
