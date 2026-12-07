@@ -108,6 +108,12 @@ enters once and binds to any widget needing one. The widget sees only that a cre
 it came from; the device attaches the secret to the widget's outgoing requests itself, and refuses to send a
 service-tied credential anywhere but its own service.
 
+### [Widget Pictures](widget-pictures.md)
+
+A widget can ask for a picture or a list of them, which the user uploads from the web app on a computer or a phone. The
+browser turns each picture upright and shrinks it to the display before uploading it; the device stores each picture
+once, without its camera data, and deletes it once no saved widget uses it.
+
 ### [Widgets](widgets/README.md)
 
 Information about all implemented official widgets.
