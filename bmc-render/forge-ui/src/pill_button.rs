@@ -24,20 +24,24 @@
 //! so the host lays the pill out and the press is drawn in canvases laid over it:
 //! one over the whole pill for the ripple, and one pinned to each end for its corner masks.
 
-use bmc_ui::{CrossAlign, Node, SvgId, canvas, props, row, text, typography};
+use bmc_ui::{Color, CrossAlign, Node, SvgId, canvas, props, row, text, typography};
 
 use crate::layout::{hit_area, icon_slot, over_the_whole, space};
 use crate::motion::RippleSample;
 use crate::paint::{corner_masks, ripple};
 use crate::shape::{Radii, pill};
 use crate::state::Availability;
-use crate::{Theme, TypeRole};
+use crate::{Scheme, Theme, TypeRole};
 
 pub const HEIGHT: f32 = 48.0;
 const ICON_SIZE: f32 = 24.0;
 const ICON_GAP: f32 = 8.0;
 const LEADING_PADDING_BESIDE_ICON: f32 = 20.0;
 const PADDING: f32 = 24.0;
+/// How much of `on_surface` a disabled pill's body and label show over what the pill lies on,
+/// so it keeps a body a step above a dialog's panel as well as above the screen.
+const DISABLED_BODY: f32 = 0.12;
+const DISABLED_LABEL: f32 = 0.38;
 
 /// How strongly a button stands out from the buttons beside it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -49,9 +53,9 @@ pub enum Emphasis {
     Filled,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PillButton<'a> {
-    /// `None` for a label alone.
+    /// Before the label; `None` for the label alone.
     pub icon: Option<SvgId>,
     pub label: &'a str,
     pub emphasis: Emphasis,
@@ -63,9 +67,33 @@ pub struct PillButton<'a> {
     pub key: &'a str,
 }
 
+impl<'a> PillButton<'a> {
+    /// Creates a tonal, enabled button reading `label`, with no icon, answering to `key`.
+    #[must_use]
+    pub const fn new(label: &'a str, key: &'a str) -> Self {
+        Self {
+            icon: None,
+            label,
+            emphasis: Emphasis::Tonal,
+            pending: None,
+            availability: Availability::Enabled,
+            ripple: None,
+            key,
+        }
+    }
+}
+
 impl PillButton<'_> {
+    /// The button on the screen's surface.
     #[must_use]
     pub fn view(&self, theme: &Theme) -> Node {
+        self.view_on(theme, theme.scheme.surface)
+    }
+
+    /// The button on `backdrop`, such as a dialog's container,
+    /// which the press's corner masks are painted in.
+    #[must_use]
+    pub fn view_on(&self, theme: &Theme, backdrop: Color) -> Node {
         let scheme = &theme.scheme;
         let (fill, content, ripple_sample) = match (self.availability, self.emphasis) {
             (Availability::Enabled, Emphasis::Tonal) => (
@@ -78,7 +106,11 @@ impl PillButton<'_> {
                 theme.accent.on_primary_container,
                 self.ripple,
             ),
-            (Availability::Disabled, _) => (scheme.surface_container, scheme.outline_variant, None),
+            (Availability::Disabled, _) => (
+                Scheme::faded_over(backdrop, scheme.on_surface, DISABLED_BODY),
+                Scheme::faded_over(backdrop, scheme.on_surface, DISABLED_LABEL),
+                None,
+            ),
         };
         let mut children = Vec::new();
         if let Some(icon) = self.icon {
@@ -88,13 +120,10 @@ impl PillButton<'_> {
         } else {
             children.push(space(PADDING));
         }
-        children.push(text(
-            typography::unbroken(self.pending.unwrap_or(self.label)),
-            TypeRole::LABEL.style(content),
-        ));
+        children.push(words(self.pending.unwrap_or(self.label), content));
         children.push(space(PADDING));
         if let Some(sample) = ripple_sample {
-            children.extend(press(sample, theme));
+            children.extend(press(sample, theme, backdrop));
         }
         children.push(hit_area(self.key));
         row(
@@ -109,10 +138,14 @@ impl PillButton<'_> {
     }
 }
 
-/// The ripple over the pill, then the masks at its two ends.
+fn words(label: &str, color: Color) -> Node {
+    text(typography::unbroken(label), TypeRole::LABEL.style(color))
+}
+
+/// The ripple over the pill, then the masks at its two ends in `backdrop`.
 /// Each pinned canvas is one end wide and draws the masks of a pill two ends wide,
 /// so only that end's masks fall inside it.
-fn press(sample: RippleSample, theme: &Theme) -> [Node; 3] {
+fn press(sample: RippleSample, theme: &Theme, backdrop: Color) -> [Node; 3] {
     let radius = pill(HEIGHT);
     let end = |origin_x| {
         corner_masks(
@@ -120,7 +153,7 @@ fn press(sample: RippleSample, theme: &Theme) -> [Node; 3] {
             2.0 * radius,
             HEIGHT,
             Radii::all(radius),
-            theme.scheme.surface,
+            backdrop,
         )
     };
     [
@@ -140,11 +173,13 @@ fn press(sample: RippleSample, theme: &Theme) -> [Node; 3] {
 mod tests {
     use bmc_ui::{Color, Node, PropsData, interaction_keys};
 
-    use super::{Emphasis, PillButton};
+    use super::{Emphasis, HEIGHT, ICON_SIZE, PillButton};
     use crate::Theme;
+    use crate::contrast::wcag_ratio;
     use crate::motion::RippleSample;
+    use crate::shape::pill;
     use crate::state::Availability;
-    use crate::test_support::{canvases, mask_count, paragraphs};
+    use crate::test_support::{canvases, mask_count, mask_count_in, paragraphs};
 
     const RIPPLE: RippleSample = RippleSample {
         x: 30.0,
@@ -155,11 +190,9 @@ mod tests {
 
     fn button(availability: Availability, ripple: Option<RippleSample>) -> PillButton<'static> {
         PillButton {
-            label: "Settings",
             availability,
             ripple,
-            key: "settings",
-            ..PillButton::default()
+            ..PillButton::new("Settings", "settings")
         }
     }
 
@@ -187,10 +220,13 @@ mod tests {
     #[test]
     fn a_pressed_pill_masks_both_ends() {
         let node = button(Availability::Enabled, Some(RIPPLE)).view(&Theme::default());
+        // The ripple's canvas lies over the whole pill: only an end's canvas is one rounding wide.
         let pinned = |side: fn(&PropsData) -> f32| {
-            canvases(&node)
-                .into_iter()
-                .any(|(props, draws)| side(&props) == 0.0 && !draws.is_empty())
+            canvases(&node).into_iter().any(|(props, draws)| {
+                side(&props) == 0.0
+                    && (props.width - pill(HEIGHT)).abs() < f32::EPSILON
+                    && !draws.is_empty()
+            })
         };
         assert!(pinned(|props| props.inset_left), "the left end is masked");
         assert!(pinned(|props| props.inset_right), "the right end is masked");
@@ -249,6 +285,18 @@ mod tests {
     }
 
     #[test]
+    fn a_disabled_pill_in_a_dialog_keeps_a_body_above_the_panel() {
+        let theme = Theme::default();
+        let panel = theme.scheme.surface_container;
+        let node = button(Availability::Disabled, None).view_on(&theme, panel);
+        let ratio = wcag_ratio(background(&node), panel);
+        assert!(
+            ratio >= 1.3,
+            "a body at {ratio:.2}:1 vanishes into the panel"
+        );
+    }
+
+    #[test]
     fn a_pending_pill_reads_its_pending_label() {
         let pending = PillButton {
             pending: Some("Deleting…"),
@@ -261,5 +309,30 @@ mod tests {
     fn a_pill_reads_its_label_when_nothing_is_pending() {
         let node = button(Availability::Enabled, None).view(&Theme::default());
         assert_eq!(label(&node), "Settings");
+    }
+
+    #[test]
+    fn a_pressed_pill_on_a_backdrop_masks_its_ends_in_that_colour() {
+        let theme = Theme::default();
+        let container = theme.scheme.surface_container;
+        let node = button(Availability::Enabled, Some(RIPPLE)).view_on(&theme, container);
+        assert_eq!(mask_count(&node), 0, "no mask in the screen's surface");
+        assert!(mask_count_in(&node, container) > 0);
+    }
+
+    #[test]
+    fn a_pill_whose_icon_is_missing_leaves_no_room_for_it() {
+        let icon_slots = |button: PillButton<'_>| {
+            canvases(&button.view(&Theme::default()))
+                .into_iter()
+                .filter(|(props, _)| props.width == ICON_SIZE && props.height == ICON_SIZE)
+                .count()
+        };
+        let with_icon = PillButton {
+            icon: bmc_ui::SvgId::from_wire(1),
+            ..button(Availability::Enabled, None)
+        };
+        assert_eq!(icon_slots(with_icon), 1);
+        assert_eq!(icon_slots(button(Availability::Enabled, None)), 0);
     }
 }

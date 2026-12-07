@@ -49,16 +49,10 @@ fn confirmation(outside_key: Option<&'static str>) -> Dialog<'static> {
         body: DialogBody::Text("The 06:30 alarm will be removed."),
         leading: None,
         actions: vec![
+            PillButton::new("Cancel", "cancel"),
             PillButton {
-                label: "Cancel",
-                key: "cancel",
-                ..PillButton::default()
-            },
-            PillButton {
-                label: "Delete",
                 emphasis: Emphasis::Filled,
-                key: "delete",
-                ..PillButton::default()
+                ..PillButton::new("Delete", "delete")
             },
         ],
         outside_key,
@@ -177,11 +171,7 @@ fn only_a_dialogs_own_keys_are_inert() {
 #[test]
 fn a_leading_action_comes_first_in_the_row() {
     let dialog = Dialog {
-        leading: Some(PillButton {
-            label: "Delete",
-            key: "delete-alarm",
-            ..PillButton::default()
-        }),
+        leading: Some(PillButton::new("Delete", "delete-alarm")),
         ..confirmation(None)
     };
     let node = dialog.view(&Theme::default(), page(), DECK);
@@ -325,4 +315,19 @@ fn a_round_viewport_fits_the_panel_in_its_inscribed_square() {
     };
     let side = 480.0 / std::f32::consts::SQRT_2;
     assert!((props.width - side).abs() < 0.01 && (props.max_height - side).abs() < 0.01);
+}
+
+#[test]
+fn a_pressed_dialog_button_masks_its_ends_in_the_dialogs_colour() {
+    let theme = Theme::default();
+    let mut dialog = confirmation(None);
+    dialog.actions[0].ripple = Some(crate::motion::RippleSample {
+        x: 10.0,
+        y: 10.0,
+        radius: 30.0,
+        opacity: 1.0,
+    });
+    let node = dialog.view(&theme, page(), DECK);
+    assert_eq!(crate::test_support::mask_count(&node), 0);
+    assert!(crate::test_support::mask_count_in(&node, theme.scheme.surface_container) > 0);
 }

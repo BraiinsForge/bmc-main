@@ -90,11 +90,7 @@ mod tests {
         HeaderBar {
             back: back.then(|| button("back")),
             title: "Alarms",
-            action: action.then_some(PillButton {
-                label: "Add alarm",
-                key: "add-alarm",
-                ..PillButton::default()
-            }),
+            action: action.then_some(PillButton::new("Add alarm", "add-alarm")),
             close: button("close"),
             width: 1232.0,
         }

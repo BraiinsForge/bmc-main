@@ -273,8 +273,15 @@ impl Dialog<'_> {
     fn actions_row(&self, theme: &Theme, mut props: PropsData) -> Node {
         props.gap = BUTTON_GAP;
         props.wrap = true;
-        let leading = self.leading.iter().map(|leading| leading.view(theme));
-        let actions = self.actions.iter().map(|action| action.view(theme));
+        let container = theme.scheme.surface_container;
+        let leading = self
+            .leading
+            .iter()
+            .map(|leading| leading.view_on(theme, container));
+        let actions = self
+            .actions
+            .iter()
+            .map(|action| action.view_on(theme, container));
         row(props, leading.chain([spacer(1.0)]).chain(actions))
     }
 }

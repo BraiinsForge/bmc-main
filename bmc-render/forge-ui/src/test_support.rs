@@ -43,13 +43,18 @@ pub(crate) fn paragraphs(node: &Node) -> Vec<(TextStyle, Vec<Span>)> {
     children(node).iter().flat_map(paragraphs).collect()
 }
 
-/// How many corner masks the tree draws.
+/// How many corner masks the tree draws on the screen's surface.
 pub(crate) fn mask_count(node: &Node) -> usize {
-    let surface = Fill::Solid(Theme::default().scheme.surface);
+    mask_count_in(node, Theme::default().scheme.surface)
+}
+
+/// How many corner masks the tree draws in `color`.
+pub(crate) fn mask_count_in(node: &Node, color: Color) -> usize {
+    let fill = Fill::Solid(color);
     canvases(node)
         .iter()
         .flat_map(|(_, draws)| draws)
-        .filter(|draw| matches!(draw, Draw::Path { paint: PathPaint::Fill(fill), .. } if *fill == surface))
+        .filter(|draw| matches!(draw, Draw::Path { paint: PathPaint::Fill(painted), .. } if *painted == fill))
         .count()
 }
 

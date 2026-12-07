@@ -57,15 +57,11 @@ fn pill_button(ctx: &mut SceneCtx, ui: &mut Ui) {
         let plus = ensure_registered(&icons::PLUS);
         let tonal = |key, icon, label| PillButton {
             icon,
-            label,
-            key,
-            ..PillButton::default()
+            ..PillButton::new(label, key)
         };
         let filled = |key, label| PillButton {
-            label,
             emphasis: Emphasis::Filled,
-            key,
-            ..PillButton::default()
+            ..PillButton::new(label, key)
         };
         let states = [
             tonal("settings", cog, "Settings"),

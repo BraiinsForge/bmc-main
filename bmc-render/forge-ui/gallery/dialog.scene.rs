@@ -21,6 +21,7 @@
 //! The dialog in each size its viewports give it, and as a form over the whole Deck.
 
 use bmc_forge_ui::dialog::{self, DialogBody, DialogSize};
+use bmc_forge_ui::motion::{Ripple, RippleSample};
 use bmc_forge_ui::pill_button::Emphasis;
 use bmc_forge_ui::shape::RADIUS_LARGE;
 use bmc_forge_ui::spacing::{BLOCK_GAP, GAP_SMALL};
@@ -74,7 +75,7 @@ fn page(theme: &Theme, width: f32, height: f32) -> Node {
     )
 }
 
-fn confirmation(pending: Option<&str>) -> Dialog<'_> {
+fn confirmation(pending: Option<&str>, cancel_ripple: Option<RippleSample>) -> Dialog<'_> {
     Dialog {
         key: "confirm",
         title: Some("Delete alarm?"),
@@ -82,16 +83,13 @@ fn confirmation(pending: Option<&str>) -> Dialog<'_> {
         leading: None,
         actions: vec![
             PillButton {
-                label: "Cancel",
-                key: "cancel",
-                ..PillButton::default()
+                ripple: cancel_ripple,
+                ..PillButton::new("Cancel", "cancel")
             },
             PillButton {
-                label: "Delete",
                 emphasis: Emphasis::Filled,
                 pending,
-                key: "delete",
-                ..PillButton::default()
+                ..PillButton::new("Delete", "delete")
             },
         ],
         outside_key: Some("outside"),
@@ -116,23 +114,31 @@ fn sizes(theme: &Theme, layout: &str) -> Node {
         height: ROUND,
         shape: ViewportShape::Round,
     };
+    // Cancel pressed near its right end, so the shot shows its ends masked in the panel's colour.
+    let mut pressed = Ripple::from_hit(TouchHit {
+        x: 100.0,
+        y: 14.0,
+        width: 120.0,
+        height: 48.0,
+    });
+    pressed.advance(300);
     let viewports = if layout == "large-and-round" {
-        vec![(rectangle(638.0, 480.0), None), (round, None)]
+        vec![(rectangle(638.0, 480.0), None, None), (round, None, None)]
     } else {
         vec![
-            (rectangle(638.0, 238.0), Some("Deleting…")),
-            (rectangle(317.0, 238.0), None),
+            (rectangle(638.0, 238.0), Some("Deleting…"), None),
+            (rectangle(317.0, 238.0), None, pressed.sample()),
         ]
     };
     row(
         props!(gap: BLOCK_GAP, flex: 1, background: theme.scheme.surface_container_low),
-        viewports
-            .into_iter()
-            .map(|(viewport, pending)| in_viewport(theme, viewport, &confirmation(pending))),
+        viewports.into_iter().map(|(viewport, pending, ripple)| {
+            in_viewport(theme, viewport, &confirmation(pending, ripple))
+        }),
     )
 }
 
-/// The alarm editor's shape, with placeholders for what it draws itself.
+/// A form dialog of an editor's size, with placeholders for what its content draws itself.
 fn form(theme: &Theme, save: Availability) -> Node {
     let scheme = &theme.scheme;
     let viewport = rectangle(DECK.0, DECK.1);
@@ -183,22 +189,14 @@ fn form(theme: &Theme, save: Availability) -> Node {
         },
         leading: Some(PillButton {
             icon: ensure_registered(&icons::DELETE),
-            label: "Delete",
-            key: "delete",
-            ..PillButton::default()
+            ..PillButton::new("Delete", "delete")
         }),
         actions: vec![
+            PillButton::new("Cancel", "cancel"),
             PillButton {
-                label: "Cancel",
-                key: "cancel",
-                ..PillButton::default()
-            },
-            PillButton {
-                label: "Save",
                 emphasis: Emphasis::Filled,
                 availability: save,
-                key: "save",
-                ..PillButton::default()
+                ..PillButton::new("Save", "save")
             },
         ],
         outside_key: None,
