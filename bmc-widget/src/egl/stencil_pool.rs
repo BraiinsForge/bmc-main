@@ -25,6 +25,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use anyhow::Result;
+use glow::HasContext;
 
 use super::make_renderbuffer;
 
@@ -36,6 +37,9 @@ use super::make_renderbuffer;
 ///
 /// Keyed by size because GLES 2.0 requires every attachment on a framebuffer to share dimensions,
 /// which makes a mismatch impossible by construction.
+///
+/// An entry lives while any lease does, so [`Self::trim`] never deletes a renderbuffer
+/// a framebuffer still attaches.
 #[derive(Debug, Default)]
 pub(super) struct StencilPool {
     entries: RefCell<HashMap<(u32, u32), Rc<Pooled>>>,
@@ -81,6 +85,24 @@ impl StencilPool {
         Ok(StencilLease(pooled))
     }
 
+    /// Delete the renderbuffer of every size nothing leases any more.
+    ///
+    /// The pool's context must be current.
+    pub(super) fn trim(&self, gl: &glow::Context) {
+        self.entries
+            .borrow_mut()
+            .retain(|&(width, height), pooled| {
+                let leased = Rc::strong_count(pooled) > 1;
+                if !leased {
+                    // SAFETY: the caller keeps the pool's context current,
+                    // and no lease is left to attach the renderbuffer.
+                    unsafe { gl.delete_renderbuffer(pooled.rbo) };
+                    tracing::debug!("Freed shared {width}x{height} stencil renderbuffer");
+                }
+                leased
+            });
+    }
+
     #[cfg(test)]
     fn pooled_sizes(&self) -> Vec<(u32, u32)> {
         let mut sizes: Vec<_> = self.entries.borrow().keys().copied().collect();
@@ -117,6 +139,74 @@ mod tests {
         assert_eq!(first.rbo(), second.rbo());
         assert_ne!(first.rbo(), other.rbo());
         assert_eq!(pool.pooled_sizes(), [(32, 64), (64, 32)]);
+    }
+
+    #[test]
+    fn the_last_lease_of_a_size_frees_its_stencil() {
+        let Some(harness) = GlHarness::new_or_skip() else {
+            return;
+        };
+        let gl = &harness.gl;
+        let pool = StencilPool::default();
+        let first = pool
+            .acquire(gl, 64, 32)
+            .expect("BUG: a small stencil allocates");
+        let second = first.clone();
+        let rbo = first.rbo();
+
+        drop(first);
+        pool.trim(gl);
+        assert_eq!(pool.pooled_sizes(), [(64, 32)], "a lease is still out");
+
+        drop(second);
+        pool.trim(gl);
+        assert!(pool.pooled_sizes().is_empty());
+        assert!(
+            !unsafe { gl.is_renderbuffer(rbo) },
+            "the freed size's renderbuffer is deleted"
+        );
+    }
+
+    #[test]
+    fn a_trim_keeps_every_size_still_leased() {
+        let Some(harness) = GlHarness::new_or_skip() else {
+            return;
+        };
+        let gl = &harness.gl;
+        let pool = StencilPool::default();
+        let kept = pool
+            .acquire(gl, 64, 32)
+            .expect("BUG: a small stencil allocates");
+        drop(
+            pool.acquire(gl, 32, 64)
+                .expect("BUG: a small stencil allocates"),
+        );
+
+        pool.trim(gl);
+
+        assert_eq!(pool.pooled_sizes(), [(64, 32)]);
+        assert!(unsafe { gl.is_renderbuffer(kept.rbo()) });
+    }
+
+    #[test]
+    fn a_freed_size_is_allocated_afresh() {
+        let Some(harness) = GlHarness::new_or_skip() else {
+            return;
+        };
+        let gl = &harness.gl;
+        let pool = StencilPool::default();
+        drop(
+            pool.acquire(gl, 64, 32)
+                .expect("BUG: a small stencil allocates"),
+        );
+        pool.trim(gl);
+
+        let lease = pool
+            .acquire(gl, 64, 32)
+            .expect("BUG: a small stencil allocates");
+
+        assert_eq!(pool.pooled_sizes(), [(64, 32)]);
+        assert!(unsafe { gl.is_renderbuffer(lease.rbo()) });
     }
 
     #[test]

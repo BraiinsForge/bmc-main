@@ -176,8 +176,6 @@ pub struct EglContext {
     /// `glEGLImageTargetTexture2DOES` extension.
     gl_image_target_texture: GlEglImageTargetTexture2DOes,
     /// Stencils the export buffers lease by size.
-    /// Entries live as long as the context: a size that falls out of use strands one renderbuffer,
-    /// bounded by the handful of viewport sizes a layout can produce.
     stencil_pool: StencilPool,
 }
 
@@ -254,6 +252,15 @@ impl EglContext {
             gl_image_target_texture,
             stencil_pool: StencilPool::default(),
         })
+    }
+
+    /// Free the pooled stencil of every size no framebuffer leases any more.
+    ///
+    /// Destroying a buffer trims on its own;
+    /// a caller that drops a lease some other way calls this once it is gone,
+    /// with this context current.
+    pub fn trim_stencil_pool(&self) {
+        self.stencil_pool.trim(&self.gl);
     }
 
     /// Get the glow OpenGL ES context.
@@ -683,10 +690,6 @@ impl EglContext {
     /// Required: callers must invoke this while `self` is the current EGL
     /// context on this thread. Dropping a [`WidgetExportBuffer`] without
     /// going through this method leaks GL handles.
-    #[expect(
-        clippy::needless_pass_by_value,
-        reason = "takes ownership to consume the buffer"
-    )]
     pub fn destroy_widget_export_buffer(&self, buf: WidgetExportBuffer) {
         unsafe {
             self.gl.delete_framebuffer(buf.fbo);
@@ -700,13 +703,11 @@ impl EglContext {
             buf.width,
             buf.height
         );
+        drop(buf);
+        self.stencil_pool.trim(&self.gl);
     }
 
     /// Destroy an export buffer, freeing all GPU resources.
-    #[expect(
-        clippy::needless_pass_by_value,
-        reason = "takes ownership to consume the buffer"
-    )]
     pub fn destroy_export_buffer(&self, buf: ExportBuffer) {
         unsafe {
             self.gl.delete_framebuffer(buf.fbo);
@@ -717,6 +718,8 @@ impl EglContext {
             (self.egl_destroy_image)(self.egl_display_raw, buf.egl_image);
         }
         tracing::debug!("Destroyed export buffer (EGLImage {:?})", buf.egl_image);
+        drop(buf);
+        self.stencil_pool.trim(&self.gl);
     }
 
     /// Export a rendered buffer as a DMA-BUF.
@@ -1607,6 +1610,7 @@ impl SharedRenderScratch {
         let blit = match BlitResources::new(ctx.gl()) {
             Ok(blit) => blit,
             Err(e) => {
+                drop(staging_stencil);
                 ctx.destroy_widget_export_buffer(staging);
                 return Err(e);
             }
@@ -1783,6 +1787,13 @@ impl SharedRenderScratch {
         self.attached_stencil.replace(stencil.clone());
     }
 
+    /// Point the shared frame FBO back at the staging pair,
+    /// so it no longer holds the last export buffer's stencil
+    /// and [`EglContext::trim_stencil_pool`] can free that size.
+    pub fn release_export(&self, ctx: &EglContext) {
+        self.attach(ctx, self.staging.texture(), &self.staging_stencil);
+    }
+
     /// Seed a freshly allocated export buffer, `dest_fbo`, from its sibling's `src`:
     /// it holds undefined pixels, and a damage-scissored frame paints only the regions that moved.
     fn seed_export_buffer(
@@ -1800,8 +1811,17 @@ impl SharedRenderScratch {
     /// current on this thread; dropping the value without calling `destroy`
     /// leaks the staging FBO, color texture, stencil RBO, blit program, and VBO.
     pub fn destroy(self, ctx: &EglContext) {
-        self.blit.destroy(ctx.gl());
-        ctx.destroy_widget_export_buffer(self.staging);
+        let Self {
+            staging,
+            staging_stencil,
+            attached_stencil,
+            blit,
+            ..
+        } = self;
+        // Dropped first: destroying the staging trims the pool, which keeps a leased stencil.
+        drop((staging_stencil, attached_stencil));
+        blit.destroy(ctx.gl());
+        ctx.destroy_widget_export_buffer(staging);
     }
 }
 
@@ -2070,6 +2090,69 @@ mod tests {
         slot_a.destroy_all(&ctx);
         slot_b.destroy_all(&ctx);
         scratch.destroy(&ctx);
+    }
+
+    #[test]
+    #[ignore = "EglContext::new() opens /dev/dri/renderD128; the CI sandbox surfaceless EGL has no DRM render node"]
+    fn the_frame_stencil_outlives_its_buffer_until_the_scratch_lets_go() {
+        use glow::HasContext;
+
+        let ctx = EglContext::new().expect("BUG: EGL context creation should succeed in test env");
+        let scratch = SharedRenderScratch::new(&ctx, 480, 480)
+            .expect("BUG: SharedRenderScratch should allocate at display max");
+        let mut slot = DoubleBufferState::new(320, 240, Attachment::Stencil);
+        scratch
+            .bind_export_buffer(&ctx, &mut slot, 320, 240, ExportContents::Cleared)
+            .expect("BUG: the export buffer should bind");
+        let stencil = slot
+            .current_ref()
+            .and_then(|export| export.stencil.as_ref())
+            .expect("BUG: a bound buffer carries a stencil")
+            .rbo();
+
+        slot.destroy_all(&ctx);
+        assert!(
+            unsafe { ctx.gl().is_renderbuffer(stencil) },
+            "the frame framebuffer still attaches it"
+        );
+
+        scratch.release_export(&ctx);
+        ctx.trim_stencil_pool();
+        assert!(!unsafe { ctx.gl().is_renderbuffer(stencil) });
+        scratch.destroy(&ctx);
+    }
+
+    #[test]
+    #[ignore = "EglContext::new() opens /dev/dri/renderD128; the CI sandbox surfaceless EGL has no DRM render node"]
+    fn destroying_the_last_holder_of_a_stencil_frees_it() {
+        use glow::HasContext;
+
+        let ctx = EglContext::new().expect("BUG: EGL context creation should succeed in test env");
+        let scratch = SharedRenderScratch::new(&ctx, 480, 480)
+            .expect("BUG: SharedRenderScratch should allocate at display max");
+        let staging = scratch.staging_stencil.rbo();
+        let mut slot = DoubleBufferState::new(320, 240, Attachment::Stencil);
+        scratch
+            .bind_export_buffer(&ctx, &mut slot, 320, 240, ExportContents::Cleared)
+            .expect("BUG: the export buffer should bind");
+        let stencil = slot
+            .current_ref()
+            .and_then(|export| export.stencil.as_ref())
+            .expect("BUG: a bound buffer carries a stencil")
+            .rbo();
+        scratch.release_export(&ctx);
+
+        slot.destroy_all(&ctx);
+        assert!(
+            !unsafe { ctx.gl().is_renderbuffer(stencil) },
+            "destroying a size's last buffer frees its stencil"
+        );
+
+        scratch.destroy(&ctx);
+        assert!(
+            !unsafe { ctx.gl().is_renderbuffer(staging) },
+            "destroying the scratch frees the staging stencil"
+        );
     }
 
     /// A seed copies its source's rows where they were, whatever context it runs on,
