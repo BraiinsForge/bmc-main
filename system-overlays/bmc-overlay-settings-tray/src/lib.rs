@@ -33,7 +33,7 @@ mod icons;
 pub mod ui;
 
 use std::net::Ipv4Addr;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use bmc_forge_ui::Theme;
 use bmc_forge_ui::motion::{Hold, HoldLength, Ripple, RippleSample, Shake};
@@ -42,12 +42,14 @@ use bmc_render::renderer::Renderer;
 use bmc_system_overlay::{
     Anchor, FrameKind, InputRegion, Layer, LayerConfig, Layering, NextFrame, OverlayFrame,
     OverlayViewport, PlatformCaps, RenderOutcome, RestartDeclined, SURFACE_LAYERING, ScreenEdge,
-    SettingsRequest, SnapshotVersion, SystemOverlay, TickOutcome, TouchEvent, TouchInput, TreeUi,
-    VersionedSnapshot,
+    SettingsAlarm, SettingsRequest, SnapshotVersion, SystemOverlay, TickOutcome, TouchEvent,
+    TouchInput, TreeUi, VersionedSnapshot,
 };
 
 use crate::dismiss::Pt;
 use crate::fsm::{ButtonState, FsmAction, RestartAction, RestartState};
+use crate::ui::settings::alarms::AlarmData;
+use crate::ui::settings::clock::HourFormat;
 use crate::ui::settings::{
     Category, Connection, HoldFeedback, NetworkPage, ReconfigureHint, Screen, SettingsScreen,
 };
@@ -86,11 +88,16 @@ const BRIGHTNESS_SEND_INTERVAL: Duration = Duration::from_millis(150);
 const FRAME: Duration =
     Duration::from_millis(bmc_render::animation::DEFAULT_ANIMATION_FRAME_DELAY_MS as u64);
 
-/// Injected connectivity source for testing.
+/// The connectivity source and the wall clock, injected for testing.
 trait Env {
     /// Latest snapshot and its version when the content changed since `seen`
     /// (`None` = nothing seen yet); `None` — with no allocation — otherwise.
     fn snapshot_if_changed(&self, seen: Option<SnapshotVersion>) -> Option<VersionedSnapshot>;
+
+    /// The wall clock the alarm countdowns read.
+    fn wall_clock(&self) -> SystemTime {
+        SystemTime::now()
+    }
 }
 
 struct OsEnv;
@@ -307,7 +314,8 @@ pub struct SettingsTrayView {
     pub pressed_key: Option<String>,
     pub screen: Screen,
     /// Whether the compositor lists alarms, which gives Settings its Alarms category.
-    pub alarms: bool,
+    pub offers_alarms: bool,
+    pub alarm_data: AlarmData,
     pub system_version: Option<String>,
     /// The Settings control under the finger and its ripple.
     pub press: Option<(String, RippleSample)>,
@@ -339,7 +347,8 @@ impl SettingsTrayView {
             wifi_button: true,
             pressed_key: None,
             screen: Screen::Main,
-            alarms: true,
+            offers_alarms: true,
+            alarm_data: AlarmData::default(),
             system_version: None,
             press: None,
             reconfigure: ReconfigureHint::Rest,
@@ -358,13 +367,13 @@ impl SettingsTrayView {
             self.show_brightness = caps.brightness;
             self.show_volume = caps.sound;
             self.wifi_button = caps.wifi_setup;
-            self.alarms = caps.alarms;
+            self.offers_alarms = caps.alarms;
         } else {
             self.show_volume = false;
             self.night_mode = None;
             self.show_restart = false;
             self.wifi_button = false;
-            self.alarms = false;
+            self.offers_alarms = false;
         }
         self
     }
@@ -636,6 +645,7 @@ pub struct SettingsTrayOverlay {
 
     screen: Screen,
     system_version: Option<String>,
+    alarm_data: AlarmData,
     press: Option<Press>,
     motion_clock: MotionClock,
     /// The Reconfigure Wi-Fi ring, drawn alongside its state machine, which decides.
@@ -685,6 +695,7 @@ impl SettingsTrayOverlay {
             pending_requests: Vec::new(),
             screen: Screen::Main,
             system_version: None,
+            alarm_data: AlarmData::default(),
             press: None,
             motion_clock: MotionClock::new(now),
             reconfigure_hold: None,
@@ -712,6 +723,10 @@ impl SettingsTrayOverlay {
         view.cable = self.cable;
         view.screen = self.screen;
         view.system_version.clone_from(&self.system_version);
+        view.alarm_data = AlarmData {
+            now: self.env.wall_clock(),
+            ..self.alarm_data.clone()
+        };
         let motion_now = self.motion_clock.at(now);
         view.press = self.press.as_ref().and_then(|press| {
             press
@@ -1210,6 +1225,32 @@ impl SystemOverlay for SettingsTrayOverlay {
         self.content_dirty = true;
     }
 
+    fn on_time_system(&mut self, hour24: bool) {
+        let clock = if hour24 {
+            HourFormat::H24
+        } else {
+            HourFormat::H12
+        };
+        if self.alarm_data.clock != clock {
+            self.alarm_data.clock = clock;
+            self.content_dirty = true;
+        }
+    }
+
+    fn on_utc_offset(&mut self, seconds: i32) {
+        if self.alarm_data.utc_offset != Some(seconds) {
+            self.alarm_data.utc_offset = Some(seconds);
+            self.content_dirty = true;
+        }
+    }
+
+    fn on_alarms(&mut self, alarms: &[SettingsAlarm]) {
+        if self.alarm_data.alarms.as_deref() != Some(alarms) {
+            self.alarm_data.alarms = Some(alarms.to_vec());
+            self.content_dirty = true;
+        }
+    }
+
     fn on_system_version(&mut self, version: &str) {
         if self.system_version.as_deref() != Some(version) {
             self.system_version = Some(version.to_owned());
@@ -1520,7 +1561,7 @@ fn settings_tree(
         width,
         height,
         category,
-        categories: Category::offered(view.alarms),
+        categories: Category::offered(view.offers_alarms),
         icons: icons.forge,
         press: view
             .press
@@ -1538,6 +1579,7 @@ fn settings_tree(
             feedback: view.reconfigure_feedback,
         },
         system_version: view.system_version.as_deref(),
+        alarms: &view.alarm_data,
     }
     .view()
 }
@@ -3283,6 +3325,73 @@ mod settings_tests {
             strokes: Vec::new(),
             arrived: true,
         }
+    }
+
+    fn alarm() -> SettingsAlarm {
+        SettingsAlarm {
+            id: "a1".to_owned(),
+            hour: 7,
+            minute: 0,
+            days_mask: 0b1_1111,
+            enabled: true,
+            next_ring: None,
+        }
+    }
+
+    #[test]
+    fn the_alarm_list_reaches_the_view() {
+        let t0 = Instant::now();
+        let mut overlay = overlay(t0);
+        assert_eq!(overlay.view(t0, &english()).alarm_data.alarms, None);
+        overlay.on_alarms(&[alarm()]);
+        assert_eq!(
+            overlay.view(t0, &english()).alarm_data.alarms,
+            Some(vec![alarm()])
+        );
+    }
+
+    #[test]
+    fn the_same_alarm_list_again_asks_for_no_repaint() {
+        let mut overlay = overlay(Instant::now());
+        overlay.on_alarms(&[alarm()]);
+        overlay.content_dirty = false;
+        overlay.on_alarms(&[alarm()]);
+        assert!(!overlay.content_dirty);
+    }
+
+    #[test]
+    fn the_view_reads_the_injected_wall_clock() {
+        struct FixedClock;
+        impl Env for FixedClock {
+            fn snapshot_if_changed(
+                &self,
+                _seen: Option<SnapshotVersion>,
+            ) -> Option<VersionedSnapshot> {
+                None
+            }
+
+            fn wall_clock(&self) -> SystemTime {
+                SystemTime::UNIX_EPOCH + Duration::from_hours(500_000)
+            }
+        }
+        let t0 = Instant::now();
+        let mut overlay = overlay(t0);
+        overlay.env = Box::new(FixedClock);
+        assert_eq!(
+            overlay.view(t0, &english()).alarm_data.now,
+            SystemTime::UNIX_EPOCH + Duration::from_hours(500_000)
+        );
+    }
+
+    #[test]
+    fn the_clock_settings_reach_the_view() {
+        let t0 = Instant::now();
+        let mut overlay = overlay(t0);
+        overlay.on_time_system(false);
+        overlay.on_utc_offset(3_600);
+        let data = overlay.view(t0, &english()).alarm_data;
+        assert_eq!(data.clock, HourFormat::H12);
+        assert_eq!(data.utc_offset, Some(3_600));
     }
 
     #[test]

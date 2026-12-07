@@ -1,0 +1,237 @@
+// Copyright (C) 2026  Braiins Forge s.r.o.
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+//
+// Braiins Systems s.r.o. and Braiins Forge s.r.o. each reserve the right
+// to grant any party a license to this program, or any part thereof,
+// under any terms, and such a grant shall be considered distinct from
+// the grant above.
+
+//! Days, times and durations as the alarm screens word them.
+
+use bmc_intl::{Intl, TimeUnit, format_message};
+
+/// A day of the week, numbered as the protocol numbers it: Monday 1 through Sunday 7.
+///
+/// The tray's own rather than the wire's, which is non-exhaustive: every day the tray words is one of these seven.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum Weekday {
+    #[default]
+    Monday = 1,
+    Tuesday,
+    Wednesday,
+    Thursday,
+    Friday,
+    Saturday,
+    Sunday,
+}
+
+impl Weekday {
+    /// Monday through Sunday, the order of an alarm's days mask from bit 0.
+    pub const ALL: [Self; 7] = [
+        Self::Monday,
+        Self::Tuesday,
+        Self::Wednesday,
+        Self::Thursday,
+        Self::Friday,
+        Self::Saturday,
+        Self::Sunday,
+    ];
+
+    /// The day the compositor named; `None` for one a newer protocol might add.
+    #[must_use]
+    pub fn from_wire(day: bmc_system_overlay::Weekday) -> Option<Self> {
+        use bmc_system_overlay::Weekday as Wire;
+        match day {
+            Wire::Monday => Some(Self::Monday),
+            Wire::Tuesday => Some(Self::Tuesday),
+            Wire::Wednesday => Some(Self::Wednesday),
+            Wire::Thursday => Some(Self::Thursday),
+            Wire::Friday => Some(Self::Friday),
+            Wire::Saturday => Some(Self::Saturday),
+            Wire::Sunday => Some(Self::Sunday),
+            // The wire enum is non-exhaustive.
+            _ => None,
+        }
+    }
+
+    /// Every day's bit in an alarm's days mask; any other bit names no day.
+    pub const EVERY_DAY: u8 = 0b111_1111;
+    /// Monday to Friday in an alarm's days mask.
+    pub const WEEKDAYS: u8 = 0b001_1111;
+    /// Saturday and Sunday in an alarm's days mask.
+    pub const WEEKENDS: u8 = 0b110_0000;
+
+    /// The day's bit in an alarm's days mask.
+    #[must_use]
+    pub fn mask_bit(self) -> u8 {
+        1 << (self as u8 - 1)
+    }
+
+    /// The seven days in the order a week starting on `first` shows them.
+    #[must_use]
+    pub fn week_from(first: Self) -> [Self; 7] {
+        let start = first as usize - 1;
+        std::array::from_fn(|index| Self::ALL[(start + index) % 7])
+    }
+}
+
+/// The day's two-letter name, such as "Mo".
+// TODO(BDK-1204): CLDR's short day names through bmc-intl, in place of these English ones.
+/// The day's abbreviated name, such as "Tue".
+// TODO(BDK-1204): CLDR's abbreviated day names through bmc-intl, in place of these English ones.
+/// How the user reads the time, as bmc reports the setting.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum HourFormat {
+    #[default]
+    H24,
+    H12,
+}
+
+/// A time of day, "07:00" on a 24-hour clock and "7:00 AM" on a 12-hour one.
+#[must_use]
+pub fn time_label(intl: &Intl, hour: u8, minute: u8, clock: HourFormat) -> String {
+    if clock == HourFormat::H24 {
+        return format!("{hour:02}:{minute:02}");
+    }
+    let on_dial = match hour % 12 {
+        0 => 12,
+        hour => hour,
+    };
+    let time = format!("{on_dial}:{minute:02}");
+    if hour < 12 {
+        format_message!(
+            intl,
+            default_message: "{time} AM",
+            description: "A time of day before noon on a 12-hour clock; time is such as 7:00",
+            values: { time: time },
+        )
+    } else {
+        format_message!(
+            intl,
+            default_message: "{time} PM",
+            description: "A time of day from noon on a 12-hour clock; time is such as 7:00",
+            values: { time: time },
+        )
+    }
+}
+
+/// A span of whole minutes, abbreviated: "9h 30m", "45m", "2h" under a day,
+/// and from a day on in days and hours, the minutes dropped: "1d 8h", "2d".
+#[must_use]
+pub fn duration_label(intl: &Intl, minutes: u64) -> String {
+    const DAY: u64 = 24 * 60;
+    if minutes >= DAY {
+        let (days, hours) = (
+            minutes.div_euclid(DAY),
+            minutes.rem_euclid(DAY).div_euclid(60),
+        );
+        let days_part = intl.time_count(days, TimeUnit::Day);
+        if hours == 0 {
+            return days_part;
+        }
+        return format_message!(
+            intl,
+            default_message: "{days} {hours}",
+            description: "A span of days and hours, both abbreviated, such as 1d 8h; the order may change",
+            values: { days: days_part, hours: intl.time_count(hours, TimeUnit::Hour) },
+        );
+    }
+    let (hours, minutes) = (minutes.div_euclid(60), minutes.rem_euclid(60));
+    let hours_part = intl.time_count(hours, TimeUnit::Hour);
+    let minutes_part = intl.time_count(minutes, TimeUnit::Minute);
+    match (hours, minutes) {
+        (0, _) => minutes_part,
+        (_, 0) => hours_part,
+        _ => format_message!(
+            intl,
+            default_message: "{hours} {minutes}",
+            description: "A span of hours and minutes, both abbreviated, such as 9h 30m; the order may change",
+            values: { hours: hours_part, minutes: minutes_part },
+        ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{HourFormat, Weekday, duration_label, time_label};
+    use crate::ui::test_support::english;
+
+    #[test]
+    fn a_12_hour_clock_reads_midnight_as_12_am() {
+        assert_eq!(time_label(&english(), 0, 5, HourFormat::H12), "12:05 AM");
+    }
+
+    #[test]
+    fn a_12_hour_clock_reads_noon_as_12_pm() {
+        assert_eq!(time_label(&english(), 12, 0, HourFormat::H12), "12:00 PM");
+    }
+
+    #[test]
+    fn an_hour_off_the_dial_from_the_wire_reads_without_overflowing() {
+        assert_eq!(
+            time_label(&english(), u8::MAX, 0, HourFormat::H12),
+            "3:00 PM"
+        );
+    }
+
+    #[test]
+    fn a_24_hour_clock_pads_the_hour() {
+        assert_eq!(time_label(&english(), 7, 0, HourFormat::H24), "07:00");
+    }
+
+    #[test]
+    fn a_span_under_an_hour_names_only_minutes() {
+        assert_eq!(duration_label(&english(), 45), "45m");
+    }
+
+    #[test]
+    fn a_span_of_whole_hours_names_only_hours() {
+        assert_eq!(duration_label(&english(), 120), "2h");
+    }
+
+    #[test]
+    fn a_longer_span_names_hours_then_minutes() {
+        assert_eq!(duration_label(&english(), 570), "9h 30m");
+    }
+
+    #[test]
+    fn a_day_or_more_counts_days_and_hours() {
+        assert_eq!(duration_label(&english(), 32 * 60 + 15), "1d 8h");
+    }
+
+    #[test]
+    fn whole_days_drop_the_hours() {
+        assert_eq!(duration_label(&english(), 2 * 24 * 60 + 40), "2d");
+    }
+
+    #[test]
+    fn a_week_starting_on_sunday_ends_on_saturday() {
+        let week = Weekday::week_from(Weekday::Sunday);
+        assert_eq!((week[0], week[6]), (Weekday::Sunday, Weekday::Saturday));
+    }
+
+    #[test]
+    fn monday_is_the_masks_lowest_bit_and_sunday_its_seventh() {
+        assert_eq!(Weekday::Monday.mask_bit(), 0b1);
+        assert_eq!(Weekday::Sunday.mask_bit(), 0b100_0000);
+    }
+
+    #[test]
+    fn each_wire_day_is_the_same_day() {
+        use bmc_system_overlay::Weekday as Wire;
+        assert_eq!(Weekday::from_wire(Wire::Monday), Some(Weekday::Monday));
+        assert_eq!(Weekday::from_wire(Wire::Sunday), Some(Weekday::Sunday));
+    }
+}

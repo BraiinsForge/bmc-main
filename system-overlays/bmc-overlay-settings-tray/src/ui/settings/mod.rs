@@ -21,6 +21,8 @@
 //! The Deck's Settings app: a header, the category column on the left
 //! and the selected category's page beside it.
 
+pub mod alarms;
+pub mod clock;
 mod hold_row;
 mod network;
 #[cfg(test)]
@@ -146,6 +148,7 @@ pub struct SettingsScreen<'a> {
     pub press: Option<(&'a str, RippleSample)>,
     pub network: NetworkPage<'a>,
     pub system_version: Option<&'a str>,
+    pub alarms: &'a alarms::AlarmData,
 }
 
 impl SettingsScreen<'_> {
@@ -174,7 +177,7 @@ impl SettingsScreen<'_> {
         )
     }
 
-    fn ripple(&self, key: &str) -> Option<RippleSample> {
+    pub(super) fn ripple(&self, key: &str) -> Option<RippleSample> {
         self.press
             .filter(|(pressed, _)| *pressed == key)
             .map(|(_, sample)| sample)

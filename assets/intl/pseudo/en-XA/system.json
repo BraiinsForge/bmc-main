@@ -364,6 +364,11 @@
     "translation": "[Ƈǿǿƞŧīƞŭŭḗḗ ẇīŧħ ḓḗḗƒȧȧŭŭŀŧş]",
     "description": "Device-info setup, a button on the settings step that finishes the setup on the device itself, keeping the settings it already has, instead of in a web browser; keep it short"
   },
+  "BD5it9Z4Fq": {
+    "source": "{hours} {minutes}",
+    "translation": "[{hours} {minutes}]",
+    "description": "A span of hours and minutes, both abbreviated, such as 9h 30m; the order may change"
+  },
   "BMkojZoTtL": {
     "source": "Settings",
     "translation": "[Şḗḗŧŧīƞɠş]",
@@ -788,6 +793,11 @@
     "source": "Password",
     "translation": "[Ƥȧȧşşẇǿǿřḓ]",
     "description": "Device-info Wi-Fi setup, the label of the form's row for the password of the network typed in by hand"
+  },
+  "Q9wATYlpzS": {
+    "source": "{time} AM",
+    "translation": "[{time} ȦḾ]",
+    "description": "A time of day before noon on a 12-hour clock; time is such as 7:00"
   },
   "QOg9GHpuiu": {
     "source": "Invalid time!",
@@ -1219,6 +1229,11 @@
     "translation": "[Ƈȧȧƞƞǿǿŧ ƈħḗḗƈķ ƒǿǿř ŭŭƥɠřȧȧḓḗḗ: ƥȧȧƈķȧȧɠḗḗ şḗḗřṽḗḗř ƈǿǿƞƒīɠŭŭřȧȧŧīǿǿƞ īş ŭŭƞȧȧṽȧȧīŀȧȧƀŀḗḗ.]",
     "description": "Error when checking for an upgrade and the list of package servers cannot be read"
   },
+  "bA+NA4ng2v": {
+    "source": "{time} PM",
+    "translation": "[{time} ƤḾ]",
+    "description": "A time of day from noon on a 12-hour clock; time is such as 7:00"
+  },
   "bFKhQ/MiVz": {
     "source": "Downloading packages",
     "translation": "[Ḓǿǿẇƞŀǿǿȧȧḓīƞɠ ƥȧȧƈķȧȧɠḗḗş]",
@@ -1633,6 +1648,11 @@
     "source": "Rebooting",
     "translation": "[Řḗḗƀǿǿǿǿŧīƞɠ]",
     "description": "Upgrade overlay title while the device restarts into the upgrade"
+  },
+  "nQBiEek1ql": {
+    "source": "{days} {hours}",
+    "translation": "[{days} {hours}]",
+    "description": "A span of days and hours, both abbreviated, such as 1d 8h; the order may change"
   },
   "nWIgEogReV": {
     "source": "Connect the Ethernet cable",
