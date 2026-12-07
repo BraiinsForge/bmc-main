@@ -648,6 +648,16 @@ render_states!(
     TRAY_ALARMS_SWITCH_FAILED,
     TRAY_ALARMS_12_HOUR,
     TRAY_ALARMS_SNOOZED,
+    TRAY_ALARM_EDITOR_NEW,
+    TRAY_ALARM_EDITOR_EXISTING,
+    TRAY_ALARM_EDITOR_HOLDING,
+    TRAY_ALARM_EDITOR_WHEEL_ROLL,
+    TRAY_ALARM_EDITOR_12H,
+    TRAY_ALARM_EDITOR_SAVING,
+    TRAY_ALARM_EDITOR_FAILED,
+    TRAY_ALARM_EDITOR_CONFIRM,
+    TRAY_ALARM_EDITOR_DISCARD,
+    TRAY_ALARM_EDITOR_SNOOZED,
 );
 
 #[expect(
@@ -1531,7 +1541,8 @@ mod wifi_setup_bmm101 {
     }
 }
 
-/// One card for each Settings page and each state of the Network page's hold.
+/// One card for each Settings page and its states: the Network and System holds,
+/// the alarm list's and the alarm editor's.
 #[expect(
     clippy::too_many_lines,
     reason = "a flat catalogue: one card per state, which reads worse split \
@@ -1688,6 +1699,199 @@ fn settings_cards(
             "Settings › Alarms, one snoozed",
             alarms(Some(three_alarms_one_snoozed()), |_| {}),
             &TRAY_ALARMS_SNOOZED,
+        ),
+    ]
+    .into_iter()
+    .chain(alarm_editor_cards(&on(Category::Alarms)))
+    .collect()
+}
+
+/// `page` with the alarm editor open over it, on a Thursday at 21:00 an hour east of UTC.
+fn with_alarm_editor(
+    page: &SettingsTrayView,
+    clock: HourFormat,
+    editor: bmc_overlay_settings_tray::ui::settings::alarms::editor::EditorView,
+) -> SettingsTrayView {
+    use bmc_overlay_settings_tray::ui::settings::alarms::AlarmData;
+    use bmc_system_overlay::SettingsAlarm;
+
+    // Thursday 3 December 2026, 20:00 UTC.
+    const NOW_UNIX: u64 = 1_796_328_000;
+    let alarm = |id: &str, hour, minute, days_mask| SettingsAlarm {
+        id: id.to_owned(),
+        hour,
+        minute,
+        days_mask,
+        enabled: true,
+        next_ring: None,
+    };
+    let mut view = page.clone();
+    view.alarm_data = AlarmData {
+        alarms: Some(vec![
+            alarm("a1", 6, 30, ALARM_WEEKDAYS),
+            alarm("a2", 8, 0, 0b110_0000),
+        ]),
+        clock,
+        utc_offset: Some(3_600),
+        now: std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(NOW_UNIX),
+        ..AlarmData::default()
+    };
+    view.editor = Some(editor);
+    view
+}
+
+const ALARM_WEEKDAYS: u8 = bmc_overlay_settings_tray::ui::settings::clock::Weekday::WEEKDAYS;
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "a flat catalogue: one card per editor state, which reads worse split \
+              across helpers than listed in one place"
+)]
+fn alarm_editor_cards(
+    alarms_page: &SettingsTrayView,
+) -> Vec<(
+    &'static str,
+    SettingsTrayView,
+    &'static LocalKey<RefCell<TrayCardStates>>,
+)> {
+    use bmc_forge_ui::time_wheel::{Arrow, Roll, Step, StepField};
+    use bmc_overlay_settings_tray::alarm_editor::Draft;
+    use bmc_overlay_settings_tray::ui::settings::alarms::Failure;
+    use bmc_overlay_settings_tray::ui::settings::alarms::editor::{
+        ConfirmView, EditorView, QuestionView, RequestView,
+    };
+
+    let morning = Draft {
+        hour: 6,
+        minute: 30,
+        days_mask: ALARM_WEEKDAYS,
+    };
+    let editing = |clock, editor| with_alarm_editor(alarms_page, clock, editor);
+    let existing = EditorView {
+        existing: true,
+        draft: morning,
+        next_ring: None,
+        save: RequestView::Idle,
+        question: None,
+        pressed: None,
+        roll: None,
+    };
+    vec![
+        (
+            "Settings › Alarms, a new alarm",
+            editing(
+                HourFormat::H24,
+                EditorView {
+                    existing: false,
+                    draft: Draft {
+                        hour: 7,
+                        minute: 0,
+                        days_mask: 0,
+                    },
+                    ..existing.clone()
+                },
+            ),
+            &TRAY_ALARM_EDITOR_NEW,
+        ),
+        (
+            "Settings › Alarms, editing an alarm",
+            editing(HourFormat::H24, existing.clone()),
+            &TRAY_ALARM_EDITOR_EXISTING,
+        ),
+        (
+            "Settings › Alarms, holding the minute's up arrow",
+            editing(
+                HourFormat::H24,
+                EditorView {
+                    pressed: Some(Arrow {
+                        field: StepField::Minute,
+                        step: Step::Up,
+                    }),
+                    ..existing.clone()
+                },
+            ),
+            &TRAY_ALARM_EDITOR_HOLDING,
+        ),
+        (
+            "Settings › Alarms, the minute wheel between two rows",
+            editing(
+                HourFormat::H24,
+                EditorView {
+                    roll: Some(Roll {
+                        field: StepField::Minute,
+                        offset: 30.0,
+                    }),
+                    ..existing.clone()
+                },
+            ),
+            &TRAY_ALARM_EDITOR_WHEEL_ROLL,
+        ),
+        (
+            "Settings › Alarms, editing on a 12-hour clock",
+            editing(HourFormat::H12, existing.clone()),
+            &TRAY_ALARM_EDITOR_12H,
+        ),
+        (
+            "Settings › Alarms, saving",
+            editing(
+                HourFormat::H24,
+                EditorView {
+                    save: RequestView::Pending,
+                    ..existing.clone()
+                },
+            ),
+            &TRAY_ALARM_EDITOR_SAVING,
+        ),
+        (
+            "Settings › Alarms, the save failed",
+            editing(
+                HourFormat::H24,
+                EditorView {
+                    save: RequestView::Failed(Failure::NotSaved),
+                    ..existing.clone()
+                },
+            ),
+            &TRAY_ALARM_EDITOR_FAILED,
+        ),
+        (
+            "Settings › Alarms, confirming a delete",
+            editing(
+                HourFormat::H24,
+                EditorView {
+                    question: Some(QuestionView::Delete(ConfirmView {
+                        alarm: morning,
+                        delete: RequestView::Idle,
+                    })),
+                    ..existing.clone()
+                },
+            ),
+            &TRAY_ALARM_EDITOR_CONFIRM,
+        ),
+        (
+            "Settings › Alarms, closing with changes",
+            editing(
+                HourFormat::H24,
+                EditorView {
+                    draft: Draft {
+                        minute: 45,
+                        ..morning
+                    },
+                    question: Some(QuestionView::Discard),
+                    ..existing.clone()
+                },
+            ),
+            &TRAY_ALARM_EDITOR_DISCARD,
+        ),
+        (
+            "Settings › Alarms, editing a snoozed alarm",
+            editing(
+                HourFormat::H24,
+                EditorView {
+                    next_ring: three_alarms_one_snoozed()[0].next_ring,
+                    ..existing
+                },
+            ),
+            &TRAY_ALARM_EDITOR_SNOOZED,
         ),
     ]
 }
