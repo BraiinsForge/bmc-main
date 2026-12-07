@@ -28,6 +28,7 @@ use bmc_system_overlay::register_icon;
 
 use bmc_forge_ui::icons as forge;
 
+use crate::ui::main_page::MainIcons;
 use crate::ui::settings::ForgeIcons;
 use crate::ui::{ControlIcons, WifiIcons};
 
@@ -51,6 +52,7 @@ pub struct TrayIcons {
     pub wifi: WifiIcons,
     pub controls: ControlIcons,
     pub forge: ForgeIcons,
+    pub main: MainIcons,
 }
 
 #[must_use]
@@ -64,7 +66,25 @@ pub fn register_icons(renderer: &mut dyn Renderer) -> TrayIcons {
             renderer.register_svg(icon.name, icon.source.data())
         })
     };
+    let forge = ForgeIcons {
+        alarm: reg(&forge::ALARM),
+        back: reg(&forge::ARROW_LEFT),
+        close: reg(&forge::CLOSE),
+        cog: reg(&forge::COG),
+        ethernet: reg(&forge::ETHERNET),
+        tag: reg(&forge::TAG_OUTLINE),
+        web: reg(&forge::WEB),
+        wifi: reg(&forge::WIFI),
+    };
     TrayIcons {
+        main: MainIcons {
+            forge,
+            brightness: reg(&forge::BRIGHTNESS),
+            chevron: reg(&forge::CHEVRON_RIGHT),
+            night: reg(&forge::WEATHER_NIGHT),
+            volume: reg(&forge::VOLUME),
+        },
+        forge,
         wifi: WifiIcons {
             problem: reg(&WIFI_SIGNAL_PROBLEM),
             low: reg(&WIFI_SIGNAL_LOW),
@@ -84,16 +104,6 @@ pub fn register_icons(renderer: &mut dyn Renderer) -> TrayIcons {
             },
             restart: reg(&RESTART),
             close: reg(&CLOSE),
-        },
-        forge: ForgeIcons {
-            alarm: reg(&forge::ALARM),
-            back: reg(&forge::ARROW_LEFT),
-            close: reg(&forge::CLOSE),
-            cog: reg(&forge::COG),
-            ethernet: reg(&forge::ETHERNET),
-            tag: reg(&forge::TAG_OUTLINE),
-            web: reg(&forge::WEB),
-            wifi: reg(&forge::WIFI),
         },
     }
 }

@@ -29,7 +29,6 @@ use bmc_system_overlay::gl_check::{
 
 use super::*;
 
-const DECK: (u32, u32) = (1_280, 480);
 const BMM101: (u32, u32) = (480, 320);
 const HOLD: Duration = Duration::from_secs(5);
 const FIRST_IP: &str = "10.0.0.42";
@@ -75,9 +74,9 @@ fn on_track(fraction: f32) -> (f64, f64) {
     )
 }
 
-/// The centre of the Deck tray's restart button.
+/// The centre of the BMM101 tray's restart button; the Deck's tray restarts from Settings.
 fn on_restart() -> (f64, f64) {
-    let button = bounds_of(DECK, ui::RESTART_KEY);
+    let button = bounds_of(BMM101, ui::RESTART_KEY);
     let (x, y) = button.centre();
     (f64::from(x), f64::from(y))
 }
@@ -233,9 +232,9 @@ fn a_slider_drag_paints_as_a_full_paint_does() {
 
 #[test]
 fn a_restart_hold_paints_as_a_full_paint_does() {
-    let outcomes = assert_layered_run_matches_full_paint(DECK, |run| {
+    let outcomes = assert_layered_run_matches_full_paint(BMM101, |run| {
         let (x, y) = on_restart();
-        let mut tray = Tray::new(run, DECK);
+        let mut tray = Tray::new(run, BMM101);
         for _ in 0..4 {
             tray.paint(run, FrameKind::Fresh);
         }

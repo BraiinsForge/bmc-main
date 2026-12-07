@@ -184,6 +184,11 @@
     "translation": "[Ƥȧȧşşẇǿǿřḓ]",
     "description": "Device-info Wi-Fi setup, the placeholder in the empty field the network's password is typed into"
   },
+  "3Vksz6BO3v": {
+    "source": "on at {time}",
+    "translation": "[ǿǿƞ ȧȧŧ {time}]",
+    "description": "Settings tray main page, after Night Mode's Off: when its schedule turns it on; time is such as 22:00"
+  },
   "3quk+sAOTG": {
     "source": "{limit, plural, one {Widget package rejected: archive holds more than {limit} file or folder.} other {Widget package rejected: archive holds more than {limit} files and folders.}}",
     "translation": "[{limit, plural, one {Ẇīḓɠḗḗŧ ƥȧȧƈķȧȧɠḗḗ řḗḗĵḗḗƈŧḗḗḓ: ȧȧřƈħīṽḗḗ ħǿǿŀḓş ḿǿǿřḗḗ ŧħȧȧƞ {limit} ƒīŀḗḗ ǿǿř ƒǿǿŀḓḗḗř.} other {Ẇīḓɠḗḗŧ ƥȧȧƈķȧȧɠḗḗ řḗḗĵḗḗƈŧḗḗḓ: ȧȧřƈħīṽḗḗ ħǿǿŀḓş ḿǿǿřḗḗ ŧħȧȧƞ {limit} ƒīŀḗḗş ȧȧƞḓ ƒǿǿŀḓḗḗřş.}}]",
@@ -539,6 +544,11 @@
     "translation": "[Ƈǿǿƞƞḗḗƈŧḗḗḓ ƀŭŭŧ ƞǿǿŧħīƞɠ ħȧȧƥƥḗḗƞş?]",
     "description": "Device-info setup, first line of the headline above the QR code"
   },
+  "GyqsvqeN4a": {
+    "source": "Turning off…",
+    "translation": "[Ŧŭŭřƞīƞɠ ǿǿƒƒ…]",
+    "description": "Settings tray main page, a tile's state while it waits to turn off, such as Night Mode"
+  },
   "H/F400Zh8S": {
     "source": "{value} is not a valid IPv4.",
     "translation": "[{value} īş ƞǿǿŧ ȧȧ ṽȧȧŀīḓ ĪƤṽ4.]",
@@ -653,6 +663,11 @@
     "source": "Line {line}: brackets must hold an IPv6 address.",
     "translation": "[Ŀīƞḗḗ {line}: ƀřȧȧƈķḗḗŧş ḿŭŭşŧ ħǿǿŀḓ ȧȧƞ ĪƤṽ6 ȧȧḓḓřḗḗşş.]",
     "description": "Error under an account's allowed hosts list; line is the entry's line number"
+  },
+  "LeGYl4KBkv": {
+    "source": "Off",
+    "translation": "[Ǿƒƒ]",
+    "description": "Settings tray main page, the state of a tile that is off, such as Night Mode; short"
   },
   "Lfe9zEjKaa": {
     "source": "Line {line}: a wildcard needs a domain right after \"*.\".",
@@ -833,6 +848,11 @@
     "source": "Failed to save the number format!",
     "translation": "[Ƒȧȧīŀḗḗḓ ŧǿǿ şȧȧṽḗḗ ŧħḗḗ ƞŭŭḿƀḗḗř ƒǿǿřḿȧȧŧ!]",
     "description": "Error when the device could not store how numbers are grouped and punctuated"
+  },
+  "Rq9OznqqHX": {
+    "source": "off at {time}",
+    "translation": "[ǿǿƒƒ ȧȧŧ {time}]",
+    "description": "Settings tray main page, after Night Mode's On: when its schedule turns it off; time is such as 06:30"
   },
   "S615Bp6/AD": {
     "source": "Widget package rejected: not a valid NAR archive.",
@@ -1194,6 +1214,11 @@
     "translation": "[Ƒȧȧīŀḗḗḓ ŧǿǿ şḗḗŧ ŧħḗḗ ƞīɠħŧ ḿǿǿḓḗḗ ŧīḿḗḗ īƞŧḗḗřṽȧȧŀ!]",
     "description": "Error when the device could not apply the hours night mode runs between"
   },
+  "aHeAUPe/l/": {
+    "source": "Night Mode",
+    "translation": "[Ƞīɠħŧ Ḿǿǿḓḗḗ]",
+    "description": "Settings tray main page, the night mode tile's title"
+  },
   "aKk9WxdFBy": {
     "source": "Line {line}: the part after \":\" is not a port number.",
     "translation": "[Ŀīƞḗḗ {line}: ŧħḗḗ ƥȧȧřŧ ȧȧƒŧḗḗř \":\" īş ƞǿǿŧ ȧȧ ƥǿǿřŧ ƞŭŭḿƀḗḗř.]",
@@ -1478,6 +1503,11 @@
     "source": "Must be a whole number",
     "translation": "[Ḿŭŭşŧ ƀḗḗ ȧȧ ẇħǿǿŀḗḗ ƞŭŭḿƀḗḗř]",
     "description": "Error under a whole-number widget setting"
+  },
+  "j+/8VXBgsH": {
+    "source": "Open the page that appears",
+    "translation": "[Ǿƥḗḗƞ ŧħḗḗ ƥȧȧɠḗḗ ŧħȧȧŧ ȧȧƥƥḗḗȧȧřş]",
+    "description": "Settings tray main page in Wi-Fi setup mode, step 2, after joining the setup network"
   },
   "jWfTPPZy4b": {
     "source": "Failed to save the time format!",
@@ -1824,6 +1854,11 @@
     "translation": "[Ḿŭŭşŧ ƀḗḗ ȧȧ ŀīşŧ]",
     "description": "Error under a widget list setting"
   },
+  "rNnJCipT81": {
+    "source": "or go to {address}",
+    "translation": "[ǿǿř ɠǿǿ ŧǿǿ {address}]",
+    "description": "Settings tray main page in Wi-Fi setup mode, under step 2; address is the Deck's, such as 192.168.4.1"
+  },
   "rYe1Be9pBK": {
     "source": "Failed to save the accounts!",
     "translation": "[Ƒȧȧīŀḗḗḓ ŧǿǿ şȧȧṽḗḗ ŧħḗḗ ȧȧƈƈǿǿŭŭƞŧş!]",
@@ -1909,6 +1944,11 @@
     "translation": "[Ƥřḗḗƥȧȧřīƞɠ ŭŭƥḓȧȧŧḗḗ]",
     "description": "Upgrade overlay title before the upgrade reports its first phase"
   },
+  "uXBrrdcdSV": {
+    "source": "On",
+    "translation": "[Ǿƞ]",
+    "description": "Settings tray main page, the state of a tile that is on, such as Night Mode; short"
+  },
   "uXhdMHmowN": {
     "source": "Protocol must be specified.",
     "translation": "[Ƥřǿǿŧǿǿƈǿǿŀ ḿŭŭşŧ ƀḗḗ şƥḗḗƈīƒīḗḗḓ.]",
@@ -1949,6 +1989,11 @@
     "translation": "[ĪƤ ȧȧḓḓřḗḗşş]",
     "description": "Settings › Network, label of the Deck's IP address"
   },
+  "viuVTC1BD+": {
+    "source": "Turning on…",
+    "translation": "[Ŧŭŭřƞīƞɠ ǿǿƞ…]",
+    "description": "Settings tray main page, a tile's state while it waits to turn on, such as Night Mode"
+  },
   "vvZ41n1Csg": {
     "source": "Choose a timezone",
     "translation": "[Ƈħǿǿǿǿşḗḗ ȧȧ ŧīḿḗḗẑǿǿƞḗḗ]",
@@ -1983,6 +2028,11 @@
     "source": "Setup starts in {seconds} s · release to cancel",
     "translation": "[Şḗḗŧŭŭƥ şŧȧȧřŧş īƞ {seconds} ş · řḗḗŀḗḗȧȧşḗḗ ŧǿǿ ƈȧȧƞƈḗḗŀ]",
     "description": "Settings › Network, under Reconfigure Wi-Fi while it is held; seconds counts down to 1"
+  },
+  "xC2vxQc6DV": {
+    "source": "Alarms",
+    "translation": "[Ȧŀȧȧřḿş]",
+    "description": "Settings tray main page, the title of the tile that opens the alarm list"
   },
   "xCLk12kuRj": {
     "source": "Problem Occurred",
@@ -2078,6 +2128,11 @@
     "source": "WEP",
     "translation": "[ẆḖƤ]",
     "description": "Device-info Wi-Fi setup, a security type; WEP is a product name"
+  },
+  "zicnjNC/kr": {
+    "source": "Join this Wi-Fi from your phone",
+    "translation": "[Ĵǿǿīƞ ŧħīş Ẇī-Ƒī ƒřǿǿḿ ẏǿǿŭŭř ƥħǿǿƞḗḗ]",
+    "description": "Settings tray main page in Wi-Fi setup mode, step 1; the network's name follows on the next line"
   },
   "zkpt6TRplE": {
     "source": "Firmware image checksum mismatch!",

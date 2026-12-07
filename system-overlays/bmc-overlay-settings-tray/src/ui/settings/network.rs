@@ -55,7 +55,7 @@ impl Connection<'_> {
     }
 
     /// The name it goes by, as the Wi-Fi row and the column's summary show it.
-    pub(super) fn name(self, intl: &Intl) -> String {
+    pub(crate) fn name(self, intl: &Intl) -> String {
         match self {
             Connection::Wifi(Some(ssid)) | Connection::Setup(ssid) => ssid.to_owned(),
             Connection::Wifi(None) => not_configured(intl),

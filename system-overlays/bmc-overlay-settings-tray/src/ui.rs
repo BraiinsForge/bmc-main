@@ -30,6 +30,7 @@ use bmc_system_overlay::DisplayShape;
 
 mod compact;
 mod controls;
+pub mod main_page;
 mod notice;
 mod parts;
 mod round;
@@ -112,6 +113,29 @@ pub fn brightness_fraction(percent: u8) -> f32 {
 pub fn brightness_from_fraction(fraction: f32) -> u8 {
     let stop = (fraction.clamp(0.0, 1.0) * f32::from(BRIGHTNESS_STOPS)).round() as u8;
     MIN_BRIGHTNESS + stop * BRIGHTNESS_GRID
+}
+
+/// Percentage points between the volume slider's stops, for the same reason as [`BRIGHTNESS_GRID`].
+const VOLUME_GRID: u8 = 5;
+
+/// Stops between silence and full volume, silence not counted.
+const VOLUME_STOPS: u8 = 20;
+
+const _: () = assert!(
+    VOLUME_STOPS * VOLUME_GRID == 100,
+    "BUG: the volume slider's stops must land on full volume exactly",
+);
+
+/// The volume a thumb dragged to `fraction` asks for, snapped to [`VOLUME_GRID`].
+#[must_use]
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a rounded 0..=1 fraction scaled by the stop count is a small count"
+)]
+pub fn volume_from_fraction(fraction: f32) -> u8 {
+    let stop = (fraction.clamp(0.0, 1.0) * f32::from(VOLUME_STOPS)).round() as u8;
+    stop * VOLUME_GRID
 }
 
 const NO_DATA_PLACEHOLDER: &str = "---";

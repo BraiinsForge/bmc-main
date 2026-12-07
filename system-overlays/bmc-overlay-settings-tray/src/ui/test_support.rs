@@ -22,7 +22,9 @@
 //! a fully populated control set, and readers that pull text, canvases
 //! and widths back out of a built tree.
 
-use bmc_render::ui::{AnimProperty, AnimationDef, Color, Draw, Fill, Node, SvgId, TextStyle};
+use bmc_render::ui::{
+    AnimProperty, AnimationDef, Color, Draw, Fill, Node, SvgId, TextStyle, interaction_keys,
+};
 use bmc_system_overlay::DisplayShape;
 
 use super::*;
@@ -531,4 +533,9 @@ pub(super) fn min_content_width(node: &Node) -> f32 {
         return intrinsic.max(props.width);
     }
     intrinsic
+}
+
+/// Whether a touch region carries `key`.
+pub(super) fn answers(node: &Node, key: &str) -> bool {
+    interaction_keys(node).iter().any(|found| found == key)
 }

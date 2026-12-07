@@ -595,6 +595,7 @@ render_states!(
     TRAY_SETUP,
     TRAY_WEAK_SIGNAL,
     TRAY_NO_SIGNAL,
+    TRAY_OFFLINE,
     TRAY_CABLE,
     TRAY_CABLE_SETUP,
     TRAY_SETTINGS_ALARMS,
@@ -1713,6 +1714,14 @@ fn settings_tray_screens(ctx: &mut SceneCtx, ui: &mut Ui, stage: TrayStage) {
                 view.setup_ssid = Some("Braiins-Deck-Setup-A1B2C3".to_owned());
             }),
             &TRAY_CABLE_SETUP,
+        ),
+        (
+            "Offline: no address",
+            variant(|view| {
+                view.ip = None;
+                view.wifi_signal = None;
+            }),
+            &TRAY_OFFLINE,
         ),
     ]);
     if bmc_overlay_settings_tray::ui::offers_settings(shape, stage.viewport.width) {

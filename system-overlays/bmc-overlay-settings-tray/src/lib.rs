@@ -37,7 +37,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use bmc_forge_ui::Theme;
 use bmc_forge_ui::motion::{Hold, HoldLength, Ripple, RippleSample, Shake};
-use bmc_intl::{Intl, format_lazy, format_message};
+use bmc_intl::{Intl, format_lazy};
 use bmc_render::renderer::Renderer;
 use bmc_system_overlay::{
     Anchor, FrameKind, InputRegion, Layer, LayerConfig, Layering, NextFrame, OverlayFrame,
@@ -64,6 +64,13 @@ const INACTIVITY_TIMEOUT: Duration = Duration::from_secs(15);
 /// Idle period after which any other screen auto-dismisses:
 /// long enough to read a page or set an alarm in peace.
 const SETTINGS_INACTIVITY_TIMEOUT: Duration = Duration::from_mins(10);
+
+/// Least time between two volume requests from a drag, as for brightness.
+const VOLUME_SEND_INTERVAL: Duration = Duration::from_millis(150);
+
+/// How long the night tile shows the state it was turned to before bmc confirms it;
+/// no answer by then, and it shows what bmc last said.
+const NIGHT_REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// A request that answers within this long never shows that it is waiting.
 const PENDING_SHOWS_AFTER: Duration = Duration::from_millis(300);
@@ -317,8 +324,12 @@ pub struct SettingsTrayView {
     pub offers_alarms: bool,
     pub alarm_data: AlarmData,
     pub system_version: Option<String>,
-    /// The Settings control under the finger and its ripple.
+    /// The control under the finger and its ripple.
     pub press: Option<(String, RippleSample)>,
+    /// The slider under the finger.
+    pub dragging: Option<ui::main_page::MainSlider>,
+    /// The night tile has waited for bmc long enough to say so.
+    pub night_pending: bool,
     pub reconfigure: ReconfigureHint,
     pub reconfigure_feedback: HoldFeedback,
 }
@@ -351,6 +362,8 @@ impl SettingsTrayView {
             alarm_data: AlarmData::default(),
             system_version: None,
             press: None,
+            dragging: None,
+            night_pending: false,
             reconfigure: ReconfigureHint::Rest,
             reconfigure_feedback: HoldFeedback::default(),
         }
@@ -450,6 +463,8 @@ pub(crate) struct TrayInput {
     /// Where along the brightness slider the finger is, while it is down.
     pub brightness_drag: Option<f32>,
     pub volume_step: Option<Step>,
+    /// Where along the volume slider the finger is, while it is down.
+    pub volume_drag: Option<f32>,
     pub night_mode_tapped: bool,
     pub close_tapped: bool,
     pub nav: Option<Nav>,
@@ -467,7 +482,7 @@ impl Nav {
     fn from_touches(touches: &TouchInput) -> Option<Self> {
         let (key, _) = touches.click.as_ref()?;
         match key.as_str() {
-            ui::settings::OPEN_KEY => Some(Self::OpenSettings),
+            ui::settings::OPEN_KEY | ui::main_page::ALARMS_KEY => Some(Self::OpenSettings),
             ui::settings::BACK_KEY => Some(Self::Back),
             key => Category::from_key(key).map(Self::Category),
         }
@@ -490,15 +505,18 @@ impl TrayInput {
         // keep arriving once the finger strays off it, and run past both ends.
         // A release resolved with the last move leaves no held finger,
         // only the click at the point the finger came up.
-        let brightness_drag = touches
-            .held(ui::BRIGHTNESS_SLIDER_KEY)
-            .or_else(|| touches.click(ui::BRIGHTNESS_SLIDER_KEY))
-            .filter(|hit| hit.width > 0.0)
-            .map(|hit| (hit.x / hit.width).clamp(0.0, 1.0));
+        let drag = |key| {
+            touches
+                .held(key)
+                .or_else(|| touches.click(key))
+                .filter(|hit| hit.width > 0.0)
+                .map(|hit| (hit.x / hit.width).clamp(0.0, 1.0))
+        };
         Self {
             brightness_step: step_of(ui::BRIGHTNESS_DOWN_KEY, ui::BRIGHTNESS_UP_KEY),
-            brightness_drag,
+            brightness_drag: drag(ui::BRIGHTNESS_SLIDER_KEY),
             volume_step: step_of(ui::VOLUME_DOWN_KEY, ui::VOLUME_UP_KEY),
+            volume_drag: drag(ui::main_page::VOLUME_SLIDER_KEY),
             night_mode_tapped: touches.click(ui::NIGHT_MODE_KEY).is_some(),
             close_tapped: touches.click(ui::CLOSE_KEY).is_some(),
             nav: Nav::from_touches(touches),
@@ -510,7 +528,12 @@ impl TrayInput {
 fn ripples(key: &str) -> bool {
     matches!(
         key,
-        ui::settings::BACK_KEY | ui::CLOSE_KEY | ui::WIFI_RECONFIG_KEY
+        ui::settings::BACK_KEY
+            | ui::settings::OPEN_KEY
+            | ui::CLOSE_KEY
+            | ui::WIFI_RECONFIG_KEY
+            | ui::NIGHT_MODE_KEY
+            | ui::main_page::ALARMS_KEY
     ) || Category::from_key(key).is_some()
 }
 
@@ -593,6 +616,10 @@ fn step_value(current: u8, step: Step, min: u8, max: u8) -> u8 {
 }
 
 #[expect(missing_debug_implementations, reason = "TreeUi is not Debug")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each bool is a distinct single-bit latch with no natural enum pairing"
+)]
 pub struct SettingsTrayOverlay {
     brightness: u8,
     /// End of the post-tap brightness echo settle window.
@@ -604,6 +631,14 @@ pub struct SettingsTrayOverlay {
     volume: u8,
     /// End of the post-tap volume echo settle window.
     volume_settle_until: Option<Instant>,
+    /// A volume taken locally that bmc has not been asked for yet.
+    volume_unsent: Option<u8>,
+    /// When the next volume request may go out; see [`VOLUME_SEND_INTERVAL`].
+    volume_next_send: Instant,
+    /// The night state a tap asked for and when, until bmc reports it.
+    night_request: Option<(bool, Instant)>,
+    /// The slider under the finger.
+    dragging: Option<ui::main_page::MainSlider>,
     /// Latest night-mode state from the `night_mode` event. No local prediction.
     night_active: bool,
     /// "HH:MM" boundary from the `night_mode` event; `None` while night mode
@@ -654,6 +689,8 @@ pub struct SettingsTrayOverlay {
     reconfigure_shake: Option<Shake>,
     /// The Reconfigure Wi-Fi hint the last frame drew, so a tick sees when it is out of date.
     drawn_reconfigure: ReconfigureHint,
+    /// Whether the last frame drew the night tile waiting.
+    drawn_night_pending: bool,
 
     env: Box<dyn Env>,
 }
@@ -673,6 +710,10 @@ impl SettingsTrayOverlay {
             brightness_next_send: now,
             volume: 50,
             volume_settle_until: None,
+            volume_unsent: None,
+            volume_next_send: now,
+            night_request: None,
+            dragging: None,
             night_active: false,
             night_until: None,
             hostname,
@@ -701,6 +742,7 @@ impl SettingsTrayOverlay {
             reconfigure_hold: None,
             reconfigure_shake: None,
             drawn_reconfigure: ReconfigureHint::Rest,
+            drawn_night_pending: false,
             env: Box::new(OsEnv),
         }
     }
@@ -711,7 +753,9 @@ impl SettingsTrayOverlay {
         view.brightness = self.brightness;
         view.volume = self.volume;
         view.night_mode = Some(NightModeView {
-            active: self.night_active,
+            active: self
+                .night_request
+                .map_or(self.night_active, |(target, _)| target),
             until: self.night_until.clone(),
         });
         view.status = self.status(now, intl);
@@ -722,6 +766,10 @@ impl SettingsTrayOverlay {
         view.setup_ssid.clone_from(&self.setup_ssid);
         view.cable = self.cable;
         view.screen = self.screen;
+        view.dragging = self.dragging;
+        view.night_pending = self
+            .night_request
+            .is_some_and(|(_, since)| now >= since + PENDING_SHOWS_AFTER);
         view.system_version.clone_from(&self.system_version);
         view.alarm_data = AlarmData {
             now: self.env.wall_clock(),
@@ -781,6 +829,9 @@ impl SettingsTrayOverlay {
             // The state machine acts; polling only lets a full ring stand, then go.
             let _ = hold.poll(now);
         }
+        self.dragging = ui::main_page::MainSlider::ALL
+            .into_iter()
+            .find(|slider| touches.held(slider.key()).is_some());
         let started = Press::track(&mut self.press, touches, now);
         // A row that cannot act says no to a press.
         if started.as_deref() == Some(ui::WIFI_RECONFIG_KEY) && !self.reconfigure_answers() {
@@ -963,6 +1014,7 @@ impl SettingsTrayOverlay {
         // Whatever stop the finger left the slider on goes out with it.
         if matches!(event, TouchEvent::Up { .. } | TouchEvent::Cancel) {
             self.send_brightness(now);
+            self.send_volume(now);
         }
         if !self.slide.accepts_input() {
             return;
@@ -1038,6 +1090,32 @@ impl SettingsTrayOverlay {
         }
     }
 
+    /// Take `value` as the volume now and hold the echo off until the write comes back;
+    /// the request itself waits for [`Self::send_volume`].
+    fn take_volume(&mut self, value: u8, now: Instant) {
+        self.volume = value;
+        self.volume_settle_until = Some(now + STEP_ECHO_SETTLE);
+        self.volume_unsent = Some(value);
+    }
+
+    /// Ask bmc for the volume taken since the last request, if any.
+    fn send_volume(&mut self, now: Instant) {
+        let Some(value) = self.volume_unsent.take() else {
+            return;
+        };
+        self.pending_requests
+            .push(SettingsRequest::SetVolume(value));
+        self.volume_next_send = now + VOLUME_SEND_INTERVAL;
+        self.volume_settle_until = Some(now + STEP_ECHO_SETTLE);
+    }
+
+    /// [`Self::send_volume`] once the throttle allows.
+    fn send_volume_when_due(&mut self, now: Instant) {
+        if now >= self.volume_next_send {
+            self.send_volume(now);
+        }
+    }
+
     /// Apply the touches resolved for the next frame to overlay state, before it is built,
     /// and queue the resulting requests.
     fn apply_input(&mut self, input: TrayInput, now: Instant) {
@@ -1057,12 +1135,22 @@ impl SettingsTrayOverlay {
         }
         if let Some(step) = input.volume_step {
             let v = step_value(self.volume, step, 0, 100);
-            self.volume = v;
-            self.pending_requests.push(SettingsRequest::SetVolume(v));
-            self.volume_settle_until = Some(now + STEP_ECHO_SETTLE);
+            self.take_volume(v, now);
+            self.send_volume(now);
+        }
+        if let Some(fraction) = input.volume_drag {
+            let v = ui::volume_from_fraction(fraction);
+            if v != self.volume {
+                self.take_volume(v, now);
+                self.send_volume_when_due(now);
+            }
         }
         if input.night_mode_tapped {
             self.pending_requests.push(SettingsRequest::ToggleNightMode);
+            let shown = self
+                .night_request
+                .map_or(self.night_active, |(target, _)| target);
+            self.night_request = Some((!shown, now));
         }
         if input.close_tapped {
             self.begin_dismiss();
@@ -1212,6 +1300,13 @@ impl SystemOverlay for SettingsTrayOverlay {
     }
 
     fn on_night_mode(&mut self, active: bool, until: Option<&str>) {
+        if self
+            .night_request
+            .is_some_and(|(target, _)| target == active)
+        {
+            self.night_request = None;
+            self.content_dirty = true;
+        }
         if active != self.night_active || until != self.night_until.as_deref() {
             self.night_active = active;
             self.night_until = until.map(str::to_owned);
@@ -1274,6 +1369,19 @@ impl SystemOverlay for SettingsTrayOverlay {
     fn tick(&mut self, now: Instant) -> TickOutcome {
         self.refresh_network();
         self.send_brightness_when_due(now);
+        self.send_volume_when_due(now);
+        if self
+            .night_request
+            .is_some_and(|(_, since)| now >= since + NIGHT_REQUEST_TIMEOUT)
+        {
+            self.night_request = None;
+            self.content_dirty = true;
+        }
+        if self.night_request.is_some_and(|(_, since)| {
+            now >= since + PENDING_SHOWS_AFTER && !self.drawn_night_pending
+        }) {
+            self.content_dirty = true;
+        }
         let was_dirty = self.content_dirty;
         if self.slide.accepts_input() {
             self.advance_buttons(now);
@@ -1324,8 +1432,15 @@ impl SystemOverlay for SettingsTrayOverlay {
             | ButtonState::Holding { .. }
             | ButtonState::Active => None,
         };
+        let night_edge = self.night_request.map(|(_, since)| {
+            if now < since + PENDING_SHOWS_AFTER {
+                since + PENDING_SHOWS_AFTER
+            } else {
+                since + NIGHT_REQUEST_TIMEOUT
+            }
+        });
         let next_wake = visible.then(|| {
-            [slide_frame, fsm_edge, pending_shows]
+            [slide_frame, fsm_edge, pending_shows, night_edge]
                 .into_iter()
                 .flatten()
                 .fold(now + NETWORK_REFRESH, Instant::min)
@@ -1334,6 +1449,10 @@ impl SystemOverlay for SettingsTrayOverlay {
         // and a still finger raises nothing to bring that tick sooner.
         let next_wake = next_wake.map(|wake| match self.brightness_unsent {
             Some(_) => wake.min(self.brightness_next_send),
+            None => wake,
+        });
+        let next_wake = next_wake.map(|wake| match self.volume_unsent {
+            Some(_) => wake.min(self.volume_next_send),
             None => wake,
         });
         TickOutcome {
@@ -1394,6 +1513,7 @@ impl SystemOverlay for SettingsTrayOverlay {
         self.advance_motion(&touches, now);
         let view = self.view(now, intl);
         self.drawn_reconfigure = self.reconfigure_hint(now);
+        self.drawn_night_pending = view.night_pending;
         let outcome = render_settings_tray(
             renderer,
             viewport,
@@ -1488,23 +1608,15 @@ fn tray_tree(
     intl: &Intl,
     pressed: Option<&str>,
 ) -> bmc_render::tree::Node {
-    let theme = Theme::default();
-    let offers_settings = ui::offers_settings(viewport.shape, viewport.width);
-    if let (true, Screen::Settings(category)) = (offers_settings, view.screen) {
-        return settings_tree(view, viewport, icons, intl, &theme, category);
+    if ui::offers_settings(viewport.shape, viewport.width) {
+        let theme = Theme::default();
+        return match view.screen {
+            Screen::Main => main_tree(view, viewport, icons, intl, &theme),
+            Screen::Settings(category) => {
+                settings_tree(view, viewport, icons, intl, &theme, category)
+            }
+        };
     }
-    let settings_label = format_message!(
-        intl,
-        default_message: "Settings",
-        description: "Settings tray, the button at the top of the main page that opens Settings",
-    );
-    let settings_pill = offers_settings.then(|| {
-        bmc_forge_ui::PillButton {
-            icon: icons.forge.cog,
-            ..bmc_forge_ui::PillButton::new(&settings_label, ui::settings::OPEN_KEY)
-        }
-        .view(&theme)
-    });
     let controls = ui::Controls {
         brightness: view.show_brightness.then_some(view.brightness),
         volume: view.show_volume.then_some(view.volume),
@@ -1532,8 +1644,62 @@ fn tray_tree(
         icons.controls,
         controls,
         view.status.as_ref(),
-        settings_pill,
+        None,
     )
+}
+
+/// The Deck's main page.
+fn main_tree(
+    view: &SettingsTrayView,
+    viewport: OverlayViewport,
+    icons: icons::TrayIcons,
+    intl: &Intl,
+    theme: &Theme,
+) -> bmc_render::tree::Node {
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "surface sizes are far below f32 mantissa precision"
+    )]
+    let (width, height) = (viewport.width as f32, viewport.height as f32);
+    ui::main_page::MainPage {
+        intl,
+        theme,
+        width,
+        height,
+        icons: icons.main,
+        volume: view.show_volume.then_some(view.volume),
+        brightness: view
+            .show_brightness
+            .then(|| (view.brightness, ui::brightness_fraction(view.brightness))),
+        dragging: view.dragging,
+        night: view
+            .night_mode
+            .as_ref()
+            .map(|night| ui::main_page::NightTile {
+                state: night.active.into(),
+                pending: view.night_pending,
+                next_switch: night.until.as_deref(),
+            }),
+        // TODO(BDK-1204): the next alarm, as the alarm list words it.
+        alarms: view.offers_alarms.then_some(None),
+        connection: connection(view),
+        ip: view.ip.as_deref(),
+        hostname: view.hostname.as_deref(),
+        press: view
+            .press
+            .as_ref()
+            .map(|(key, sample)| (key.as_str(), *sample)),
+    }
+    .view()
+}
+
+/// What the Deck is online through, as the main page and Settings name it.
+fn connection(view: &SettingsTrayView) -> Connection<'_> {
+    match wifi_view(view) {
+        WifiView::Cable => Connection::Cable,
+        WifiView::Setup { ap_ssid } => Connection::Setup(ap_ssid),
+        WifiView::Idle => Connection::Wifi(view.ssid.as_deref()),
+    }
 }
 
 /// The Settings screen on `category`'s page.
@@ -1545,11 +1711,7 @@ fn settings_tree(
     theme: &Theme,
     category: Category,
 ) -> bmc_render::tree::Node {
-    let connection = match wifi_view(view) {
-        WifiView::Cable => Connection::Cable,
-        WifiView::Setup { ap_ssid } => Connection::Setup(ap_ssid),
-        WifiView::Idle => Connection::Wifi(view.ssid.as_deref()),
-    };
+    let connection = connection(view);
     #[expect(
         clippy::cast_precision_loss,
         reason = "surface sizes are far below f32 mantissa precision"
@@ -1947,10 +2109,10 @@ mod view_tests {
         let chinese = drawn_in(Language::ZH);
         let chinese = chinese.drawn_texts();
 
-        let brightness = "Brightness";
-        assert!(english.contains(&brightness), "{english:?}");
+        let settings = "Settings";
+        assert!(english.contains(&settings), "{english:?}");
         assert!(
-            !chinese.contains(&brightness) && chinese.len() == english.len(),
+            !chinese.contains(&settings) && chinese.len() == english.len(),
             "the tray must speak the language it was handed: {chinese:?}"
         );
     }
@@ -2137,9 +2299,9 @@ mod view_tests {
     }
 }
 
-/// A Deck-sized tray with every control, one frame drawn, and a finger just put down on Restart.
+/// A BMM101-sized tray with every control, one frame drawn, and a finger just put down on Restart.
 #[cfg(test)]
-fn deck_tray_pressing_restart() -> (SettingsTrayOverlay, OverlayViewport) {
+fn tray_pressing_restart() -> (SettingsTrayOverlay, OverlayViewport) {
     use bmc_render::renderer::test_support::ShapingRecorder;
 
     let mut overlay = SettingsTrayOverlay::new(None, Instant::now());
@@ -2150,15 +2312,15 @@ fn deck_tray_pressing_restart() -> (SettingsTrayOverlay, OverlayViewport) {
         wifi_setup: true,
         alarms: true,
     });
-    let viewport = OverlayViewport::rectangular(1_280, 480);
+    let viewport = OverlayViewport::rectangular(480, 320);
     // Hit regions are the previous frame's, so a touch needs one frame drawn before it.
-    let mut warm_up = ShapingRecorder::new(1_280.0, 480.0);
+    let mut warm_up = ShapingRecorder::new(480.0, 320.0);
     let _ = overlay.render(&mut warm_up, viewport, &english(), FrameKind::Fresh);
     let label = warm_up
         .paragraphs
         .iter()
         .find(|paragraph| paragraph.text == "Restart")
-        .expect("BUG: the Deck tray captions its restart button");
+        .expect("BUG: the BMM101 tray captions its restart button");
     // The button sits right above its caption.
     let (x, y) = (label.x + label.max_width / 2.0, label.y - 16.0);
     overlay.on_touch(TouchEvent::Down {
@@ -2226,9 +2388,9 @@ mod wake_tests {
 
     #[test]
     fn a_press_starts_its_hold_in_the_frame_that_shows_it() {
-        let (mut overlay, viewport) = deck_tray_pressing_restart();
+        let (mut overlay, viewport) = tray_pressing_restart();
         let outcome = overlay.render(
-            &mut ShapingRecorder::new(1_280.0, 480.0),
+            &mut ShapingRecorder::new(480.0, 320.0),
             viewport,
             &english(),
             FrameKind::Fresh,
@@ -2306,6 +2468,32 @@ mod step_tests {
             volume_step: Some(Step::Up),
             ..Default::default()
         }
+    }
+
+    /// A step after a drag whose last stop is still held back by the throttle
+    /// must not be undone when that stop goes out later.
+    #[test]
+    fn a_volume_step_supersedes_a_drag_stop_not_yet_sent() {
+        let t0 = Instant::now();
+        let mut overlay = SettingsTrayOverlay::new(None, t0);
+        overlay.volume = 50;
+        let drag = |fraction| TrayInput {
+            volume_drag: Some(fraction),
+            ..Default::default()
+        };
+        overlay.apply_input(drag(0.3), t0);
+        overlay.apply_input(drag(0.2), t0);
+        overlay.apply_input(volume_up(), t0);
+        let stepped = overlay.volume;
+        let _ = overlay.tick(t0 + VOLUME_SEND_INTERVAL);
+        let last = overlay.pending_requests.iter().rev().find_map(|request| {
+            if let SettingsRequest::SetVolume(value) = request {
+                Some(*value)
+            } else {
+                None
+            }
+        });
+        assert_eq!(last, Some(stepped));
     }
 
     #[test]
@@ -2720,7 +2908,7 @@ mod replay_tests {
     #[test]
     fn a_hold_with_the_finger_resting_replays_the_tray_tree() {
         const FRAMES: usize = 20;
-        let (mut overlay, viewport) = deck_tray_pressing_restart();
+        let (mut overlay, viewport) = tray_pressing_restart();
         let replays = drive_frames(&mut overlay, viewport, FRAMES);
         assert!(
             matches!(overlay.restart, RestartState::Holding { .. }),
@@ -2733,9 +2921,49 @@ mod replay_tests {
         );
     }
 
+    /// The frame after a touch acts on it before it builds: a tap on Settings
+    /// draws Settings in that very frame, not one frame later.
+    #[test]
+    fn the_frame_after_a_tap_on_settings_already_draws_settings() {
+        use bmc_render::renderer::test_support::ShapingRecorder;
+
+        let mut overlay = SettingsTrayOverlay::new(None, Instant::now());
+        overlay.env = Box::new(NoNetworkEnv);
+        overlay.caps = Some(bmc_system_overlay::SettingsCaps {
+            brightness: true,
+            sound: true,
+            wifi_setup: true,
+            alarms: true,
+        });
+        let viewport = OverlayViewport::rectangular(1_280, 480);
+        let mut warm_up = ShapingRecorder::new(1_280.0, 480.0);
+        let _ = overlay.render(&mut warm_up, viewport, &english(), FrameKind::Fresh);
+        let label = warm_up
+            .paragraphs
+            .iter()
+            .find(|paragraph| paragraph.text == "Settings")
+            .expect("BUG: the Deck's main page has a Settings pill");
+        let (x, y) = (
+            f64::from(label.x + label.max_width / 2.0),
+            f64::from(label.y + 4.0),
+        );
+        overlay.on_touch(TouchEvent::Down { id: 0, x, y });
+        overlay.on_touch(TouchEvent::Up { id: 0 });
+        let mut frame = ShapingRecorder::new(1_280.0, 480.0);
+        let _ = overlay.render(&mut frame, viewport, &english(), FrameKind::Fresh);
+        assert_eq!(overlay.screen, Screen::Settings(Category::Alarms));
+        assert!(
+            frame
+                .paragraphs
+                .iter()
+                .any(|paragraph| paragraph.text == "Network"),
+            "the frame that took the tap draws the category column"
+        );
+    }
+
     #[test]
     fn a_dismiss_cancels_a_live_hold() {
-        let (mut overlay, viewport) = deck_tray_pressing_restart();
+        let (mut overlay, viewport) = tray_pressing_restart();
         let _ = drive_frames(&mut overlay, viewport, 3);
         assert!(matches!(overlay.restart, RestartState::Holding { .. }));
 
@@ -2768,7 +2996,7 @@ mod replay_tests {
             };
             next = overlay
                 .render(
-                    &mut ShapingRecorder::new(1_280.0, 480.0),
+                    &mut ShapingRecorder::new(480.0, 320.0),
                     viewport,
                     &english(),
                     kind,
@@ -3392,6 +3620,93 @@ mod settings_tests {
         let data = overlay.view(t0, &english()).alarm_data;
         assert_eq!(data.clock, HourFormat::H12);
         assert_eq!(data.utc_offset, Some(3_600));
+    }
+
+    #[test]
+    fn the_alarms_tile_opens_settings_on_alarms() {
+        let t0 = Instant::now();
+        let mut overlay = overlay(t0);
+        overlay.apply_input(
+            TrayInput::from_touches(&touches(None, Some(ui::main_page::ALARMS_KEY))),
+            t0,
+        );
+        assert_eq!(overlay.screen, Screen::Settings(Category::Alarms));
+    }
+
+    #[test]
+    fn a_volume_drag_writes_once_per_stop_it_reaches() {
+        let t0 = Instant::now();
+        let mut overlay = overlay(t0);
+        overlay.volume = 40;
+        let drag = |fraction| TrayInput {
+            volume_drag: Some(fraction),
+            ..TrayInput::default()
+        };
+        overlay.apply_input(drag(0.41), t0);
+        assert!(
+            overlay.drain_settings_requests().is_empty(),
+            "a finger inside the stop it started on writes nothing"
+        );
+        overlay.apply_input(drag(0.5), t0);
+        assert_eq!(
+            overlay.drain_settings_requests(),
+            vec![SettingsRequest::SetVolume(50)]
+        );
+    }
+
+    #[test]
+    fn night_mode_shows_the_state_it_was_turned_to_at_once() {
+        let t0 = Instant::now();
+        let mut overlay = overlay(t0);
+        let tap = TrayInput {
+            night_mode_tapped: true,
+            ..TrayInput::default()
+        };
+        overlay.apply_input(tap, t0);
+        let view = overlay.view(t0, &english());
+        assert!(view.night_mode.is_some_and(|night| night.active));
+        assert!(!view.night_pending, "a quick answer never shows the wait");
+        assert!(
+            overlay
+                .view(t0 + PENDING_SHOWS_AFTER, &english())
+                .night_pending
+        );
+    }
+
+    #[test]
+    fn night_mode_confirmed_by_bmc_stops_waiting() {
+        let t0 = Instant::now();
+        let mut overlay = overlay(t0);
+        overlay.apply_input(
+            TrayInput {
+                night_mode_tapped: true,
+                ..TrayInput::default()
+            },
+            t0,
+        );
+        overlay.on_night_mode(true, Some("06:30"));
+        assert!(
+            !overlay
+                .view(t0 + PENDING_SHOWS_AFTER, &english())
+                .night_pending
+        );
+    }
+
+    #[test]
+    fn night_mode_unanswered_falls_back_to_what_bmc_said() {
+        let t0 = Instant::now();
+        let mut overlay = overlay(t0);
+        overlay.apply_input(
+            TrayInput {
+                night_mode_tapped: true,
+                ..TrayInput::default()
+            },
+            t0,
+        );
+        let late = t0 + NIGHT_REQUEST_TIMEOUT;
+        let _ = overlay.tick(late);
+        let view = overlay.view(late, &english());
+        assert!(view.night_mode.is_some_and(|night| !night.active));
     }
 
     #[test]

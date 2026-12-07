@@ -184,6 +184,11 @@
     "translation": "密码",
     "description": "Device-info Wi-Fi setup, the placeholder in the empty field the network's password is typed into"
   },
+  "3Vksz6BO3v": {
+    "source": "on at {time}",
+    "translation": "{time} 开启",
+    "description": "Settings tray main page, after Night Mode's Off: when its schedule turns it on; time is such as 22:00"
+  },
   "3quk+sAOTG": {
     "source": "{limit, plural, one {Widget package rejected: archive holds more than {limit} file or folder.} other {Widget package rejected: archive holds more than {limit} files and folders.}}",
     "translation": "{limit, plural, other {小组件软件包被拒绝：归档中的文件和文件夹超过 {limit} 个。}}",
@@ -539,6 +544,11 @@
     "translation": "已连接但没有反应？",
     "description": "Device-info setup, first line of the headline above the QR code"
   },
+  "GyqsvqeN4a": {
+    "source": "Turning off…",
+    "translation": "正在关闭…",
+    "description": "Settings tray main page, a tile's state while it waits to turn off, such as Night Mode"
+  },
   "H/F400Zh8S": {
     "source": "{value} is not a valid IPv4.",
     "translation": "{value} 不是有效的 IPv4 地址。",
@@ -653,6 +663,11 @@
     "source": "Line {line}: brackets must hold an IPv6 address.",
     "translation": "第 {line} 行：方括号内必须是 IPv6 地址。",
     "description": "Error under an account's allowed hosts list; line is the entry's line number"
+  },
+  "LeGYl4KBkv": {
+    "source": "Off",
+    "translation": "关",
+    "description": "Settings tray main page, the state of a tile that is off, such as Night Mode; short"
   },
   "Lfe9zEjKaa": {
     "source": "Line {line}: a wildcard needs a domain right after \"*.\".",
@@ -833,6 +848,11 @@
     "source": "Failed to save the number format!",
     "translation": "保存数字格式失败！",
     "description": "Error when the device could not store how numbers are grouped and punctuated"
+  },
+  "Rq9OznqqHX": {
+    "source": "off at {time}",
+    "translation": "{time} 关闭",
+    "description": "Settings tray main page, after Night Mode's On: when its schedule turns it off; time is such as 06:30"
   },
   "S615Bp6/AD": {
     "source": "Widget package rejected: not a valid NAR archive.",
@@ -1194,6 +1214,11 @@
     "translation": "设置夜间模式时间段失败！",
     "description": "Error when the device could not apply the hours night mode runs between"
   },
+  "aHeAUPe/l/": {
+    "source": "Night Mode",
+    "translation": "夜间模式",
+    "description": "Settings tray main page, the night mode tile's title"
+  },
   "aKk9WxdFBy": {
     "source": "Line {line}: the part after \":\" is not a port number.",
     "translation": "第 {line} 行：“:”后面的部分不是端口号。",
@@ -1478,6 +1503,11 @@
     "source": "Must be a whole number",
     "translation": "必须是整数",
     "description": "Error under a whole-number widget setting"
+  },
+  "j+/8VXBgsH": {
+    "source": "Open the page that appears",
+    "translation": "打开出现的页面",
+    "description": "Settings tray main page in Wi-Fi setup mode, step 2, after joining the setup network"
   },
   "jWfTPPZy4b": {
     "source": "Failed to save the time format!",
@@ -1824,6 +1854,11 @@
     "translation": "必须是列表",
     "description": "Error under a widget list setting"
   },
+  "rNnJCipT81": {
+    "source": "or go to {address}",
+    "translation": "或访问 {address}",
+    "description": "Settings tray main page in Wi-Fi setup mode, under step 2; address is the Deck's, such as 192.168.4.1"
+  },
   "rYe1Be9pBK": {
     "source": "Failed to save the accounts!",
     "translation": "保存账户失败！",
@@ -1909,6 +1944,11 @@
     "translation": "正在准备更新",
     "description": "Upgrade overlay title before the upgrade reports its first phase"
   },
+  "uXBrrdcdSV": {
+    "source": "On",
+    "translation": "开",
+    "description": "Settings tray main page, the state of a tile that is on, such as Night Mode; short"
+  },
   "uXhdMHmowN": {
     "source": "Protocol must be specified.",
     "translation": "必须指定协议。",
@@ -1949,6 +1989,11 @@
     "translation": "IP 地址",
     "description": "Settings › Network, label of the Deck's IP address"
   },
+  "viuVTC1BD+": {
+    "source": "Turning on…",
+    "translation": "正在开启…",
+    "description": "Settings tray main page, a tile's state while it waits to turn on, such as Night Mode"
+  },
   "vvZ41n1Csg": {
     "source": "Choose a timezone",
     "translation": "请选择时区",
@@ -1983,6 +2028,11 @@
     "source": "Setup starts in {seconds} s · release to cancel",
     "translation": "{seconds} 秒后开始设置 · 松开以取消",
     "description": "Settings › Network, under Reconfigure Wi-Fi while it is held; seconds counts down to 1"
+  },
+  "xC2vxQc6DV": {
+    "source": "Alarms",
+    "translation": "闹钟",
+    "description": "Settings tray main page, the title of the tile that opens the alarm list"
   },
   "xCLk12kuRj": {
     "source": "Problem Occurred",
@@ -2078,6 +2128,11 @@
     "source": "WEP",
     "translation": "WEP",
     "description": "Device-info Wi-Fi setup, a security type; WEP is a product name"
+  },
+  "zicnjNC/kr": {
+    "source": "Join this Wi-Fi from your phone",
+    "translation": "用手机连接此 Wi-Fi",
+    "description": "Settings tray main page in Wi-Fi setup mode, step 1; the network's name follows on the next line"
   },
   "zkpt6TRplE": {
     "source": "Firmware image checksum mismatch!",
