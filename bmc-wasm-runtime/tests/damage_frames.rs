@@ -36,8 +36,8 @@ use bmc_render::renderer::prelude::*;
 use bmc_render::test_harness::RotatingTarget;
 use bmc_render::tree::StaticLayer;
 use bmc_ui::{
-    AnimProperty, ArcCap, ArcSegments, Color, Draw, Easing, LoopMode, Node, PropsData, TextStyle,
-    canvas, col, encode, row, scroll, text,
+    AnimProperty, ArcCap, ArcSegments, Color, Draw, Easing, ICON_INFO, LoopMode, Node, PropsData,
+    SwitcherTab, TextStyle, canvas, col, encode, row, scroll, switcher_with_ids, text,
 };
 use bmc_wasm_runtime::{RenderStatus, RuntimeConfig, TargetContents, WasmWidgetRuntime};
 
@@ -698,6 +698,57 @@ fn a_changed_row_patches_the_layer() {
         return;
     };
     assert_eq!(layers[1], Some(StaticLayer::Patched), "{layers:?}");
+}
+
+/// A header over a switcher of `tabs` icon tabs, squeezed into a column shorter than its icons.
+fn squeezed_switcher(tabs: usize) -> Vec<u8> {
+    let tabs = (0..tabs)
+        .map(|tab| SwitcherTab {
+            icon: Some(ICON_INFO),
+            click_id: format!("tab-{tab}"),
+        })
+        .collect();
+    encode(&col(
+        PropsData {
+            width: f32::from(W),
+            height: f32::from(H),
+            padding: 12.0,
+            gap: 8.0,
+            background: Color::from_rgb(0, 0, 0),
+            ..PropsData::default()
+        },
+        [
+            text(
+                "Home",
+                TextStyle {
+                    size: 16,
+                    color: HAND,
+                    ..TextStyle::default()
+                },
+            ),
+            col(
+                PropsData {
+                    height: 6.0,
+                    ..PropsData::default()
+                },
+                [switcher_with_ids(0, false, tabs)],
+            ),
+        ],
+    ))
+}
+
+#[test]
+fn a_squeezed_switcher_losing_a_tab_patches_the_layer() {
+    let frames = [
+        GuestFrame::of(&squeezed_switcher(3)),
+        GuestFrame::of(&squeezed_switcher(3)),
+        GuestFrame::of(&squeezed_switcher(2)),
+        GuestFrame::of(&squeezed_switcher(2)),
+    ];
+    let Some(GuestRun { layers, .. }) = assert_guest_frames_match_full_repaints(&frames) else {
+        return;
+    };
+    assert_eq!(layers[2], Some(StaticLayer::Patched), "{layers:?}");
 }
 
 #[test]
