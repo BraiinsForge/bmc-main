@@ -135,6 +135,10 @@ impl AlarmList {
         self.page = self.page.min(page_count(alarms.len()) - 1);
     }
 
+    pub fn show_first_page(&mut self) {
+        self.page = 0;
+    }
+
     /// Turn to the page of `alarms` that shows alarm `id`, as after it was saved.
     pub fn show_alarm(&mut self, id: &str, alarms: &[SettingsAlarm]) {
         if let Some(index) = in_order(alarms).iter().position(|alarm| alarm.id == id) {

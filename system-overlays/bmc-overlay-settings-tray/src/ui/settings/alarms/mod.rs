@@ -179,27 +179,32 @@ pub(super) fn header_action(screen: &SettingsScreen<'_>) -> Option<HeaderAction>
     }
 }
 
-/// The line under Alarms in the category column: when the next alarm rings,
-/// `None` while the list or the next ring is not known yet.
+/// The line under Alarms in the category column: when the next alarm rings.
 pub(super) fn summary(screen: &SettingsScreen<'_>) -> Option<String> {
-    let intl = screen.intl;
-    let alarms = screen.alarms.alarms.as_deref()?;
+    summary_of(screen.intl, screen.alarms, screen.alarm_list)
+}
+
+/// When the next alarm rings, or that none will: under Alarms in Settings and on the main page's tile.
+/// `None` while the list or the next ring is not known yet.
+#[must_use]
+pub fn summary_of(intl: &Intl, data: &AlarmData, list: &AlarmListView) -> Option<String> {
+    let alarms = data.alarms.as_deref()?;
     if alarms.is_empty() {
         return Some(format_message!(
             intl,
             default_message: "No alarms",
-            description: "Settings, under the alarms category's name when the Deck has no alarms",
+            description: "Settings tray, under Alarms in Settings and on the main page's Alarms tile when the Deck has no alarms",
         ));
     }
     let mut on = alarms
         .iter()
-        .filter(|alarm| screen.alarm_list.shows_on(alarm))
+        .filter(|alarm| list.shows_on(alarm))
         .peekable();
     if on.peek().is_none() {
         return Some(format_message!(
             intl,
             default_message: "All alarms off",
-            description: "Settings, under the alarms category's name when the Deck has alarms but every one is turned off",
+            description: "Settings tray, under Alarms in Settings and on the main page's Alarms tile when every alarm is turned off",
         ));
     }
     // An alarm turned on here has no ring until bmc lists it again: until then the next ring is unknown.
@@ -207,10 +212,10 @@ pub(super) fn summary(screen: &SettingsScreen<'_>) -> Option<String> {
         .filter_map(|alarm| Some((alarm.next_ring?, alarm)))
         .min_by_key(|(ring, _)| ring.utc)?;
     if ring.snoozed {
-        return next_ring(intl, ring, screen.alarms.now);
+        return next_ring(intl, ring, data.now);
     }
     let day = Weekday::from_wire(ring.weekday)?;
-    let time = clock::time_label(intl, alarm.hour, alarm.minute, screen.alarms.clock);
+    let time = clock::time_label(intl, alarm.hour, alarm.minute, data.clock);
     Some(clock::next_ring_label(intl, day, &time))
 }
 

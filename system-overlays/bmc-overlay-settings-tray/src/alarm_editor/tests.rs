@@ -587,7 +587,7 @@ fn a_saved_alarm_closes_the_editor() {
     let t0 = Instant::now();
     let mut editor = editing();
     press(&mut editor, &tap(SAVE_KEY), t0);
-    assert_eq!(editor.on_result(SERIAL, None), Some(Action::Close));
+    assert_eq!(editor.on_result(SERIAL, None, None), Some(Action::Close));
 }
 
 #[test]
@@ -596,7 +596,10 @@ fn a_failed_save_keeps_the_edits_and_says_so() {
     let mut editor = editing();
     press(&mut editor, &tap(PM_KEY), t0);
     press(&mut editor, &tap(SAVE_KEY), t0);
-    assert_eq!(editor.on_result(SERIAL, Some(Failure::NotScheduled)), None);
+    assert_eq!(
+        editor.on_result(SERIAL, Some(Failure::NotScheduled), None),
+        None
+    );
     let view = editor.view(t0);
     assert_eq!(
         (view.save, view.draft.hour),
@@ -609,7 +612,7 @@ fn saving_again_after_a_failure_clears_the_reason() {
     let t0 = Instant::now();
     let mut editor = editing();
     press(&mut editor, &tap(SAVE_KEY), t0);
-    editor.on_result(SERIAL, Some(Failure::Other));
+    editor.on_result(SERIAL, Some(Failure::Other), None);
     press(&mut editor, &tap(SAVE_KEY), t0);
     assert_eq!(editor.view(t0).save, RequestView::Idle);
 }
@@ -680,7 +683,7 @@ fn a_deleted_alarm_closes_both_dialogs() {
     let mut editor = editing();
     press(&mut editor, &tap(DELETE_KEY), t0);
     press(&mut editor, &tap(CONFIRM_DELETE_KEY), t0);
-    assert_eq!(editor.on_result(SERIAL, None), Some(Action::Close));
+    assert_eq!(editor.on_result(SERIAL, None, None), Some(Action::Close));
 }
 
 #[test]
@@ -689,7 +692,10 @@ fn a_failed_delete_keeps_the_confirmation_open_and_says_so() {
     let mut editor = editing();
     press(&mut editor, &tap(DELETE_KEY), t0);
     press(&mut editor, &tap(CONFIRM_DELETE_KEY), t0);
-    assert_eq!(editor.on_result(SERIAL, Some(Failure::NotSaved)), None);
+    assert_eq!(
+        editor.on_result(SERIAL, Some(Failure::NotSaved), None),
+        None
+    );
     let confirm = confirm(&editor.view(t0)).expect("BUG: a failure keeps it open");
     assert_eq!(confirm.delete, RequestView::Failed(Failure::NotSaved));
 }
@@ -699,7 +705,7 @@ fn an_answer_to_another_editors_save_leaves_this_one_saving() {
     let t0 = Instant::now();
     let mut editor = editing();
     press(&mut editor, &tap(SAVE_KEY), t0);
-    assert_eq!(editor.on_result(SERIAL + 1, None), None);
+    assert_eq!(editor.on_result(SERIAL + 1, None, None), None);
     assert_eq!(
         editor.view(t0 + PENDING_SHOWS_AFTER).save,
         RequestView::Pending
@@ -711,8 +717,40 @@ fn a_save_answered_late_after_it_failed_closes_the_editor() {
     let t0 = Instant::now();
     let mut editor = AlarmEditor::new_alarm();
     press(&mut editor, &tap(SAVE_KEY), t0);
-    editor.on_result(SERIAL, Some(Failure::Other));
-    assert_eq!(editor.on_result(SERIAL, None), Some(Action::Close));
+    editor.on_result(SERIAL, Some(Failure::Other), None);
+    assert_eq!(editor.on_result(SERIAL, None, None), Some(Action::Close));
+}
+
+#[test]
+fn a_save_answered_late_after_more_edits_keeps_them_over_the_stored_alarm() {
+    let t0 = Instant::now();
+    let mut editor = editing();
+    press(&mut editor, &tap(SAVE_KEY), t0);
+    editor.on_result(SERIAL, Some(Failure::TooLong), None);
+    press(&mut editor, &tap(PM_KEY), t0);
+    assert_eq!(editor.on_result(SERIAL, None, None), None);
+    assert_eq!(
+        editor.view(t0).save,
+        RequestView::Idle,
+        "the failure is gone"
+    );
+    assert!(editor.changed(), "PM is still to be saved");
+}
+
+#[test]
+fn a_new_alarm_saved_late_is_edited_by_the_next_save() {
+    let t0 = Instant::now();
+    let mut editor = AlarmEditor::new_alarm();
+    press(&mut editor, &tap(SAVE_KEY), t0);
+    editor.on_result(SERIAL, Some(Failure::TooLong), None);
+    press(&mut editor, &tap(PM_KEY), t0);
+    press(&mut editor, &tap(CLOSE_KEY), t0);
+    press(&mut editor, &tap(DISCARD_KEEP_KEY), t0);
+    editor.on_result(SERIAL, None, Some("n1"));
+    assert!(matches!(
+        press(&mut editor, &tap(SAVE_KEY), t0),
+        Some(Action::Save { id: Some(id), .. }) if id == "n1"
+    ));
 }
 
 #[test]

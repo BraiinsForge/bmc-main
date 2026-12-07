@@ -29,14 +29,8 @@
 //! or an upward swipe on any screen but the Deck's Settings.
 
 pub mod alarm_editor;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the alarm screens drive it once they are wired to bmc"
-    )
-)]
 mod alarm_list;
+mod alarms;
 mod dismiss;
 mod fsm;
 mod icons;
@@ -49,6 +43,7 @@ use bmc_forge_ui::Theme;
 use bmc_forge_ui::motion::{Hold, HoldLength, Ripple, RippleSample, Shake};
 use bmc_intl::{Intl, format_lazy};
 use bmc_render::renderer::Renderer;
+use bmc_system_overlay::AlarmResult;
 use bmc_system_overlay::{
     Anchor, FrameKind, InputRegion, Layer, LayerConfig, Layering, NextFrame, OverlayFrame,
     OverlayViewport, PlatformCaps, RenderOutcome, RestartDeclined, SURFACE_LAYERING, ScreenEdge,
@@ -555,6 +550,7 @@ fn ripples(key: &str) -> bool {
             | ui::main_page::ALARMS_KEY
             | ui::RESTART_KEY
     ) || Category::from_key(key).is_some()
+        || alarms::Alarms::ripples(key)
 }
 
 /// The fixed point the library's motion values count their time from.
@@ -763,6 +759,9 @@ pub struct SettingsTrayOverlay {
     screen: Screen,
     system_version: Option<String>,
     alarm_data: AlarmData,
+    alarms: alarms::Alarms,
+    /// When the alarm screens next change with time alone, so a tick then repaints them.
+    alarm_edge: Option<Instant>,
     press: Option<Press>,
     motion_clock: MotionClock,
     /// The Reconfigure Wi-Fi row's ring and shake.
@@ -821,6 +820,8 @@ impl SettingsTrayOverlay {
             screen: Screen::Main,
             system_version: None,
             alarm_data: AlarmData::default(),
+            alarms: alarms::Alarms::new(now),
+            alarm_edge: None,
             press: None,
             motion_clock: MotionClock::new(now),
             reconfigure_motion: HoldMotion::default(),
@@ -856,6 +857,8 @@ impl SettingsTrayOverlay {
             .night_request
             .is_some_and(|(_, since)| now >= since + PENDING_SHOWS_AFTER);
         view.system_version.clone_from(&self.system_version);
+        view.alarm_list = self.alarms.list_view(now);
+        view.editor = self.alarms.editor_view(now);
         view.alarm_data = AlarmData {
             now: self.env.wall_clock(),
             ..self.alarm_data.clone()
@@ -1299,6 +1302,38 @@ impl SettingsTrayOverlay {
         }
     }
 
+    /// Mark the content dirty where the screen on show moved on with time alone:
+    /// a hold's countdown, a wait that shows only once it is long, an alarm's "in …".
+    fn repaint_what_time_moved(&mut self, now: Instant) {
+        if self.screen == Screen::Settings(Category::Network)
+            && self.reconfigure_hint(now) != self.drawn_reconfigure
+        {
+            self.content_dirty = true;
+        }
+        if self.screen == Screen::Settings(Category::System)
+            && self.restart_hint(now) != self.drawn_restart
+        {
+            self.content_dirty = true;
+        }
+        if self.caps.is_some_and(|caps| caps.alarms) {
+            self.alarms.tick(now);
+        }
+        if self.alarm_edge.is_some_and(|edge| now >= edge) {
+            self.content_dirty = true;
+        }
+        self.alarm_edge = self
+            .caps
+            .is_some_and(|caps| caps.alarms)
+            .then(|| {
+                self.alarms.next_change(
+                    now,
+                    self.env.wall_clock(),
+                    self.screen == Screen::Settings(Category::Alarms),
+                )
+            })
+            .flatten();
+    }
+
     /// Whether this Deck can start Wi-Fi setup from the tray.
     fn reconfigure_offered(&self) -> bool {
         self.caps.is_some_and(|caps| caps.wifi_setup)
@@ -1350,6 +1385,8 @@ impl SettingsTrayOverlay {
         }
         self.dismissing = true;
         self.slide.start_dismiss();
+        // A timeout, Close or a ringing alarm drops an open draft, unsaved.
+        self.alarms.close_editor();
         self.render_state.tree.cancel_touch();
         self.touch_track = None;
         // The FSMs stop advancing for the slide-out, so a hold can no longer complete.
@@ -1432,6 +1469,7 @@ impl SystemOverlay for SettingsTrayOverlay {
             self.content_dirty = true;
         }
         self.screen = Screen::Main;
+        self.alarms.start_over();
         self.press = None;
         self.reconfigure_motion = HoldMotion::default();
         self.restart_motion = HoldMotion::default();
@@ -1497,10 +1535,21 @@ impl SystemOverlay for SettingsTrayOverlay {
     }
 
     fn on_alarms(&mut self, alarms: &[SettingsAlarm]) {
-        if self.alarm_data.alarms.as_deref() != Some(alarms) {
+        let now = Instant::now();
+        let shown = self.alarms.list_view(now);
+        // Even an unchanged list ends the wait for one and lets go of a switch on an alarm gone.
+        self.alarms.on_list(alarms);
+        if self.alarm_data.alarms.as_deref() != Some(alarms) || self.alarms.list_view(now) != shown
+        {
             self.alarm_data.alarms = Some(alarms.to_vec());
             self.content_dirty = true;
         }
+    }
+
+    fn on_alarm_result(&mut self, result: AlarmResult) {
+        let alarms = self.alarm_data.alarms.as_deref().unwrap_or_default();
+        self.alarms.on_result(&result, alarms, Instant::now());
+        self.content_dirty = true;
     }
 
     fn on_system_version(&mut self, version: &str) {
@@ -1512,7 +1561,10 @@ impl SystemOverlay for SettingsTrayOverlay {
 
     fn on_first_day_of_week(&mut self, day: bmc_system_overlay::Weekday) {
         let Some(day) = crate::ui::settings::clock::Weekday::from_wire(day) else {
-            tracing::warn!(?day, "ignoring a first day of the week the tray does not know");
+            tracing::warn!(
+                ?day,
+                "ignoring a first day of the week the tray does not know"
+            );
             return;
         };
         if self.alarm_data.first_day != day {
@@ -1567,17 +1619,7 @@ impl SystemOverlay for SettingsTrayOverlay {
         } else if now.duration_since(self.last_interaction) >= self.inactivity_timeout() {
             self.begin_dismiss();
         }
-        // The hint moves on with time alone: the countdown, and the wait that shows only once it is long.
-        if self.screen == Screen::Settings(Category::Network)
-            && self.reconfigure_hint(now) != self.drawn_reconfigure
-        {
-            self.content_dirty = true;
-        }
-        if self.screen == Screen::Settings(Category::System)
-            && self.restart_hint(now) != self.drawn_restart
-        {
-            self.content_dirty = true;
-        }
+        self.repaint_what_time_moved(now);
         // Report not-visible only once the panel has fully slid off, keeping
         // the surface mapped for the duration of the animation.
         self.slide.advance(now);
@@ -1628,6 +1670,7 @@ impl SystemOverlay for SettingsTrayOverlay {
                 pending_shows,
                 restart_pending_shows,
                 night_edge,
+                self.alarm_edge,
             ]
             .into_iter()
             .flatten()
@@ -1698,6 +1741,11 @@ impl SystemOverlay for SettingsTrayOverlay {
         if touches.arrived && self.slide.accepts_input() {
             self.advance_buttons(now);
         }
+        if self.screen == Screen::Settings(Category::Alarms) && self.slide.accepts_input() {
+            let alarms = self.alarm_data.alarms.as_deref().unwrap_or_default();
+            let request = self.alarms.on_touches(&touches, alarms, now);
+            self.pending_requests.extend(request);
+        }
         if ui::offers_settings(viewport.shape, viewport.width) {
             self.advance_motion(&touches, now);
         } else {
@@ -1719,8 +1767,9 @@ impl SystemOverlay for SettingsTrayOverlay {
                 now,
             },
         );
-        // The tray draws every step of a ripple, ring and shake itself, so each needs a new tree.
-        if self.motion_moving(now) {
+        // The tray draws every step of a ripple, ring, shake and wheel itself,
+        // so each needs a new tree.
+        if self.motion_moving(now) || self.alarms.moving(now) {
             RenderOutcome {
                 next: NextFrame::Rebuild,
                 ..outcome
@@ -1853,6 +1902,7 @@ fn main_tree(
         reason = "surface sizes are far below f32 mantissa precision"
     )]
     let (width, height) = (viewport.width as f32, viewport.height as f32);
+    let alarms_line = ui::settings::alarms::summary_of(intl, &view.alarm_data, &view.alarm_list);
     ui::main_page::MainPage {
         intl,
         theme,
@@ -1872,8 +1922,7 @@ fn main_tree(
                 pending: view.night_pending,
                 next_switch: night.until.as_deref(),
             }),
-        // TODO(BDK-1204): the next alarm, as the alarm list words it.
-        alarms: view.offers_alarms.then_some(None),
+        alarms: view.offers_alarms.then_some(alarms_line.as_deref()),
         connection: connection(view),
         ip: view.ip.as_deref(),
         hostname: view.hostname.as_deref(),
@@ -3962,6 +4011,35 @@ mod settings_tests {
             bmc_system_overlay::DeclineReason::UpgradeInProgress,
         ));
         assert!(overlay.restart_motion.shake.is_some());
+    }
+
+    /// The tray on the Alarms page with the editor open on its one alarm.
+    fn editing(t0: Instant) -> SettingsTrayOverlay {
+        let mut overlay = in_settings(t0);
+        overlay.on_alarms(&[alarm()]);
+        let _ = overlay.alarms.on_touches(
+            &touches(None, Some(&crate::alarm_list::row_key("a1"))),
+            &[alarm()],
+            t0,
+        );
+        assert!(overlay.view(t0, &english()).editor.is_some());
+        overlay
+    }
+
+    #[test]
+    fn a_dismiss_drops_an_open_draft() {
+        let t0 = Instant::now();
+        let mut overlay = editing(t0);
+        overlay.begin_dismiss();
+        assert!(overlay.view(t0, &english()).editor.is_none());
+    }
+
+    #[test]
+    fn a_reveal_never_shows_an_editor_left_open() {
+        let t0 = Instant::now();
+        let mut overlay = editing(t0);
+        overlay.on_reveal();
+        assert!(overlay.view(t0, &english()).editor.is_none());
     }
 
     #[test]

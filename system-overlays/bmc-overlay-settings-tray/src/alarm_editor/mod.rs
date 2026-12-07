@@ -267,6 +267,20 @@ enum Mode {
     Discarding,
 }
 
+/// A save or a delete this editor sent, which only its own answer, under `serial`, settles.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Request {
+    serial: u32,
+    asked: Asked,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Asked {
+    /// The alarm as this draft.
+    Save(Draft),
+    Delete,
+}
+
 /// Where the delete question stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DeleteQuestion {
@@ -286,8 +300,8 @@ pub struct AlarmEditor {
     draft: Draft,
     motion: Option<Motion>,
     mode: Mode,
-    /// The serial of the last save or delete this editor sent, which only its own answer carries.
-    request: Option<u32>,
+    /// The last save or delete this editor sent.
+    request: Option<Request>,
     /// The alarm as bmc last listed it while a wheel was moving, to take once the wheel rests.
     listed: Option<Draft>,
 }
@@ -327,7 +341,13 @@ impl AlarmEditor {
 
     /// The save or delete the last action asked for went out under `serial`.
     pub fn sent(&mut self, serial: u32) {
-        self.request = Some(serial);
+        let asked = match self.mode {
+            Mode::Deleting(_) => Asked::Delete,
+            Mode::Editing | Mode::SaveFailed(_) | Mode::Saving { .. } | Mode::Discarding => {
+                Asked::Save(self.draft)
+            }
+        };
+        self.request = Some(Request { serial, asked });
     }
 
     fn hold(&self) -> Option<Hold> {
@@ -647,29 +667,54 @@ impl AlarmEditor {
         }
     }
 
-    /// Take the answer to the request sent under `serial`, `None` when it is done.
-    /// Only the last one this editor sent counts:
-    /// a save that timed out and was answered late after all closes the editor still, as it did save.
-    pub fn on_result(&mut self, serial: u32, failure: Option<Failure>) -> Option<Action> {
-        if self.request != Some(serial) {
-            return None;
-        }
-        let saving = match self.mode {
-            Mode::Saving { .. } | Mode::SaveFailed(_) => true,
-            Mode::Deleting(DeleteQuestion::Sent { .. } | DeleteQuestion::Failed(_)) => false,
-            Mode::Editing | Mode::Deleting(DeleteQuestion::Asked) | Mode::Discarding => {
-                return None;
+    /// Take the answer to the request sent under `serial`, `None` when it is done,
+    /// with `id` the alarm bmc saved. Only the last request this editor sent counts.
+    pub fn on_result(
+        &mut self,
+        serial: u32,
+        failure: Option<Failure>,
+        id: Option<&str>,
+    ) -> Option<Action> {
+        let request = self.request.filter(|request| request.serial == serial)?;
+        match (request.asked, failure) {
+            (Asked::Delete, None) => Some(Action::Close),
+            (Asked::Delete, Some(failure)) => {
+                if let Mode::Deleting(DeleteQuestion::Sent { .. } | DeleteQuestion::Failed(_)) =
+                    self.mode
+                {
+                    self.mode = Mode::Deleting(DeleteQuestion::Failed(failure));
+                }
+                None
             }
-        };
-        let Some(failure) = failure else {
-            return Some(Action::Close);
-        };
-        self.mode = if saving {
-            Mode::SaveFailed(failure)
-        } else {
-            Mode::Deleting(DeleteQuestion::Failed(failure))
-        };
-        None
+            (Asked::Save(_), Some(failure)) => {
+                if let Mode::Saving { .. } | Mode::SaveFailed(_) = self.mode {
+                    self.mode = Mode::SaveFailed(failure);
+                }
+                None
+            }
+            (Asked::Save(stored), None) => self.saved(stored, id),
+        }
+    }
+
+    /// bmc stored `stored`, even if only after the save timed out: the editor closes
+    /// once nothing has changed since, and otherwise keeps the changes over the alarm as stored,
+    /// which a new alarm now is too, so a second save edits it rather than adding another.
+    fn saved(&mut self, stored: Draft, id: Option<&str>) -> Option<Action> {
+        self.request = None;
+        self.original = stored;
+        if self.id.is_none() {
+            self.id = id.map(str::to_owned);
+        }
+        match self.mode {
+            Mode::Saving { .. } | Mode::SaveFailed(_) | Mode::Editing if !self.changed() => {
+                Some(Action::Close)
+            }
+            Mode::Saving { .. } | Mode::SaveFailed(_) => {
+                self.mode = Mode::Editing;
+                None
+            }
+            Mode::Editing | Mode::Deleting(_) | Mode::Discarding => None,
+        }
     }
 
     /// What the editor shows at `now`.

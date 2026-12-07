@@ -409,6 +409,11 @@
     "translation": "请检查密码，并确认网络在范围内，然后重试。",
     "description": "Device-info Wi-Fi setup, the body of the dialog after the device tried to join a network and could not; it cannot tell a wrong password from a weak signal"
   },
+  "9BzWZx6Dd2": {
+    "source": "No alarms",
+    "translation": "没有闹钟",
+    "description": "Settings tray, under Alarms in Settings and on the main page's Alarms tile when the Deck has no alarms"
+  },
   "9Jzi3MNKhb": {
     "source": "Hostname",
     "translation": "主机名",
@@ -628,11 +633,6 @@
     "source": "Could not reach Braiins Pool, so this token is unverified.",
     "translation": "无法连接 Braiins Pool，因此无法验证此令牌。",
     "description": "Error under an account's token field when the Braiins Pool service did not answer the check; Braiins Pool is a product name"
-  },
-  "GZWrEvzTYz": {
-    "source": "No alarms",
-    "translation": "没有闹钟",
-    "description": "Settings, under the alarms category's name when the Deck has no alarms"
   },
   "Gb8+pfX61H": {
     "source": "Invalid field name: {key}!",
@@ -1559,6 +1559,11 @@
     "translation": "长按 {seconds, plural, other {{seconds} 秒}}",
     "description": "Settings tray, under a hold-to-confirm button: how long to hold it; seconds is a whole number"
   },
+  "dzJXETyuv7": {
+    "source": "All alarms off",
+    "translation": "闹钟均已关闭",
+    "description": "Settings tray, under Alarms in Settings and on the main page's Alarms tile when every alarm is turned off"
+  },
   "e1A6/LD3Kt": {
     "source": "Missing value!",
     "translation": "此项为必填项！",
@@ -1738,11 +1743,6 @@
     "source": "Open the page that appears",
     "translation": "打开出现的页面",
     "description": "Settings tray main page in Wi-Fi setup mode, step 2, after joining the setup network"
-  },
-  "j2DAYeK0pf": {
-    "source": "All alarms off",
-    "translation": "闹钟均已关闭",
-    "description": "Settings, under the alarms category's name when the Deck has alarms but every one is turned off"
   },
   "jFG6CBqTXb": {
     "source": "Couldn't set the alarm to ring",

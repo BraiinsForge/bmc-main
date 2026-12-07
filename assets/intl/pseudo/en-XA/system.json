@@ -409,6 +409,11 @@
     "translation": "[Ƈħḗḗƈķ ŧħḗḗ ƥȧȧşşẇǿǿřḓ ȧȧƞḓ ŧħȧȧŧ ŧħḗḗ ƞḗḗŧẇǿǿřķ īş īƞ řȧȧƞɠḗḗ, ŧħḗḗƞ ŧřẏ ȧȧɠȧȧīƞ.]",
     "description": "Device-info Wi-Fi setup, the body of the dialog after the device tried to join a network and could not; it cannot tell a wrong password from a weak signal"
   },
+  "9BzWZx6Dd2": {
+    "source": "No alarms",
+    "translation": "[Ƞǿǿ ȧȧŀȧȧřḿş]",
+    "description": "Settings tray, under Alarms in Settings and on the main page's Alarms tile when the Deck has no alarms"
+  },
   "9Jzi3MNKhb": {
     "source": "Hostname",
     "translation": "[Ħǿǿşŧƞȧȧḿḗḗ]",
@@ -628,11 +633,6 @@
     "source": "Could not reach Braiins Pool, so this token is unverified.",
     "translation": "[Ƈǿǿŭŭŀḓ ƞǿǿŧ řḗḗȧȧƈħ Ɓřȧȧīīƞş Ƥǿǿǿǿŀ, şǿǿ ŧħīş ŧǿǿķḗḗƞ īş ŭŭƞṽḗḗřīƒīḗḗḓ.]",
     "description": "Error under an account's token field when the Braiins Pool service did not answer the check; Braiins Pool is a product name"
-  },
-  "GZWrEvzTYz": {
-    "source": "No alarms",
-    "translation": "[Ƞǿǿ ȧȧŀȧȧřḿş]",
-    "description": "Settings, under the alarms category's name when the Deck has no alarms"
   },
   "Gb8+pfX61H": {
     "source": "Invalid field name: {key}!",
@@ -1559,6 +1559,11 @@
     "translation": "[ħǿǿŀḓ {seconds, plural, one {{seconds} şḗḗƈǿǿƞḓ} other {{seconds} şḗḗƈǿǿƞḓş}}]",
     "description": "Settings tray, under a hold-to-confirm button: how long to hold it; seconds is a whole number"
   },
+  "dzJXETyuv7": {
+    "source": "All alarms off",
+    "translation": "[Ȧŀŀ ȧȧŀȧȧřḿş ǿǿƒƒ]",
+    "description": "Settings tray, under Alarms in Settings and on the main page's Alarms tile when every alarm is turned off"
+  },
   "e1A6/LD3Kt": {
     "source": "Missing value!",
     "translation": "[Ḿīşşīƞɠ ṽȧȧŀŭŭḗḗ!]",
@@ -1738,11 +1743,6 @@
     "source": "Open the page that appears",
     "translation": "[Ǿƥḗḗƞ ŧħḗḗ ƥȧȧɠḗḗ ŧħȧȧŧ ȧȧƥƥḗḗȧȧřş]",
     "description": "Settings tray main page in Wi-Fi setup mode, step 2, after joining the setup network"
-  },
-  "j2DAYeK0pf": {
-    "source": "All alarms off",
-    "translation": "[Ȧŀŀ ȧȧŀȧȧřḿş ǿǿƒƒ]",
-    "description": "Settings, under the alarms category's name when the Deck has alarms but every one is turned off"
   },
   "jFG6CBqTXb": {
     "source": "Couldn't set the alarm to ring",
