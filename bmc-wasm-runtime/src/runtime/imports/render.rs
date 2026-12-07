@@ -64,6 +64,9 @@ fn register_primitives(linker: &mut Linker<HostState>) -> Result<()> {
          h: u32,
          color: u32|
          -> Result<(), wasmi::Error> {
+            if !render_or_warn(&mut caller, "host_fill_rect") {
+                return Ok(());
+            }
             draw_outside_tree(&mut caller, |renderer| {
                 renderer.fill_rect(
                     x as f32,
@@ -87,6 +90,9 @@ fn register_primitives(linker: &mut Linker<HostState>) -> Result<()> {
          radius: u32,
          color: u32|
          -> Result<(), wasmi::Error> {
+            if !render_or_warn(&mut caller, "host_draw_rounded_rect") {
+                return Ok(());
+            }
             draw_outside_tree(&mut caller, |renderer| {
                 renderer.fill_rounded_rect(
                     x as f32,
@@ -111,6 +117,9 @@ fn register_primitives(linker: &mut Linker<HostState>) -> Result<()> {
          size: u32,
          color: u32|
          -> Result<(), wasmi::Error> {
+            if !render_or_warn(&mut caller, "host_draw_text") {
+                return Ok(());
+            }
             let Some(text) = read_string(&caller, text_ptr, text_len) else {
                 return Ok(());
             };
@@ -187,6 +196,9 @@ fn register_button_import(linker: &mut Linker<HostState>) -> Result<()> {
          h: u32,
          style: u32|
          -> Result<i32, wasmi::Error> {
+            if !render_or_warn(&mut caller, "host_button") {
+                return Ok(0);
+            }
             let key = read_string(&caller, key_ptr, key_len);
             let label = read_string(&caller, label_ptr, label_len);
             let (Some(key), Some(label)) = (key, label) else {

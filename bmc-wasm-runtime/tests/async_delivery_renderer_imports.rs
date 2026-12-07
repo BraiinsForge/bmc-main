@@ -18,11 +18,12 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
-//! Renderer-backed host imports must be available while async callbacks run.
+//! Asset imports must be available while async callbacks run, and drawing imports skipped.
 //!
 //! Regression coverage for dynamic assets such as media-control album art:
 //! the guest callback is not `render()`, but it still legitimately registers
 //! renderer-side bitmap assets before requesting the next frame.
+//! A draw from it is skipped without GPU access.
 
 #![cfg(target_os = "linux")]
 
@@ -357,8 +358,10 @@ fn fetch_response_callback_querying_a_resident_asset_needs_no_gpu_fence() {
     );
 }
 
+/// Drawn outside `render`, the text would land in whichever frame the host paints next,
+/// so the import skips it before it can reach the GPU.
 #[test]
-fn fetch_response_callback_drawing_text_acquires_gpu_access() {
+fn fetch_response_callback_drawing_text_is_skipped_without_gpu_access() {
     let Some(gl) = headless_egl::try_init(64, 64) else {
         return;
     };
@@ -386,17 +389,17 @@ fn fetch_response_callback_drawing_text_acquires_gpu_access() {
 
     let (gpu_accessed, gpu_acquisitions) = poll_fetch_delivery(&mut runtime, &mut renderer);
     assert!(
-        gpu_accessed,
-        "a drawing import during delivery must request a GPU completion fence"
+        !gpu_accessed,
+        "a skipped drawing import must not request a GPU completion fence"
     );
     assert_eq!(
-        gpu_acquisitions, 1,
-        "drawing imports in one callback must acquire GPU access once"
+        gpu_acquisitions, 0,
+        "a skipped drawing import stays lock-free"
     );
 }
 
 #[test]
-fn fetch_response_callback_drawing_button_acquires_gpu_access() {
+fn fetch_response_callback_drawing_button_is_skipped_without_gpu_access() {
     let Some(gl) = headless_egl::try_init(64, 64) else {
         return;
     };
@@ -424,11 +427,11 @@ fn fetch_response_callback_drawing_button_acquires_gpu_access() {
 
     let (gpu_accessed, gpu_acquisitions) = poll_fetch_delivery(&mut runtime, &mut renderer);
     assert!(
-        gpu_accessed,
-        "a button import during delivery must request a GPU completion fence"
+        !gpu_accessed,
+        "a skipped button import must not request a GPU completion fence"
     );
     assert_eq!(
-        gpu_acquisitions, 1,
-        "a button import must acquire GPU access once"
+        gpu_acquisitions, 0,
+        "a skipped button import stays lock-free"
     );
 }

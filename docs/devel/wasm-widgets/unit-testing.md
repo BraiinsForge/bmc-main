@@ -101,7 +101,7 @@ hermetic:
 - The clock reads 2026-01-01 12:00 UTC throughout, and the random number generator has a fixed seed.
 - `widget_viewport()` and `display_info()` report the default platform's first viewport.
 - Text measures exactly as on the device. Asset tags register, but their payloads are neither decoded nor checked.
-- Submitting a UI tree traps, and touch readbacks return nothing.
+- Submitting a UI tree traps, touch readbacks return nothing, and immediate draws are skipped.
 
 ## Budgets And Output
 

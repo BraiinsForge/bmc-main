@@ -304,8 +304,9 @@
 //!   widget bug whose silent no-op would mask a real failure.
 //! - **soft-fail** — the import warns once per widget (repeats log at debug level)
 //!   and returns a "nothing here" sentinel
-//!   (`None` for touch reads, no-op for frame requests). Used when reading defensively
-//!   is reasonable and the widget composes naturally with the sentinel.
+//!   (`None` for touch reads, no-op for frame requests and drawing).
+//!   Used when reading defensively is reasonable and the widget composes naturally with the sentinel,
+//!   or when acting would do harm, as a draw landing in a frame it does not belong to would.
 //!
 //! `on_params_update`, `on_system_update`, `on_credentials_update`,
 //! `on_touch`, `on_network_update`, `on_wake`, and `on_sleep` share the
@@ -316,6 +317,7 @@
 //! | `render_ui` / `host_submit_tree`                    | trap   | ✓        | trap    | trap     |
 //! | `Touch::click` / `Touch::drag` (touch readback)     | None¹  | ✓        | None¹   | None¹    |
 //! | `request_frame` / `request_frame_after`             | ✓      | ✓        | ✓       | no-op²   |
+//! | `fill_rect` / `draw_text` / `button` (drawing)      | no-op³ | ✓        | no-op³  | no-op³   |
 //! | All other imports (params, KV, fetch, log, …)       | ✓      | ✓        | ✓       | ✓        |
 //!
 //! \* Same gating for `on_params_update`, `on_system_update`,
@@ -329,6 +331,9 @@
 //!
 //! ² Dropped, with a warning once per widget. Honouring the request
 //!   would queue work on a runtime that's about to be dropped.
+//!
+//! ³ Skipped, with a warning once per widget; `button` reports no click.
+//!   Drawn outside `render`, it would land in whichever frame the host paints next.
 
 /// A length or address for a host import, which takes them as `u32`.
 #[cfg(target_arch = "wasm32")]

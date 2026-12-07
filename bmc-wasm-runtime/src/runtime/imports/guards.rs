@@ -27,8 +27,11 @@
 //!
 //! * [`require_render`] — trap with a clear message naming the rule.
 //!   Used for imports that can only produce a meaningful side effect during `render`
-//!   (tree submission, touch readback), where a violation indicates a structural
+//!   (tree submission), where a violation indicates a structural
 //!   widget bug we want to surface loudly rather than paper over.
+//! * [`render_or_warn`] — return without effect after a warning, once per widget per import.
+//!   Used for render-only imports a widget may reasonably call elsewhere
+//!   (touch readback, immediate drawing).
 //! * [`forbid_unload`] — return without effect after a warning, once per widget per import.
 //!   Used for imports that are *meaningful* in most phases but pointless during
 //!   teardown (frame requests after `unload` would be acted on by a runtime that's
@@ -59,7 +62,7 @@ fn lifecycle_trap(
 /// Require [`Lifecycle::Render`] for an import; trap otherwise.
 ///
 /// Use for imports whose effects are only meaningful in a render frame
-/// (`host_submit_tree`, touch readback). A violation is a widget bug — calling render-only
+/// (`host_submit_tree`). A violation is a widget bug — calling render-only
 /// imports from `on_params_update` / `on_system_update` would, e.g., race the next real
 /// render or stash a stale tree, so trapping is the only honest behaviour.
 pub(super) fn require_render(
@@ -77,12 +80,14 @@ pub(super) fn require_render(
 /// Require [`Lifecycle::Render`] for an import; return `false` after a warn-once otherwise.
 ///
 /// Use for imports whose effects are only meaningful in a render frame but where a violation
-/// is reasonable to soft-fail rather than trap — touch readback (`host_get_touch_click`,
-/// `host_get_touch_drag`) is the canonical case.
+/// is reasonable to soft-fail rather than trap: touch readback (`host_get_touch_click`,
+/// `host_get_touch_drag`) and immediate drawing (`host_fill_rect`, `host_draw_text`, …).
 ///
 /// A widget that reads a touch outside `render` gets `None` back, the same shape it would see
 /// for a no-touch frame, so callers compose naturally; trapping here would punish a widget
 /// for reading defensively.
+/// A draw outside `render` would land in whichever frame the host paints next,
+/// so it is dropped rather than drawn.
 ///
 /// Returns `true` if the import body should run,
 /// `false` if it should return its "nothing-here" sentinel (typically `0`).
@@ -100,7 +105,7 @@ pub(super) fn render_or_warn(
         key: import_name;
         instance_id = %state.instance_id,
         "host import `{import_name}` called outside `render` (was {actual:?}) — \
-         returning empty. See the lifecycle guard matrix in `bmc_wasm_sdk` crate docs."
+         doing nothing. See the lifecycle guard matrix in `bmc_wasm_sdk` crate docs."
     );
     false
 }

@@ -3098,6 +3098,48 @@ mod tests {
         assert_eq!(runtime.last_dynamic_rects(), None);
     }
 
+    /// A hook's draw would land in whichever frame the host painted next,
+    /// so it is skipped, and the next render accounts for no draw outside its tree.
+    #[test]
+    fn a_fill_from_a_hook_is_skipped() {
+        let mut runtime = runtime_from_wat(&format!(
+            r#"
+        (module
+          (import "env" "host_fill_rect" (func $fill_rect (param i32 i32 i32 i32 i32)))
+          (memory (export "memory") 1)
+          (func (export "__bmc_sdk_init") (result i64) i64.const {version})
+          (func (export "on_wake")
+            i32.const 10
+            i32.const 10
+            i32.const 40
+            i32.const 40
+            i32.const -1
+            call $fill_rect)
+          (func (export "render") (param i32)))
+        "#,
+            version = bmc_wasm_protocol::version_pack(bmc_wasm_protocol::PROTOCOL_VERSION)
+        ));
+        let mut renderer = bmc_render::renderer::test_support::ShapingRecorder::new(320.0, 240.0);
+        assert!(runtime.notify_wake(), "the fixture has an on_wake hook");
+        runtime
+            .poll_deliveries_with_renderer(renderer_ptr(&mut renderer))
+            .expect("BUG: a skipped fill does not trap");
+        assert!(
+            renderer.rects.is_empty(),
+            "the hook's fill reached the renderer"
+        );
+
+        render_once(&mut runtime).expect("BUG: an empty render renders");
+        assert!(
+            matches!(
+                runtime.last_repaint(),
+                bmc_render::repaint::FrameRepaint::NoTree
+            ),
+            "got {:?}",
+            runtime.last_repaint()
+        );
+    }
+
     #[test]
     fn repeating_an_eviction_outside_a_render_scope_does_not_grow_the_queue() {
         let mut runtime = runtime_from_wat(&format!(
