@@ -209,15 +209,17 @@ fn render_taffy_node_body(
             }
             // The border strokes inside the box, over the background's edge,
             // as CSS paints a border-box border.
-            if ctx.border_width > 0.0 {
-                let inset = ctx.border_width / 2.0;
+            // Wider than a squeezed box, it would stroke past it.
+            let border_width = ctx.border_width.min(w).min(h);
+            if border_width > 0.0 {
+                let inset = border_width / 2.0;
                 renderer.stroke_rounded_rect(
                     x + inset,
                     y + inset,
-                    w - ctx.border_width,
-                    h - ctx.border_width,
+                    w - border_width,
+                    h - border_width,
                     (ctx.border_radius - inset).max(0.0),
-                    ctx.border_width,
+                    border_width,
                     ctx.border_color,
                 );
             }
@@ -225,7 +227,9 @@ fn render_taffy_node_body(
 
         // Tag pill + leading icon, painted behind the content child.
         if emits && let Some(ref tag) = ctx.tag {
+            renderer.push_scissor(x, y, w, h);
             render_tag(tag, x, y, w, h, renderer);
+            renderer.pop_scissor();
         }
 
         if emits && let Some(ref para) = ctx.paragraph {
@@ -420,14 +424,18 @@ fn render_taffy_node_body(
         && let Some(ctx) = taffy.get_node_context(node_id)
         && let Some(ref notif) = ctx.notification
     {
+        renderer.push_scissor(x, y, w, h);
         render_notification(notif, x, y, w, h, renderer);
+        renderer.pop_scissor();
     }
 
     if let Some(ctx) = taffy.get_node_context(node_id)
         && let Some(ref sw) = ctx.switcher
     {
         if emits {
+            renderer.push_scissor(x, y, w, h);
             render_switcher(sw, x, y, w, h, renderer);
+            renderer.pop_scissor();
         }
         // Ungated, like the canvas hit-testing below: a pass that paints
         // nothing still owns its share of the frame's hit regions.
@@ -523,7 +531,7 @@ fn render_taffy_node_body(
         anim_ctx.dynamic_half.leave_viewport(outer_clip);
         renderer.pop_scissor();
 
-        // Draw scrollbar overlay (no reflow — drawn after content, outside scissor)
+        // Draw scrollbar overlay over the content: clipped to the box, but not scrolled
         if has_scrollbar {
             let sbar_w = if sbar_pressed {
                 sbar_width_active
@@ -532,7 +540,7 @@ fn render_taffy_node_body(
             };
             let sbar_x = x + w - sbar_w - sbar_margin;
             let thumb_ratio = h / content_height;
-            let thumb_height = (h * thumb_ratio).max(16.0);
+            let thumb_height = (h * thumb_ratio).max(16.0).min(h);
             let scroll_ratio = if max_scroll > 0.0 {
                 offset / max_scroll
             } else {
@@ -541,7 +549,9 @@ fn render_taffy_node_body(
             let thumb_y = y + scroll_ratio * (h - thumb_height);
             let sbar_color = if sbar_pressed { GRAY_50 } else { GRAY_60 };
 
+            renderer.push_scissor(x, y, w, h);
             renderer.fill_rect(sbar_x, thumb_y, sbar_w, thumb_height, sbar_color);
+            renderer.pop_scissor();
         }
 
         outline_node(renderer, result, anim_ctx, node_rect, depth);

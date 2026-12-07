@@ -286,7 +286,7 @@ impl Builder<'_, '_> {
     /// Where `node`'s own paint can land, laid out at `rect`.
     ///
     /// Everything but text stays inside its box:
-    /// canvases, progress bars and scroll containers clip to it,
+    /// canvases, progress bars, scroll containers, tags, switchers and notifications clip to it,
     /// and borders stroke inside it.
     fn own_ink(&mut self, node: &Node, ctx: Option<&NodeContext>, rect: Rect) -> Option<Rect> {
         let ctx = ctx?;

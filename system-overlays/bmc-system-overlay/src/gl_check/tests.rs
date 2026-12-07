@@ -23,8 +23,9 @@
 
 use bmc_render::tree::{Draw, Node, StaticLayer};
 use bmc_render::ui::{
-    AnimProperty, ButtonSize, ButtonStyle, Color, Easing, FontFamily, LoopMode, PropsData,
-    TextStyle, canvas, col, make_button, modal, row, scroll, text,
+    AnimProperty, ButtonSize, ButtonStyle, Color, Easing, FontFamily, ICON_INFO, LoopMode,
+    NotificationKind, PropsData, SwitcherTab, TagIcon, TagKind, TextStyle, canvas, col,
+    make_button, modal, notification, row, scroll, switcher_with_ids, tag, text,
 };
 
 use super::{
@@ -690,4 +691,125 @@ fn a_change_inside_an_open_modal_leaves_the_layer_alone() {
         return;
     };
     assert_eq!(outcomes.last(), Some(&REUSED), "{outcomes:?}");
+}
+
+/// A switcher of `tabs` icon tabs, squeezed into a box shorter than its icons.
+fn squeezed_switcher(tabs: usize) -> Node {
+    let tabs = (0..tabs)
+        .map(|tab| SwitcherTab {
+            icon: Some(ICON_INFO),
+            click_id: format!("tab-{tab}"),
+        })
+        .collect();
+    col(
+        PropsData {
+            height: 6.0,
+            ..PropsData::default()
+        },
+        [switcher_with_ids(0, false, tabs)],
+    )
+}
+
+#[test]
+fn a_change_beside_a_squeezed_switcher_patches_the_layer() {
+    let column = |title: &str| {
+        page(vec![col(
+            PropsData {
+                gap: 4.0,
+                ..PropsData::default()
+            },
+            [
+                notification(NotificationKind::Info, title, ""),
+                squeezed_switcher(3),
+            ],
+        )])
+    };
+    assert_fresh_frames(
+        &[column("Paired"), column("Pairing failed")],
+        &[CAPTURED, PATCHED],
+    );
+}
+
+#[test]
+fn a_narrow_notification_changing_its_title_patches_the_layer() {
+    let narrow = |title: &str| {
+        page(vec![col(
+            PropsData {
+                width: 30.0,
+                ..PropsData::default()
+            },
+            [notification(NotificationKind::Info, title, "")],
+        )])
+    };
+    assert_fresh_frames(
+        &[narrow("Paired"), narrow("Pairing failed")],
+        &[CAPTURED, PATCHED],
+    );
+}
+
+#[test]
+fn a_squeezed_switcher_losing_a_tab_patches_the_layer() {
+    assert_fresh_frames(
+        &[
+            page(vec![squeezed_switcher(3)]),
+            page(vec![squeezed_switcher(2)]),
+        ],
+        &[CAPTURED, PATCHED],
+    );
+}
+
+#[test]
+fn a_short_scroll_container_dropping_its_scrollbar_patches_the_layer() {
+    // A label keeps its height in the container, where an empty box would shrink.
+    let list = |rows: Vec<Node>| {
+        page(vec![scroll(
+            "list",
+            PropsData {
+                height: 10.0,
+                ..PropsData::default()
+            },
+            rows,
+        )])
+    };
+    assert_fresh_frames(
+        &[list(vec![label("Kitchen")]), list(Vec::new())],
+        &[CAPTURED, PATCHED],
+    );
+}
+
+#[test]
+fn a_tag_shorter_than_its_icon_patches_the_layer() {
+    let pill = |kind: TagKind| {
+        page(vec![row(
+            PropsData::default(),
+            [tag(kind, TagIcon::Default, col(PropsData::default(), []))],
+        )])
+    };
+    assert_fresh_frames(
+        &[pill(TagKind::Info), pill(TagKind::Warning)],
+        &[CAPTURED, PATCHED],
+    );
+}
+
+#[test]
+fn a_box_thinner_than_its_border_patches_the_layer() {
+    let bar = |border_color: Color| {
+        page(vec![col(
+            PropsData {
+                width: 120.0,
+                height: 2.0,
+                border_width: 6.0,
+                border_color,
+                ..PropsData::default()
+            },
+            [],
+        )])
+    };
+    assert_fresh_frames(
+        &[
+            bar(Color::from_rgb(80, 160, 255)),
+            bar(Color::from_rgb(220, 70, 60)),
+        ],
+        &[CAPTURED, PATCHED],
+    );
 }
