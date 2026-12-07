@@ -33,6 +33,7 @@ use femtovg::Paint;
 use femtovg::Path;
 use femtovg::RenderTarget;
 use glow::HasContext;
+use std::any::Any;
 use std::num::{NonZeroU16, NonZeroU32};
 
 impl FemtoVgRenderer {
@@ -261,10 +262,10 @@ impl FemtoVgRenderer {
         Some((unblurred, blurred))
     }
 
-    /// Seed the stencil pool with the screen target's own stencil.
+    /// Record the screen target's own stencil for static layers to share.
     ///
     /// The screen target is typically display-sized, so a layer spanning the whole display
-    /// borrows its stencil instead of allocating one.
+    /// borrows its stencil instead of keeping femtovg's.
     pub(super) fn adopt_screen_stencil(&mut self) {
         let Some(fbo) = self.screen_fbo else {
             tracing::debug!("default framebuffer as the screen target; no stencil to share");
@@ -293,7 +294,7 @@ impl FemtoVgRenderer {
         let Some((rbo, width, height)) = adopted else {
             tracing::warn!(
                 "screen target has no stencil renderbuffer to share; \
-                 display-sized layers pool one of their own"
+                 display-sized layers keep femtovg's own"
             );
             return;
         };
@@ -301,11 +302,11 @@ impl FemtoVgRenderer {
             tracing::warn!(
                 width,
                 height,
-                "screen stencil size cannot key the pool; leaving it unshared"
+                "screen stencil size is no layer size; leaving it unshared"
             );
             return;
         };
-        self.stencil_pool.insert(size, PoolSlot::Borrowed(rbo));
+        self.screen_stencil = Some((size, rbo));
         tracing::debug!(
             width = size.width,
             height = size.height,
@@ -338,58 +339,23 @@ impl FemtoVgRenderer {
         gl_name(name).map(glow::NativeRenderbuffer)
     }
 
-    /// The stencil renderbuffer shared by static layers of `size`,
-    /// allocating one on first use. `None` for a refused size or a failed allocation.
-    fn pooled_stencil(&mut self, size: PhysicalSize) -> Option<glow::Renderbuffer> {
-        match self.stencil_pool.get(&size) {
-            Some(PoolSlot::Owned { rbo, .. } | PoolSlot::Borrowed(rbo)) => return Some(*rbo),
-            Some(PoolSlot::Refused { .. }) => return None,
-            None => {}
+    /// The stencil static layers of `size` share:
+    /// the embedder's if it lends one, else the screen target's.
+    /// `None` for a refused size, or one nobody has a stencil for.
+    fn shared_stencil(&self, size: PhysicalSize) -> Option<SharedStencil> {
+        if self.refused_stencil_sizes.contains(&size) {
+            return None;
         }
-        // SAFETY: the renderer's GL context is current for the whole frame.
-        let rbo = unsafe {
-            let rbo = self.gl.create_renderbuffer().ok()?;
-            self.drain_gl_errors();
-            self.gl.bind_renderbuffer(glow::RENDERBUFFER, Some(rbo));
-            self.gl.renderbuffer_storage(
-                glow::RENDERBUFFER,
-                glow::STENCIL_INDEX8,
-                i32::from(size.width.get()),
-                i32::from(size.height.get()),
-            );
-            let storage_error = self.gl.get_error();
-            self.gl.bind_renderbuffer(glow::RENDERBUFFER, None);
-            if storage_error != glow::NO_ERROR {
-                // Deliberately not pooled: a renderbuffer without storage
-                // fails completeness for every later layer of this size,
-                // and the error left queued would surface against an unrelated call.
-                self.gl.delete_renderbuffer(rbo);
-                tracing::warn!(
-                    width = size.width,
-                    height = size.height,
-                    storage_error,
-                    "static-layer stencil allocation failed"
-                );
-                return None;
-            }
-            rbo
-        };
-        self.stencil_pool.insert(
-            size,
-            PoolSlot::Owned {
-                rbo,
-                serving: false,
-            },
-        );
-        tracing::debug!(
-            width = size.width,
-            height = size.height,
-            "allocated a shared static-layer stencil"
-        );
-        Some(rbo)
+        if let Some(source) = &self.stencil_source
+            && let Some(lent) = source(size)
+        {
+            return Some(SharedStencil::Lent(lent));
+        }
+        let (screen_size, rbo) = self.screen_stencil?;
+        (screen_size == size).then_some(SharedStencil::Screen(rbo))
     }
 
-    /// Put the pooled stencil on the bound layer framebuffer
+    /// Put the shared stencil on the bound layer framebuffer
     /// in place of the one femtovg allocated for it, and shrink femtovg's to 1×1.
     ///
     /// femtovg gives every render-target image a `STENCIL_INDEX8` renderbuffer
@@ -397,21 +363,30 @@ impl FemtoVgRenderer {
     /// Sharing is safe because nothing lives in a stencil between draw commands:
     /// every fill femtovg runs leaves the region it used zeroed.
     ///
+    /// A layer already on a shared stencil keeps it:
+    /// `held`, the one lent to it, or the screen target's.
+    /// Anything else attached is femtovg's own, and so safe to shrink.
+    ///
+    /// Returns the stencil when a newly lent one was attached;
+    /// the layer has to hold it for as long as its framebuffer attaches it.
+    ///
     /// # Safety
     /// The GL context must be current and the layer's framebuffer bound:
     /// the swap rewrites the stencil of whichever framebuffer is bound.
-    pub(super) unsafe fn share_layer_stencil(&mut self, size: PhysicalSize) {
+    pub(super) unsafe fn share_layer_stencil(
+        &mut self,
+        size: PhysicalSize,
+        held: Option<glow::Renderbuffer>,
+    ) -> Option<LentStencil> {
         // SAFETY: guaranteed by the caller.
-        let Some(attached) = (unsafe { self.attached_stencil() }) else {
-            return;
-        };
-        let Some(shared) = self.pooled_stencil(size) else {
-            return;
-        };
-        if attached == shared {
-            return;
+        let attached = unsafe { self.attached_stencil() }?;
+        let on_screen_stencil = self.screen_stencil.is_some_and(|(_, rbo)| rbo == attached);
+        if held == Some(attached) || on_screen_stencil {
+            return None;
         }
         let femtovg_rbo = attached;
+        let shared_stencil = self.shared_stencil(size)?;
+        let shared = shared_stencil.rbo();
         // SAFETY: as above.
         unsafe {
             // An incomplete framebuffer would fail the check below
@@ -426,7 +401,7 @@ impl FemtoVgRenderer {
                     height = size.height,
                     "layer framebuffer incomplete before the stencil swap; leaving it alone"
                 );
-                return;
+                return None;
             }
             self.drain_gl_errors();
             self.gl.framebuffer_renderbuffer(
@@ -464,7 +439,7 @@ impl FemtoVgRenderer {
                          layers of this size keep femtovg's own"
                     );
                 }
-                return;
+                return None;
             }
             // Shrunk rather than deleted: femtovg deletes this name
             // with the image's framebuffer, and a driver may hand the freed name
@@ -475,30 +450,14 @@ impl FemtoVgRenderer {
                 .renderbuffer_storage(glow::RENDERBUFFER, glow::STENCIL_INDEX8, 1, 1);
             self.gl.bind_renderbuffer(glow::RENDERBUFFER, None);
         }
-        if let Some(PoolSlot::Owned { serving, .. }) = self.stencil_pool.get_mut(&size) {
-            *serving = true;
+        match shared_stencil {
+            SharedStencil::Lent(lent) => Some(lent),
+            SharedStencil::Screen(_) => None,
         }
     }
 
-    /// Stop offering the pool to layers of `size`.
     pub(super) fn refuse_stencil_size(&mut self, size: PhysicalSize) {
-        let kept = match self.stencil_pool.remove(&size) {
-            Some(PoolSlot::Owned { rbo, serving: true }) => Some(rbo),
-            Some(PoolSlot::Refused { kept }) => kept,
-            Some(previous @ (PoolSlot::Owned { serving: false, .. } | PoolSlot::Borrowed(_))) => {
-                previous.release(&self.gl);
-                None
-            }
-            None => None,
-        };
-        self.stencil_pool.insert(size, PoolSlot::Refused { kept });
-    }
-
-    /// Delete the pooled stencils this renderer allocated.
-    pub(super) fn release_pooled_stencils(&mut self) {
-        for (_, slot) in self.stencil_pool.drain() {
-            slot.release(&self.gl);
-        }
+        self.refused_stencil_sizes.insert(size);
     }
 
     /// Composite the static layer with [`RawBlit`] instead of femtovg.
@@ -736,20 +695,33 @@ pub(super) struct StaticLayer {
     /// Blitting an uncaptured layer would paint a transparent rectangle over the frame,
     /// and blitting a half-captured one only part of its static half.
     pub(super) captured: bool,
+    /// The stencil the embedder lent the layer's framebuffer, with its lease.
+    /// Dropped with the layer, after its framebuffer is gone.
+    pub(super) lent_stencil: Option<LentStencil>,
 }
 
-/// A static layer's size in physical pixels, which also keys its pooled stencil.
+/// A static layer's size in physical pixels, which also keys its shared stencil.
 ///
 /// `NonZeroU16` because every consumer widens it without a check —
 /// GL's signed `GLsizei` as well as femtovg's `usize` and `u32` —
 /// so the only fallible conversion is the one into this type.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub(super) struct PhysicalSize {
+pub struct PhysicalSize {
     pub(super) width: NonZeroU16,
     pub(super) height: NonZeroU16,
 }
 
 impl PhysicalSize {
+    #[must_use]
+    pub fn width(self) -> u32 {
+        u32::from(self.width.get())
+    }
+
+    #[must_use]
+    pub fn height(self) -> u32 {
+        u32::from(self.height.get())
+    }
+
     /// `None` for a size no layer can have: zero, or beyond `u16`.
     pub(super) fn new<T>(width: T, height: T) -> Option<Self>
     where
@@ -762,35 +734,52 @@ impl PhysicalSize {
     }
 }
 
-/// What [`FemtoVgRenderer::stencil_pool`] holds for one layer size.
-pub(super) enum PoolSlot {
-    /// A shared stencil this renderer allocated, and so deletes.
-    Owned {
-        rbo: glow::Renderbuffer,
-        /// Set once a layer framebuffer has it attached.
-        serving: bool,
-    },
-    /// The screen target's own stencil, which the embedder allocated and frees.
-    Borrowed(glow::Renderbuffer),
-    /// The shared stencil failed to attach,
-    /// or the driver called a layer framebuffer incomplete with it attached,
-    /// so layers of this size captured from now on keep femtovg's own.
-    Refused {
-        /// An owned stencil that layers captured before the refusal still draw through.
-        /// It lives until the renderer goes:
-        /// GLES 2.0 leaves a deleted renderbuffer on an unbound framebuffer undefined.
-        kept: Option<glow::Renderbuffer>,
-    },
+/// A stencil a layer framebuffer attaches in place of femtovg's.
+enum SharedStencil {
+    /// The screen target's, which outlives every layer and so needs no lease.
+    Screen(glow::Renderbuffer),
+    Lent(LentStencil),
 }
 
-impl PoolSlot {
-    fn release(self, gl: &glow::Context) {
-        if let Self::Owned { rbo, .. } | Self::Refused { kept: Some(rbo) } = self {
-            // SAFETY: the renderer only releases on its own current context.
-            unsafe { gl.delete_renderbuffer(rbo) };
+impl SharedStencil {
+    fn rbo(&self) -> glow::Renderbuffer {
+        match self {
+            Self::Screen(rbo) => *rbo,
+            Self::Lent(lent) => lent.rbo,
         }
     }
 }
+
+/// A stencil renderbuffer an embedder lends to static layers of one size,
+/// with the lease that keeps it alive on the embedder's side.
+pub struct LentStencil {
+    rbo: glow::Renderbuffer,
+    _lease: Box<dyn Any>,
+}
+
+impl std::fmt::Debug for LentStencil {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LentStencil")
+            .field("rbo", &self.rbo)
+            .finish_non_exhaustive()
+    }
+}
+
+impl LentStencil {
+    /// `rbo` must be a `STENCIL_INDEX8` renderbuffer of the size it was lent for,
+    /// which the embedder keeps alive for as long as `lease` lives;
+    /// [`FemtoVgRenderer::set_stencil_source`] spells out the contract.
+    pub fn new(rbo: glow::Renderbuffer, lease: impl Any) -> Self {
+        Self {
+            rbo,
+            _lease: Box::new(lease),
+        }
+    }
+}
+
+/// Lends the stencil for a static layer of the given size,
+/// or `None` when the embedder pools none of that size.
+pub type StencilSource = Box<dyn Fn(PhysicalSize) -> Option<LentStencil>>;
 
 /// Outcome of [`FemtoVgRenderer::probe_render_to_texture`].
 ///
@@ -848,7 +837,7 @@ impl FemtoVgRenderer {
     /// checking that GL really bound it. `first_retarget` when the layer was just allocated.
     ///
     /// On failure the layer is dropped and the frame left drawing to its own target.
-    fn retarget_to_layer(
+    pub(super) fn retarget_to_layer(
         &mut self,
         key: &LayerOwner,
         image: femtovg::ImageId,
@@ -921,9 +910,24 @@ impl FemtoVgRenderer {
         }
         // femtovg builds the layer's framebuffer during the retarget above,
         // so the swap has nothing to act on any earlier than here.
+        let Some((owner, mut layer)) = self.static_layers.remove_entry(key) else {
+            tracing::error!(
+                ?key,
+                "static layer missing at its retarget; falling back to a full pass"
+            );
+            self.canvas.set_render_target(RenderTarget::Screen);
+            // SAFETY: the context is current for the frame,
+            // and femtovg left the layer's framebuffer bound.
+            unsafe { self.gl.bind_framebuffer(glow::FRAMEBUFFER, self.screen_fbo) };
+            return false;
+        };
+        let held = layer.lent_stencil.as_ref().map(|lent| lent.rbo);
         // SAFETY: the context is current for the frame, and the check above
         // found the layer's framebuffer bound.
-        unsafe { self.share_layer_stencil(size) };
+        if let Some(lent) = unsafe { self.share_layer_stencil(size, held) } {
+            layer.lent_stencil = Some(lent);
+        }
+        self.static_layers.insert(owner, layer);
         // `drop_shadow` restores `frame_target` after its offscreen pass,
         // so the capture has to own it: a shadowed *static* draw sits in `Band::Below`
         // and is emitted here, and leaving this on `Screen` would send that shadow,
@@ -1089,6 +1093,7 @@ impl RenderOffscreen for FemtoVgRenderer {
                     dpi_scale,
                     background,
                     captured: false,
+                    lent_stencil: None,
                 },
             );
         }

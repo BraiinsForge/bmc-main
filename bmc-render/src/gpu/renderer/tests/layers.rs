@@ -18,7 +18,9 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
-use super::{FemtoVgRenderer, PhysicalSize, PoolSlot, RenderTargetProbe, gl_name};
+use super::{
+    FemtoVgRenderer, LentStencil, PhysicalSize, RenderTargetProbe, StencilSource, gl_name,
+};
 use crate::interaction::Rect;
 use crate::renderer::prelude::*;
 use crate::renderer::{LayerOwner, OverlayId};
@@ -29,6 +31,8 @@ use crate::test_harness::{
 use crate::test_tracing::counting_warns;
 use bmc_ui::{Color, Fill};
 use glow::HasContext;
+use std::cell::Cell;
+use std::rc::Rc;
 
 /// A failed probe has to reach `begin_static_layer`: left ungated, the
 /// capture pass runs into a broken framebuffer, `end_static_layer` marks
@@ -92,7 +96,7 @@ fn a_gl_name_past_i32_max_is_reinterpreted_not_dropped() {
 fn a_physical_size_rejects_what_no_layer_can_be() {
     assert!(
         PhysicalSize::new(1280_u32, 480).is_some(),
-        "the display size must pool"
+        "the display size is a valid layer size"
     );
     assert!(
         PhysicalSize::new(0_u32, 480).is_none(),
@@ -122,11 +126,6 @@ fn static_layers_land_on_the_screen_targets_stencil() {
 
     assert_eq!(first, screen, "the first layer kept a stencil of its own");
     assert_eq!(second, screen, "the second layer kept a stencil of its own");
-    assert_eq!(
-        renderer.stencil_pool.len(),
-        1,
-        "two layers of one size must not pool two stencils"
-    );
 }
 
 #[test]
@@ -194,7 +193,7 @@ fn the_swap_shrinks_the_stencil_femtovg_allocated() {
 
     // SAFETY: the harness context is current,
     // and the retarget above left the layer's framebuffer bound.
-    unsafe { renderer.share_layer_stencil(physical(SIZE, SIZE)) };
+    unsafe { renderer.share_layer_stencil(physical(SIZE, SIZE), None) };
 
     assert_eq!(
         renderbuffer_size(&harness.gl, femtovg_stencil),
@@ -214,20 +213,19 @@ fn an_already_incomplete_layer_does_not_refuse_its_size() {
     make_bound_framebuffer_incomplete(&harness.gl, SIZE);
 
     // SAFETY: as above.
-    unsafe { renderer.share_layer_stencil(physical(SIZE, SIZE)) };
+    unsafe { renderer.share_layer_stencil(physical(SIZE, SIZE), None) };
 
     assert!(
-        matches!(
-            renderer.stencil_pool.get(&physical(SIZE, SIZE)),
-            Some(PoolSlot::Borrowed(_))
-        ),
+        !renderer
+            .refused_stencil_sizes
+            .contains(&physical(SIZE, SIZE)),
         "an incomplete layer must not cost its size the shared stencil"
     );
 }
 
-/// The path every widget narrower than the display takes.
+/// The path every widget narrower than the display takes without a stencil source.
 #[test]
-fn a_layer_the_screen_stencil_cannot_serve_pools_its_own() {
+fn a_layer_nobody_has_a_stencil_for_keeps_femtovgs() {
     const FRAME: u32 = 64;
     const LAYER: u32 = 32;
     let harness = GlHarness::new().expect("BUG: headless GL setup failed");
@@ -236,40 +234,22 @@ fn a_layer_the_screen_stencil_cannot_serve_pools_its_own() {
         .expect("BUG: renderer init failed");
     let screen = screen_stencil(&harness.gl, fbo, &renderer);
 
-    let pooled = capture_layer_stencil(&mut renderer, "widget:small", FRAME, LAYER)
+    let attached = capture_layer_stencil(&mut renderer, "widget:small", FRAME, LAYER)
         .expect("BUG: the layer framebuffer must carry a stencil");
 
     assert_ne!(
-        pooled, screen,
+        attached, screen,
         "a 32x32 layer cannot share the 64x64 screen stencil"
     );
     assert_eq!(
-        renderbuffer_size(&harness.gl, pooled),
+        renderbuffer_size(&harness.gl, attached),
         physical(LAYER, LAYER),
-        "the pooled stencil must match the layer it serves"
+        "the layer's own stencil was shrunk out from under it"
     );
-    assert_eq!(
-        renderer.stencil_pool.len(),
-        2,
-        "screen size plus layer size"
-    );
-
-    drop(renderer);
-    // SAFETY: the harness context is current on this thread.
-    unsafe {
-        assert!(
-            !harness.gl.is_renderbuffer(pooled),
-            "the renderer must free the stencil it allocated"
-        );
-        assert!(
-            harness.gl.is_renderbuffer(screen),
-            "the screen target's stencil belongs to the embedder"
-        );
-    }
 }
 
 #[test]
-fn a_refused_size_frees_its_stencil_and_is_not_offered_again() {
+fn a_refused_size_is_reported_and_not_asked_for_again() {
     const FRAME: u32 = 64;
     const LAYER: u32 = 32;
     let harness = GlHarness::new().expect("BUG: headless GL setup failed");
@@ -278,27 +258,7 @@ fn a_refused_size_frees_its_stencil_and_is_not_offered_again() {
         .expect("BUG: renderer init failed");
     // A colour format on the stencil attachment is incomplete on any GL,
     // which stands in for a driver refusing the swap.
-    let side = i32::try_from(LAYER).expect("BUG: the test size fits GLsizei");
-    // SAFETY: the harness context is current on this thread.
-    let unusable = unsafe {
-        let rbo = harness
-            .gl
-            .create_renderbuffer()
-            .expect("BUG: create_renderbuffer failed");
-        harness.gl.bind_renderbuffer(glow::RENDERBUFFER, Some(rbo));
-        harness
-            .gl
-            .renderbuffer_storage(glow::RENDERBUFFER, glow::RGBA8, side, side);
-        harness.gl.bind_renderbuffer(glow::RENDERBUFFER, None);
-        rbo
-    };
-    renderer.stencil_pool.insert(
-        physical(LAYER, LAYER),
-        PoolSlot::Owned {
-            rbo: unusable,
-            serving: false,
-        },
-    );
+    let lender = Lender::install(&harness.gl, &mut renderer, LAYER, glow::RGBA8);
 
     let (first, warns) =
         counting_warns(|_| capture_layer_stencil(&mut renderer, "widget:first", FRAME, LAYER));
@@ -309,113 +269,21 @@ fn a_refused_size_frees_its_stencil_and_is_not_offered_again() {
         "a refusal gives up the saving for that size and must be reported"
     );
     assert_ne!(
-        first, unusable,
+        first, lender.rbo,
         "the refused layer must be back on femtovg's stencil"
     );
     // SAFETY: the harness context is current on this thread.
     assert!(
-        !unsafe { harness.gl.is_renderbuffer(unusable) },
-        "a refused stencil must be freed, not left allocated with nothing attached"
-    );
-    assert!(
-        matches!(
-            renderer.stencil_pool.get(&physical(LAYER, LAYER)),
-            Some(PoolSlot::Refused { kept: None })
-        ),
-        "the refusal must be remembered for that size"
+        unsafe { harness.gl.is_renderbuffer(lender.rbo) },
+        "the refused stencil is the embedder's to free"
     );
 
     capture_layer_stencil(&mut renderer, "widget:second", FRAME, LAYER);
 
-    assert!(
-        matches!(
-            renderer.stencil_pool.get(&physical(LAYER, LAYER)),
-            Some(PoolSlot::Refused { kept: None })
-        ),
-        "a later layer of a refused size must not allocate and retry the swap"
-    );
-}
-
-#[test]
-fn a_refusal_keeps_the_stencil_earlier_layers_draw_through() {
-    const FRAME: u32 = 64;
-    const LAYER: u32 = 32;
-    let harness = GlHarness::new().expect("BUG: headless GL setup failed");
-    let (_fbo, fbo_id) = create_readback_fbo(&harness.gl, FRAME, FRAME);
-    let mut renderer = unsafe { FemtoVgRenderer::new(harness.load_fn(), FRAME, FRAME, fbo_id, 0) }
-        .expect("BUG: renderer init failed");
-    let shared = capture_layer_stencil(&mut renderer, "widget:shared", FRAME, LAYER)
-        .expect("BUG: the layer framebuffer must carry a stencil");
-    // A colour format makes the next swap incomplete, as a driver refusing it would.
-    let side = i32::try_from(LAYER).expect("BUG: the test size fits GLsizei");
-    // SAFETY: the harness context is current on this thread.
-    unsafe {
-        harness
-            .gl
-            .bind_renderbuffer(glow::RENDERBUFFER, Some(shared));
-        harness
-            .gl
-            .renderbuffer_storage(glow::RENDERBUFFER, glow::RGBA8, side, side);
-        harness.gl.bind_renderbuffer(glow::RENDERBUFFER, None);
-    }
-
-    capture_layer_stencil(&mut renderer, "widget:refused", FRAME, LAYER);
-
-    assert!(
-        matches!(
-            renderer.stencil_pool.get(&physical(LAYER, LAYER)),
-            Some(PoolSlot::Refused { kept: Some(rbo) }) if *rbo == shared
-        ),
-        "the refusal must keep the stencil the first layer is still attached to"
-    );
-    // SAFETY: the harness context is current on this thread.
-    assert!(
-        unsafe { harness.gl.is_renderbuffer(shared) },
-        "a stencil a layer still draws through must not be freed"
-    );
-
-    drop(renderer);
-    // SAFETY: the harness context is current on this thread.
-    assert!(
-        !unsafe { harness.gl.is_renderbuffer(shared) },
-        "the kept stencil must be freed with the renderer"
-    );
-}
-
-#[test]
-fn refusing_a_size_again_keeps_the_stencil_it_kept() {
-    const SIZE: u32 = 64;
-    let harness = GlHarness::new().expect("BUG: headless GL setup failed");
-    let (_fbo, fbo_id) = create_readback_fbo(&harness.gl, SIZE, SIZE);
-    let mut renderer = unsafe { FemtoVgRenderer::new(harness.load_fn(), SIZE, SIZE, fbo_id, 0) }
-        .expect("BUG: renderer init failed");
-    // SAFETY: the harness context is current on this thread.
-    let kept = unsafe {
-        let rbo = harness
-            .gl
-            .create_renderbuffer()
-            .expect("BUG: create_renderbuffer failed");
-        harness.gl.bind_renderbuffer(glow::RENDERBUFFER, Some(rbo));
-        harness.gl.bind_renderbuffer(glow::RENDERBUFFER, None);
-        rbo
-    };
-    renderer
-        .stencil_pool
-        .insert(physical(SIZE, SIZE), PoolSlot::Refused { kept: Some(kept) });
-
-    renderer.refuse_stencil_size(physical(SIZE, SIZE));
-
-    assert!(
-        matches!(
-            renderer.stencil_pool.get(&physical(SIZE, SIZE)),
-            Some(PoolSlot::Refused { kept: Some(rbo) }) if *rbo == kept
-        ),
-        "a second refusal must carry the kept stencil over"
-    );
-    // SAFETY: the harness context is current on this thread.
-    assert!(
-        unsafe { harness.gl.is_renderbuffer(kept) },
-        "a second refusal freed a stencil earlier layers still draw through"
+    assert_eq!(
+        lender.asked.get(),
+        1,
+        "a later layer of a refused size must not retry the swap"
     );
 }
 
@@ -432,9 +300,7 @@ fn a_stale_shared_stencil_leaves_the_layer_on_femtovgs() {
     let stale = glow::NativeRenderbuffer(
         std::num::NonZeroU32::new(u32::MAX).expect("BUG: u32::MAX is non-zero"),
     );
-    renderer
-        .stencil_pool
-        .insert(physical(SIZE, SIZE), PoolSlot::Borrowed(stale));
+    renderer.screen_stencil = Some((physical(SIZE, SIZE), stale));
 
     let attached = capture_layer_stencil(&mut renderer, "widget:stale", SIZE, SIZE)
         .expect("BUG: the layer framebuffer must carry a stencil");
@@ -445,10 +311,9 @@ fn a_stale_shared_stencil_leaves_the_layer_on_femtovgs() {
         "the stencil the layer still uses was shrunk out from under it"
     );
     assert!(
-        matches!(
-            renderer.stencil_pool.get(&physical(SIZE, SIZE)),
-            Some(PoolSlot::Refused { kept: None })
-        ),
+        renderer
+            .refused_stencil_sizes
+            .contains(&physical(SIZE, SIZE)),
         "a size whose shared stencil cannot attach must not be offered again"
     );
     // SAFETY: the harness context is current on this thread.
@@ -460,45 +325,7 @@ fn a_stale_shared_stencil_leaves_the_layer_on_femtovgs() {
 }
 
 #[test]
-fn a_layer_the_pool_could_not_serve_is_shared_on_a_later_capture() {
-    const FRAME: u32 = 64;
-    const LAYER: u32 = 32;
-    let harness = GlHarness::new().expect("BUG: headless GL setup failed");
-    let (_fbo, fbo_id) = create_readback_fbo(&harness.gl, FRAME, FRAME);
-    let mut renderer = unsafe { FemtoVgRenderer::new(harness.load_fn(), FRAME, FRAME, fbo_id, 0) }
-        .expect("BUG: renderer init failed");
-    // llvmpipe won't fail the allocation,
-    // so `Refused` stands in only to make the pool come up empty.
-    // In production it never clears:
-    // a failed allocation inserts nothing, which the removal below mimics.
-    renderer
-        .stencil_pool
-        .insert(physical(LAYER, LAYER), PoolSlot::Refused { kept: None });
-    let femtovg_stencil = capture_layer_stencil(&mut renderer, "widget:retry", FRAME, LAYER)
-        .expect("BUG: the layer framebuffer must carry a stencil");
-    assert_eq!(
-        renderbuffer_size(&harness.gl, femtovg_stencil),
-        physical(LAYER, LAYER),
-        "BUG: with nothing to offer, the first capture must keep femtovg's stencil"
-    );
-
-    renderer.stencil_pool.remove(&physical(LAYER, LAYER));
-    let attached = capture_layer_stencil(&mut renderer, "widget:retry", FRAME, LAYER)
-        .expect("BUG: the layer framebuffer must carry a stencil");
-
-    assert_ne!(
-        attached, femtovg_stencil,
-        "a later capture must offer the shared stencil again"
-    );
-    assert_eq!(
-        renderbuffer_size(&harness.gl, femtovg_stencil),
-        physical(1, 1),
-        "once shared, femtovg's stencil must give its memory back"
-    );
-}
-
-#[test]
-fn display_sized_layers_share_one_stencil_without_a_screen_stencil() {
+fn display_sized_layers_keep_femtovgs_stencil_without_a_screen_stencil() {
     const SIZE: u32 = 64;
     let harness = GlHarness::new().expect("BUG: headless GL setup failed");
     let (_fbo, fbo_id) = create_colour_only_fbo(&harness.gl, SIZE, SIZE);
@@ -508,23 +335,15 @@ fn display_sized_layers_share_one_stencil_without_a_screen_stencil() {
     });
     assert_eq!(
         warns, 1,
-        "a missing screen stencil costs a full-size stencil and must be reported"
-    );
-    assert!(
-        renderer.stencil_pool.is_empty(),
-        "BUG: nothing was adopted, so nothing may be pooled"
+        "a missing screen stencil costs a full-size stencil per layer and must be reported"
     );
 
     let first = capture_layer_stencil(&mut renderer, "widget:one", SIZE, SIZE);
     let second = capture_layer_stencil(&mut renderer, "widget:two", SIZE, SIZE);
 
-    assert!(
-        matches!(
-            renderer.stencil_pool.get(&physical(SIZE, SIZE)),
-            Some(PoolSlot::Owned { rbo, serving: true })
-                if first == Some(*rbo) && second == Some(*rbo)
-        ),
-        "with no screen stencil to borrow, both layers must share one pooled stencil"
+    assert_ne!(
+        first, second,
+        "with no screen stencil to borrow, each layer must keep femtovg's own"
     );
 }
 
@@ -572,6 +391,221 @@ fn a_layer_on_the_shared_stencil_still_fills_a_concave_path() {
     assert!(at(48, 16)[1] > 200, "the arm of the L is missing");
     assert!(at(16, 48)[1] > 200, "the leg of the L is missing");
     assert!(at(48, 48)[1] < 40, "the notch of the L was filled in");
+}
+
+#[test]
+fn a_layer_borrows_the_embedders_stencil() {
+    const FRAME: u32 = 64;
+    const LAYER: u32 = 32;
+    let harness = GlHarness::new().expect("BUG: headless GL setup failed");
+    let (_fbo, fbo_id) = create_readback_fbo(&harness.gl, FRAME, FRAME);
+    let mut renderer = unsafe { FemtoVgRenderer::new(harness.load_fn(), FRAME, FRAME, fbo_id, 0) }
+        .expect("BUG: renderer init failed");
+    let lender = Lender::install(&harness.gl, &mut renderer, LAYER, glow::STENCIL_INDEX8);
+
+    let attached = capture_layer_stencil(&mut renderer, "widget:small", FRAME, LAYER);
+
+    assert_eq!(attached, Some(lender.rbo));
+    assert_eq!(lender.leases_out(), 1, "the layer holds the lease");
+}
+
+#[test]
+fn a_size_the_embedder_does_not_lend_keeps_femtovgs() {
+    const FRAME: u32 = 64;
+    const LAYER: u32 = 32;
+    let harness = GlHarness::new().expect("BUG: headless GL setup failed");
+    let (_fbo, fbo_id) = create_readback_fbo(&harness.gl, FRAME, FRAME);
+    let mut renderer = unsafe { FemtoVgRenderer::new(harness.load_fn(), FRAME, FRAME, fbo_id, 0) }
+        .expect("BUG: renderer init failed");
+    let lender = Lender::install(&harness.gl, &mut renderer, 16, glow::STENCIL_INDEX8);
+
+    let attached = capture_layer_stencil(&mut renderer, "widget:small", FRAME, LAYER)
+        .expect("BUG: the layer framebuffer must carry a stencil");
+
+    assert_eq!(
+        (
+            renderbuffer_size(&harness.gl, attached),
+            lender.leases_out()
+        ),
+        (physical(LAYER, LAYER), 0),
+        "a layer of a size nobody lends must keep femtovg's full-size stencil"
+    );
+}
+
+#[test]
+fn a_freed_layer_returns_its_lease() {
+    const FRAME: u32 = 64;
+    const LAYER: u32 = 32;
+    const RESIZED: u32 = 16;
+    /// Hands back the renderer it was given, alive, unless dropping it is the point.
+    type Free = fn(FemtoVgRenderer) -> Option<FemtoVgRenderer>;
+    let frees: [(&str, Free); 4] = [
+        ("invalidated", |mut renderer| {
+            renderer.invalidate_static_layer(&widget("widget:small"));
+            Some(renderer)
+        }),
+        ("evicted", |mut renderer| {
+            renderer.evict_prefix("widget:small");
+            Some(renderer)
+        }),
+        ("resized", |mut renderer| {
+            capture_layer_stencil(&mut renderer, "widget:small", FRAME, RESIZED);
+            Some(renderer)
+        }),
+        ("renderer dropped", |_| None),
+    ];
+    for (how, free) in frees {
+        let harness = GlHarness::new().expect("BUG: headless GL setup failed");
+        let (_fbo, fbo_id) = create_readback_fbo(&harness.gl, FRAME, FRAME);
+        let mut renderer =
+            unsafe { FemtoVgRenderer::new(harness.load_fn(), FRAME, FRAME, fbo_id, 0) }
+                .expect("BUG: renderer init failed");
+        let lender = Lender::install(&harness.gl, &mut renderer, LAYER, glow::STENCIL_INDEX8);
+        capture_layer_stencil(&mut renderer, "widget:small", FRAME, LAYER);
+
+        let _kept = free(renderer);
+
+        assert_eq!(lender.leases_out(), 0, "{how}: the lease is still held");
+        // SAFETY: the harness context is current on this thread.
+        assert!(
+            unsafe { harness.gl.is_renderbuffer(lender.rbo) },
+            "{how}: the renderer deleted a stencil the embedder owns"
+        );
+    }
+}
+
+#[test]
+fn a_recapture_takes_no_second_lease() {
+    const FRAME: u32 = 64;
+    const LAYER: u32 = 32;
+    let harness = GlHarness::new().expect("BUG: headless GL setup failed");
+    let (_fbo, fbo_id) = create_readback_fbo(&harness.gl, FRAME, FRAME);
+    let mut renderer = unsafe { FemtoVgRenderer::new(harness.load_fn(), FRAME, FRAME, fbo_id, 0) }
+        .expect("BUG: renderer init failed");
+    let lender = Lender::install(&harness.gl, &mut renderer, LAYER, glow::STENCIL_INDEX8);
+
+    capture_layer_stencil(&mut renderer, "widget:small", FRAME, LAYER);
+    let attached = capture_layer_stencil(&mut renderer, "widget:small", FRAME, LAYER);
+
+    assert_eq!(attached, Some(lender.rbo));
+    assert_eq!(lender.leases_out(), 1);
+    assert_eq!(
+        lender.asked.get(),
+        1,
+        "a recapture must not ask the embedder again"
+    );
+}
+
+#[test]
+fn a_layer_on_femtovgs_stencil_takes_the_embedders_once_lent() {
+    const FRAME: u32 = 64;
+    const LAYER: u32 = 32;
+    let harness = GlHarness::new().expect("BUG: headless GL setup failed");
+    let (_fbo, fbo_id) = create_readback_fbo(&harness.gl, FRAME, FRAME);
+    let mut renderer = unsafe { FemtoVgRenderer::new(harness.load_fn(), FRAME, FRAME, fbo_id, 0) }
+        .expect("BUG: renderer init failed");
+    let femtovg_stencil = capture_layer_stencil(&mut renderer, "widget:small", FRAME, LAYER)
+        .expect("BUG: the layer must carry a stencil");
+    let lender = Lender::install(&harness.gl, &mut renderer, LAYER, glow::STENCIL_INDEX8);
+
+    let attached = capture_layer_stencil(&mut renderer, "widget:small", FRAME, LAYER);
+
+    assert_eq!(attached, Some(lender.rbo));
+    assert_eq!(
+        renderbuffer_size(&harness.gl, femtovg_stencil),
+        physical(1, 1),
+        "once on the lent stencil, femtovg's must give its memory back"
+    );
+    assert_eq!(lender.leases_out(), 1);
+}
+
+#[test]
+fn a_recapture_at_a_refused_size_keeps_its_lease() {
+    const FRAME: u32 = 64;
+    const LAYER: u32 = 32;
+    let harness = GlHarness::new().expect("BUG: headless GL setup failed");
+    let (_fbo, fbo_id) = create_readback_fbo(&harness.gl, FRAME, FRAME);
+    let mut renderer = unsafe { FemtoVgRenderer::new(harness.load_fn(), FRAME, FRAME, fbo_id, 0) }
+        .expect("BUG: renderer init failed");
+    let lender = Lender::install(&harness.gl, &mut renderer, LAYER, glow::STENCIL_INDEX8);
+    capture_layer_stencil(&mut renderer, "widget:small", FRAME, LAYER);
+    renderer.refuse_stencil_size(physical(LAYER, LAYER));
+
+    let attached = capture_layer_stencil(&mut renderer, "widget:small", FRAME, LAYER);
+
+    assert_eq!(attached, Some(lender.rbo));
+    assert_eq!(
+        lender.leases_out(),
+        1,
+        "the framebuffer still attaches the lent stencil"
+    );
+}
+
+#[test]
+fn a_refused_lent_stencil_returns_its_lease() {
+    const FRAME: u32 = 64;
+    const LAYER: u32 = 32;
+    let harness = GlHarness::new().expect("BUG: headless GL setup failed");
+    let (_fbo, fbo_id) = create_readback_fbo(&harness.gl, FRAME, FRAME);
+    let mut renderer = unsafe { FemtoVgRenderer::new(harness.load_fn(), FRAME, FRAME, fbo_id, 0) }
+        .expect("BUG: renderer init failed");
+    // A colour format on the stencil attachment is incomplete on any GL,
+    // which stands in for a driver refusing the swap.
+    let lender = Lender::install(&harness.gl, &mut renderer, LAYER, glow::RGBA8);
+
+    let (attached, _) =
+        counting_warns(|_| capture_layer_stencil(&mut renderer, "widget:small", FRAME, LAYER));
+
+    assert_ne!(attached, Some(lender.rbo));
+    assert_eq!(lender.leases_out(), 0);
+    assert!(
+        renderer
+            .refused_stencil_sizes
+            .contains(&physical(LAYER, LAYER))
+    );
+}
+
+/// An embedder lending one renderbuffer of one square size,
+/// counting the leases it has out and how often it was asked.
+struct Lender {
+    rbo: glow::Renderbuffer,
+    leases: Rc<()>,
+    asked: Rc<Cell<usize>>,
+}
+
+impl Lender {
+    fn install(gl: &glow::Context, renderer: &mut FemtoVgRenderer, size: u32, format: u32) -> Self {
+        let side = i32::try_from(size).expect("BUG: the test size fits GLsizei");
+        // SAFETY: the harness context is current on this thread.
+        let rbo = unsafe {
+            let rbo = gl
+                .create_renderbuffer()
+                .expect("BUG: create_renderbuffer failed");
+            gl.bind_renderbuffer(glow::RENDERBUFFER, Some(rbo));
+            gl.renderbuffer_storage(glow::RENDERBUFFER, format, side, side);
+            gl.bind_renderbuffer(glow::RENDERBUFFER, None);
+            rbo
+        };
+        let leases = Rc::new(());
+        let lent = Rc::downgrade(&leases);
+        let asked = Rc::new(Cell::new(0));
+        let counter = Rc::clone(&asked);
+        let lent_size = physical(size, size);
+        let source: StencilSource = Box::new(move |requested| {
+            counter.set(counter.get() + 1);
+            let lease = lent.upgrade().filter(|_| requested == lent_size)?;
+            Some(LentStencil::new(rbo, lease))
+        });
+        // SAFETY: nothing deletes the renderbuffer while the harness lives,
+        // and it is lent only at its own size.
+        // The refusal test's colour format is what the swap's completeness check catches.
+        unsafe { renderer.set_stencil_source(source) };
+        Self { rbo, leases, asked }
+    }
+
+    fn leases_out(&self) -> usize {
+        Rc::strong_count(&self.leases) - 1
+    }
 }
 
 /// Capture an empty layer under `key`
@@ -805,16 +839,16 @@ fn refusing_a_layer_at_its_failed_size_frees_its_other_capture() {
 }
 
 /// Past the first retarget, the incomplete framebuffer is femtovg's
-/// and carries the pooled stencil, so neither is the refusal's to delete.
+/// and carries the screen target's stencil, so neither is the refusal's to delete.
 #[test]
-fn a_later_incomplete_retarget_leaves_the_pooled_stencil_alone() {
+fn a_later_incomplete_retarget_leaves_the_screen_stencil_alone() {
     const KEY: &str = "widget:static";
     const SIZE: u32 = 64;
     let harness = GlHarness::new().expect("BUG: headless GL setup failed");
     let (_fbo, fbo_id) = create_readback_fbo(&harness.gl, SIZE, SIZE);
     let mut renderer = unsafe { FemtoVgRenderer::new(harness.load_fn(), SIZE, SIZE, fbo_id, 0) }
         .expect("BUG: renderer init failed");
-    let pooled = capture_layer_drawing(&mut renderer, KEY, SIZE, SIZE, |_| {
+    let screen = capture_layer_drawing(&mut renderer, KEY, SIZE, SIZE, |_| {
         make_bound_framebuffer_incomplete(&harness.gl, SIZE);
     })
     .expect("BUG: the layer framebuffer must carry a stencil");
@@ -825,8 +859,47 @@ fn a_later_incomplete_retarget_leaves_the_pooled_stencil_alone() {
         "an incomplete layer framebuffer must not open a capture"
     );
     assert!(
-        unsafe { harness.gl.is_renderbuffer(pooled) },
-        "the refusal must not delete the stencil the pool still hands out"
+        unsafe { harness.gl.is_renderbuffer(screen) },
+        "the refusal must not delete the screen target's stencil"
+    );
+}
+
+#[test]
+fn a_retarget_for_an_uncached_layer_falls_back_to_the_screen() {
+    const SIZE: u32 = 64;
+    let harness = GlHarness::new().expect("BUG: headless GL setup failed");
+    let (fbo, fbo_id) = create_readback_fbo(&harness.gl, SIZE, SIZE);
+    let mut renderer = unsafe { FemtoVgRenderer::new(harness.load_fn(), SIZE, SIZE, fbo_id, 0) }
+        .expect("BUG: renderer init failed");
+    let side = usize::try_from(SIZE).expect("BUG: the test size fits usize");
+    let image = renderer
+        .canvas
+        .create_image_empty(
+            side,
+            side,
+            femtovg::PixelFormat::Rgba8,
+            femtovg::ImageFlags::FLIP_Y,
+        )
+        .expect("BUG: a small layer image allocates");
+    renderer.begin_frame(SIZE, SIZE, 1.0);
+
+    let retargeted = renderer.retarget_to_layer(
+        &widget("widget:uncached"),
+        image,
+        physical(SIZE, SIZE),
+        false,
+    );
+
+    // SAFETY: the harness context is current on this thread.
+    let bound = unsafe {
+        harness
+            .gl
+            .get_parameter_framebuffer(glow::FRAMEBUFFER_BINDING)
+    };
+    assert_eq!(
+        (retargeted, bound),
+        (false, Some(fbo)),
+        "a layer missing from the cache must leave the frame on its own target"
     );
 }
 

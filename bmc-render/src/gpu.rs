@@ -35,7 +35,10 @@ pub mod builtin_icons {
     include!(concat!(env!("OUT_DIR"), "/builtin_icons.rs"));
 }
 
-pub use renderer::{FemtoVgRenderer, FemtovgImageId, RenderTargetProbe, SC_SCRIPTS};
+pub use renderer::{
+    FemtoVgRenderer, FemtovgImageId, LentStencil, PhysicalSize, RenderTargetProbe, SC_SCRIPTS,
+    StencilSource,
+};
 
 // `glyph_cache` is crate-private,
 // so the gate's own test crate cannot name the harness without this.

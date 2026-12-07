@@ -23,7 +23,7 @@
 //! Wraps a `femtovg::Canvas<OpenGl>` for shape/text drawing and a
 //! `cosmic_text::FontSystem` + [`ParagraphLayoutCache`] for rich-text paragraph layout.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::c_void;
 use std::num::NonZeroU32;
 
@@ -55,8 +55,8 @@ use geometry::{
     ARC_CHUNK_MAX, ARC_SEAM_EPS, arc_color_at, arc_point, arc_spans, arc_to_femtovg_angle,
     build_femtovg_path, chunk_span, paint_for_fill, sweep_fraction,
 };
-pub use render_targets::RenderTargetProbe;
-use render_targets::{PhysicalSize, PoolSlot, RawBlit, ShadowFboPool, StaticLayer};
+pub use render_targets::{LentStencil, PhysicalSize, RenderTargetProbe, StencilSource};
+use render_targets::{RawBlit, ShadowFboPool, StaticLayer};
 
 #[cfg(any(test, feature = "test-support"))]
 pub(crate) use text_draw::sans_line_style;
@@ -120,13 +120,15 @@ pub struct FemtoVgRenderer {
     /// Cached static layers, keyed by owning widget instance. One renderer
     /// serves every slot, so these cannot be a single slot-agnostic layer.
     static_layers: HashMap<LayerOwner, StaticLayer>,
-    /// Stencil renderbuffers shared by the static layers of one physical size,
-    /// standing in for the one femtovg allocates per render-target image.
-    ///
-    /// Keyed by size because GLES 2.0 wants every attachment on a framebuffer to share dimensions.
-    /// Entries live as long as the renderer,
-    /// bounded by the handful of layer sizes a layout produces.
-    stencil_pool: HashMap<PhysicalSize, PoolSlot>,
+    /// The screen target's stencil and its size, which only layers of that size can share:
+    /// GLES 2.0 wants every attachment on a framebuffer to share dimensions.
+    screen_stencil: Option<(PhysicalSize, glow::Renderbuffer)>,
+    /// Sizes whose shared stencil failed to attach,
+    /// or left a layer framebuffer incomplete,
+    /// so layers of them captured from now on keep femtovg's own.
+    refused_stencil_sizes: HashSet<PhysicalSize>,
+    /// The embedder's stencils, offered to a layer ahead of the screen target's.
+    stencil_source: Option<StencilSource>,
     /// Layers whose framebuffer came back incomplete, and the size it failed at.
     /// `begin_static_layer` refuses a layer at that size but not at any other.
     /// Kept apart from `static_layers`, since the refusal drops the layer's entry there.
@@ -425,7 +427,9 @@ impl FemtoVgRenderer {
             #[cfg(feature = "profiling")]
             glyph_report_every: ii_stopwatch::Every::new(std::time::Duration::from_secs(5)),
             static_layers: HashMap::new(),
-            stencil_pool: HashMap::new(),
+            screen_stencil: None,
+            refused_stencil_sizes: HashSet::new(),
+            stencil_source: None,
             incomplete_static_layers: HashMap::new(),
             render_to_texture: RenderTargetProbe::Working,
             solid_texture: None,
@@ -438,6 +442,17 @@ impl FemtoVgRenderer {
         renderer.render_to_texture = renderer.probe_render_to_texture();
         renderer.adopt_screen_stencil();
         Ok(renderer)
+    }
+
+    /// Offer static layers the embedder's stencils,
+    /// so a layer of a size the embedder already pools does not keep a stencil of its own.
+    ///
+    /// # Safety
+    /// Every [`LentStencil`] the source returns must be a `STENCIL_INDEX8` renderbuffer
+    /// of the size asked for, on this renderer's GL context,
+    /// and stay alive for as long as its lease does.
+    pub unsafe fn set_stencil_source(&mut self, source: StencilSource) {
+        self.stencil_source = Some(source);
     }
 
     /// Result of the startup render-target probe.
@@ -475,11 +490,10 @@ impl FemtoVgRenderer {
 impl Drop for FemtoVgRenderer {
     fn drop(&mut self) {
         self.release_gpu_assets();
-        // Layer framebuffers go first, so no pooled stencil is deleted while still attached.
+        // Each layer's framebuffer goes before its lease, so no lent stencil is freed attached.
         for (_, layer) in self.static_layers.drain() {
             self.canvas.delete_image(layer.image);
         }
-        self.release_pooled_stencils();
     }
 }
 
