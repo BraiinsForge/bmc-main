@@ -21,14 +21,14 @@
 use std::cell::RefCell;
 
 use bmc_gallery::prelude::*;
-use bmc_render_keyboard::layout::{ALL_LAYOUTS, KeyboardLayout};
+use bmc_render_keyboard::layout::{ALL_LAYOUTS, KeyboardLayout, PhoneDigit};
 use bmc_render_keyboard::sound::SilentSink;
 use bmc_render_keyboard::theme::{HYPERFUSE_SKIN, LLAMA_SKIN};
 use bmc_render_keyboard::{
-    EnterBehavior, KeyCode, KeyboardIcons, KeyboardInput, KeyboardResult, KeyboardState,
-    KeyboardTheme, KeyboardTree, letters_touch_key,
+    KeyCode, KeySet, KeyboardIcons, KeyboardInput, KeyboardResult, KeyboardState, KeyboardTheme,
+    KeyboardTree, MASK, letters_touch_key, multi_tap_touch_key, number_pad_touch_key,
 };
-use bmc_system_overlay::{FrameKind, OverlayFrame, TouchEvent, TreeUi};
+use bmc_system_overlay::{FrameKind, OverlayFrame, TreeUi};
 use gallery::eframe::egui::{self, Sense};
 use gallery::matchers::{any, contains_substring, ends_with, not, starts_with};
 
@@ -41,6 +41,7 @@ static HYPERFUSE_THEME: std::sync::OnceLock<KeyboardTheme> = std::sync::OnceLock
 /// its state and the tree it renders through.
 struct Stage {
     keyboard: KeyboardState,
+    kind: Kind,
     tree: TreeUi,
     icons: Option<KeyboardIcons>,
 }
@@ -48,12 +49,55 @@ struct Stage {
 impl Stage {
     fn new() -> Self {
         Self {
-            keyboard: fresh_keyboard(EnterBehavior::Confirm),
+            keyboard: Kind::Text.keyboard(""),
+            kind: Kind::Text,
             tree: TreeUi::new(std::time::Instant::now()),
             icons: None,
         }
     }
 }
+
+/// The constructor a stage's keyboard comes from, as the Kind knob picks it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Text,
+    Password,
+    Number,
+    Pin,
+}
+
+impl Kind {
+    fn knob(ctx: &mut SceneCtx) -> Self {
+        match ctx.radio("Kind", &["Text", "Password"], 0).get() {
+            1 => Self::Password,
+            _ => Self::Text,
+        }
+    }
+
+    /// The Kind knob of the number pad's scene, offering the pad's kinds.
+    fn pad_knob(ctx: &mut SceneCtx) -> Self {
+        match ctx.radio("Kind", &["Number", "PIN"], 0).get() {
+            1 => Self::Pin,
+            _ => Self::Number,
+        }
+    }
+
+    fn keyboard(self, text: &str) -> KeyboardState {
+        match self {
+            Self::Text => KeyboardState::for_text(text, "Device name", "Type here..."),
+            Self::Password => KeyboardState::for_password(text, "Wi-Fi Password", "Type here..."),
+            Self::Number => KeyboardState::for_number(text, "Port", "Digits only"),
+            Self::Pin => KeyboardState::for_pin(text, "Alarm code", "Digits only"),
+        }
+    }
+}
+
+/// The number pad's stage, after one per layout.
+/// It keeps its own text, apart from the layouts' Text knob.
+const PAD_STAGE: usize = ALL_LAYOUTS.len();
+/// The phone pad's stage, after the number
+/// pad's, with its own text too.
+const PHONE_STAGE: usize = PAD_STAGE + 1;
 
 struct SceneState {
     stages: Vec<Stage>,
@@ -71,12 +115,11 @@ impl SceneState {
             self.agree_on(value);
             return;
         }
-        let Some(typed) = self
-            .stages
+        let Some(typed) = self.stages[..PAD_STAGE]
             .iter()
-            .map(|stage| &stage.keyboard.text)
-            .find(|typed| **typed != self.text)
-            .cloned()
+            .map(|stage| stage.keyboard.text())
+            .find(|typed| *typed != self.text)
+            .map(str::to_owned)
         else {
             return;
         };
@@ -88,10 +131,9 @@ impl SceneState {
     }
 
     fn agree_on(&mut self, text: String) {
-        for stage in &mut self.stages {
-            if stage.keyboard.text != text {
-                stage.keyboard.text.clone_from(&text);
-                stage.keyboard.cursor = text.len();
+        for stage in &mut self.stages[..PAD_STAGE] {
+            if stage.keyboard.text() != text {
+                stage.keyboard.set_text(&text);
             }
         }
         self.text = text;
@@ -100,33 +142,10 @@ impl SceneState {
 
 thread_local! {
     static STATE: RefCell<SceneState> = RefCell::new(SceneState {
-        stages: ALL_LAYOUTS.iter().map(|_| Stage::new()).collect(),
+        stages: (0..=PHONE_STAGE).map(|_| Stage::new()).collect(),
         audio: RodioSink::new(),
         text: String::new(),
     });
-}
-
-fn fresh_keyboard(enter: EnterBehavior) -> KeyboardState {
-    KeyboardState::new("", "Wi-Fi Password", "Type here...").with_enter(enter)
-}
-
-fn overlay_touch(event: bmc_render::interaction::TouchEvent) -> Option<TouchEvent> {
-    use bmc_render::interaction::TouchEvent as Pointer;
-    Some(match event {
-        Pointer::Down { x, y } => TouchEvent::Down {
-            id: 0,
-            x: f64::from(x),
-            y: f64::from(y),
-        },
-        Pointer::Move { x, y } => TouchEvent::Motion {
-            id: 0,
-            x: f64::from(x),
-            y: f64::from(y),
-        },
-        Pointer::Up => TouchEvent::Up { id: 0 },
-        Pointer::Cancel => TouchEvent::Cancel,
-        Pointer::Scroll { .. } => return None,
-    })
 }
 
 #[expect(
@@ -136,19 +155,22 @@ fn overlay_touch(event: bmc_render::interaction::TouchEvent) -> Option<TouchEven
 )]
 fn keyboard_frame(
     layout: &'static KeyboardLayout,
+    key_set: KeySet,
     index: usize,
     sound: bool,
     theme: &'static KeyboardTheme,
-    enter: EnterBehavior,
-    confirm_label: String,
-    cancel_label: String,
+    kind: Kind,
+    labels: Labels,
 ) -> CustomInputRenderFn {
     Box::new(move |renderer, interaction, width, height, delta_ms| {
         let touch_regions = STATE.with_borrow_mut(|scene| {
             let stage = &mut scene.stages[index];
-            stage.keyboard.enter_behavior = enter;
-            confirm_label.clone_into(&mut stage.keyboard.confirm_label);
-            cancel_label.clone_into(&mut stage.keyboard.cancel_label);
+            if stage.kind != kind {
+                stage.keyboard = kind.keyboard(stage.keyboard.text());
+                stage.kind = kind;
+            }
+            labels.confirm.clone_into(&mut stage.keyboard.confirm_label);
+            labels.cancel.clone_into(&mut stage.keyboard.cancel_label);
             for event in interaction.frame_events() {
                 if let Some(touch) = overlay_touch(*event) {
                     stage.tree.push_touch(touch);
@@ -156,6 +178,7 @@ fn keyboard_frame(
             }
             let keyboard = KeyboardTree {
                 layout,
+                key_set,
                 theme,
                 icons: *stage
                     .icons
@@ -191,7 +214,7 @@ fn keyboard_frame(
                     .result,
                 KeyboardResult::Editing
             ) {
-                *state = fresh_keyboard(enter);
+                *state = kind.keyboard("");
             }
             let build = || keyboard.build(state, input.held.map(|(key, _)| key));
             if let Err(err) = tree.render(
@@ -236,12 +259,8 @@ fn layouts(ctx: &mut SceneCtx, ui: &mut Ui) {
         _ => &KeyboardTheme::CARBON_DARK,
     };
 
-    let enter = match ctx.radio("Enter", &["Confirm", "Newline"], 0).get() {
-        1 => EnterBehavior::InsertNewline,
-        _ => EnterBehavior::Confirm,
-    };
-    let confirm_label = confirm_label_knob(ctx);
-    let cancel_label = cancel_label_knob(ctx);
+    let kind = Kind::knob(ctx);
+    let labels = Labels::knobs(ctx);
 
     let w = (300.0 + size * (1_280.0 - 300.0)) as u32;
     let h = (150.0 + size * (480.0 - 150.0)) as u32;
@@ -261,15 +280,7 @@ fn layouts(ctx: &mut SceneCtx, ui: &mut Ui) {
             ctx.custom_stage_input(
                 ui,
                 (w, h),
-                keyboard_frame(
-                    layout,
-                    i,
-                    sound,
-                    theme,
-                    enter,
-                    confirm_label.clone(),
-                    cancel_label.clone(),
-                ),
+                keyboard_frame(layout, KeySet::Full, i, sound, theme, kind, labels.clone()),
             );
         },
     );
@@ -280,50 +291,114 @@ fn layouts(ctx: &mut SceneCtx, ui: &mut Ui) {
 #[scene]
 fn typing(ctx: &mut SceneCtx, ui: &mut Ui) {
     text_knob(ctx);
-    let confirm_label = confirm_label_knob(ctx);
-    let cancel_label = cancel_label_knob(ctx);
+    let labels = Labels::knobs(ctx);
+    let kind = Kind::knob(ctx);
     ctx.custom_stage_input(
         ui,
         (640_u32, 240_u32),
         keyboard_frame(
             ALL_LAYOUTS[0],
+            KeySet::Full,
             0,
             false,
             &KeyboardTheme::CARBON_DARK,
-            EnterBehavior::Confirm,
-            confirm_label,
-            cancel_label,
+            kind,
+            labels,
         ),
     );
-    publish_text(ui);
+    publish_text(ui, 0);
 }
 
-/// What the confirm key says, as a screen words it, such as "Connect".
-fn confirm_label_knob(ctx: &mut SceneCtx) -> String {
-    ctx.text("Confirm label", "OK").get()
+/// The number pad on a stage the BMM101's size.
+#[scene]
+fn number_pad(ctx: &mut SceneCtx, ui: &mut Ui) {
+    let labels = Labels::knobs(ctx);
+    let kind = Kind::pad_knob(ctx);
+    ctx.custom_stage_input(
+        ui,
+        (480_u32, 320_u32),
+        keyboard_frame(
+            ALL_LAYOUTS[0],
+            KeySet::Full,
+            PAD_STAGE,
+            false,
+            &KeyboardTheme::CARBON_DARK,
+            kind,
+            labels,
+        ),
+    );
+    publish_text(ui, PAD_STAGE);
 }
 
-/// What the cancel key says, as a host translates it.
-fn cancel_label_knob(ctx: &mut SceneCtx) -> String {
-    ctx.text("Cancel label", "Cancel").get()
+/// The phone pad, typing letters by repeated
+/// presses, on a stage the BMM101's size.
+#[scene]
+fn phone_pad(ctx: &mut SceneCtx, ui: &mut Ui) {
+    let labels = Labels::knobs(ctx);
+    let kind = Kind::knob(ctx);
+    ctx.custom_stage_input(
+        ui,
+        (480_u32, 320_u32),
+        keyboard_frame(
+            ALL_LAYOUTS[0],
+            KeySet::MultiTap,
+            PHONE_STAGE,
+            false,
+            &KeyboardTheme::CARBON_DARK,
+            kind,
+            labels,
+        ),
+    );
+    publish_text(ui, PHONE_STAGE);
+}
+
+/// What the bar's keys say, as the knobs word them.
+#[derive(Clone)]
+struct Labels {
+    // As a screen words it, such as "Connect".
+    confirm: String,
+    // As a host translates it.
+    cancel: String,
+}
+
+impl Labels {
+    fn knobs(ctx: &mut SceneCtx) -> Self {
+        Self {
+            confirm: ctx.text("Confirm label", "OK").get(),
+            cancel: ctx.text("Cancel label", "Cancel").get(),
+        }
+    }
 }
 
 const TEXT: &str = "kb::text";
+const SHOWN: &str = "kb::shown";
+const PENDING: &str = "kb::pending";
 
-/// The US keyboard's text, as the value of a `TEXT` widget
-/// over the stage, for a play to read through its own driver's tree.
+/// The text of the keyboard on `stage`, what its field shows of it,
+/// and whether a phone pad letter is pending, as the values of a `TEXT`,
+/// a `SHOWN` and a `PENDING` widget over the stage,
+/// for a play to read through its own driver's tree.
 ///
 /// The window draws on a thread other than the play's,
 /// and headless plays run side by side, so no shared slot would do.
-fn publish_text(ui: &Ui) {
-    let id = ui.id().with(TEXT);
-    ui.interact(ui.min_rect(), id, Sense::hover());
-    let text = STATE.with_borrow(|scene| scene.stages[0].keyboard.text.clone());
-    ui.ctx().accesskit_node_builder(id, |node| {
-        node.set_role(egui::accesskit::Role::TextInput);
-        node.set_label(TEXT);
-        node.set_value(text);
+fn publish_text(ui: &Ui, stage: usize) {
+    let (text, shown, pending) = STATE.with_borrow(|scene| {
+        let keyboard = &scene.stages[stage].keyboard;
+        (
+            keyboard.text().to_owned(),
+            keyboard.shown_text().into_owned(),
+            keyboard.letter_pending().to_string(),
+        )
     });
+    for (label, value) in [(TEXT, text), (SHOWN, shown), (PENDING, pending)] {
+        let id = ui.id().with(label);
+        ui.interact(ui.min_rect(), id, Sense::hover());
+        ui.ctx().accesskit_node_builder(id, |node| {
+            node.set_role(egui::accesskit::Role::TextInput);
+            node.set_label(label);
+            node.set_value(value);
+        });
+    }
 }
 
 /// The Text knob, kept in step with every keyboard's text.
@@ -365,9 +440,15 @@ fn repeat(p: &mut Play, code: KeyCode, times: usize) -> PlayResult {
     Ok(())
 }
 
-/// Wait for the US keyboard to show `text`.
+/// Wait for the keyboard's text to be `text`.
 fn expect_typed(p: &mut Play, text: &str) -> PlayResult {
     p.expect(TEXT).to_have_value(text.to_owned())
+}
+
+/// Wait for the field to show `masks` stars, then `revealed` as typed.
+fn expect_shown(p: &mut Play, masks: usize, revealed: &str) -> PlayResult {
+    p.expect(SHOWN)
+        .to_have_value(format!("{}{revealed}", MASK.repeat(masks)))
 }
 
 #[play(typing)]
@@ -405,6 +486,160 @@ const FIELD: &str = "kb::field";
 /// mid-text, and without the `x` the tap play looks for.
 fn long_text() -> String {
     "correct horse battery staple ".repeat(3)
+}
+
+#[play(typing)]
+fn a_masked_field_shows_each_letter_until_the_next(p: &mut Play) -> PlayResult {
+    p.set_knob("Kind", "Password");
+    p.set_pace(Pace::showcase());
+    p.step("type a password, each letter shown until the next", |p| {
+        type_text(p, "secret")?;
+        expect_typed(p, "secret")?;
+        expect_shown(p, 5, "t")
+    })?;
+    p.step("leave it, and its last letter turns into a star", |p| {
+        p.idle(120)?;
+        expect_shown(p, 6, "")
+    })
+}
+
+#[play(typing)]
+fn the_eye_shows_a_password_and_hides_it_again(p: &mut Play) -> PlayResult {
+    p.set_knob("Kind", "Password");
+    p.set_pace(Pace::showcase());
+    p.step("type a password, which stays masked", |p| {
+        type_text(p, "secret")?;
+        p.idle(120)?;
+        expect_shown(p, 6, "")
+    })?;
+    p.step("tap the eye to read it", |p| {
+        p.click("kb::show")?;
+        expect_shown(p, 0, "secret")?;
+        p.idle(60)
+    })?;
+    p.step("tap it again to mask it", |p| {
+        p.click("kb::show")?;
+        expect_shown(p, 6, "")
+    })
+}
+
+/// Tap the number pad's key that types `code`.
+fn tap_pad(p: &mut Play, code: KeyCode) -> PlayResult {
+    let key = number_pad_touch_key(|on_key| on_key == code)
+        .expect("BUG: the number pad has every digit and Backspace");
+    p.click(key.as_str())
+}
+
+fn type_digits(p: &mut Play, digits: &str) -> PlayResult {
+    for digit in digits.chars() {
+        tap_pad(p, KeyCode::Char(digit))?;
+    }
+    Ok(())
+}
+
+/// Press the phone pad key of `digit` `times` times in quick succession.
+fn press_phone(p: &mut Play, digit: PhoneDigit, times: usize) -> PlayResult {
+    let key = multi_tap_touch_key(|on_key| on_key == KeyCode::MultiTap(digit))
+        .expect("BUG: the phone pad has every digit");
+    for _ in 0..times {
+        p.click(key.as_str())?;
+    }
+    Ok(())
+}
+
+/// Spell `word` on the phone pad as a person would: Shift before a capital,
+/// each letter by its key's presses, and a wait for the letter before
+/// to be typed for good where two follow on one key.
+fn type_on_phone(p: &mut Play, word: &str) -> PlayResult {
+    let shift = multi_tap_touch_key(|on_key| on_key == KeyCode::Shift)
+        .expect("BUG: the phone pad has a Shift key");
+    let mut last_digit = None;
+    for ch in word.chars() {
+        let letter = ch.to_ascii_lowercase();
+        let (digit, presses) = ('0'..='9')
+            .filter_map(PhoneDigit::from_char)
+            .find_map(|digit| {
+                digit
+                    .cycle()
+                    .chars()
+                    .position(|on_key| on_key == letter)
+                    .map(|at| (digit, at + 1))
+            })
+            .expect("BUG: the word is spelled from the phone pad's letters");
+        if last_digit == Some(digit) {
+            p.expect(PENDING).to_have_value("false".to_owned())?;
+        }
+        if ch.is_uppercase() {
+            p.click(shift.as_str())?;
+        }
+        press_phone(p, digit, presses)?;
+        last_digit = Some(digit);
+    }
+    Ok(())
+}
+
+#[play(phone_pad)]
+fn office_is_typed_with_a_capital_and_its_double_f_waited_out(p: &mut Play) -> PlayResult {
+    p.set_pace(Pace::showcase());
+    // Room for the commit's 1.5 s at the test's
+    // frame time, not only the recording's.
+    p.set_wait_frames(150);
+    p.step(
+        "type Office, waiting out the first f before the second",
+        |p| {
+            type_on_phone(p, "Office")?;
+            expect_typed(p, "Office")
+        },
+    )?;
+    p.step("leave it, and the e is typed for good", typed_for_good)
+}
+
+#[play(phone_pad)]
+fn a_long_press_wraps_a_phone_keys_accents_onto_rows(p: &mut Play) -> PlayResult {
+    // A drag slow enough to outlast the long press,
+    // so the bar opens under the finger.
+    p.set_pace(Pace {
+        drag_frames: 45,
+        ..Pace::showcase()
+    });
+    let two = multi_tap_touch_key(|on_key| on_key == KeyCode::MultiTap(PhoneDigit::Two))
+        .expect("BUG: the phone pad has a 2");
+    p.step(
+        "hold 2 until its letters and accents show in rows, then slide to one",
+        |p| p.drag(two.as_str(), [60.0, 0.0]),
+    )?;
+    p.step("let go, and the à slid to is typed", |p| {
+        expect_typed(p, "à")?;
+        p.idle(15)
+    })
+}
+
+/// Wait for the pending phone pad letter to be typed for good,
+/// then hold a beat on the field without its box.
+fn typed_for_good(p: &mut Play) -> PlayResult {
+    p.expect(PENDING).to_have_value("false".to_owned())?;
+    p.idle(15)
+}
+
+#[play(number_pad)]
+fn a_pin_is_typed_masked_and_its_slip_fixed(p: &mut Play) -> PlayResult {
+    p.set_knob("Kind", "PIN");
+    p.set_pace(Pace::showcase());
+    p.step("type a PIN, slipping on its last digit", |p| {
+        type_digits(p, "2581")?;
+        expect_typed(p, "2581")?;
+        expect_shown(p, 3, "1")
+    })?;
+    p.step("erase the slip and type the right digit", |p| {
+        tap_pad(p, KeyCode::Backspace)?;
+        type_digits(p, "0")?;
+        expect_typed(p, "2580")?;
+        expect_shown(p, 3, "0")
+    })?;
+    p.step("leave it, and its last digit turns into a star", |p| {
+        p.idle(120)?;
+        expect_shown(p, 4, "")
+    })
 }
 
 #[play(typing)]

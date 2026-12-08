@@ -23,11 +23,13 @@
 //! that did not change alone.
 //!
 //! The host owns the tree and feeds it the touches.
-//! Each frame it resolves them against the keys on screen, hands them to [`KeyboardTree::apply`],
+//! Each frame it resolves them against the keys on screen, hands them to [`KeyboardTree::apply_at`],
 //! and only then renders [`KeyboardTree::build`],
 //! so that frame already shows what they did.
 
-use bmc_render::interaction::{Stroke, StrokeEnd};
+use std::time::Instant;
+
+use bmc_render::interaction::Stroke;
 use bmc_render::renderer::Renderer;
 use bmc_render::tree::TouchHit;
 use bmc_render::ui::{
@@ -36,24 +38,33 @@ use bmc_render::ui::{
 };
 
 use crate::icons;
-use crate::layout::{Key, KeyCode, KeyboardLayout, LayerId};
+use crate::layout::{
+    Key, KeyCode, KeyboardLayout, LayerId, MULTI_TAP, MULTI_TAP_DIGITS, NUMBER_PAD,
+};
 use crate::sound::AudioSink;
 use crate::theme::{KeyStyle, resolve_key_style};
-use crate::{EnterBehavior, KeyboardResult, KeyboardState, KeyboardTheme, Press};
+use crate::{Case, EnterBehavior, KeyboardResult, KeyboardState, KeyboardTheme, Press};
+
+mod bar;
+mod field;
+
+pub(crate) use bar::BarLayout;
 
 const CANCEL_KEY: &str = "kb::cancel";
 const CONFIRM_KEY: &str = "kb::confirm";
 const FIELD_KEY: &str = "kb::field";
+const SHOW_KEY: &str = "kb::show";
 const THUMB_KEY: &str = "kb::thumb";
 
 /// How long the thumb stays once no finger is on it or the field,
 /// as Android's insertion handle does (`DELAY_BEFORE_HANDLE_FADES_OUT`).
 pub(crate) const THUMB_HIDE_MS: u32 = 4_000;
 
-/// How far a finger on the field may move, at [`REFERENCE_HEIGHT`],
-/// and still place the cursor rather than pan.
+/// How far a finger may move, at [`REFERENCE_HEIGHT`], and still count as resting:
+/// on the field it places the cursor rather than pan,
+/// and on a long press's bar it keeps the hinted character.
 ///
-/// Measured along the field only, since it scrolls only sideways.
+/// The field measures it sideways only, since it scrolls only sideways.
 const TAP_SLOP: f32 = 8.0;
 
 /// How long Backspace or an arrow is held before it repeats,
@@ -79,6 +90,9 @@ const RELEASE_FADE_MS: u32 = 150;
 /// How long a key is held before its alternates pop up.
 pub(crate) const LONG_PRESS_MS: u32 = 300;
 
+/// Laid over a held nine-patch key whose theme gives no pressed image.
+const PRESSED_SHADE: Color = Color::from_rgba(0, 0, 0, 64);
+
 /// Inner padding of the popup bar, as a fraction of a cell's width.
 pub(crate) const POPUP_PAD_RATIO: f32 = 0.10;
 
@@ -92,6 +106,9 @@ const FIELD_H: f32 = 56.0;
 const FIELD_FONT: f32 = 26.0;
 const FIELD_PAD: f32 = 8.0;
 const CURSOR_W: f32 = 3.0;
+/// The box under a phone pad letter still turning: the cursor's
+/// colour, faint enough for the letter to read over it.
+const MULTI_TAP_TINT: f32 = 0.35;
 const THUMB_W: f32 = 39.0;
 /// Straight segments the thumb's round part is drawn with.
 const THUMB_ARC_STEPS: u8 = 32;
@@ -103,8 +120,8 @@ const BAR_GAP: f32 = 4.0;
 /// has no access to, so [`KeyboardTree::apply`] keeps it here.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub(crate) struct FieldView {
-    // The field's font size the rest was measured at, 0 before the first measure.
-    font_size: f32,
+    // The field's font size the rest was measured at, none before the first measure.
+    font_size: Option<f32>,
     // The labels their widths were measured for,
     // since a screen may reword them.
     cancel_label: String,
@@ -118,6 +135,10 @@ pub(crate) struct FieldView {
     view_w: f32,
     cursor_x: f32,
     text_w: f32,
+    // Where the shown phone pad letter starts in the shown text,
+    // and at what x, the letter running to the cursor.
+    multi_tap_at: Option<usize>,
+    multi_tap_x: f32,
     // How far the text is scrolled left: to keep
     // the cursor in view, or as a finger panned it.
     scroll: f32,
@@ -128,9 +149,16 @@ pub(crate) struct FieldView {
 pub(crate) struct FieldDrag {
     start_x: f32,
     last_x: f32,
-    // Past `TAP_SLOP`, so it pans the text
-    // and its lift places no cursor.
-    panning: bool,
+    gesture: FieldGesture,
+}
+
+/// What a finger on the field is doing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FieldGesture {
+    /// Within `TAP_SLOP` so far, so its lift places the cursor.
+    Tap,
+    /// Past it, so it pans the text and its lift places no cursor.
+    Pan,
 }
 
 impl FieldDrag {
@@ -138,7 +166,7 @@ impl FieldDrag {
         Self {
             start_x: x,
             last_x: x,
-            panning: false,
+            gesture: FieldGesture::Tap,
         }
     }
 }
@@ -202,7 +230,7 @@ impl Thumb {
     /// A finger held on it touches it every frame,
     /// so the delay runs only once the finger is gone.
     fn hides_in_ms(self, now_ms: u32) -> u32 {
-        THUMB_HIDE_MS.saturating_sub(now_ms.wrapping_sub(self.touched_ms))
+        crate::remaining_ms(THUMB_HIDE_MS, self.touched_ms, now_ms)
     }
 }
 
@@ -218,17 +246,34 @@ pub(crate) enum LongPressState {
         row: u8,
         col: u8,
         start_ms: u32,
-        popup: &'static str,
+        popup: String,
         key: FRect,
     },
-    /// The bar is up, and a slide along it picks an alternate.
+    /// The bar is up, and a slide over it picks an alternate.
     Active {
-        popup: &'static str,
+        popup: String,
         selected: Option<usize>,
-        bar: FRect,
-        /// One character's square cell, as wide as the key is tall.
-        cell_w: f32,
+        layout: BarLayout,
+        /// Where the finger was as the bar opened, until it moves past [`TAP_SLOP`].
+        /// Until then the first character stays selected, the one a letter key hints,
+        /// not whichever cell the bar opened under the finger.
+        still_at: Option<(f32, f32)>,
     },
+}
+
+impl LongPressState {
+    /// Close the bar, if it is up, handing back the character it had selected.
+    fn close_bar(&mut self) -> Option<char> {
+        match std::mem::take(self) {
+            Self::Active {
+                popup, selected, ..
+            } => selected.and_then(|i| popup.chars().nth(i)),
+            other @ (Self::Idle | Self::Waiting { .. }) => {
+                *self = other;
+                None
+            }
+        }
+    }
 }
 
 /// Sizes authored for [`REFERENCE_HEIGHT`], scaled to the keyboard's height.
@@ -258,6 +303,7 @@ const fn key_font_size(code: KeyCode) -> f32 {
     match code {
         KeyCode::Char(_) => 34.0,
         KeyCode::Space | KeyCode::SwitchLayer(_) | KeyCode::TurnSymbolsPage => 22.0,
+        KeyCode::MultiTap(_) => 30.0,
         KeyCode::Shift
         | KeyCode::Backspace
         | KeyCode::Enter
@@ -293,6 +339,8 @@ pub struct KeyboardIcons {
     enter: Option<SvgId>,
     cursor_left: Option<SvgId>,
     cursor_right: Option<SvgId>,
+    show: Option<SvgId>,
+    hide: Option<SvgId>,
 }
 
 impl KeyboardIcons {
@@ -304,11 +352,14 @@ impl KeyboardIcons {
             enter: icons::enter_id(renderer),
             cursor_left: icons::arrow_left_id(renderer),
             cursor_right: icons::arrow_right_id(renderer),
+            show: icons::view_id(renderer),
+            hide: icons::view_off_id(renderer),
         }
     }
 }
 
-/// What the touches since the last frame did, resolved against the keys on screen.
+/// What the touches since the last frame did,
+/// resolved against the keys on screen.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct KeyboardInput<'a> {
     /// The element a finger lifted on,
@@ -338,13 +389,31 @@ pub struct Applied {
     pub result: KeyboardResult,
     /// Whether they changed what the tree draws, so the next frame builds it
     /// rather than replaying the one on screen.
+    /// Only `apply` sees a finger move the bar's selection,
+    /// so the host runs a frame on every move.
     pub redraw: bool,
+    /// How long until the keyboard next changes what it shows on its own,
+    /// which the host's next frame must come by.
+    pub next_change_in_ms: u32,
+}
+
+/// The keys a text keyboard draws, as the screen it is on suits.
+/// A number or a PIN is typed on the number pad either way.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum KeySet {
+    /// The layout's letters and symbols.
+    #[default]
+    Full,
+    /// A phone pad typing its letters
+    /// by repeated presses, for a narrow screen.
+    MultiTap,
 }
 
 /// Everything a keyboard's tree is built from, but its state.
 #[derive(Clone, Copy, Debug)]
 pub struct KeyboardTree<'a> {
     pub layout: &'a KeyboardLayout,
+    pub key_set: KeySet,
     pub theme: &'a KeyboardTheme,
     pub icons: KeyboardIcons,
     pub width: f32,
@@ -365,21 +434,28 @@ struct Geometry {
     scale: Scale,
     // The title over the text field, with Cancel and OK beside them.
     bar: FRect,
-    title_h: f32,
-    // The buttons as wide as their measured
-    // labels, 0 for the layout to size them.
-    cancel_w: f32,
-    confirm_w: f32,
+    // The title's height, when there is a title.
+    title_h: Option<f32>,
+    // The buttons as wide as their measured labels,
+    // none before the first measure, for the layout to size them.
+    // OK has none too on a keyboard without it.
+    cancel_w: Option<f32>,
+    confirm_w: Option<f32>,
     field: FRect,
+    // The side of the square show button at a masked field's end.
+    show_w: Option<f32>,
     font_size: f32,
     key_area: FRect,
 }
 
 impl Geometry {
-    /// How much of the text the field shows,
-    /// between its padding and with room for the cursor.
+    /// How much of the text the field shows, between its padding,
+    /// with room for the cursor and clear of the show button.
     fn field_view_w(&self) -> f32 {
-        self.field.w - 2.0 * self.scale.px(FIELD_PAD) - self.scale.px(CURSOR_W)
+        self.field.w
+            - self.show_w.unwrap_or_default()
+            - 2.0 * self.scale.px(FIELD_PAD)
+            - self.scale.px(CURSOR_W)
     }
 }
 
@@ -394,14 +470,29 @@ pub fn letters_touch_key(
     layout: &KeyboardLayout,
     matches: impl Fn(KeyCode) -> bool,
 ) -> Option<String> {
-    (0_u8..)
-        .zip(layout.active_rows(LayerId::Letters, false))
-        .find_map(|(row, keys)| {
-            (0_u8..)
-                .zip(keys.iter())
-                .find(|(_, key)| matches(key.code))
-                .map(|(col, _)| key_id(row, col))
-        })
+    touch_key_in(layout.active_rows(LayerId::Letters, false), matches)
+}
+
+/// The touch key of the first key on the [`NUMBER_PAD`] whose code `matches`.
+#[must_use]
+pub fn number_pad_touch_key(matches: impl Fn(KeyCode) -> bool) -> Option<String> {
+    touch_key_in(NUMBER_PAD, matches)
+}
+
+/// The touch key of the first key on the [`MULTI_TAP`]
+/// pad's letters whose code `matches`.
+#[must_use]
+pub fn multi_tap_touch_key(matches: impl Fn(KeyCode) -> bool) -> Option<String> {
+    touch_key_in(MULTI_TAP, matches)
+}
+
+fn touch_key_in(rows: &[&[Key]], matches: impl Fn(KeyCode) -> bool) -> Option<String> {
+    (0_u8..).zip(rows).find_map(|(row, keys)| {
+        (0_u8..)
+            .zip(keys.iter())
+            .find(|(_, key)| matches(key.code))
+            .map(|(col, _)| key_id(row, col))
+    })
 }
 
 impl KeyboardTree<'_> {
@@ -409,34 +500,28 @@ impl KeyboardTree<'_> {
         let scale = Scale::new(self.height);
         let pad = scale.px(4.0);
         let inner_w = self.width - pad * 2.0;
-        let title_h = if state.title.is_empty() {
-            0.0
-        } else {
-            scale.px(TITLE_H)
-        };
+        let title_h = (!state.title.is_empty()).then(|| scale.px(TITLE_H));
         let field_h = scale.px(FIELD_H);
         let bar = FRect {
             x: pad,
             y: pad,
             w: inner_w,
-            h: title_h + field_h,
+            h: title_h.unwrap_or_default() + field_h,
         };
         let view = &state.field;
-        let button_w = |label_w: f32| {
-            if view.font_size > 0.0 {
-                label_w + 2.0 * scale.px(BUTTON_PAD)
-            } else {
-                0.0
-            }
-        };
+        let button_w = |label_w: f32| view.font_size.map(|_| label_w + 2.0 * scale.px(BUTTON_PAD));
         let cancel_w = button_w(view.cancel_label_w);
         let gap = scale.px(BAR_GAP);
         // Under `Confirm` the Enter slot confirms,
         // so the field takes OK's place.
-        let (confirm_w, confirm_gap) = match state.enter_behavior {
-            EnterBehavior::InsertNewline => (button_w(view.confirm_label_w), gap),
-            EnterBehavior::Confirm => (0.0, 0.0),
+        let (confirm_w, confirm_room) = match state.kind.enter() {
+            EnterBehavior::InsertNewline => {
+                let confirm_w = button_w(view.confirm_label_w);
+                (confirm_w, confirm_w.unwrap_or_default() + gap)
+            }
+            EnterBehavior::Confirm => (None, 0.0),
         };
+        let cancel_room = cancel_w.unwrap_or_default() + gap;
         let key_area_top = bar.y + bar.h + scale.px(8.0);
         Geometry {
             scale,
@@ -445,11 +530,12 @@ impl KeyboardTree<'_> {
             cancel_w,
             confirm_w,
             field: FRect {
-                x: bar.x + cancel_w + gap,
-                y: bar.y + title_h,
-                w: bar.w - cancel_w - gap - confirm_w - confirm_gap,
+                x: bar.x + cancel_room,
+                y: bar.y + title_h.unwrap_or_default(),
+                w: bar.w - cancel_room - confirm_room,
                 h: field_h,
             },
+            show_w: state.kind.masked().then_some(field_h),
             font_size: scale.px(FIELD_FONT),
             key_area: FRect {
                 x: pad,
@@ -460,10 +546,22 @@ impl KeyboardTree<'_> {
         }
     }
 
+    /// The rows `state` shows on this key set: the phone pad's
+    /// for the text kinds on [`KeySet::MultiTap`], else the state's own.
+    fn rows(&self, state: &KeyboardState) -> &[&[Key]] {
+        match self.key_set {
+            KeySet::MultiTap if !state.kind.on_number_pad() => match state.active_layer {
+                LayerId::Letters => MULTI_TAP,
+                LayerId::Symbols => MULTI_TAP_DIGITS,
+            },
+            KeySet::Full | KeySet::MultiTap => state.active_rows(self.layout),
+        }
+    }
+
     /// The current layer's keys, each row split
     /// by the keys' unit widths and centred.
     fn placed_keys(&self, state: &KeyboardState, geometry: &Geometry) -> Vec<PlacedKey<'_>> {
-        let rows = state.active_rows(self.layout);
+        let rows = self.rows(state);
         let area = geometry.key_area;
         let gap = geometry.scale.px(4.0);
         #[expect(
@@ -505,15 +603,15 @@ impl KeyboardTree<'_> {
     pub fn build(&self, state: &KeyboardState, held: Option<&str>) -> Node {
         let geometry = self.geometry(state);
         let mut children = vec![self.bar(state, &geometry, held)];
-        for placed in self.placed_keys(state, &geometry) {
-            children.push(self.key(state, &placed, &geometry, held));
+        let keys = self.placed_keys(state, &geometry);
+        for placed in &keys {
+            children.push(self.key(state, placed, &geometry, held));
         }
         if let Some(thumb) = self.thumb(state, &geometry) {
             children.push(thumb);
         }
-        if let Some(popup) = self.popup(state) {
-            children.push(popup);
-        }
+        children.extend(self.popup(state));
+        children.extend(self.multi_tap_bar(state, &keys, &geometry));
         Node::Column(
             PropsData {
                 width: self.width,
@@ -529,8 +627,8 @@ impl KeyboardTree<'_> {
     /// each as wide as its label, the field taking the rest.
     fn bar(&self, state: &KeyboardState, geometry: &Geometry, held: Option<&str>) -> Node {
         let mut middle = Vec::new();
-        if geometry.title_h > 0.0 {
-            middle.push(self.title(state, geometry));
+        if let Some(title_h) = geometry.title_h {
+            middle.push(self.title(state, title_h, geometry));
         }
         middle.push(self.field(state, geometry));
         let mut row = vec![
@@ -550,12 +648,17 @@ impl KeyboardTree<'_> {
                 middle,
             ),
         ];
-        if state.enter_behavior == EnterBehavior::InsertNewline {
+        if state.kind.enter() == EnterBehavior::InsertNewline {
+            let style = if state.can_confirm() {
+                self.theme.confirm
+            } else {
+                self.theme.cancel
+            };
             row.push(Self::bar_button(
                 CONFIRM_KEY,
                 &state.confirm_label,
                 geometry.confirm_w,
-                self.theme.confirm,
+                style,
                 geometry,
                 held,
             ));
@@ -570,17 +673,17 @@ impl KeyboardTree<'_> {
         )
     }
 
-    fn title(&self, state: &KeyboardState, geometry: &Geometry) -> Node {
+    fn title(&self, state: &KeyboardState, height: f32, geometry: &Geometry) -> Node {
         let size = geometry.font_size;
         Node::Canvas {
             props: PropsData {
-                height: geometry.title_h,
+                height,
                 ..PropsData::default()
             },
             touch_key: None,
             draws: vec![Draw::text(
                 geometry.scale.px(FIELD_PAD),
-                (geometry.title_h - size * 1.3) / 2.0,
+                (height - size * 1.3) / 2.0,
                 state.title.clone(),
                 text_style(size, self.theme.input.fg, TextAlign::Left),
             )],
@@ -593,7 +696,7 @@ impl KeyboardTree<'_> {
     fn bar_button(
         id: &str,
         label: &str,
-        width: f32,
+        width: Option<f32>,
         style: KeyStyle,
         geometry: &Geometry,
         held: Option<&str>,
@@ -608,7 +711,8 @@ impl KeyboardTree<'_> {
             draws: Vec::new(),
         };
         let mut face = PropsData {
-            width,
+            // A width of 0 leaves the layout to size it.
+            width: width.unwrap_or_default(),
             height: geometry.field.h,
             cross_align: CrossAlign::Center,
             ..PropsData::default()
@@ -649,7 +753,7 @@ impl KeyboardTree<'_> {
                 face.bg_np_right = shown.right;
                 face.bg_np_bottom = shown.bottom;
                 if pressed && pressed_face.is_none() {
-                    cover.background = Color::from_rgba(0, 0, 0, 64);
+                    cover.background = PRESSED_SHADE;
                 }
             }
         }
@@ -672,101 +776,6 @@ impl KeyboardTree<'_> {
                 padding(),
             ],
         )
-    }
-
-    /// The typed text scrolled by [`FieldView::scroll`], with the cursor after the text before it.
-    /// One canvas, so the text scrolled out of view is cut at the field's edges.
-    fn field(&self, state: &KeyboardState, geometry: &Geometry) -> Node {
-        let size = geometry.font_size;
-        let input = self.theme.input;
-        let line_h = size * 1.3;
-        let top = (geometry.field.h - line_h) / 2.0;
-        let left = geometry.scale.px(FIELD_PAD) - state.field.scroll;
-        let (text, color) = if state.text.is_empty() {
-            (&state.placeholder, input.placeholder)
-        } else {
-            (&state.text, input.fg)
-        };
-        let cursor = if state.cursor_shown() {
-            input.cursor
-        } else {
-            input.cursor.with_alpha(0.0)
-        };
-        Node::Row(
-            PropsData {
-                background: input.bg,
-                border_radius: geometry.scale.px(6.0),
-                height: geometry.field.h,
-                ..PropsData::default()
-            },
-            vec![Node::Canvas {
-                props: PropsData {
-                    flex: 1.0,
-                    ..PropsData::default()
-                },
-                touch_key: Some(FIELD_KEY.to_owned()),
-                draws: vec![
-                    Draw::text(
-                        left,
-                        top,
-                        text.clone(),
-                        text_style(size, color, TextAlign::Left),
-                    ),
-                    kept_dynamic(Draw::rect(
-                        left + state.field.cursor_x,
-                        top,
-                        geometry.scale.px(CURSOR_W),
-                        line_h,
-                        cursor,
-                    )),
-                ],
-            }],
-        )
-    }
-
-    /// A teardrop in the cursor's colour, its point
-    /// at the cursor's foot, while the cursor is in view.
-    ///
-    /// Its touch region is a square as tall
-    /// as the field, which holds the whole drop.
-    fn thumb(&self, state: &KeyboardState, geometry: &Geometry) -> Option<Node> {
-        state.thumb?;
-        let in_view = state.field.cursor_x - state.field.scroll;
-        if !(0.0..=geometry.field_view_w()).contains(&in_view) {
-            return None;
-        }
-        let line_h = geometry.font_size * 1.3;
-        let side = geometry.field.h;
-        let foot_x = geometry.field.x
-            + geometry.scale.px(FIELD_PAD)
-            + in_view
-            + geometry.scale.px(CURSOR_W) / 2.0;
-        let foot_y = geometry.field.y + f32::midpoint(geometry.field.h, line_h);
-        let radius = geometry.scale.px(THUMB_W) / 2.0;
-        let centre = (side / 2.0, radius * std::f32::consts::SQRT_2);
-        // One outline from the point round the circle's lower three quarters,
-        // whose ends at -45° and 225° are where the point's edges touch the circle.
-        // Drawn as a single fill, so no seam shows where point and circle meet.
-        let mut outline = vec![(centre.0, 0.0)];
-        for step in 0..=THUMB_ARC_STEPS {
-            let angle = (270.0 * f32::from(step) / f32::from(THUMB_ARC_STEPS) - 45.0).to_radians();
-            outline.push((
-                centre.0 + radius * angle.cos(),
-                centre.1 + radius * angle.sin(),
-            ));
-        }
-        Some(Node::Canvas {
-            props: placed(FRect {
-                x: foot_x - side / 2.0,
-                // Raised by half the caret's width, where the point's 45° edges
-                // are as far apart as the caret is wide, so the caret runs into them.
-                y: foot_y - geometry.scale.px(CURSOR_W) / 2.0,
-                w: side,
-                h: side,
-            }),
-            touch_key: Some(THUMB_KEY.to_owned()),
-            draws: vec![Draw::fill_path(outline, self.theme.input.cursor, false)],
-        })
     }
 
     /// A key at rest, with its pressed face and label
@@ -799,15 +808,20 @@ impl KeyboardTree<'_> {
                 .then_some(Lit::Fading)
         };
         let confirm =
-            placed.key.code == KeyCode::Enter && state.enter_behavior == EnterBehavior::Confirm;
-        let (style, hint) = if confirm {
+            placed.key.code == KeyCode::Enter && state.kind.enter() == EnterBehavior::Confirm;
+        let (style, hint) = if confirm && state.can_confirm() {
             (self.theme.confirm, self.theme.keys.hint)
         } else {
             resolve_key_style(self.theme, placed.key.code, state.shift)
         };
         let label = confirm.then_some(state.confirm_label.as_str());
         let radius = key_radius(geometry);
-        let mut draws = self.key_content(placed, geometry.scale, style.fg(), hint, label);
+        let caption = multi_tap_caption(placed.key.code, phone_key_case(state, placed.key.code));
+        let face = KeyFace {
+            label,
+            caption: caption.as_deref(),
+        };
+        let mut draws = self.key_content(placed, geometry.scale, style.fg(), hint, face);
         draws.push(kept_dynamic(Draw::rect(
             -4.0,
             -4.0,
@@ -822,7 +836,15 @@ impl KeyboardTree<'_> {
                 ..placed.rect
             };
             let mut press = pressed_face(style, local, radius);
-            press.extend(self.key_content(placed, geometry.scale, style.fg_pressed(), hint, label));
+            // The hint colour can be the pressed fill's own, as on the dark theme,
+            // so a held key draws its hint and caption in its pressed foreground.
+            press.extend(self.key_content(
+                placed,
+                geometry.scale,
+                style.fg_pressed(),
+                style.fg_pressed(),
+                face,
+            ));
             draws.extend(press.into_iter().map(|draw| match lit {
                 Lit::Held => kept_dynamic(draw),
                 Lit::Fading => draw.animate(
@@ -835,29 +857,47 @@ impl KeyboardTree<'_> {
                 ),
             }));
         }
-        styled_key(style, placed.rect, radius, 0.0, &id, draws)
+        styled_key(style, placed.rect, radius, &id, draws)
     }
 
-    /// The key's icon or label, `label` worded
-    /// by the screen in place of either.
+    /// The key's icon or label, the face's label worded by the screen
+    /// in place of either, and a phone pad key's letters under its digit.
     fn key_content(
         &self,
         placed: &PlacedKey<'_>,
         scale: Scale,
         fg: Color,
         hint: Color,
-        label: Option<&str>,
+        face: KeyFace<'_>,
     ) -> Vec<Draw> {
         let key = placed.key;
         let FRect { w, h, .. } = placed.rect;
         let size = scale.px(key_font_size(key.code));
-        if let Some(label) = label {
+        if let Some(label) = face.label {
             return vec![Draw::text(
                 w / 2.0,
                 (h - size * 1.3) / 2.0,
                 label,
                 text_style(size, fg, TextAlign::Center),
             )];
+        }
+        if let Some(caption) = face.caption {
+            let caption_size = size * 0.55;
+            let top = (h - size * 1.3 - caption_size * 1.3) / 2.0;
+            return vec![
+                Draw::text(
+                    w / 2.0,
+                    top,
+                    key.label,
+                    text_style(size, fg, TextAlign::Center),
+                ),
+                Draw::text(
+                    w / 2.0,
+                    top + size * 1.3,
+                    caption.to_owned(),
+                    text_style(caption_size, hint, TextAlign::Center),
+                ),
+            ];
         }
         let icon = match key.code {
             KeyCode::Shift if key.label.is_empty() => self.icons.shift,
@@ -873,7 +913,8 @@ impl KeyboardTree<'_> {
             | KeyCode::CursorLeft
             | KeyCode::CursorRight
             | KeyCode::SwitchLayer(_)
-            | KeyCode::TurnSymbolsPage => None,
+            | KeyCode::TurnSymbolsPage
+            | KeyCode::MultiTap(_) => None,
         };
         if let Some(icon) = icon {
             let icon_size = scale.px(28.0);
@@ -908,57 +949,21 @@ impl KeyboardTree<'_> {
         draws
     }
 
-    /// The long-press bar of alternate characters, while it is up.
-    fn popup(&self, state: &KeyboardState) -> Option<Node> {
-        let LongPressState::Active {
-            popup,
-            selected,
-            bar,
-            cell_w,
-        } = &state.long_press
-        else {
-            return None;
-        };
-        let pad = cell_w * POPUP_PAD_RATIO;
-        let size = cell_w * 0.55;
-        let style = self.theme.popup;
-        let mut draws = Vec::new();
-        for (i, ch) in popup.chars().enumerate() {
-            #[expect(clippy::cast_precision_loss, reason = "a popup holds a few characters")]
-            let cell_x = pad + i as f32 * cell_w;
-            let fg = if *selected == Some(i) {
-                draws.push(Draw::circle(
-                    cell_x + cell_w / 2.0,
-                    pad + cell_w / 2.0,
-                    cell_w * 0.41,
-                    style.selected_bg,
-                ));
-                style.selected_fg
-            } else {
-                style.fg
-            };
-            draws.push(Draw::text(
-                cell_x + cell_w / 2.0,
-                pad + (cell_w - size * 1.3) / 2.0,
-                ch.to_string(),
-                text_style(size, fg, TextAlign::Center),
-            ));
-        }
-        Some(Node::Column(
-            PropsData {
-                background: style.bg,
-                border_radius: bar.h / 2.0,
-                ..placed(*bar)
-            },
-            vec![Node::Canvas {
-                props: PropsData {
-                    flex: 1.0,
-                    ..PropsData::default()
-                },
-                touch_key: None,
-                draws,
-            }],
-        ))
+    /// As [`Self::apply`], advancing the clock by the time since the last `apply_at`.
+    /// A host drives the keyboard by one of the two: mixed, the time counts twice.
+    pub fn apply_at(
+        &self,
+        state: &mut KeyboardState,
+        input: KeyboardInput<'_>,
+        now: Instant,
+        audio: &mut dyn AudioSink,
+        renderer: &mut dyn Renderer,
+    ) -> Applied {
+        let delta_ms = state.last_frame.map_or(0, |last| {
+            u32::try_from(now.saturating_duration_since(last).as_millis()).unwrap_or(u32::MAX)
+        });
+        state.last_frame = Some(state.last_frame.map_or(now, |last| last.max(now)));
+        self.apply(state, input, delta_ms, audio, renderer)
     }
 
     /// Fold `input` into `state` before the frame that shows it is built:
@@ -983,18 +988,33 @@ impl KeyboardTree<'_> {
         {
             state.thumb = None;
         }
-        let done = |result| Applied {
+        if state
+            .reveal
+            .is_some_and(|reveal| reveal.hides_in_ms(state.monotonic_ms) == 0)
+        {
+            state.reveal = None;
+        }
+        let done = |result, state: &KeyboardState| Applied {
             result,
             redraw: false,
+            next_change_in_ms: Self::next_change_in_ms(state),
         };
+        let mut redraw = state.commit_due_multi_tap();
         match input.clicked_key() {
-            Some(CANCEL_KEY) => return done(KeyboardResult::Cancelled),
-            Some(CONFIRM_KEY) => return done(KeyboardResult::Confirmed(state.text.clone())),
+            Some(CANCEL_KEY) => return done(KeyboardResult::Cancelled, state),
+            Some(CONFIRM_KEY) if state.can_confirm() => {
+                return done(KeyboardResult::Confirmed(state.text.clone()), state);
+            }
+            Some(SHOW_KEY) if state.kind.masked() => {
+                state.show_button = state.show_button.toggled();
+                state.reveal = None;
+                crate::sound::play(audio, crate::KeySound::Standard);
+                redraw = true;
+            }
             Some(_) | None => {}
         }
         let geometry = self.geometry(state);
         let keys = self.placed_keys(state, &geometry);
-        let mut redraw = false;
         let popup_up = matches!(state.long_press, LongPressState::Active { .. });
         if !popup_up
             && let Some(click) = input.clicked_key()
@@ -1013,7 +1033,9 @@ impl KeyboardTree<'_> {
                 state.press(tapped.key.code, audio)
             };
             match press {
-                Press::Confirm => return done(KeyboardResult::Confirmed(state.text.clone())),
+                Press::Confirm => {
+                    return done(KeyboardResult::Confirmed(state.text.clone()), state);
+                }
                 Press::Acted => {
                     state.release_fade = Some(ReleaseFade {
                         key: (tapped.row, tapped.col),
@@ -1026,7 +1048,7 @@ impl KeyboardTree<'_> {
         }
         redraw |= Self::key_repeat(state, &keys, input, audio);
         let long_press_before = state.long_press.clone();
-        Self::long_press(state, &keys, &geometry, input, audio);
+        self.long_press(state, &keys, &geometry, input, audio);
         let field_before = state.field.clone();
         self.field_touch(state, input, renderer);
         self.thumb_touch(state, input, renderer);
@@ -1038,157 +1060,7 @@ impl KeyboardTree<'_> {
                 || state.cursor_shown() != cursor_was_shown
                 || state.field != field_before
                 || state.thumb.is_some() != thumb_was_shown,
-        }
-    }
-
-    /// Measure what changed of the bar since the last frame,
-    /// and once the text or cursor moves, scroll just far enough to show the cursor.
-    #[expect(
-        clippy::float_cmp,
-        reason = "sizes the geometry derives the same way every frame, so any change is a real one"
-    )]
-    fn measure_field(&self, state: &mut KeyboardState, renderer: &mut dyn Renderer) {
-        let font_size = self.geometry(state).font_size;
-        let mut width = |text: &str, size: f32| text_width(renderer, text, size);
-        let rescaled = state.field.font_size != font_size;
-        let label_size = Scale::new(self.height).px(BUTTON_FONT);
-        if rescaled {
-            state.field.font_size = font_size;
-        }
-        if rescaled || state.field.cancel_label != state.cancel_label {
-            state.field.cancel_label_w = width(&state.cancel_label, label_size);
-            state.cancel_label.clone_into(&mut state.field.cancel_label);
-        }
-        if rescaled || state.field.confirm_label != state.confirm_label {
-            state.field.confirm_label_w = width(&state.confirm_label, label_size);
-            state
-                .confirm_label
-                .clone_into(&mut state.field.confirm_label);
-        }
-        let view_w = self.geometry(state).field_view_w();
-        #[expect(clippy::string_slice, reason = "cursor tracks char boundaries")]
-        let before = &state.text[..state.cursor];
-        if !rescaled
-            && state.field.before == before
-            && state.field.text_len == state.text.len()
-            && state.field.view_w == view_w
-        {
-            return;
-        }
-        let cursor_x = width(before, font_size);
-        let text_w = if state.cursor == state.text.len() {
-            cursor_x
-        } else {
-            width(&state.text, font_size)
-        };
-        let field = &mut state.field;
-        before.clone_into(&mut field.before);
-        field.text_len = state.text.len();
-        field.view_w = view_w;
-        field.cursor_x = cursor_x;
-        field.text_w = text_w;
-        field.scroll = field
-            .scroll
-            .min(cursor_x)
-            .min((text_w - view_w).max(0.0))
-            .max(cursor_x - view_w)
-            .max(0.0);
-    }
-
-    /// Pan the field under a finger dragged past [`TAP_SLOP`],
-    /// or put the cursor where a finger that stayed within it lifted.
-    fn field_touch(
-        &self,
-        state: &mut KeyboardState,
-        input: KeyboardInput<'_>,
-        renderer: &mut dyn Renderer,
-    ) {
-        let geometry = self.geometry(state);
-        let slop = geometry.scale.px(TAP_SLOP);
-        let max_scroll = (state.field.text_w - geometry.field_view_w()).max(0.0);
-        let mut carried = state.field_drag.take();
-        for stroke in input
-            .strokes
-            .iter()
-            .filter(|stroke| stroke.key == FIELD_KEY)
-        {
-            let &(down_x, _) = stroke
-                .path
-                .first()
-                .expect("BUG: a stroke starts where it went down or was left");
-            let mut drag = carried
-                .take()
-                .filter(|_| !stroke.began)
-                .unwrap_or(FieldDrag::at(down_x));
-            for &(x, _) in &stroke.path {
-                drag.panning |= (x - drag.start_x).abs() > slop;
-                if drag.panning {
-                    state.field.scroll =
-                        (state.field.scroll + drag.last_x - x).clamp(0.0, max_scroll);
-                }
-                drag.last_x = x;
-            }
-            if let Some(thumb) = &mut state.thumb {
-                thumb.touched_ms = state.monotonic_ms;
-            }
-            match stroke.end {
-                StrokeEnd::Held => carried = Some(drag),
-                StrokeEnd::LiftedOn if !drag.panning => {
-                    let x = drag.last_x - geometry.scale.px(FIELD_PAD) + state.field.scroll;
-                    let at = nearest_boundary(&state.text, x, |prefix| {
-                        text_width(renderer, prefix, geometry.font_size)
-                    });
-                    state.place_cursor(at);
-                    state.thumb = Some(Thumb::touched(state.monotonic_ms));
-                }
-                StrokeEnd::LiftedOn | StrokeEnd::LiftedOff | StrokeEnd::Cancelled => {}
-            }
-        }
-        state.field_drag = carried;
-    }
-
-    /// Move the cursor under a finger dragging the thumb, as far
-    /// through the text as the finger has gone since it went down.
-    ///
-    /// Past either edge of the field the cursor goes on into the text out of view,
-    /// and [`Self::measure_field`] scrolls it back in, one move at a time.
-    fn thumb_touch(
-        &self,
-        state: &mut KeyboardState,
-        input: KeyboardInput<'_>,
-        renderer: &mut dyn Renderer,
-    ) {
-        let font_size = self.geometry(state).font_size;
-        for stroke in input
-            .strokes
-            .iter()
-            .filter(|stroke| stroke.key == THUMB_KEY)
-        {
-            let Some(thumb) = state.thumb else {
-                return;
-            };
-            let on_screen = |&(x, _): &(f32, f32)| stroke.bounds.x + x;
-            let down = stroke
-                .path
-                .first()
-                .expect("BUG: a stroke starts where it went down or was left");
-            let drag = thumb.drag.filter(|_| !stroke.began).unwrap_or(ThumbDrag {
-                down_x: on_screen(down),
-                cursor_x: state.field.cursor_x,
-            });
-            let last = stroke
-                .path
-                .last()
-                .expect("BUG: a stroke starts where it went down or was left");
-            let x = drag.cursor_x + on_screen(last) - drag.down_x;
-            let at = nearest_boundary(&state.text, x, |prefix| {
-                text_width(renderer, prefix, font_size)
-            });
-            state.place_cursor(at);
-            state.thumb = Some(Thumb {
-                touched_ms: state.monotonic_ms,
-                drag: (stroke.end == StrokeEnd::Held).then_some(drag),
-            });
+            next_change_in_ms: Self::next_change_in_ms(state),
         }
     }
 
@@ -1202,9 +1074,14 @@ impl KeyboardTree<'_> {
         input: KeyboardInput<'_>,
         audio: &mut dyn AudioSink,
     ) -> bool {
+        // A finger slid off the key stops its repeat.
+        let on_key = |hit: &TouchHit| {
+            (0.0..hit.width).contains(&hit.x) && (0.0..hit.height).contains(&hit.y)
+        };
         let held = input
-            .held_key()
-            .and_then(|held| {
+            .held
+            .filter(|(_, hit)| on_key(hit))
+            .and_then(|(held, _)| {
                 keys.iter()
                     .find(|placed| key_id(placed.row, placed.col) == held)
             })
@@ -1241,159 +1118,70 @@ impl KeyboardTree<'_> {
         fired_any
     }
 
-    fn long_press(
-        state: &mut KeyboardState,
-        keys: &[PlacedKey<'_>],
-        geometry: &Geometry,
-        input: KeyboardInput<'_>,
-        audio: &mut dyn AudioSink,
-    ) {
-        let held_key = input.held_key().and_then(|held| {
-            keys.iter()
-                .find(|placed| key_id(placed.row, placed.col) == held)
-        });
-        // A key slid onto starts its own wait at once:
-        // no frame follows a held finger to start it later.
-        let wait_on = |placed: &PlacedKey<'_>| {
-            if placed.key.popup.is_empty() {
-                LongPressState::Idle
-            } else {
-                LongPressState::Waiting {
-                    row: placed.row,
-                    col: placed.col,
-                    start_ms: state.monotonic_ms,
-                    popup: placed.key.popup,
-                    key: placed.rect,
-                }
-            }
-        };
-        match (&state.long_press, held_key) {
-            (LongPressState::Idle, Some(placed)) => state.long_press = wait_on(placed),
-            (LongPressState::Waiting { row, col, .. }, Some(placed))
-                if (placed.row, placed.col) != (*row, *col) =>
-            {
-                state.long_press = wait_on(placed);
-            }
-            (LongPressState::Waiting { .. }, None) => state.long_press = LongPressState::Idle,
-            (LongPressState::Active { .. }, None) => {
-                if let LongPressState::Active {
-                    popup, selected, ..
-                } = std::mem::take(&mut state.long_press)
-                    && let Some(ch) = selected.and_then(|i| popup.chars().nth(i))
-                {
-                    state.insert_char(ch);
-                    crate::sound::play(audio, crate::KeySound::Standard);
-                }
-            }
-            (
-                LongPressState::Idle
-                | LongPressState::Waiting { .. }
-                | LongPressState::Active { .. },
-                _,
-            ) => {}
-        }
-        if let LongPressState::Waiting {
-            start_ms,
-            popup,
-            key,
-            ..
-        } = state.long_press
-            && state.monotonic_ms.wrapping_sub(start_ms) >= LONG_PRESS_MS
-        {
-            state.long_press = popup_bar(popup, key, geometry.scale);
-        }
-        if let LongPressState::Active {
-            popup,
-            selected,
-            bar,
-            cell_w,
-        } = &mut state.long_press
-            && let Some(placed) = held_key
-            && let Some((_, hit)) = input.held
-        {
-            let pad = *cell_w * POPUP_PAD_RATIO;
-            let rel_x = placed.rect.x + hit.x - bar.x - pad;
-            let content_w = bar.w - 2.0 * pad;
-            *selected = (rel_x >= 0.0 && rel_x < content_w)
-                .then(|| {
-                    #[expect(
-                        clippy::cast_possible_truncation,
-                        clippy::cast_sign_loss,
-                        reason = "a non-negative offset over a few cells"
-                    )]
-                    let index = (rel_x / *cell_w) as usize;
-                    index
-                })
-                .filter(|&index| index < popup.chars().count());
-        }
-    }
-
-    /// Whether `state` alone keeps the next frame building the tree rather than replaying it:
-    /// a long press shows its bar.
-    /// What [`Applied::redraw`] says comes on top.
-    ///
-    /// A held key draws nothing new until its long press is due,
-    /// which [`Self::long_press_due_in_ms`] schedules instead,
-    /// and a released key fades as a tree animation, which replays.
-    #[must_use]
-    pub fn needs_rebuild(state: &KeyboardState) -> bool {
-        matches!(state.long_press, LongPressState::Active { .. })
-    }
-
     /// How long until `state` next changes what the keyboard shows on its own:
     /// the cursor blinks, the held key's long press opens its bar or it repeats,
-    /// or the thumb hides.
-    #[must_use]
-    pub fn next_change_in_ms(state: &KeyboardState) -> u32 {
+    /// the thumb hides, a masked field's newest character is masked,
+    /// or a phone pad letter is typed for good.
+    fn next_change_in_ms(state: &KeyboardState) -> u32 {
         let thumb_hides = state
             .thumb
             .map(|thumb| thumb.hides_in_ms(state.monotonic_ms));
         let repeats = state
             .key_repeat
             .map(|repeat| repeat.next_in_ms(state.monotonic_ms));
-        [Self::long_press_due_in_ms(state), thumb_hides, repeats]
-            .into_iter()
-            .flatten()
-            .fold(state.cursor_blink_due_in_ms(), u32::min)
-    }
-
-    /// How long until the held key's long press
-    /// opens its bar, if one is waiting.
-    #[must_use]
-    pub fn long_press_due_in_ms(state: &KeyboardState) -> Option<u32> {
-        match state.long_press {
-            LongPressState::Waiting { start_ms, .. } => {
-                Some(LONG_PRESS_MS.saturating_sub(state.monotonic_ms.wrapping_sub(start_ms)))
-            }
-            LongPressState::Idle | LongPressState::Active { .. } => None,
-        }
+        let reveal_hides = state
+            .reveal
+            .map(|reveal| reveal.hides_in_ms(state.monotonic_ms));
+        let multi_tap_commits = state
+            .multi_tap
+            .map(|tap| tap.commits_in_ms(state.monotonic_ms));
+        [
+            Self::long_press_due_in_ms(state),
+            thumb_hides,
+            repeats,
+            reveal_hides,
+            multi_tap_commits,
+        ]
+        .into_iter()
+        .flatten()
+        .fold(state.cursor_blink_due_in_ms(), u32::min)
     }
 }
 
-/// The bar of `popup`'s characters over `key`, or under it at the top.
-fn popup_bar(popup: &'static str, key: FRect, scale: Scale) -> LongPressState {
-    let cell_w = key.h;
-    let pad = cell_w * POPUP_PAD_RATIO;
-    #[expect(clippy::cast_precision_loss, reason = "a popup holds a few characters")]
-    let w = cell_w * popup.chars().count() as f32 + 2.0 * pad;
-    let h = cell_w + 2.0 * pad;
-    let gap = scale.px(4.0);
-    let above = key.y - h - gap;
-    LongPressState::Active {
-        popup,
-        selected: None,
-        bar: FRect {
-            x: (key.x + key.w / 2.0 - w / 2.0).max(0.0),
-            y: if above >= 0.0 {
-                above
-            } else {
-                key.y + key.h + gap
-            },
-            w,
-            h,
-        },
-        cell_w,
+/// What a key's face says beyond its own label.
+#[derive(Clone, Copy)]
+struct KeyFace<'a> {
+    // The screen's word for the key,
+    // in place of its icon or label.
+    label: Option<&'a str>,
+    // A phone pad key's letters, under its digit.
+    caption: Option<&'a str>,
+}
+
+/// The case the phone pad key `code` offers its letters in: the pending
+/// letter's key goes on in its cycle's case, though a one-letter
+/// Shift is spent, and the rest follow Shift.
+fn phone_key_case(state: &KeyboardState, code: KeyCode) -> Case {
+    match state.multi_tap {
+        Some(tap) if code == KeyCode::MultiTap(tap.digit()) => tap.case(),
+        Some(_) | None => Case::of(state.shift),
     }
+}
+
+/// The letters a phone pad key prints under its digit,
+/// in `case`. The `0` key prints none.
+fn multi_tap_caption(code: KeyCode, case: Case) -> Option<String> {
+    let KeyCode::MultiTap(digit) = code else {
+        return None;
+    };
+    let caption: String = digit
+        .cycle()
+        .chars()
+        .filter(|ch| !ch.is_ascii_digit() && !ch.is_whitespace())
+        .take(4)
+        .map(|ch| crate::cased(ch, case))
+        .collect();
+    (!caption.is_empty()).then_some(caption)
 }
 
 /// The highlight a tapped key keeps for a moment after the tap.
@@ -1424,67 +1212,28 @@ fn style_fg(style: KeyStyle, highlight: f32) -> Color {
     }
 }
 
-/// A key's face in `style`, lit by `highlight`,
-/// around a touchable canvas of `draws`.
+/// A key's face at rest in `style`, around a touchable canvas of `draws`.
 ///
 /// The face is a container, since a canvas takes no corner radius.
-fn styled_key(
-    style: KeyStyle,
-    rect: FRect,
-    radius: f32,
-    highlight: f32,
-    id: &str,
-    mut draws: Vec<Draw>,
-) -> Node {
+fn styled_key(style: KeyStyle, rect: FRect, radius: f32, id: &str, mut draws: Vec<Draw>) -> Node {
     let mut props = placed(rect);
     match style {
-        KeyStyle::Flat {
-            bg,
-            bg_pressed,
-            border,
-            ..
-        } => {
-            props.background = if highlight > 0.0 {
-                blend_color(bg, bg_pressed, highlight)
-            } else {
-                bg
-            };
+        KeyStyle::Flat { bg, border, .. } => {
+            props.background = bg;
             props.border_radius = radius;
             if border.alpha() > 0 {
                 props.border_width = 1.0;
                 props.border_color = border;
             }
         }
-        KeyStyle::NinePatch {
-            normal, pressed, ..
-        } => {
-            let face = if highlight > 0.5 {
-                pressed.unwrap_or(normal)
-            } else {
-                normal
-            };
+        KeyStyle::NinePatch { normal, .. } => {
             let mut underneath = vec![Draw::NinePatch {
                 x: 0.0,
                 y: 0.0,
                 w: rect.w,
                 h: rect.h,
-                nine_patch: face,
+                nine_patch: normal,
             }];
-            if highlight > 0.0 && pressed.is_none() {
-                #[expect(
-                    clippy::cast_possible_truncation,
-                    clippy::cast_sign_loss,
-                    reason = "alpha clamped to 0-255"
-                )]
-                let alpha = (64.0 * highlight) as u8;
-                underneath.push(Draw::rect(
-                    0.0,
-                    0.0,
-                    rect.w,
-                    rect.h,
-                    Color::from_rgba(0, 0, 0, alpha),
-                ));
-            }
             underneath.append(&mut draws);
             draws = underneath;
         }
@@ -1551,13 +1300,9 @@ fn pressed_face(style: KeyStyle, rect: FRect, radius: f32) -> Vec<Draw> {
             h: rect.h,
             nine_patch: pressed,
         }],
-        KeyStyle::NinePatch { pressed: None, .. } => vec![Draw::rect(
-            rect.x,
-            rect.y,
-            rect.w,
-            rect.h,
-            Color::from_rgba(0, 0, 0, 64),
-        )],
+        KeyStyle::NinePatch { pressed: None, .. } => {
+            vec![Draw::rect(rect.x, rect.y, rect.w, rect.h, PRESSED_SHADE)]
+        }
     }
 }
 
@@ -1601,29 +1346,6 @@ fn text_width(renderer: &mut dyn Renderer, text: &str, size: f32) -> f32 {
     renderer
         .measure_paragraph(&style, &[Span::plain(text)], None)
         .0
-}
-
-/// The char boundary of `text` nearest `x` along it,
-/// found by a binary search over measured prefixes.
-#[expect(clippy::string_slice, reason = "only char boundaries are sliced at")]
-fn nearest_boundary(text: &str, x: f32, mut width: impl FnMut(&str) -> f32) -> usize {
-    let boundaries: Vec<usize> = text
-        .char_indices()
-        .map(|(at, _)| at)
-        .chain(std::iter::once(text.len()))
-        .collect();
-    let first_past = boundaries.partition_point(|&at| width(&text[..at]) < x);
-    let Some(&past) = boundaries.get(first_past) else {
-        return text.len();
-    };
-    let Some(&before) = first_past.checked_sub(1).and_then(|i| boundaries.get(i)) else {
-        return past;
-    };
-    if x - width(&text[..before]) <= width(&text[..past]) - x {
-        before
-    } else {
-        past
-    }
 }
 
 fn text_style(size: f32, color: Color, align: TextAlign) -> TextStyle {

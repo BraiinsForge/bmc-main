@@ -48,6 +48,8 @@ const ICON_BACKSPACE: Svg = include_svg!("bmc-render/keyboard/assets/icons/backs
 const ICON_ENTER: Svg = include_svg!("bmc-render/keyboard/assets/icons/enter.svg");
 const ICON_ARROW_LEFT: Svg = include_svg!("bmc-render/keyboard/assets/icons/arrow-left.svg");
 const ICON_ARROW_RIGHT: Svg = include_svg!("bmc-render/keyboard/assets/icons/arrow-right.svg");
+const ICON_VIEW: Svg = include_svg!("bmc-render/keyboard/assets/icons/view.svg");
+const ICON_VIEW_OFF: Svg = include_svg!("bmc-render/keyboard/assets/icons/view-off.svg");
 
 thread_local! {
     static WARNED: RefCell<HashSet<&'static str>> = RefCell::new(HashSet::new());
@@ -86,4 +88,12 @@ pub fn arrow_left_id(renderer: &mut dyn Renderer) -> Option<SvgId> {
 
 pub fn arrow_right_id(renderer: &mut dyn Renderer) -> Option<SvgId> {
     id_for(renderer, &ICON_ARROW_RIGHT)
+}
+
+pub fn view_id(renderer: &mut dyn Renderer) -> Option<SvgId> {
+    id_for(renderer, &ICON_VIEW)
+}
+
+pub fn view_off_id(renderer: &mut dyn Renderer) -> Option<SvgId> {
+    id_for(renderer, &ICON_VIEW_OFF)
 }

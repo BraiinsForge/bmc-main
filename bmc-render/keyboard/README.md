@@ -2,8 +2,8 @@
 
 Modal on-screen keyboard, built as a `bmc-render` node tree the host renders. Tap-based text input with multiple layouts
 (QWERTY, QWERTZ, AZERTY, Nordic); layout data derived from AOSP LatinIME (Apache 2.0), keypress sounds taken from AOSP
-`frameworks/base` (Apache 2.0, see `assets/sounds/LICENSE-AOSP`). When active the keyboard takes over the entire screen
-— widgets request text input and receive the completed string, they never see the keyboard UI.
+`frameworks/base` (Apache 2.0, see `assets/sounds/LICENSE-AOSP`). When active the keyboard takes over the entire screen,
+and the host receives the completed string.
 
 ## Usage
 
@@ -13,14 +13,14 @@ The host owns a `TreeUi` (`bmc-system-overlay`), feeds it the touches, and rende
 use bmc_render_keyboard::layout::QWERTY_US;
 use bmc_render_keyboard::sound::SilentSink;
 use bmc_render_keyboard::{
-    EnterBehavior, KeyboardIcons, KeyboardInput, KeyboardResult, KeyboardState, KeyboardTheme,
+    KeySet, KeyboardIcons, KeyboardInput, KeyboardResult, KeyboardState, KeyboardTheme,
     KeyboardTree,
 };
 
-let mut state = KeyboardState::new("", "Wi-Fi Password", "")
-    .with_enter(EnterBehavior::Confirm);
+let mut state = KeyboardState::for_password("", "Wi-Fi Password", "");
 let keyboard = KeyboardTree {
     layout: &QWERTY_US,
+    key_set: KeySet::Full,
     theme: &KeyboardTheme::CARBON_DARK,
     icons: KeyboardIcons::register(&mut renderer),
     width,
@@ -29,36 +29,50 @@ let keyboard = KeyboardTree {
 // Per frame: act on the touches first, so the frame built next already shows them.
 let touches = tree.resolve_input();
 let input = KeyboardInput {
-    click: touches.click.as_ref().map(|(key, _)| key.as_str()),
+    click: touches.click.as_ref().map(|(key, hit)| (key.as_str(), *hit)),
     held: touches.held.as_ref().map(|(key, hit)| (key.as_str(), *hit)),
+    strokes: &touches.strokes,
 };
-let applied = keyboard.apply(&mut state, input, delta_ms, &mut SilentSink);
+let applied = keyboard.apply_at(&mut state, input, now, &mut SilentSink, &mut renderer);
 match applied.result {
     KeyboardResult::Editing => {}
     KeyboardResult::Confirmed(text) => { /* commit */ }
     KeyboardResult::Cancelled => { /* dismiss */ }
 }
+// A frame after a change builds the tree rather than replaying the one on screen.
+if applied.redraw {
+    overlay_frame.kind = FrameKind::Fresh;
+}
+let held = touches.held.map(|(key, _)| key);
 tree.render(overlay_frame, size, &mut renderer, &intl, || {
-    keyboard.build(&state, input.held.map(|(key, _)| key))
+    keyboard.build(&state, held.as_deref())
 })?;
-// The next frame builds the tree rather than replaying it when `applied.redraw`
-// or `KeyboardTree::needs_rebuild` says so.
+// The next frame comes due by `applied.next_change_in_ms`.
+//
+// Every finger move must bring a frame too:
+// it alone moves the long-press bar's selection.
 ```
 
 ## Public API
 
-- `KeyboardState` — persistent session state (text, cursor, layer, shift, symbols page, clock), and the bar's wording:
-  `with_confirm_label` ("OK" by default) and `with_cancel_label` ("Cancel" by default) let the host translate them.
-- `Shift` (off, one letter, locked) and `SymbolsPage` — the two states that pick a layer's page.
-- `KeyboardTree` — builds the keyboard's node tree and folds the touches into the state before each build.
-- `KeyboardInput` — a frame's click and held key, resolved against the keys on screen.
-- `Applied` — what `apply` made of them: the `KeyboardResult`, and whether the tree must be built again.
+- `KeyboardState` — persistent session state (text, cursor, layer, shift, symbols page, clock), read and replaced by the
+  host through `text` and `set_text`, and the bar's wording: `with_confirm_label` ("OK" by default) and
+  `with_cancel_label` ("Cancel" by default) let the host translate them. Its constructor names what it types, and that
+  decides the rest: `for_text` confirms from the Enter slot, `for_password` masks the field with `MASK`, and
+  `for_number` and `for_pin` type on the number pad, the PIN masked.
+- `KeyboardTree` — builds the keyboard's node tree and folds the touches into the state before each build. Its `KeySet`
+  picks the keys a text kind types on: the full layout, or the multi-tap phone pad a small screen gets.
+- `KeyboardInput` — a frame's click, held key and strokes, resolved against the keys on screen.
+- `letters_touch_key`, `number_pad_touch_key`, `multi_tap_touch_key` — a key's touch key, for driving the keyboard by
+  touch from a test or a gallery play.
+- `Applied` — what `apply` or `apply_at` made of them: the `KeyboardResult`, whether the tree must be built again, and
+  how long until the keyboard next changes on its own. `apply_at` times the frame from the last one, and `apply` takes
+  the time that passed.
 - `KeyboardIcons` — the key icons, registered with the renderer ahead of the builds.
 - `KeyboardResult` — `Editing` / `Confirmed(String)` / `Cancelled`.
-- `EnterBehavior` — `Confirm` (default, the Enter slot is the confirm key) / `InsertNewline`.
 - `KeyboardTheme`, `KeyDefaults`, `KeyOverride`, `KeyStyle`, `InputStyle`, `PopupStyle` — skinning surface.
 - `AudioSink` + `SilentSink`, `SoundTag`, `KeySound` — host-provided audio playback.
-- `KeyboardLayout`, `LayerId`, `Key`, `KeyCode` — layout types.
+- `KeyboardLayout`, `LayerId`, `Key`, `KeyCode`, `layout::PhoneDigit` — layout types.
 
 ## Theming & skinning
 
@@ -78,18 +92,10 @@ alternates) are resolved at compile time and shifted into the variants the runti
 See [`docs/devlogs/BDK-296-keyboard/layout-update.md`](../../docs/devlogs/BDK-296-keyboard/layout-update.md) for the XML
 pipeline and the popup/dedup decisions.
 
-## Device integration (open work, tracked under BDK-296)
+## Device integration
 
-- **D1 — GL context sharing.** Compositor uses Smithay's `GlesRenderer`; the keyboard needs `FemtoVgRenderer`. Plan:
-  build a `FemtoVgRenderer` in the compositor thread sharing the same EGL context, render to an offscreen target via
-  `begin_frame_to_image()`, composite as a texture in `render_scene()`. Risk: GL state conflicts between FemtoVG and
-  Smithay; fallback is DMA-BUF import.
-- **D2 — Touch routing.** The keyboard is fully modal, so all touch events route to it while visible; the compositor's
-  `SeatHandler` stays stubbed.
-- **Stage 3 — Compositor overlay.** `KeyboardOverlay` owns the shared-context `FemtoVgRenderer`; while the overlay is
-  visible the compositor skips widget compositing entirely and renders the keyboard texture directly.
-- **Stage 4 — Widget text-input API.** `host_request_text_input()` host import + completion plumbing back to widgets.
-  Blocked on Stage 3.
+A system overlay embeds the keyboard in its own layer surface, as device-info does for the Wi-Fi password, and routes
+its touches to it while it is open. Text entry for widgets is not built yet: a widget cannot open the keyboard.
 
 ## Assumptions
 

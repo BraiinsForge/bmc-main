@@ -1371,6 +1371,7 @@ dependencies = [
  "bmc-shared-utils",
  "roxmltree 0.20.0",
  "tracing",
+ "unicode-segmentation",
 ]
 
 [[package]]

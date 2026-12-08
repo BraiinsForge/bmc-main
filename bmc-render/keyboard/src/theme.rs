@@ -140,6 +140,8 @@ pub struct PopupStyle {
     pub fg: Color,
     pub selected_bg: Color,
     pub selected_fg: Color,
+    /// The edge that sets a bar apart from the keys under it.
+    pub outline: Color,
 }
 
 /// Per-key style override with its own hint color.
@@ -157,9 +159,10 @@ pub struct KeyOverride {
 /// from these pre-resolved values — no fallback chains.
 #[derive(Clone, Debug)]
 pub struct KeyDefaults {
-    /// Character keys (`Char(_)`, `Space`).
+    /// Character keys (`Char(_)`, `Space`, `MultiTap(_)`).
     pub alpha: KeyStyle,
-    /// Function keys (`Shift`, `Backspace`, `Enter`, `SwitchLayer`, `TurnSymbolsPage`).
+    /// Function keys (`Shift`, `Backspace`, `Enter`, the cursor arrows,
+    /// `SwitchLayer`, `TurnSymbolsPage`).
     pub fn_keys: KeyStyle,
     /// Shift key when single-shift is active.
     pub shift_active: KeyStyle,
@@ -232,6 +235,7 @@ impl KeyboardTheme {
             fg: GRAY_10,
             selected_bg: CONFIRM_COLOR,
             selected_fg: GRAY_10,
+            outline: GRAY_50,
         },
     };
 
@@ -259,6 +263,7 @@ impl KeyboardTheme {
             fg: GRAY_100,
             selected_bg: CONFIRM_COLOR,
             selected_fg: WHITE,
+            outline: GRAY_50,
         },
     };
 }
@@ -339,7 +344,7 @@ impl KeyboardTheme {
     /// - `shift_active_bg` / `shift_lock_bg` — shift key states
     /// - `cancel_bg` / `_bg_pressed` / `_fg` / `_fg_pressed` — cancel button
     /// - `confirm_bg` / `_bg_pressed` / `_fg` / `_fg_pressed` — confirm button
-    /// - `popup_bg` / `popup_fg` / `popup_selected_bg` / `popup_selected_fg`
+    /// - `popup_bg` / `popup_fg` / `popup_selected_bg` / `popup_selected_fg` / `popup_outline`
     /// - `key_value_{ch}_bg` / `_bg_pressed` / `_fg` — per-key overrides
     ///
     /// ## `[assets.*]` entries (via [`Skin::get_nine_patch`])
@@ -450,6 +455,7 @@ impl KeyboardTheme {
                 fg: c("popup_fg", d.popup.fg),
                 selected_bg: c("popup_selected_bg", d.popup.selected_bg),
                 selected_fg: c("popup_selected_fg", d.popup.selected_fg),
+                outline: c("popup_outline", d.popup.outline),
             },
         }
     }
@@ -516,7 +522,11 @@ impl KeyboardTheme {
 /// Resolve the visual style and hint color for a key using the theme's cascade:
 /// per-key override → shift state → group default.
 #[must_use]
-pub fn resolve_key_style(theme: &KeyboardTheme, code: KeyCode, shift: Shift) -> (KeyStyle, Color) {
+pub(crate) fn resolve_key_style(
+    theme: &KeyboardTheme,
+    code: KeyCode,
+    shift: Shift,
+) -> (KeyStyle, Color) {
     let hint = theme.keys.hint;
 
     // 1. Per-key overrides — `Char` matched case-insensitively for ASCII
@@ -542,7 +552,7 @@ pub fn resolve_key_style(theme: &KeyboardTheme, code: KeyCode, shift: Shift) -> 
 
     // 3. Group default
     let style = match code {
-        KeyCode::Char(_) | KeyCode::Space => theme.keys.alpha,
+        KeyCode::Char(_) | KeyCode::Space | KeyCode::MultiTap(_) => theme.keys.alpha,
         KeyCode::Shift
         | KeyCode::Backspace
         | KeyCode::Enter

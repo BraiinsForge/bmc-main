@@ -20,8 +20,7 @@
 
 //! Modal on-screen keyboard, built as a node tree the host renders — see [`KeyboardTree`].
 //!
-//! See `README.md` next to this crate for theming, the layout pipeline,
-//! and the device-integration roadmap.
+//! See `README.md` next to this crate for its use, theming and the layout pipeline.
 
 mod icons;
 pub mod layout;
@@ -33,27 +32,77 @@ pub mod sound;
 pub use layout::{Key, KeyCode, KeyboardLayout, LayerId};
 pub use sound::{AudioSink, KeySound, SoundTag};
 pub use theme::{InputStyle, KeyDefaults, KeyOverride, KeyStyle, KeyboardTheme, PopupStyle};
-pub use tree::{Applied, KeyboardIcons, KeyboardInput, KeyboardTree, letters_touch_key};
+pub use tree::{
+    Applied, KeySet, KeyboardIcons, KeyboardInput, KeyboardTree, letters_touch_key,
+    multi_tap_touch_key, number_pad_touch_key,
+};
+
+use std::time::Instant;
+
+use unicode_segmentation::UnicodeSegmentation;
 
 use crate::tree::{FieldDrag, FieldView, KeyRepeat, LongPressState, ReleaseFade, Thumb};
 
 /// How long the blinking cursor stays shown, and then hidden.
 const CURSOR_BLINK_MS: u32 = 600;
 
+/// How long a masked field shows the character just typed,
+/// as Android's password fields do.
+pub(crate) const REVEAL_MS: u32 = 1_500;
+
+/// What a masked field shows for each character.
+pub const MASK: &str = bmc_render::ui::typography::BLACK_STAR;
+
 /// What the in-grid Enter slot is, and so where the keyboard confirms.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum EnterBehavior {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum EnterBehavior {
     /// The slot is the confirm key, in the confirm style and labelled
     /// [`KeyboardState::confirm_label`], and the bar has no OK beside the field.
-    #[default]
     Confirm,
     /// The slot is Return, inserting a newline at the cursor,
-    /// and OK in the bar confirms. Suits multi-line text input.
+    /// and OK in the bar confirms.
     InsertNewline,
 }
 
+/// What a keyboard types, fixed by the constructor that made it,
+/// so no host can ask for a combination that makes no sense.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Kind {
+    Text,
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "held back until the field draws its lines")
+    )]
+    MultilineText,
+    Password,
+    Number,
+    Pin,
+}
+
+impl Kind {
+    pub(crate) const fn enter(self) -> EnterBehavior {
+        match self {
+            Self::Text | Self::Password | Self::Number | Self::Pin => EnterBehavior::Confirm,
+            Self::MultilineText => EnterBehavior::InsertNewline,
+        }
+    }
+
+    pub(crate) const fn masked(self) -> bool {
+        match self {
+            Self::Password | Self::Pin => true,
+            Self::Text | Self::MultilineText | Self::Number => false,
+        }
+    }
+
+    pub(crate) const fn on_number_pad(self) -> bool {
+        match self {
+            Self::Number | Self::Pin => true,
+            Self::Text | Self::MultilineText | Self::Password => false,
+        }
+    }
+}
+
 /// Persistent state for an active keyboard session.
-#[derive(Debug)]
 pub struct KeyboardState {
     /// Title shown above the text bar — always visible so the user knows
     /// what they're typing for (e.g. "Wi-Fi Password", "Device Name").
@@ -61,21 +110,23 @@ pub struct KeyboardState {
     /// Placeholder shown in the text field when empty.
     pub placeholder: String,
     /// Current text buffer.
-    pub text: String,
+    pub(crate) text: String,
     /// Cursor position (byte offset into `text`).
-    pub cursor: usize,
+    pub(crate) cursor: usize,
     /// Currently active layout layer.
-    pub active_layer: LayerId,
+    pub(crate) active_layer: LayerId,
     /// Shift on the letters layer.
     /// Caps lock survives a trip to the symbols
     /// layer, and a one-letter shift does not.
-    pub shift: Shift,
+    pub(crate) shift: Shift,
     /// The symbols layer's page, back
     /// to the first whenever the layer changes.
-    pub symbols_page: SymbolsPage,
+    pub(crate) symbols_page: SymbolsPage,
     /// Monotonic clock that never resets (ms), timing the double tap,
     /// the release fade, the long press and the cursor's blink.
     monotonic_ms: u32,
+    /// When [`KeyboardTree::apply_at`] last ran, which advances `monotonic_ms` from here.
+    pub(crate) last_frame: Option<Instant>,
     /// When the text last changed, which starts the cursor's blink over, shown.
     cursor_since_ms: u32,
     /// The highlight of the last key tapped, fading out.
@@ -89,12 +140,164 @@ pub struct KeyboardState {
     pub(crate) field_drag: Option<FieldDrag>,
     pub(crate) thumb: Option<Thumb>,
     pub(crate) key_repeat: Option<KeyRepeat>,
-    /// What the in-grid Enter key does on tap.
-    pub enter_behavior: EnterBehavior,
+    pub(crate) kind: Kind,
     /// What the confirm key says, such as "Connect".
     pub confirm_label: String,
+    pub confirm_rule: ConfirmRule,
     /// What the cancel key says, translated by the host.
     pub cancel_label: String,
+    /// The character a masked field shows
+    /// for a moment after it is typed.
+    pub(crate) reveal: Option<Reveal>,
+    pub(crate) show_button: ShowButton,
+    /// The phone pad letter still waiting for its key's next press.
+    pub(crate) multi_tap: Option<MultiTap>,
+}
+
+/// What a masked field's show button has the field do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ShowButton {
+    Masking,
+    /// The owner asked to see the text in full.
+    Showing,
+}
+
+impl ShowButton {
+    pub(crate) fn toggled(self) -> Self {
+        match self {
+            Self::Masking => Self::Showing,
+            Self::Showing => Self::Masking,
+        }
+    }
+}
+
+/// When the confirm key confirms.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ConfirmRule {
+    #[default]
+    Any,
+    /// Only once something is typed, as a secured network's password needs.
+    /// Until then the key does nothing and wears the plain keys' colours.
+    NeedsText,
+}
+
+/// Prints the text only for a kind that does not mask it, and never the
+/// character a masked field shows a moment or the phone pad letter pending.
+impl std::fmt::Debug for KeyboardState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut out = f.debug_struct("KeyboardState");
+        out.field("kind", &self.kind).field("title", &self.title);
+        if !self.kind.masked() {
+            out.field("text", &self.text);
+        }
+        out.field("cursor", &self.cursor)
+            .field("active_layer", &self.active_layer)
+            .field("shift", &self.shift)
+            .finish_non_exhaustive()
+    }
+}
+
+/// A masked field's character just typed, at byte `at` of the text.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Reveal {
+    at: usize,
+    ch: char,
+    typed_ms: u32,
+}
+
+impl Reveal {
+    pub(crate) fn hides_in_ms(self, now_ms: u32) -> u32 {
+        remaining_ms(REVEAL_MS, self.typed_ms, now_ms)
+    }
+}
+
+/// Without the character, a password's.
+impl std::fmt::Debug for Reveal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Reveal")
+            .field("at", &self.at)
+            .field("typed_ms", &self.typed_ms)
+            .finish_non_exhaustive()
+    }
+}
+
+/// What is left at `now_ms` of `total_ms` counted from `since_ms`, on the wrapping clock.
+pub(crate) fn remaining_ms(total_ms: u32, since_ms: u32, now_ms: u32) -> u32 {
+    total_ms.saturating_sub(now_ms.wrapping_sub(since_ms))
+}
+
+/// How long a phone pad key waits for its next press
+/// before the letter it shows is typed for good.
+///
+/// Nokia's phones commit after 1.5 s, and an arrow press
+/// at once, as the arrows do here:
+/// <https://www.yorku.ca/mack/uist01.html>, <https://www.yorku.ca/mack/chapter5.html>.
+/// A multi-tap patent names about 1.5 s as the usual setting:
+/// <https://patents.google.com/patent/US6744422>.
+pub(crate) const MULTI_TAP_MS: u32 = 1_500;
+
+/// A phone pad letter shown at byte `at` of the text,
+/// which a quick press of the same key turns to the next.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct MultiTap {
+    digit: layout::PhoneDigit,
+    step: usize,
+    pub(crate) at: usize,
+    // Shift as the first press found it,
+    // which casts every letter of the cycle.
+    case: Case,
+    pressed_ms: u32,
+}
+
+impl MultiTap {
+    pub(crate) fn commits_in_ms(self, now_ms: u32) -> u32 {
+        remaining_ms(MULTI_TAP_MS, self.pressed_ms, now_ms)
+    }
+
+    pub(crate) fn digit(self) -> layout::PhoneDigit {
+        self.digit
+    }
+
+    /// The case the key's cycle types in, as Shift was at its first press.
+    pub(crate) fn case(self) -> Case {
+        self.case
+    }
+
+    /// The key's whole cycle as it types, and which of it is shown.
+    pub(crate) fn cycle(self) -> (String, usize) {
+        let cycle = self
+            .digit
+            .cycle()
+            .chars()
+            .map(|ch| cased(ch, self.case))
+            .collect();
+        (cycle, self.step)
+    }
+}
+
+/// The case a phone pad key's letters are typed in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Case {
+    Lower,
+    Upper,
+}
+
+impl Case {
+    /// Capitals while `shift` is on.
+    pub(crate) fn of(shift: Shift) -> Self {
+        if shift.is_on() {
+            Self::Upper
+        } else {
+            Self::Lower
+        }
+    }
+}
+
+pub(crate) fn cased(ch: char, case: Case) -> char {
+    match case {
+        Case::Lower => ch,
+        Case::Upper => ch.to_uppercase().next().unwrap_or(ch),
+    }
 }
 
 /// What a tap on a key did.
@@ -110,7 +313,7 @@ pub(crate) enum Press {
 
 /// The letters layer's shift: off, for the next letter, or locked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Shift {
+pub(crate) enum Shift {
     /// Off. `last_tap_ms` is the tap a quick second one would lock with.
     /// Releasing caps lock leaves none, so the next tap starts afresh.
     Off { last_tap_ms: Option<u32> },
@@ -132,7 +335,7 @@ impl Shift {
 
     /// Whether the letters show shifted, for one letter or locked.
     #[must_use]
-    pub fn is_on(self) -> bool {
+    pub(crate) fn is_on(self) -> bool {
         !matches!(self, Self::Off { .. })
     }
 
@@ -141,7 +344,7 @@ impl Shift {
     /// Two quick taps lock it, whatever lay between them.
     /// A tap on a locked shift releases it, and any other toggles it.
     #[must_use]
-    pub fn tapped(self, now_ms: u32) -> Self {
+    pub(crate) fn tapped(self, now_ms: u32) -> Self {
         match self {
             Self::Locked => Self::default(),
             Self::Once { tapped_ms: last }
@@ -158,7 +361,7 @@ impl Shift {
     /// A one-letter shift is spent, by any character typed or a change of layer.
     /// Its tap still counts towards a double tap.
     #[must_use]
-    pub fn spend_once(self) -> Self {
+    pub(crate) fn spend_once(self) -> Self {
         match self {
             Self::Once { tapped_ms } => Self::Off {
                 last_tap_ms: Some(tapped_ms),
@@ -170,7 +373,7 @@ impl Shift {
 
 /// Which of the symbols layer's two pages is up.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum SymbolsPage {
+pub(crate) enum SymbolsPage {
     /// The page the symbols layer opens on.
     #[default]
     First,
@@ -181,7 +384,7 @@ pub enum SymbolsPage {
 impl SymbolsPage {
     /// The other page, as a tap on the page key turns to.
     #[must_use]
-    pub fn turned(self) -> Self {
+    pub(crate) fn turned(self) -> Self {
         match self {
             Self::First => Self::Second,
             Self::Second => Self::First,
@@ -190,8 +393,46 @@ impl SymbolsPage {
 }
 
 impl KeyboardState {
+    /// A keyboard for one line of text, confirmed from the Enter slot.
     #[must_use]
-    pub fn new(initial_text: &str, title: &str, placeholder: &str) -> Self {
+    pub fn for_text(initial_text: &str, title: &str, placeholder: &str) -> Self {
+        Self::new(Kind::Text, initial_text, title, placeholder)
+    }
+
+    /// A keyboard for text over several lines:
+    /// the Enter slot types a newline, and OK in the bar confirms.
+    ///
+    /// Only the crate's tests can make one: the field draws its text as one line
+    /// scrolled sideways, so a newline never starts a new line. Offering the kind
+    /// takes a field that wraps, scrolls down and moves the cursor between lines.
+    #[cfg(test)]
+    #[must_use]
+    pub(crate) fn for_multiline_text(initial_text: &str, title: &str, placeholder: &str) -> Self {
+        Self::new(Kind::MultilineText, initial_text, title, placeholder)
+    }
+
+    /// A keyboard for a password, confirmed from the Enter slot.
+    /// The field shows a [`MASK`] for each character
+    /// but the one just typed, for a moment.
+    #[must_use]
+    pub fn for_password(initial_text: &str, title: &str, placeholder: &str) -> Self {
+        Self::new(Kind::Password, initial_text, title, placeholder)
+    }
+
+    /// A keyboard for a number, typed on the [`layout::NUMBER_PAD`]
+    /// and confirmed from its Enter key.
+    #[must_use]
+    pub fn for_number(initial_text: &str, title: &str, placeholder: &str) -> Self {
+        Self::new(Kind::Number, initial_text, title, placeholder)
+    }
+
+    /// A keyboard for a PIN: a number, masked as a password is.
+    #[must_use]
+    pub fn for_pin(initial_text: &str, title: &str, placeholder: &str) -> Self {
+        Self::new(Kind::Pin, initial_text, title, placeholder)
+    }
+
+    fn new(kind: Kind, initial_text: &str, title: &str, placeholder: &str) -> Self {
         Self {
             title: title.to_owned(),
             placeholder: placeholder.to_owned(),
@@ -201,6 +442,7 @@ impl KeyboardState {
             shift: Shift::default(),
             symbols_page: SymbolsPage::default(),
             monotonic_ms: 0,
+            last_frame: None,
             cursor_since_ms: 0,
             release_fade: None,
             long_press: LongPressState::default(),
@@ -208,17 +450,83 @@ impl KeyboardState {
             field_drag: None,
             thumb: None,
             key_repeat: None,
-            enter_behavior: EnterBehavior::default(),
+            kind,
             confirm_label: "OK".to_owned(),
+            confirm_rule: ConfirmRule::Any,
             cancel_label: "Cancel".to_owned(),
+            reveal: None,
+            show_button: ShowButton::Masking,
+            multi_tap: None,
         }
     }
 
-    /// Builder: set the Enter-key behavior on this state.
+    pub(crate) fn can_confirm(&self) -> bool {
+        match self.confirm_rule {
+            ConfirmRule::Any => true,
+            ConfirmRule::NeedsText => !self.text.is_empty(),
+        }
+    }
+
+    /// Whether the field shows masks now: masked by
+    /// its kind, and not shown in full by the show button.
+    pub(crate) fn masking(&self) -> bool {
+        self.kind.masked() && self.show_button == ShowButton::Masking
+    }
+
+    /// Whether a phone pad letter still waits for
+    /// its key's next press, not yet typed for good.
     #[must_use]
-    pub fn with_enter(mut self, behavior: EnterBehavior) -> Self {
-        self.enter_behavior = behavior;
-        self
+    pub fn letter_pending(&self) -> bool {
+        self.multi_tap.is_some()
+    }
+
+    /// The text as the field shows it: itself, or masked, a [`MASK`]
+    /// per character but the one just typed while it still shows
+    /// and a phone pad letter still waiting for its key's next press.
+    #[must_use]
+    pub fn shown_text(&self) -> std::borrow::Cow<'_, str> {
+        if !self.masking() {
+            return std::borrow::Cow::Borrowed(&self.text);
+        }
+        let revealed = self
+            .reveal
+            .filter(|reveal| reveal.hides_in_ms(self.monotonic_ms) > 0)
+            .map(|reveal| reveal.at);
+        let pending = self.multi_tap.map(|tap| tap.at);
+        std::borrow::Cow::Owned(
+            self.text
+                .grapheme_indices(true)
+                .map(|(at, character)| {
+                    if Some(at) == revealed || Some(at) == pending {
+                        character
+                    } else {
+                        MASK
+                    }
+                })
+                .collect(),
+        )
+    }
+
+    /// The byte in [`Self::shown_text`]
+    /// that byte `at` of the text shows as.
+    ///
+    /// Both hold the same characters in the same order,
+    /// so it is the same character count in.
+    #[must_use]
+    pub(crate) fn shown_index(&self, at: usize) -> usize {
+        #[expect(clippy::string_slice, reason = "`at` is on a char boundary")]
+        let count = self.text[..at].graphemes(true).count();
+        byte_of_character(&self.shown_text(), count)
+    }
+
+    /// The byte of the text that byte `shown_at`
+    /// of [`Self::shown_text`] shows.
+    #[must_use]
+    pub(crate) fn text_index(&self, shown_at: usize) -> usize {
+        let shown = self.shown_text();
+        #[expect(clippy::string_slice, reason = "`shown_at` is on a char boundary")]
+        let count = shown[..shown_at].graphemes(true).count();
+        byte_of_character(&self.text, count)
     }
 
     /// Builder: word the confirm key,
@@ -237,14 +545,32 @@ impl KeyboardState {
         self
     }
 
-    /// Advance the clock by frame delta. Called once per frame before processing input.
-    pub fn tick(&mut self, delta_ms: u32) {
+    /// The text typed so far.
+    #[must_use]
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// Replace the text, with the cursor after it, as though it had been typed.
+    pub fn set_text(&mut self, text: &str) {
+        text.clone_into(&mut self.text);
+        self.place_cursor(self.text.len());
+    }
+
+    /// Advance the clock by frame delta.
+    pub(crate) fn tick(&mut self, delta_ms: u32) {
         self.monotonic_ms = self.monotonic_ms.wrapping_add(delta_ms);
     }
 
     /// Insert a character at the cursor position and advance cursor.
     /// It spends a one-letter shift and hides the thumb, as typing does.
-    pub fn insert_char(&mut self, ch: char) {
+    pub(crate) fn insert_char(&mut self, ch: char) {
+        self.multi_tap = None;
+        self.reveal = self.masking().then_some(Reveal {
+            at: self.cursor,
+            ch,
+            typed_ms: self.monotonic_ms,
+        });
         self.text.insert(self.cursor, ch);
         self.cursor += ch.len_utf8();
         self.shift = self.shift.spend_once();
@@ -266,14 +592,14 @@ impl KeyboardState {
     }
 
     /// Delete the character before the cursor (backspace), which hides the thumb.
-    pub fn backspace(&mut self) {
+    pub(crate) fn backspace(&mut self) {
         self.thumb = None;
+        self.reveal = None;
+        self.multi_tap = None;
         if self.cursor > 0 {
-            // Find the previous char boundary
-            // cursor is always on a char boundary (maintained by insert_char)
             #[expect(clippy::string_slice, reason = "cursor tracks char boundaries")]
             let prev = self.text[..self.cursor]
-                .char_indices()
+                .grapheme_indices(true)
                 .next_back()
                 .map_or(0, |(i, _)| i);
             self.text.drain(prev..self.cursor);
@@ -290,35 +616,112 @@ impl KeyboardState {
         );
         self.cursor = at;
         self.cursor_since_ms = self.monotonic_ms;
+        self.reveal = None;
+        self.multi_tap = None;
+    }
+
+    /// Type the next letter of the phone pad key `digit`: on a quick press
+    /// of the key that showed the last one, in its place, else after it.
+    fn tap_multi(&mut self, digit: layout::PhoneDigit) {
+        let cycle: Vec<char> = digit.cycle().chars().collect();
+        let now = self.monotonic_ms;
+        match self.multi_tap {
+            Some(tap) if tap.digit == digit && tap.commits_in_ms(now) > 0 => {
+                let step = (tap.step + 1) % cycle.len();
+                let ch = cased(cycle[step], tap.case);
+                let shown = cased(cycle[tap.step], tap.case);
+                let mut utf8 = [0; 4];
+                self.text
+                    .replace_range(tap.at..tap.at + shown.len_utf8(), ch.encode_utf8(&mut utf8));
+                self.cursor = tap.at + ch.len_utf8();
+                self.cursor_since_ms = now;
+                self.reveal = self.masking().then_some(Reveal {
+                    at: tap.at,
+                    ch,
+                    typed_ms: now,
+                });
+                self.multi_tap = Some(MultiTap {
+                    step,
+                    pressed_ms: now,
+                    ..tap
+                });
+            }
+            Some(_) | None => {
+                let case = Case::of(self.shift);
+                let at = self.cursor;
+                self.insert_char(cased(cycle[0], case));
+                self.multi_tap = Some(MultiTap {
+                    digit,
+                    step: 0,
+                    at,
+                    case,
+                    pressed_ms: now,
+                });
+            }
+        }
+    }
+
+    /// Type the shown phone pad letter for good once its key has waited out
+    /// [`MULTI_TAP_MS`], revealed for a moment as a typed letter is.
+    ///
+    /// Whether it did.
+    pub(crate) fn commit_due_multi_tap(&mut self) -> bool {
+        let Some(tap) = self
+            .multi_tap
+            .filter(|tap| tap.commits_in_ms(self.monotonic_ms) == 0)
+        else {
+            return false;
+        };
+        self.multi_tap = None;
+        let typed = self.text.get(tap.at..).and_then(|rest| rest.chars().next());
+        self.reveal = typed.filter(|_| self.masking()).map(|ch| Reveal {
+            at: tap.at,
+            ch,
+            typed_ms: self.monotonic_ms,
+        });
+        true
     }
 
     /// Move the cursor one character back;
     /// `false` at the start of the text.
-    pub fn cursor_left(&mut self) -> bool {
+    pub(crate) fn cursor_left(&mut self) -> bool {
         #[expect(clippy::string_slice, reason = "cursor tracks char boundaries")]
-        let Some((before, _)) = self.text[..self.cursor].char_indices().next_back() else {
+        let Some((before, _)) = self.text[..self.cursor].grapheme_indices(true).next_back() else {
             return false;
         };
         self.cursor = before;
         self.cursor_since_ms = self.monotonic_ms;
+        self.reveal = None;
+        self.multi_tap = None;
         true
     }
 
     /// Move the cursor one character on;
     /// `false` at the end of the text.
-    pub fn cursor_right(&mut self) -> bool {
+    pub(crate) fn cursor_right(&mut self) -> bool {
         #[expect(clippy::string_slice, reason = "cursor tracks char boundaries")]
-        let Some(next) = self.text[self.cursor..].chars().next() else {
+        let Some(next) = self.text[self.cursor..].graphemes(true).next() else {
             return false;
         };
-        self.cursor += next.len_utf8();
+        self.cursor += next.len();
         self.cursor_since_ms = self.monotonic_ms;
+        self.reveal = None;
+        self.multi_tap = None;
         true
     }
 
     /// Act on a tap of the key `code` and play its sound.
     pub(crate) fn press(&mut self, code: KeyCode, audio: &mut dyn AudioSink) -> Press {
+        // Any other key types the shown phone pad letter
+        // for good, an arrow at its end of the text included.
+        if !matches!(code, KeyCode::MultiTap(_)) {
+            self.multi_tap = None;
+        }
         let sound = match code {
+            KeyCode::MultiTap(digit) => {
+                self.tap_multi(digit);
+                KeySound::Standard
+            }
             KeyCode::Char(ch) => {
                 self.insert_char(ch);
                 KeySound::Standard
@@ -334,15 +737,16 @@ impl KeyboardState {
             KeyCode::CursorLeft if self.cursor_left() => KeySound::Standard,
             KeyCode::CursorRight if self.cursor_right() => KeySound::Standard,
             KeyCode::CursorLeft | KeyCode::CursorRight => return Press::Inert,
-            KeyCode::Enter => match self.enter_behavior {
+            KeyCode::Enter => match self.kind.enter() {
                 EnterBehavior::InsertNewline => {
                     self.insert_char('\n');
                     KeySound::Return
                 }
-                EnterBehavior::Confirm => {
+                EnterBehavior::Confirm if self.can_confirm() => {
                     sound::play(audio, KeySound::Return);
                     return Press::Confirm;
                 }
+                EnterBehavior::Confirm => return Press::Inert,
             },
             KeyCode::Shift => {
                 self.shift = self.shift.tapped(self.monotonic_ms);
@@ -364,9 +768,12 @@ impl KeyboardState {
     }
 
     /// The rows `layout` shows: letters as shift
-    /// leaves them, symbols on their page.
+    /// leaves them, symbols on their page, or the number pad.
     #[must_use]
-    pub fn active_rows<'l>(&self, layout: &'l KeyboardLayout) -> &'l [&'l [Key]] {
+    pub(crate) fn active_rows<'l>(&self, layout: &'l KeyboardLayout) -> &'l [&'l [Key]] {
+        if self.kind.on_number_pad() {
+            return layout::NUMBER_PAD;
+        }
         let second = match self.active_layer {
             LayerId::Letters => self.shift.is_on(),
             LayerId::Symbols => self.symbols_page == SymbolsPage::Second,
@@ -375,8 +782,15 @@ impl KeyboardState {
     }
 }
 
+/// The byte the character `count` characters
+/// into `text` starts at, or its end.
+fn byte_of_character(text: &str, count: usize) -> usize {
+    text.grapheme_indices(true)
+        .nth(count)
+        .map_or(text.len(), |(at, _)| at)
+}
+
 /// Result of a keyboard render frame.
-#[derive(Debug)]
 pub enum KeyboardResult {
     /// Still editing — no action taken.
     Editing,
@@ -386,316 +800,16 @@ pub enum KeyboardResult {
     Cancelled,
 }
 
-#[cfg(test)]
-mod tests {
-    //! Pure-state unit tests for `KeyboardState`.
-    //! Taps and the long press are tested through the tree, in `tree::tests`.
-
-    use super::*;
-
-    fn fresh() -> KeyboardState {
-        KeyboardState::new("", "Title", "Placeholder")
-    }
-
-    // ── insert_char ────────────────────────────────────────────────────
-
-    #[test]
-    fn insert_char_appends_ascii_and_advances_cursor() {
-        let mut s = fresh();
-        s.insert_char('a');
-        s.insert_char('b');
-        s.insert_char('c');
-        assert_eq!(s.text, "abc");
-        assert_eq!(s.cursor, 3);
-    }
-
-    #[test]
-    fn insert_char_multi_byte_utf8_advances_by_byte_len() {
-        let mut s = fresh();
-        s.insert_char('é'); // 2 bytes in UTF-8
-        assert_eq!(s.text, "é");
-        assert_eq!(s.cursor, 2);
-    }
-
-    #[test]
-    fn insert_char_emoji_advances_by_full_byte_len() {
-        let mut s = fresh();
-        s.insert_char('🎹'); // 4 bytes in UTF-8
-        assert_eq!(s.text, "🎹");
-        assert_eq!(s.cursor, 4);
-    }
-
-    #[test]
-    fn a_letter_spends_a_one_letter_shift_but_keeps_its_tap() {
-        let mut s = fresh();
-        s.shift = Shift::Once { tapped_ms: 0 };
-        s.insert_char('A');
-        assert_eq!(
-            s.shift,
-            Shift::Off {
-                last_tap_ms: Some(0)
-            },
-            "the shift ends, and its tap still counts towards a double tap"
-        );
-    }
-
-    #[test]
-    fn a_letter_leaves_caps_lock_on() {
-        let mut s = fresh();
-        s.shift = Shift::Locked;
-        s.insert_char('A');
-        assert_eq!(s.shift, Shift::Locked);
-    }
-
-    #[test]
-    fn the_symbols_open_on_their_first_page_whichever_was_left_up() {
-        let mut s = fresh();
-        s.active_layer = LayerId::Symbols;
-        s.symbols_page = SymbolsPage::Second;
-
-        s.press(
-            KeyCode::SwitchLayer(LayerId::Letters),
-            &mut sound::SilentSink,
-        );
-        s.press(
-            KeyCode::SwitchLayer(LayerId::Symbols),
-            &mut sound::SilentSink,
-        );
-        assert_eq!(s.symbols_page, SymbolsPage::First);
-    }
-
-    #[test]
-    fn the_page_key_turns_the_symbols_to_their_second_page_and_back() {
-        let layout = layout::ALL_LAYOUTS[0];
-        let mut s = fresh();
-        s.press(
-            KeyCode::SwitchLayer(LayerId::Symbols),
-            &mut sound::SilentSink,
-        );
-
-        s.press(KeyCode::TurnSymbolsPage, &mut sound::SilentSink);
-        assert!(
-            std::ptr::eq(s.active_rows(layout), layout.symbols_second),
-            "the page key shows the second page"
-        );
-
-        s.press(KeyCode::TurnSymbolsPage, &mut sound::SilentSink);
-        assert!(
-            std::ptr::eq(s.active_rows(layout), layout.symbols),
-            "and again the first"
-        );
-    }
-
-    #[test]
-    fn a_one_letter_shift_shows_the_shifted_letters() {
-        let layout = layout::ALL_LAYOUTS[0];
-        let mut s = fresh();
-
-        s.press(KeyCode::Shift, &mut sound::SilentSink);
-        assert!(std::ptr::eq(s.active_rows(layout), layout.letters_shifted));
-    }
-
-    #[test]
-    fn a_trip_to_the_symbols_spends_a_one_letter_shift() {
-        let layout = layout::ALL_LAYOUTS[0];
-        let mut s = fresh();
-        s.shift = Shift::Once { tapped_ms: 0 };
-
-        s.press(
-            KeyCode::SwitchLayer(LayerId::Symbols),
-            &mut sound::SilentSink,
-        );
-        s.press(
-            KeyCode::SwitchLayer(LayerId::Letters),
-            &mut sound::SilentSink,
-        );
-        assert!(
-            std::ptr::eq(s.active_rows(layout), layout.letters),
-            "the letters come back unshifted"
-        );
-        assert_eq!(
-            s.shift,
-            Shift::Off {
-                last_tap_ms: Some(0)
-            },
-            "the spent shift's tap still counts towards a double tap"
-        );
-    }
-
-    #[test]
-    fn caps_lock_waits_on_the_letters_while_the_symbols_open_on_their_first_page() {
-        let layout = layout::ALL_LAYOUTS[0];
-        let mut s = fresh();
-        s.shift = Shift::Locked;
-
-        s.press(
-            KeyCode::SwitchLayer(LayerId::Symbols),
-            &mut sound::SilentSink,
-        );
-        assert!(
-            std::ptr::eq(s.active_rows(layout), layout.symbols),
-            "caps lock must not turn the symbols page"
-        );
-
-        s.press(KeyCode::TurnSymbolsPage, &mut sound::SilentSink);
-        assert!(
-            std::ptr::eq(s.active_rows(layout), layout.symbols_second),
-            "the page key works under caps lock"
-        );
-        assert_eq!(
-            s.shift,
-            Shift::Locked,
-            "turning the page leaves caps lock on"
-        );
-
-        s.press(
-            KeyCode::SwitchLayer(LayerId::Letters),
-            &mut sound::SilentSink,
-        );
-        assert!(
-            std::ptr::eq(s.active_rows(layout), layout.letters_shifted),
-            "back on the letters, caps lock is still on"
-        );
-    }
-
-    // ── backspace ──────────────────────────────────────────────────────
-
-    #[test]
-    fn backspace_removes_last_ascii_char() {
-        let mut s = fresh();
-        s.insert_char('a');
-        s.insert_char('b');
-        s.backspace();
-        assert_eq!(s.text, "a");
-        assert_eq!(s.cursor, 1);
-    }
-
-    #[test]
-    fn backspace_round_trips_multi_byte_utf8() {
-        let mut s = fresh();
-        s.insert_char('é');
-        s.backspace();
-        assert_eq!(s.text, "");
-        assert_eq!(s.cursor, 0);
-    }
-
-    #[test]
-    fn backspace_at_cursor_zero_is_noop() {
-        let mut s = fresh();
-        s.backspace();
-        assert_eq!(s.text, "");
-        assert_eq!(s.cursor, 0);
-    }
-
-    // ── cursor movement and editing mid-text ───────────────────────────
-
-    #[test]
-    fn the_arrows_step_over_whole_multi_byte_chars() {
-        let mut s = KeyboardState::new("aé🎹", "Title", "Placeholder");
-        let mut stops = vec![s.cursor];
-        while s.cursor_left() {
-            stops.push(s.cursor);
+/// Without the confirmed text, which may be a password.
+impl std::fmt::Debug for KeyboardResult {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Editing => f.write_str("Editing"),
+            Self::Confirmed(_) => f.write_str("Confirmed(..)"),
+            Self::Cancelled => f.write_str("Cancelled"),
         }
-        while s.cursor_right() {
-            stops.push(s.cursor);
-        }
-        assert_eq!(stops, [7, 3, 1, 0, 1, 3, 7], "one char boundary per tap");
-    }
-
-    #[test]
-    fn an_arrow_at_its_end_of_the_text_is_inert() {
-        let mut s = KeyboardState::new("ab", "Title", "Placeholder");
-        let at_end = s.press(KeyCode::CursorRight, &mut sound::SilentSink);
-        s.cursor = 0;
-        let at_start = s.press(KeyCode::CursorLeft, &mut sound::SilentSink);
-        assert_eq!((at_end, at_start), (Press::Inert, Press::Inert));
-    }
-
-    #[test]
-    fn typing_mid_text_goes_in_at_the_cursor() {
-        let mut s = KeyboardState::new("aé🎹", "Title", "Placeholder");
-        s.press(KeyCode::CursorLeft, &mut sound::SilentSink);
-        s.press(KeyCode::Char('x'), &mut sound::SilentSink);
-        assert_eq!((s.text.as_str(), s.cursor), ("aéx🎹", 4));
-    }
-
-    #[test]
-    fn backspace_mid_text_erases_the_char_before_the_cursor() {
-        let mut s = KeyboardState::new("aé🎹", "Title", "Placeholder");
-        s.press(KeyCode::CursorLeft, &mut sound::SilentSink);
-        s.press(KeyCode::Backspace, &mut sound::SilentSink);
-        assert_eq!((s.text.as_str(), s.cursor), ("a🎹", 1));
-    }
-
-    // ── shift state machine ────────────────────────────────────────────
-
-    #[test]
-    fn a_first_tap_shifts_the_next_letter() {
-        assert_eq!(Shift::default().tapped(0), Shift::Once { tapped_ms: 0 });
-    }
-
-    #[test]
-    fn a_second_tap_inside_the_window_locks() {
-        let once = Shift::default().tapped(0);
-        assert_eq!(once.tapped(Shift::DOUBLE_TAP_MS - 1), Shift::Locked);
-    }
-
-    #[test]
-    fn a_slow_second_tap_turns_shift_off() {
-        let once = Shift::default().tapped(0);
-        // Exactly at the boundary counts as out of the window.
-        assert_eq!(
-            once.tapped(Shift::DOUBLE_TAP_MS),
-            Shift::Off {
-                last_tap_ms: Some(Shift::DOUBLE_TAP_MS)
-            }
-        );
-    }
-
-    #[test]
-    fn a_quick_tap_after_turning_shift_off_still_locks() {
-        let off = Shift::default().tapped(0).tapped(Shift::DOUBLE_TAP_MS);
-        assert_eq!(
-            off.tapped(Shift::DOUBLE_TAP_MS + 1),
-            Shift::Locked,
-            "two quick taps lock whatever lay between them"
-        );
-    }
-
-    #[test]
-    fn a_tap_releases_caps_lock() {
-        assert_eq!(Shift::Locked.tapped(0), Shift::default());
-    }
-
-    // ── tick + clock wrap ─────────────────────────────────────────────
-
-    #[test]
-    fn tick_advances_the_clock() {
-        let mut s = fresh();
-        s.tick(50);
-        assert_eq!(s.monotonic_ms, 50);
-    }
-
-    #[test]
-    fn a_double_tap_on_the_shift_key_locks_across_the_clock_wrap() {
-        // The second tap lands after the keyboard's clock wraps past zero.
-        let mut s = fresh();
-        s.monotonic_ms = u32::MAX - 100;
-        s.press(KeyCode::Shift, &mut sound::SilentSink);
-        s.tick(200);
-        s.press(KeyCode::Shift, &mut sound::SilentSink);
-        assert_eq!(
-            s.shift,
-            Shift::Locked,
-            "elapsed across the wrap must register as a small positive interval"
-        );
-    }
-
-    // ── builder ───────────────────────────────────────────────────────
-
-    #[test]
-    fn with_enter_sets_behavior() {
-        let s = KeyboardState::new("", "T", "P").with_enter(EnterBehavior::Confirm);
-        assert_eq!(s.enter_behavior, EnterBehavior::Confirm);
     }
 }
+
+#[cfg(test)]
+mod tests;

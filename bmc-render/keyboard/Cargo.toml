@@ -13,6 +13,7 @@ include = ["assets/**"]
 bmc-render = { path = ".." }
 bmc-shared-utils = { workspace = true }
 tracing.workspace = true
+unicode-segmentation.workspace = true
 
 [dev-dependencies]
 bmc-intl = { workspace = true }

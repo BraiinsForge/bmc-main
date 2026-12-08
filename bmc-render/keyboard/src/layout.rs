@@ -76,6 +76,83 @@ pub enum KeyCode {
     SwitchLayer(LayerId),
     /// Turn the symbols layer between its first and second page.
     TurnSymbolsPage,
+    /// The phone pad key of this digit, which types
+    /// its [`PhoneDigit::cycle`], one press at a time.
+    MultiTap(PhoneDigit),
+}
+
+/// A phone pad's digit key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PhoneDigit {
+    One,
+    Two,
+    Three,
+    Four,
+    Five,
+    Six,
+    Seven,
+    Eight,
+    Nine,
+    Zero,
+}
+
+impl PhoneDigit {
+    /// The key of the digit `ch`, if it is one.
+    #[must_use]
+    pub const fn from_char(ch: char) -> Option<Self> {
+        Some(match ch {
+            '1' => Self::One,
+            '2' => Self::Two,
+            '3' => Self::Three,
+            '4' => Self::Four,
+            '5' => Self::Five,
+            '6' => Self::Six,
+            '7' => Self::Seven,
+            '8' => Self::Eight,
+            '9' => Self::Nine,
+            '0' => Self::Zero,
+            _ => return None,
+        })
+    }
+
+    /// What repeated presses of the key type in turn:
+    /// its letters by ITU-T E.161, then the digit itself.
+    ///
+    /// `1` carries common punctuation and `0` a space, as phones do.
+    #[must_use]
+    pub const fn cycle(self) -> &'static str {
+        match self {
+            Self::One => ".,?!'-@1",
+            Self::Two => "abc2",
+            Self::Three => "def3",
+            Self::Four => "ghi4",
+            Self::Five => "jkl5",
+            Self::Six => "mno6",
+            Self::Seven => "pqrs7",
+            Self::Eight => "tuv8",
+            Self::Nine => "wxyz9",
+            Self::Zero => " 0",
+        }
+    }
+
+    /// The symbols a long press on the key offers beyond its letters:
+    /// on `1`, the printable ASCII its cycle and the digits page leave out,
+    /// so a Wi-Fi password of any of it can be typed.
+    #[must_use]
+    pub const fn symbols(self) -> &'static str {
+        match self {
+            Self::One => "\"#$%&()+/:;<=>[\\]^_`{|}~",
+            Self::Two
+            | Self::Three
+            | Self::Four
+            | Self::Five
+            | Self::Six
+            | Self::Seven
+            | Self::Eight
+            | Self::Nine
+            | Self::Zero => "",
+        }
+    }
 }
 
 /// Which layer of the keyboard is active.
@@ -120,6 +197,10 @@ impl Key {
             width,
             code,
         }
+    }
+
+    const fn multi_tap(label: &'static str, digit: PhoneDigit) -> Self {
+        Self::action(label, 1.0, KeyCode::MultiTap(digit))
     }
 }
 
@@ -242,6 +323,95 @@ static SYMBOLS_SECOND: &[&[Key]] = &[
     SYMBOLS_SECOND_ROW2,
     SYMBOLS_SECOND_ROW3,
     BOTTOM_ROW_SYMBOLS,
+];
+
+// ── Number pad ──────────────────────────────────────────────────────
+
+/// Digits laid out as on a phone, with Backspace and Enter beside the 0.
+pub static NUMBER_PAD: &[&[Key]] = &[
+    &[
+        Key::char("1", '1'),
+        Key::char("2", '2'),
+        Key::char("3", '3'),
+    ],
+    &[
+        Key::char("4", '4'),
+        Key::char("5", '5'),
+        Key::char("6", '6'),
+    ],
+    &[
+        Key::char("7", '7'),
+        Key::char("8", '8'),
+        Key::char("9", '9'),
+    ],
+    &[
+        Key::action("", 1.0, KeyCode::Backspace),
+        Key::char("0", '0'),
+        Key::action("", 1.0, KeyCode::Enter),
+    ],
+];
+
+// ── Multi-tap phone pad ─────────────────────────────────────────────
+
+/// A phone pad for text on a narrow screen,
+/// its function keys in a fourth column.
+///
+/// Shift sits where a phone has `*`, and the switch
+/// to [`MULTI_TAP_DIGITS`] where it has `#`.
+pub(crate) static MULTI_TAP: &[&[Key]] = &[
+    &[
+        Key::multi_tap("1", PhoneDigit::One),
+        Key::multi_tap("2", PhoneDigit::Two),
+        Key::multi_tap("3", PhoneDigit::Three),
+        Key::action("", 1.0, KeyCode::Backspace),
+    ],
+    &[
+        Key::multi_tap("4", PhoneDigit::Four),
+        Key::multi_tap("5", PhoneDigit::Five),
+        Key::multi_tap("6", PhoneDigit::Six),
+        Key::action("", 1.0, KeyCode::CursorLeft),
+    ],
+    &[
+        Key::multi_tap("7", PhoneDigit::Seven),
+        Key::multi_tap("8", PhoneDigit::Eight),
+        Key::multi_tap("9", PhoneDigit::Nine),
+        Key::action("", 1.0, KeyCode::CursorRight),
+    ],
+    &[
+        Key::action("", 1.0, KeyCode::Shift),
+        Key::multi_tap("0", PhoneDigit::Zero),
+        Key::action("123", 1.0, KeyCode::SwitchLayer(LayerId::Symbols)),
+        Key::action("", 1.0, KeyCode::Enter),
+    ],
+];
+
+/// The phone pad's digits, one press each,
+/// and `#` back to [`MULTI_TAP`].
+pub(crate) static MULTI_TAP_DIGITS: &[&[Key]] = &[
+    &[
+        Key::char("1", '1'),
+        Key::char("2", '2'),
+        Key::char("3", '3'),
+        Key::action("", 1.0, KeyCode::Backspace),
+    ],
+    &[
+        Key::char("4", '4'),
+        Key::char("5", '5'),
+        Key::char("6", '6'),
+        Key::action("", 1.0, KeyCode::CursorLeft),
+    ],
+    &[
+        Key::char("7", '7'),
+        Key::char("8", '8'),
+        Key::char("9", '9'),
+        Key::action("", 1.0, KeyCode::CursorRight),
+    ],
+    &[
+        Key::char("*", '*'),
+        Key::char("0", '0'),
+        Key::action("abc", 1.0, KeyCode::SwitchLayer(LayerId::Letters)),
+        Key::action("", 1.0, KeyCode::Enter),
+    ],
 ];
 
 // ── Generated layouts from AnySoftKeyboard XML ──────────────────────
