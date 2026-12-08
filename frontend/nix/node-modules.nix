@@ -74,6 +74,11 @@ pkgs.stdenv.mkDerivation {
   # it resolves them from `buildInputs`, the interpreters that run the output.
   buildInputs = [ pkgs.gcc-unwrapped pkgs.nodejsFrontend ];
 
+  # The pre-fetched store is complete, so pnpm only needs to read it.
+  # Opened for writing, index.db gets locked under pnpm's own lookups,
+  # and one that times out fails the build with ERR_PNPM_NO_OFFLINE_TARBALL.
+  pnpmInstallFlags = [ "--frozen-store" ];
+
   dontBuild = true;
 
   installPhase = ''
