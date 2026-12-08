@@ -32,6 +32,7 @@ use std::fmt;
 use std::fs::OpenOptions;
 use std::os::fd::OwnedFd;
 use std::ptr;
+use std::rc::Rc;
 
 use anyhow::{Context, Result};
 use drm_fourcc::{DrmFourcc, DrmModifier};
@@ -48,7 +49,8 @@ use smithay::{
 
 mod stencil_pool;
 
-use stencil_pool::{StencilLease, StencilPool};
+use stencil_pool::StencilPool;
+pub use stencil_pool::{StencilLease, StencilLender};
 
 /// Default GPU render node.
 const GPU_PATH: &str = "/dev/dri/renderD128";
@@ -176,7 +178,7 @@ pub struct EglContext {
     /// `glEGLImageTargetTexture2DOES` extension.
     gl_image_target_texture: GlEglImageTargetTexture2DOes,
     /// Stencils the export buffers lease by size.
-    stencil_pool: StencilPool,
+    stencil_pool: Rc<StencilPool>,
 }
 
 impl fmt::Debug for EglContext {
@@ -250,8 +252,14 @@ impl EglContext {
             egl_create_image,
             egl_destroy_image,
             gl_image_target_texture,
-            stencil_pool: StencilPool::default(),
+            stencil_pool: Rc::default(),
         })
+    }
+
+    /// Lends the export buffers' stencils to framebuffers of the same size.
+    #[must_use]
+    pub fn stencil_lender(&self) -> StencilLender {
+        StencilLender::new(Rc::clone(&self.stencil_pool))
     }
 
     /// Free the pooled stencil of every size no framebuffer leases any more.

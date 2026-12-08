@@ -42,7 +42,13 @@ use super::make_renderbuffer;
 /// a framebuffer still attaches.
 #[derive(Debug, Default)]
 pub(super) struct StencilPool {
-    entries: RefCell<HashMap<(u32, u32), Rc<Pooled>>>,
+    entries: RefCell<HashMap<StencilSize, Rc<Pooled>>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct StencilSize {
+    width: u32,
+    height: u32,
 }
 
 #[derive(Debug)]
@@ -54,6 +60,25 @@ struct Pooled {
 /// held for as long as the framebuffer attaches it.
 #[derive(Debug, Clone)]
 pub struct StencilLease(Rc<Pooled>);
+
+/// Leases the pool's stencils out without allocating,
+/// to a renderer whose layers share a size with the export buffers.
+#[derive(Debug, Clone)]
+pub struct StencilLender(Rc<StencilPool>);
+
+impl StencilLender {
+    pub(super) fn new(pool: Rc<StencilPool>) -> Self {
+        Self(pool)
+    }
+
+    /// Lease the stencil of `width`x`height`, if an export buffer of that size pooled one.
+    #[must_use]
+    pub fn lend(&self, width: u32, height: u32) -> Option<StencilLease> {
+        let entries = self.0.entries.borrow();
+        let pooled = entries.get(&StencilSize { width, height })?;
+        Some(StencilLease(Rc::clone(pooled)))
+    }
+}
 
 impl StencilLease {
     #[must_use]
@@ -73,14 +98,13 @@ impl StencilPool {
         width: u32,
         height: u32,
     ) -> Result<StencilLease> {
-        if let Some(pooled) = self.entries.borrow().get(&(width, height)) {
+        let size = StencilSize { width, height };
+        if let Some(pooled) = self.entries.borrow().get(&size) {
             return Ok(StencilLease(Rc::clone(pooled)));
         }
         let rbo = make_renderbuffer(gl, glow::STENCIL_INDEX8, width, height)?;
         let pooled = Rc::new(Pooled { rbo });
-        self.entries
-            .borrow_mut()
-            .insert((width, height), Rc::clone(&pooled));
+        self.entries.borrow_mut().insert(size, Rc::clone(&pooled));
         tracing::debug!("Allocated shared {width}x{height} stencil renderbuffer");
         Ok(StencilLease(pooled))
     }
@@ -91,7 +115,7 @@ impl StencilPool {
     pub(super) fn trim(&self, gl: &glow::Context) {
         self.entries
             .borrow_mut()
-            .retain(|&(width, height), pooled| {
+            .retain(|&StencilSize { width, height }, pooled| {
                 let leased = Rc::strong_count(pooled) > 1;
                 if !leased {
                     // SAFETY: the caller keeps the pool's context current,
@@ -105,7 +129,12 @@ impl StencilPool {
 
     #[cfg(test)]
     fn pooled_sizes(&self) -> Vec<(u32, u32)> {
-        let mut sizes: Vec<_> = self.entries.borrow().keys().copied().collect();
+        let mut sizes: Vec<_> = self
+            .entries
+            .borrow()
+            .keys()
+            .map(|size| (size.width, size.height))
+            .collect();
         sizes.sort_unstable();
         sizes
     }
@@ -113,10 +142,13 @@ impl StencilPool {
 
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
-    use bmc_render::test_harness::GlHarness;
+    use bmc_render::gpu::{FemtoVgRenderer, LentStencil, StencilSource};
+    use bmc_render::renderer::{LayerOwner, RenderFrame, RenderOffscreen};
+    use bmc_render::test_harness::{GlHarness, create_readback_fbo};
     use glow::HasContext;
 
-    use super::StencilPool;
+    use super::{StencilLender, StencilPool};
+    use std::rc::Rc;
 
     #[test]
     fn two_leases_of_one_size_share_a_renderbuffer() {
@@ -207,6 +239,98 @@ mod tests {
 
         assert_eq!(pool.pooled_sizes(), [(64, 32)]);
         assert!(unsafe { gl.is_renderbuffer(lease.rbo()) });
+    }
+
+    #[test]
+    fn a_lender_shares_only_sizes_already_pooled() {
+        let Some(harness) = GlHarness::new_or_skip() else {
+            return;
+        };
+        let gl = &harness.gl;
+        let pool = Rc::new(StencilPool::default());
+        let lender = StencilLender::new(Rc::clone(&pool));
+        let owned = pool
+            .acquire(gl, 64, 32)
+            .expect("BUG: a small stencil allocates");
+
+        let lent = lender.lend(64, 32).expect("BUG: the pooled size is lent");
+
+        assert_eq!(lent.rbo(), owned.rbo());
+        assert!(lender.lend(32, 64).is_none());
+        assert_eq!(pool.pooled_sizes(), [(64, 32)], "lending must not allocate");
+    }
+
+    #[test]
+    fn a_lent_stencil_outlives_the_buffer_it_was_pooled_for() {
+        let Some(harness) = GlHarness::new_or_skip() else {
+            return;
+        };
+        let gl = &harness.gl;
+        let pool = Rc::new(StencilPool::default());
+        let lender = StencilLender::new(Rc::clone(&pool));
+        let buffer = pool
+            .acquire(gl, 64, 32)
+            .expect("BUG: a small stencil allocates");
+        let layer = lender.lend(64, 32).expect("BUG: the pooled size is lent");
+
+        drop(buffer);
+        pool.trim(gl);
+        assert!(
+            unsafe { gl.is_renderbuffer(layer.rbo()) },
+            "a layer still attaches it"
+        );
+
+        drop(layer);
+        pool.trim(gl);
+        assert!(pool.pooled_sizes().is_empty());
+    }
+
+    /// Builds the host's stencil source inline,
+    /// so the host's own glue around the lender is not covered.
+    #[test]
+    fn a_layer_on_a_lent_stencil_keeps_its_size_until_the_layer_goes() {
+        const FRAME: u32 = 64;
+        const LAYER: u32 = 32;
+        let Some(harness) = GlHarness::new_or_skip() else {
+            return;
+        };
+        let gl = &harness.gl;
+        let pool = Rc::new(StencilPool::default());
+        let lender = StencilLender::new(Rc::clone(&pool));
+        let buffer = pool
+            .acquire(gl, LAYER, LAYER)
+            .expect("BUG: a small stencil allocates");
+        let (_fbo, fbo_id) = create_readback_fbo(gl, FRAME, FRAME);
+        let mut renderer =
+            unsafe { FemtoVgRenderer::new(harness.load_fn(), FRAME, FRAME, fbo_id, 0) }
+                .expect("BUG: renderer init failed");
+        let source: StencilSource = Box::new(move |size| {
+            let lease = lender.lend(size.width(), size.height())?;
+            Some(LentStencil::new(lease.rbo(), lease))
+        });
+        // SAFETY: the pool holds only `STENCIL_INDEX8` renderbuffers of their key size,
+        // and frees one only once no lease of it is left.
+        unsafe { renderer.set_stencil_source(source) };
+        let layer = LayerOwner::Widget("widget:small".to_owned());
+        renderer.begin_frame(FRAME, FRAME, 1.0);
+        assert!(
+            renderer.begin_static_layer(&layer, LAYER, LAYER),
+            "BUG: the layer must be allocatable on the test driver"
+        );
+        renderer.end_static_layer(&layer);
+        renderer.flush();
+
+        drop(buffer);
+        pool.trim(gl);
+        assert_eq!(
+            pool.pooled_sizes(),
+            [(LAYER, LAYER)],
+            "the layer still leases it"
+        );
+
+        renderer.invalidate_static_layer(&layer);
+        pool.trim(gl);
+        assert!(pool.pooled_sizes().is_empty());
     }
 
     #[test]
