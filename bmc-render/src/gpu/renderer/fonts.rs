@@ -224,8 +224,8 @@ pub(crate) fn build_font_system(fonts: &Fonts) -> cosmic_text::FontSystem {
 /// The family of the Noto Sans SC faces in [`FACES`].
 const SC_FAMILY: &str = "Noto Sans SC";
 
-/// The scripts the [`SC_FAMILY`] faces carry: GB2312 holds kana and Bopomofo beside Han.
-pub(crate) const SC_SCRIPTS: [Script; 4] = [
+/// The scripts drawn with the Noto Sans SC faces: GB2312 holds kana and Bopomofo beside Han.
+pub const SC_SCRIPTS: [Script; 4] = [
     Script::Han,
     Script::Hiragana,
     Script::Katakana,

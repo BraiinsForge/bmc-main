@@ -28,7 +28,7 @@ use crate::FrameTimings;
 use crate::interaction::InteractionState;
 use crate::renderer::prelude::*;
 use crate::tree::{EmitMode, LayerUse, Node, ProcessContext, layout_and_render};
-use bmc_ui::{Color, PropsData, TextAlign, TextOverflow, TextStyle};
+use bmc_ui::{Color, FontFamily, PropsData, TextAlign, TextOverflow, TextStyle};
 use taffy::prelude::TaffyTree;
 
 const X: f32 = 10.0;
@@ -95,6 +95,37 @@ fn an_ellipsized_line_stays_inside_its_box() {
         0,
         "the line wrapped"
     );
+}
+
+/// The top inked row among columns `x0..x1`, if any.
+fn top_lit_row(px: &[[u8; 4]], x0: usize, x1: usize) -> Option<usize> {
+    px.chunks(W as usize)
+        .position(|row| row[x0..x1].iter().any(|p| lit(*p)))
+}
+
+/// Cutting a line short moves none of what is left of it,
+/// so an ellipsised label lines up with the unclipped ones beside it.
+#[test]
+fn an_ellipsized_line_sits_where_it_would_fit() {
+    // The line's first glyphs, clear of where the ellipsis lands.
+    let (x0, x1) = (X as usize, X as usize + 30);
+    for family in [FontFamily::Sans, FontFamily::DeckSans] {
+        let style = TextStyle {
+            family,
+            ..style(TextOverflow::Ellipsis, TextAlign::Left)
+        };
+        // Fits the frame, overruns the box.
+        let spans = [span("Grayscale", None)];
+        let fitting = render(|r| r.draw_paragraph(&style, &spans, X, Y, W as f32 - X));
+        let ellipsized = render(|r| r.draw_paragraph(&style, &spans, X, Y, BOX_W));
+
+        let fitting_top = top_lit_row(&fitting, x0, x1).expect("BUG: the line drew nothing");
+        assert_eq!(
+            top_lit_row(&ellipsized, x0, x1),
+            Some(fitting_top),
+            "{family:?} moved down when ellipsised"
+        );
+    }
 }
 
 /// A line that fits draws exactly as it would wrapped, in every alignment,

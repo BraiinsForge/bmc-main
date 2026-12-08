@@ -369,6 +369,7 @@ fn render_draw_inner(
             let ew = *w * scale;
             let eh = *h * scale;
             // A fill is a stencil-and-cover pass on the GPU whether or not it covers a pixel.
+            // A negative size paints nothing either, as the codec refuses one.
             if ew <= 0.0 || eh <= 0.0 {
                 return;
             }

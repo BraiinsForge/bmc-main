@@ -57,11 +57,17 @@ pub(super) fn shape_paragraph(
 ) -> (Buffer, f32, f32) {
     let line_height = base_style.size as f32 * base_style.line_height;
     let metrics = Metrics::new(base_style.size as f32, line_height);
-    let mut buffer = Buffer::new(font_system, metrics);
+    // Not `Buffer::new`: `set_ellipsize` below would shape
+    // its placeholder line, caching the "…" in cosmic-text's
+    // default font.
+    //
+    // The reshape of the real text keeps that cache,
+    // and its taller metrics lower the line.
+    let mut buffer = Buffer::new_empty(metrics);
     buffer.set_size(font_system, max_width, None);
     // `Clip` only stops the wrapping; cutting what overflows is the draw's scissor.
     match base_style.text_overflow {
-        TextOverflow::Wrap => {}
+        TextOverflow::Wrap | TextOverflow::Balance => {}
         TextOverflow::Clip => buffer.set_wrap(font_system, Wrap::None),
         TextOverflow::Ellipsis => {
             buffer.set_wrap(font_system, Wrap::None);
@@ -104,6 +110,11 @@ pub(super) fn shape_paragraph(
     }
 
     buffer.shape_until_scroll(font_system, false);
+    if base_style.text_overflow == TextOverflow::Balance
+        && let Some(full) = max_width
+    {
+        balance(font_system, &mut buffer, full);
+    }
 
     let width = buffer
         .layout_runs()
@@ -135,6 +146,29 @@ pub(super) fn shape_paragraph(
     };
 
     (buffer, width, height)
+}
+
+/// Narrow `buffer`, shaped at `full`, to the least width that keeps its line count.
+fn balance(font_system: &mut FontSystem, buffer: &mut Buffer, full: f32) {
+    let lines = |buffer: &Buffer| buffer.layout_runs().count();
+    let count = lines(buffer);
+    if count < 2 {
+        return;
+    }
+    let (mut fits, mut too_narrow) = (full, 0.0_f32);
+    while fits - too_narrow > 1.0 {
+        let width = f32::midpoint(fits, too_narrow);
+        buffer.set_size(font_system, Some(width), None);
+        buffer.shape_until_scroll(font_system, false);
+        if lines(buffer) > count {
+            too_narrow = width;
+        } else {
+            fits = width;
+        }
+    }
+    // A pixel's slack, so a box that layout rounds down still breaks the same.
+    buffer.set_size(font_system, Some((fits + 1.0).min(full)), None);
+    buffer.shape_until_scroll(font_system, false);
 }
 
 /// Build cosmic_text Attrs from a resolved TextStyle.

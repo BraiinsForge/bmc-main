@@ -36,6 +36,7 @@ pub const DEGREE: &str = "\u{b0}";
 pub const PRIME: &str = "\u{2032}";
 pub const DOUBLE_PRIME: &str = "\u{2033}";
 pub const BITCOIN: &str = "\u{20bf}";
+pub const BLACK_STAR: &str = "\u{2605}";
 
 /// Text that cannot wrap, so a row never shrinks it below the whole line.
 #[must_use]

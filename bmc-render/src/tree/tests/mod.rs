@@ -40,6 +40,7 @@ mod capture;
 mod damage_span;
 mod dim;
 mod emit_mode;
+mod hit_order;
 mod intrinsic_size;
 mod layer_nodes;
 mod layout_cache;

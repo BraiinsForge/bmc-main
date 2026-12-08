@@ -29,7 +29,7 @@ use crate::view::blocks::badge::{Badge, Disc, Feedback, Mark, Ring};
 use crate::view::style::{Accent, CONTROL_HEIGHT, Icon, LABEL_COLOR, ROW_GAP, fill_insets};
 use crate::view::touches::{Touches, middle};
 
-/// The whole card, under its blocks: the host gives a finger to the smallest target under it,
+/// The whole card, under its blocks: the host gives a finger to the target drawn on top,
 /// so the card has only the touches on its heading and between its blocks.
 /// Block keys must not start with `@`.
 const CARD: &str = "@card";

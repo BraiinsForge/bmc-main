@@ -140,7 +140,6 @@ impl Rect {
         px >= self.x && py >= self.y && px < self.right() && py < self.bottom()
     }
 
-    /// Area for hit-test specificity (smaller area = more specific target).
     #[must_use]
     pub fn area(&self) -> f32 {
         self.w * self.h

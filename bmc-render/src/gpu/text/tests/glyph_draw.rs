@@ -874,6 +874,32 @@ fn every_pseudo_locale_letter_shapes_to_a_glyph_in_either_family() {
     }
 }
 
+/// The Braiins faces lack it, so it reaches a masked password field through the fallback,
+/// and a change to the bundled faces could leave the field a row of boxes.
+#[test]
+fn the_password_star_shapes_to_a_glyph_in_either_family() {
+    let mut font_system = font_system();
+    for family in [SANS_FAMILY, DECK_FAMILY] {
+        let mut buffer = Buffer::new(&mut font_system, Metrics::new(20.0, 20.0));
+        buffer.set_text(
+            &mut font_system,
+            bmc_ui::typography::BLACK_STAR,
+            &named(family, false),
+            Shaping::Advanced,
+            None,
+        );
+        buffer.shape_until_scroll(&mut font_system, false);
+        let glyphs: Vec<u16> = buffer
+            .layout_runs()
+            .flat_map(|run| run.glyphs.iter().map(|glyph| glyph.glyph_id))
+            .collect();
+        assert!(
+            !glyphs.is_empty() && !glyphs.contains(&0),
+            "{family} draws no glyph for the star: {glyphs:?}"
+        );
+    }
+}
+
 const SANS_FAMILY: &str = "Braiins Sans";
 const DECK_FAMILY: &str = "Braiins Deck Sans";
 

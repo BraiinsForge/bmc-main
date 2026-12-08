@@ -85,11 +85,30 @@ pub struct Stroke {
     pub end: StrokeEnd,
 }
 
+/// A region as the walk registered it.
+#[derive(Debug, Clone, Copy)]
+struct HitRegion {
+    bounds: Rect,
+    // The part of `bounds` inside every viewport
+    // around it, none when they hide it whole.
+    reach: Option<Rect>,
+    // Its place in the walk, which paints
+    // later regions over earlier ones.
+    depth: usize,
+}
+
 /// Manages interaction state for immediate-mode UI pattern.
 #[derive(Debug)]
 pub struct InteractionState {
     /// Hit regions registered this frame (cleared each frame).
-    hit_regions: HashMap<String, Rect>,
+    hit_regions: HashMap<String, HitRegion>,
+
+    /// The depth the last newly registered region took.
+    last_depth: usize,
+
+    /// What the viewports the walk is inside leave in view,
+    /// innermost last: none where they do not overlap.
+    clips: Vec<Option<Rect>>,
 
     /// Pending touch events.
     event_queue: VecDeque<TouchEvent>,
@@ -132,6 +151,8 @@ impl InteractionState {
     pub fn new() -> Self {
         Self {
             hit_regions: HashMap::new(),
+            last_depth: 0,
+            clips: Vec::new(),
             event_queue: VecDeque::new(),
             frame_events: Vec::new(),
             strokes: Vec::new(),
@@ -237,6 +258,20 @@ impl InteractionState {
         self.scrolled_this_frame.clear();
         self.action_log.clear();
         self.hit_regions.clear();
+        self.last_depth = 0;
+    }
+
+    /// Clip the regions `walk` registers to `viewport`, within any viewport
+    /// already around it, so what scrolled out of view takes no touch.
+    pub fn with_clip<R>(&mut self, viewport: Rect, walk: impl FnOnce(&mut Self) -> R) -> R {
+        let clip = match self.clips.last() {
+            Some(outer) => outer.and_then(|outer| outer.intersection(viewport)),
+            None => Some(viewport),
+        };
+        self.clips.push(clip);
+        let walked = walk(self);
+        self.clips.pop();
+        walked
     }
 
     /// Take the click [`Self::resolve_events`] found, so no button in the walk reports it again.
@@ -248,9 +283,7 @@ impl InteractionState {
             .take()
             .expect("BUG: a pending click always carries its position");
         let bounds = self
-            .hit_regions
-            .get(&key)
-            .copied()
+            .region_bounds(&key)
             .expect("BUG: a click is taken before the walk clears the region it hit");
         Some(RegionHit::new(key, bounds, pos))
     }
@@ -268,7 +301,7 @@ impl InteractionState {
     pub fn held(&self) -> Option<RegionHit> {
         let key = self.touch_down_key.as_ref()?;
         let pos = self.last_touch_pos?;
-        let bounds = self.hit_regions.get(key).copied()?;
+        let bounds = self.region_bounds(key)?;
         Some(RegionHit::new(key.clone(), bounds, pos))
     }
 
@@ -321,8 +354,26 @@ impl InteractionState {
     /// Register a hit region and check if it was clicked, returning the
     /// click position relative to `bounds` as `(local_x, local_y)`.
     pub fn button_with_pos(&mut self, key: &str, bounds: Rect) -> (bool, Option<(f32, f32)>) {
-        // Register hit region for future hit testing
-        self.hit_regions.insert(key.to_owned(), bounds);
+        let reach = match self.clips.last() {
+            Some(clip) => clip.and_then(|clip| clip.intersection(bounds)),
+            None => Some(bounds),
+        };
+        // A frame can walk the tree more than once,
+        // and a region keeps the place its first walk gave it.
+        let depth = if let Some(region) = self.hit_regions.get(key) {
+            region.depth
+        } else {
+            self.last_depth += 1;
+            self.last_depth
+        };
+        self.hit_regions.insert(
+            key.to_owned(),
+            HitRegion {
+                bounds,
+                reach,
+                depth,
+            },
+        );
 
         // Check and consume pending click
         if self.pending_click.as_deref() == Some(key) {
@@ -442,7 +493,11 @@ impl InteractionState {
     /// be called after a render pass.
     #[must_use]
     pub fn element_bounds(&self, id: &str) -> Option<Rect> {
-        self.hit_regions.get(id).copied()
+        self.region_bounds(id)
+    }
+
+    fn region_bounds(&self, key: &str) -> Option<Rect> {
+        self.hit_regions.get(key).map(|region| region.bounds)
     }
 
     /// Return all registered hit region element IDs (sorted).
@@ -453,30 +508,23 @@ impl InteractionState {
         ids
     }
 
-    /// Every registered hit region, by element ID, in no particular order.
+    /// Every region a touch can reach, by element ID, in no particular order:
+    /// as much of it as its viewports show, and none they hide whole.
     pub fn hit_regions(&self) -> impl Iterator<Item = (&str, Rect)> {
         self.hit_regions
             .iter()
-            .map(|(key, rect)| (key.as_str(), *rect))
+            .filter_map(|(key, region)| Some((key.as_str(), region.reach?)))
     }
 
-    /// Hit test against registered regions.
-    ///
-    /// Returns the smallest (most specific) region containing the point.
-    /// This ensures buttons inside scroll containers win over the scroll
-    /// container's own hit region.
+    /// The region painted on top at the point, the one the walk registered last,
+    /// as a later sibling paints over an earlier one and a child over its parent.
     #[must_use]
     pub fn hit_test(&self, x: f32, y: f32) -> Option<String> {
-        let mut best: Option<(&str, f32)> = None;
-        for (key, rect) in &self.hit_regions {
-            if rect.contains(x, y) {
-                let area = rect.area();
-                if best.as_ref().is_none_or(|(_, best_area)| area < *best_area) {
-                    best = Some((key, area));
-                }
-            }
-        }
-        best.map(|(key, _)| key.to_owned())
+        self.hit_regions
+            .iter()
+            .filter(|(_, region)| region.reach.is_some_and(|reach| reach.contains(x, y)))
+            .max_by_key(|(_, region)| region.depth)
+            .map(|(key, _)| key.clone())
     }
 }
 
@@ -489,7 +537,7 @@ impl Default for InteractionState {
 impl InteractionState {
     /// Start a stroke on `key` at `pos`, unless the last frame drew no such region.
     fn open_stroke(&mut self, key: String, pos: (f32, f32), began: bool) {
-        let Some(bounds) = self.hit_regions.get(&key).copied() else {
+        let Some(bounds) = self.region_bounds(&key) else {
             return;
         };
         self.strokes.push(Stroke {
@@ -586,413 +634,4 @@ impl InteractionState {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{InteractionState, MAX_PENDING_TOUCH_EVENTS, RegionHit, Stroke, StrokeEnd};
-    use crate::interaction::{Rect, TouchEvent};
-
-    fn assert_valid_touch_sequence(events: &std::collections::VecDeque<TouchEvent>) {
-        let mut touch_active = false;
-
-        for event in events {
-            match event {
-                TouchEvent::Down { .. } => {
-                    assert!(!touch_active, "unexpected nested touch down in queue");
-                    touch_active = true;
-                }
-                TouchEvent::Up | TouchEvent::Cancel => {
-                    assert!(touch_active, "unexpected terminal touch event in queue");
-                    touch_active = false;
-                }
-                TouchEvent::Move { .. } | TouchEvent::Scroll { .. } => {}
-            }
-        }
-    }
-
-    #[test]
-    fn coordinate_less_up_uses_last_touch_position_for_click() {
-        let bounds = Rect::new(50.0, 20.0, 100.0, 40.0);
-        let mut state = InteractionState::new();
-
-        assert!(!state.button("btn", bounds));
-
-        state.push_event(TouchEvent::Down { x: 80.0, y: 35.0 });
-        state.push_event(TouchEvent::Move { x: 90.0, y: 40.0 });
-        state.push_event(TouchEvent::Up);
-        state.begin_frame();
-
-        let (clicked, pos) = state.button_with_pos("btn", bounds);
-        assert!(clicked);
-        assert_eq!(pos, Some((40.0, 20.0)));
-    }
-
-    #[test]
-    fn a_click_resolved_before_the_walk_reports_the_region_the_last_frame_drew() {
-        let bounds = Rect::new(50.0, 20.0, 100.0, 40.0);
-        let mut state = InteractionState::new();
-        assert!(!state.button("btn", bounds));
-
-        state.push_event(TouchEvent::Down { x: 80.0, y: 35.0 });
-        state.push_event(TouchEvent::Up);
-        state.resolve_events();
-
-        assert_eq!(
-            state.take_click(),
-            Some(RegionHit {
-                key: "btn".to_owned(),
-                bounds,
-                local: (30.0, 15.0),
-            })
-        );
-    }
-
-    #[test]
-    fn a_taken_click_is_not_reported_again_by_the_walk() {
-        let bounds = Rect::new(50.0, 20.0, 100.0, 40.0);
-        let mut state = InteractionState::new();
-        assert!(!state.button("btn", bounds));
-
-        state.push_event(TouchEvent::Down { x: 80.0, y: 35.0 });
-        state.push_event(TouchEvent::Up);
-        state.resolve_events();
-        let _ = state.take_click();
-        state.begin_walk();
-
-        assert!(
-            !state.button("btn", bounds),
-            "the caller already acted on this click"
-        );
-    }
-
-    #[test]
-    fn held_follows_the_finger_until_it_lifts() {
-        let bounds = Rect::new(50.0, 20.0, 100.0, 40.0);
-        let mut state = InteractionState::new();
-        assert!(!state.button("slider", bounds));
-
-        state.push_event(TouchEvent::Down { x: 80.0, y: 35.0 });
-        state.push_event(TouchEvent::Move { x: 120.0, y: 30.0 });
-        state.resolve_events();
-        assert_eq!(
-            state.held().map(|hit| (hit.key, hit.local)),
-            Some(("slider".to_owned(), (70.0, 10.0)))
-        );
-
-        state.push_event(TouchEvent::Up);
-        state.resolve_events();
-        assert_eq!(state.held(), None);
-    }
-
-    const SLIDER: Rect = Rect {
-        x: 50.0,
-        y: 20.0,
-        w: 100.0,
-        h: 40.0,
-    };
-
-    fn on_slider() -> InteractionState {
-        let mut state = InteractionState::new();
-        assert!(!state.button("slider", SLIDER));
-        state
-    }
-
-    fn stroke(began: bool, path: &[(f32, f32)], end: StrokeEnd) -> Stroke {
-        Stroke {
-            key: "slider".to_owned(),
-            bounds: SLIDER,
-            began,
-            path: path.to_vec(),
-            end,
-        }
-    }
-
-    #[test]
-    fn a_stroke_runs_from_where_it_went_down_to_where_it_lifted() {
-        let mut state = on_slider();
-        state.push_event(TouchEvent::Down { x: 80.0, y: 35.0 });
-        state.push_event(TouchEvent::Move { x: 90.0, y: 35.0 });
-        state.push_event(TouchEvent::Move { x: 120.0, y: 30.0 });
-        state.push_event(TouchEvent::Up);
-        state.resolve_events();
-
-        assert_eq!(
-            state.strokes(),
-            [stroke(
-                true,
-                &[(30.0, 15.0), (70.0, 10.0)],
-                StrokeEnd::LiftedOn
-            )],
-            "the queue keeps only the last of moves in a row"
-        );
-    }
-
-    #[test]
-    fn a_stroke_held_into_the_next_frame_goes_on_from_where_it_was_left() {
-        let mut state = on_slider();
-        state.push_event(TouchEvent::Down { x: 80.0, y: 35.0 });
-        state.push_event(TouchEvent::Move { x: 100.0, y: 35.0 });
-        state.resolve_events();
-        state.push_event(TouchEvent::Move { x: 130.0, y: 35.0 });
-        state.push_event(TouchEvent::Up);
-        state.resolve_events();
-
-        assert_eq!(
-            state.strokes(),
-            [stroke(
-                false,
-                &[(50.0, 15.0), (80.0, 15.0)],
-                StrokeEnd::LiftedOn
-            )]
-        );
-    }
-
-    #[test]
-    fn a_lift_and_a_new_press_in_one_frame_are_two_strokes() {
-        let mut state = on_slider();
-        state.push_event(TouchEvent::Down { x: 80.0, y: 35.0 });
-        state.push_event(TouchEvent::Up);
-        state.push_event(TouchEvent::Down { x: 60.0, y: 25.0 });
-        state.resolve_events();
-
-        assert_eq!(
-            state.strokes(),
-            [
-                stroke(true, &[(30.0, 15.0)], StrokeEnd::LiftedOn),
-                stroke(true, &[(10.0, 5.0)], StrokeEnd::Held),
-            ]
-        );
-    }
-
-    #[test]
-    fn a_stroke_lifted_off_its_region_ends_off_it() {
-        let mut state = on_slider();
-        state.push_event(TouchEvent::Down { x: 80.0, y: 35.0 });
-        state.push_event(TouchEvent::Move { x: 300.0, y: 35.0 });
-        state.push_event(TouchEvent::Up);
-        state.resolve_events();
-
-        assert_eq!(
-            state.strokes(),
-            [stroke(
-                true,
-                &[(30.0, 15.0), (250.0, 15.0)],
-                StrokeEnd::LiftedOff
-            )],
-            "it keeps following the finger past the region's edge"
-        );
-    }
-
-    #[test]
-    fn a_press_on_no_region_makes_no_stroke() {
-        let mut state = on_slider();
-        state.push_event(TouchEvent::Down { x: 300.0, y: 35.0 });
-        state.push_event(TouchEvent::Move { x: 80.0, y: 35.0 });
-        state.resolve_events();
-
-        assert_eq!(state.strokes(), []);
-    }
-
-    #[test]
-    fn unconsumed_click_expires_at_the_next_frame() {
-        let bounds = Rect::new(50.0, 20.0, 100.0, 40.0);
-        let mut state = InteractionState::new();
-
-        assert!(!state.button("btn", bounds));
-
-        state.push_event(TouchEvent::Down { x: 80.0, y: 35.0 });
-        state.push_event(TouchEvent::Up);
-        state.begin_frame();
-
-        // The frame right after the tap does not draw the button (it paged
-        // away or its view switched); the click must not survive into later
-        // frames and fire as spontaneous navigation.
-        state.begin_frame();
-
-        let (clicked, pos) = state.button_with_pos("btn", bounds);
-        assert!(!clicked);
-        assert_eq!(pos, None);
-    }
-
-    #[test]
-    fn a_frame_keeps_the_events_it_processed_and_the_next_one_forgets_them() {
-        let mut state = InteractionState::new();
-
-        state.push_event(TouchEvent::Down { x: 80.0, y: 35.0 });
-        state.push_event(TouchEvent::Up);
-        state.begin_frame();
-        assert!(matches!(
-            state.frame_events(),
-            [TouchEvent::Down { .. }, TouchEvent::Up]
-        ));
-
-        state.begin_frame();
-        assert!(state.frame_events().is_empty());
-    }
-
-    #[test]
-    fn an_event_pushed_after_a_frame_waits_for_the_next_one() {
-        let mut state = InteractionState::new();
-
-        state.push_event(TouchEvent::Down { x: 80.0, y: 35.0 });
-        state.begin_frame();
-        state.push_event(TouchEvent::Up);
-        assert!(matches!(state.frame_events(), [TouchEvent::Down { .. }]));
-
-        state.begin_frame();
-        assert!(matches!(state.frame_events(), [TouchEvent::Up]));
-    }
-
-    #[test]
-    fn a_cancel_drops_the_events_the_last_frame_processed() {
-        let mut state = InteractionState::new();
-
-        state.push_event(TouchEvent::Down { x: 80.0, y: 35.0 });
-        state.begin_frame();
-        state.cancel_touch();
-
-        assert!(state.frame_events().is_empty());
-    }
-
-    #[test]
-    fn cancel_clears_pressed_state_without_emitting_click() {
-        let bounds = Rect::new(50.0, 20.0, 100.0, 40.0);
-        let mut state = InteractionState::new();
-
-        assert!(!state.button("btn", bounds));
-
-        state.push_event(TouchEvent::Down { x: 80.0, y: 35.0 });
-        state.push_event(TouchEvent::Move { x: 90.0, y: 40.0 });
-        state.push_event(TouchEvent::Cancel);
-        state.begin_frame();
-
-        assert!(!state.is_pressed("btn"));
-        assert_eq!(state.get_drag_pos("btn", bounds), None);
-
-        let (clicked, pos) = state.button_with_pos("btn", bounds);
-        assert!(!clicked);
-        assert_eq!(pos, None);
-    }
-
-    #[test]
-    fn cancel_touch_immediately_drops_active_and_queued_input() {
-        let bounds = Rect::new(50.0, 20.0, 100.0, 40.0);
-        let mut state = InteractionState::new();
-
-        assert!(!state.button("btn", bounds));
-        state.push_event(TouchEvent::Down { x: 80.0, y: 35.0 });
-        state.begin_frame();
-        assert!(state.is_pressed("btn"));
-
-        state.push_event(TouchEvent::Up);
-        state.cancel_touch();
-
-        assert!(!state.is_pressed("btn"));
-        assert!(!state.has_pending_events());
-        state.begin_frame();
-        assert!(
-            !state.button("btn", bounds),
-            "cancelled input must not click"
-        );
-    }
-
-    #[test]
-    fn move_flood_stays_bounded_and_keeps_latest_position() {
-        let bounds = Rect::new(0.0, 0.0, 500.0, 500.0);
-        let mut state = InteractionState::new();
-
-        assert!(!state.button("btn", bounds));
-
-        state.push_event(TouchEvent::Down { x: 40.0, y: 50.0 });
-
-        let mut expected_pos = (40.0, 50.0);
-        for idx in 0..(MAX_PENDING_TOUCH_EVENTS * 4) {
-            #[expect(
-                clippy::cast_precision_loss,
-                reason = "test range is <256 iterations; idx fits in f32 mantissa exactly"
-            )]
-            let step = idx as f32;
-            let x = 60.0 + step;
-            let y = 90.0 + step;
-            state.push_event(TouchEvent::Move { x, y });
-            expected_pos = (x, y);
-            assert!(state.event_queue.len() <= MAX_PENDING_TOUCH_EVENTS);
-        }
-
-        state.push_event(TouchEvent::Up);
-        assert!(state.event_queue.len() <= MAX_PENDING_TOUCH_EVENTS);
-
-        state.begin_frame();
-
-        let (clicked, pos) = state.button_with_pos("btn", bounds);
-        assert!(clicked);
-        assert_eq!(pos, Some(expected_pos));
-    }
-
-    #[test]
-    fn saturated_queue_evicts_motion_before_control_edge() {
-        let mut state = InteractionState::new();
-        state
-            .event_queue
-            .push_back(TouchEvent::Down { x: 10.0, y: 20.0 });
-        state
-            .event_queue
-            .push_back(TouchEvent::Move { x: 15.0, y: 25.0 });
-
-        while state.event_queue.len() < MAX_PENDING_TOUCH_EVENTS {
-            state.event_queue.push_back(TouchEvent::Up);
-        }
-
-        state.push_event(TouchEvent::Down { x: 30.0, y: 40.0 });
-
-        assert_eq!(state.event_queue.len(), MAX_PENDING_TOUCH_EVENTS);
-        assert!(
-            !state
-                .event_queue
-                .iter()
-                .any(|event| matches!(event, TouchEvent::Move { .. }))
-        );
-        assert!(matches!(
-            state.event_queue.front(),
-            Some(TouchEvent::Down { x: 10.0, y: 20.0 })
-        ));
-        assert!(matches!(
-            state.event_queue.back(),
-            Some(TouchEvent::Down { x: 30.0, y: 40.0 })
-        ));
-    }
-
-    #[test]
-    fn queue_overflow_preserves_complete_down_up_sequences() {
-        let mut state = InteractionState::new();
-
-        for idx in 0..(MAX_PENDING_TOUCH_EVENTS * 4) {
-            #[expect(
-                clippy::cast_precision_loss,
-                reason = "test loop indices are tiny and exactly representable"
-            )]
-            let x = idx as f32;
-            state.push_event(TouchEvent::Down { x, y: 0.0 });
-            state.push_event(TouchEvent::Up);
-        }
-
-        assert!(state.event_queue.len() <= MAX_PENDING_TOUCH_EVENTS);
-        assert_valid_touch_sequence(&state.event_queue);
-    }
-
-    #[test]
-    fn queue_overflow_preserves_complete_down_cancel_sequences() {
-        let mut state = InteractionState::new();
-
-        for idx in 0..(MAX_PENDING_TOUCH_EVENTS * 4) {
-            #[expect(
-                clippy::cast_precision_loss,
-                reason = "test loop indices are tiny and exactly representable"
-            )]
-            let x = idx as f32;
-            state.push_event(TouchEvent::Down { x, y: 0.0 });
-            state.push_event(TouchEvent::Cancel);
-        }
-
-        assert!(state.event_queue.len() <= MAX_PENDING_TOUCH_EVENTS);
-        assert_valid_touch_sequence(&state.event_queue);
-    }
-}
+mod tests;

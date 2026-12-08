@@ -40,7 +40,7 @@ use crate::interaction::Rect;
 use crate::partition::Band;
 use crate::renderer::RenderTarget;
 use crate::renderer::prelude::*;
-use bmc_ui::{Color, GRAY_50, GRAY_60, TextOverflow};
+use bmc_ui::{Color, GRAY_50, GRAY_60, TextAlign, TextOverflow};
 use std::collections::HashMap;
 use taffy::prelude::*;
 
@@ -472,13 +472,7 @@ fn render_taffy_node_body(
         // Hit region is generous (active width) so it's easy to grab
         let sbar_hit_w = sbar_width_active + sbar_margin;
         let sbar_key = format!("{sk}{SCROLLBAR_KEY_SUFFIX}");
-        let sbar_pressed = if has_scrollbar {
-            let sbar_hit_rect = crate::interaction::Rect::new(x + w - sbar_hit_w, y, sbar_hit_w, h);
-            interaction.button(&sbar_key, sbar_hit_rect);
-            interaction.is_pressed(&sbar_key)
-        } else {
-            false
-        };
+        let sbar_pressed = has_scrollbar && interaction.is_pressed(&sbar_key);
 
         // Register content hit region for drag/wheel scrolling
         let scroll_region = crate::interaction::Rect::new(x, y, w, h);
@@ -506,33 +500,37 @@ fn render_taffy_node_body(
 
         renderer.push_scissor(x, y, w, h);
         let outer_clip = anim_ctx.dynamic_half.enter_viewport(Rect::new(x, y, w, h));
-        for child_id in children {
-            // Render culling: skip children entirely outside the visible viewport
-            if let Ok(cl) = taffy.layout(child_id) {
-                let child_top = y - offset + cl.location.y;
-                let child_bottom = child_top + cl.size.height;
-                if child_bottom < y || child_top > y + h {
-                    continue;
+        interaction.with_clip(scroll_region, |interaction| {
+            for child_id in children {
+                // Render culling: skip children entirely outside the visible viewport
+                if let Ok(cl) = taffy.layout(child_id) {
+                    let child_top = y - offset + cl.location.y;
+                    let child_bottom = child_top + cl.size.height;
+                    if child_bottom < y || child_top > y + h {
+                        continue;
+                    }
                 }
+                render_taffy_node(
+                    taffy,
+                    child_id,
+                    x,
+                    y - offset,
+                    renderer,
+                    interaction,
+                    scroll_states,
+                    result,
+                    anim_ctx,
+                    depth + 1,
+                );
             }
-            render_taffy_node(
-                taffy,
-                child_id,
-                x,
-                y - offset,
-                renderer,
-                interaction,
-                scroll_states,
-                result,
-                anim_ctx,
-                depth + 1,
-            );
-        }
+        });
         anim_ctx.dynamic_half.leave_viewport(outer_clip);
         renderer.pop_scissor();
 
         // Draw scrollbar overlay over the content: clipped to the box, but not scrolled
         if has_scrollbar {
+            let sbar_hit_rect = crate::interaction::Rect::new(x + w - sbar_hit_w, y, sbar_hit_w, h);
+            interaction.button(&sbar_key, sbar_hit_rect);
             let sbar_w = if sbar_pressed {
                 sbar_width_active
             } else {
@@ -606,6 +604,19 @@ fn draw_paragraph_node(
     let ellipsized = match style.text_overflow {
         TextOverflow::Wrap => {
             renderer.draw_paragraph(style, spans, x, y, width);
+            return;
+        }
+        // Its lines run narrower than a box that stretched it,
+        // so the block is placed in the box by its align.
+        TextOverflow::Balance => {
+            let (balanced, _) = renderer.measure_paragraph(style, spans, Some(width));
+            let slack = (width - balanced).max(0.0);
+            let inset = match style.align {
+                TextAlign::Left => 0.0,
+                TextAlign::Center => slack / 2.0,
+                TextAlign::Right => slack,
+            };
+            renderer.draw_paragraph(style, spans, x + inset, y, balanced);
             return;
         }
         TextOverflow::Clip => false,

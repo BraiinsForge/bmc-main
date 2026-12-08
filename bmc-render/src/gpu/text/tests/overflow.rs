@@ -55,6 +55,143 @@ fn ellipsis_marks(buffer: &Buffer) -> Vec<bool> {
         .collect()
 }
 
+/// A sentence that greedy wrapping at [`BALANCE_BOX`] leaves with a short last line.
+const UNEVEN: &str = "Check the password and that the network is in range, then try again.";
+const BALANCE_BOX: f32 = 704.0;
+
+fn line_widths(buffer: &Buffer) -> Vec<f32> {
+    buffer.layout_runs().map(|run| run.line_w).collect()
+}
+
+fn balance_style(text_overflow: TextOverflow) -> TextStyle {
+    TextStyle {
+        size: 24,
+        ..overflow_style(text_overflow, TextAlign::Center)
+    }
+}
+
+#[test]
+fn a_balanced_paragraph_keeps_its_line_count_with_lines_about_even() {
+    let mut font_system = font_system();
+    let spans = [sized_span(UNEVEN, None)];
+    let mut widths = |mode| {
+        let (buffer, _, _) = shape_paragraph(
+            &mut font_system,
+            &balance_style(mode),
+            &spans,
+            Some(BALANCE_BOX),
+        );
+        line_widths(&buffer)
+    };
+    let greedy = widths(TextOverflow::Wrap);
+    let balanced = widths(TextOverflow::Balance);
+    let evenness = |widths: &[f32]| {
+        let shortest = widths.iter().copied().fold(f32::MAX, f32::min);
+        let longest = widths.iter().copied().fold(0.0, f32::max);
+        shortest / longest
+    };
+
+    assert_eq!(
+        balanced.len(),
+        greedy.len(),
+        "{balanced:?} against {greedy:?}"
+    );
+    assert!(
+        evenness(&greedy) < 0.5,
+        "the sample must leave greedy wrapping a short last line: {greedy:?}"
+    );
+    assert!(
+        evenness(&balanced) > 0.8,
+        "balanced lines are uneven: {balanced:?}"
+    );
+}
+
+#[test]
+fn a_balanced_paragraph_keeps_the_breaks_it_was_given() {
+    let mut font_system = font_system();
+    let spans = [sized_span(
+        "Another connection is being set up.\nTry again in a moment.",
+        None,
+    )];
+    let mut breaks = |mode| {
+        let (buffer, _, _) = shape_paragraph(
+            &mut font_system,
+            &balance_style(mode),
+            &spans,
+            Some(BALANCE_BOX),
+        );
+        buffer
+            .layout_runs()
+            .filter_map(|run| Some((run.glyphs.first()?.start, run.glyphs.last()?.end)))
+            .collect::<Vec<_>>()
+    };
+    let balanced = breaks(TextOverflow::Balance);
+    assert_eq!(balanced.len(), 2, "{balanced:?}");
+    assert_eq!(balanced, breaks(TextOverflow::Wrap));
+}
+
+#[test]
+fn a_balanced_line_that_fits_keeps_its_width() {
+    let mut font_system = font_system();
+    let spans = [sized_span("Close", None)];
+    let mut width = |mode| {
+        shape_paragraph(
+            &mut font_system,
+            &balance_style(mode),
+            &spans,
+            Some(BALANCE_BOX),
+        )
+        .1
+    };
+    assert_eq!(width(TextOverflow::Balance), width(TextOverflow::Wrap));
+}
+
+/// Layout measures a paragraph and paint shapes it again
+/// at the width measured, so that width must take the same breaks.
+#[test]
+fn a_balanced_paragraph_breaks_the_same_at_the_width_it_reports() {
+    let mut font_system = font_system();
+    let style = balance_style(TextOverflow::Balance);
+    let spans = [sized_span(UNEVEN, None)];
+    let (measured, width, _) = shape_paragraph(&mut font_system, &style, &spans, Some(BALANCE_BOX));
+    let (drawn, _, _) = shape_paragraph(&mut font_system, &style, &spans, Some(width));
+
+    // Each line by the text it spans, as byte offsets into the paragraph.
+    let breaks = |buffer: &Buffer| -> Vec<(usize, usize)> {
+        buffer
+            .layout_runs()
+            .filter_map(|run| Some((run.glyphs.first()?.start, run.glyphs.last()?.end)))
+            .collect()
+    };
+    assert_eq!(breaks(&drawn), breaks(&measured));
+}
+
+/// Cutting a line short moves none of what is left of it,
+/// so an ellipsised label lines up with the unclipped ones beside it.
+#[test]
+fn an_ellipsized_line_keeps_the_baseline_it_would_fit_on() {
+    let mut font_system = font_system();
+    for family in [FontFamily::Sans, FontFamily::DeckSans] {
+        let style = TextStyle {
+            family,
+            ..overflow_style(TextOverflow::Ellipsis, TextAlign::Left)
+        };
+        let spans = [sized_span(OVERWIDE, None)];
+        let mut line = |max_width| {
+            let (buffer, _, _) = shape_paragraph(&mut font_system, &style, &spans, Some(max_width));
+            let [line] = <[_; 1]>::try_from(extract_lines(&buffer))
+                .unwrap_or_else(|lines| panic!("BUG: {} lines, not one", lines.len()));
+            (line.baseline_y, line.max_ascent, line.max_descent)
+        };
+        let fitting = line(1_000.0);
+        let ellipsized = line(NARROW_BOX);
+        assert_eq!(
+            ellipsized, fitting,
+            "{family:?}: (baseline, ascent, descent) moved when ellipsised"
+        );
+    }
+}
+
 #[test]
 fn a_clipped_line_does_not_wrap() {
     let mut font_system = font_system();

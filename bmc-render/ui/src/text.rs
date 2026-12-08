@@ -266,6 +266,10 @@ pub enum TextOverflow {
     /// End the line in "…" where it would overrun the box.
     /// The "…" takes the style of the span its line starts in.
     Ellipsis = 2,
+    /// Break lines between words, as narrow as keeps their count,
+    /// so they come out about even rather than the last one short.
+    /// A host that predates it decodes it as [`Self::Wrap`].
+    Balance = 3,
 }
 
 /// How an autofit text draw command scales its font size within its box.
@@ -544,6 +548,7 @@ impl TextStyle {
         let text_overflow = match (flags >> 29) & 0x3 {
             1 => TextOverflow::Clip,
             2 => TextOverflow::Ellipsis,
+            3 => TextOverflow::Balance,
             _ => TextOverflow::Wrap,
         };
         let vertical_align = match flags2 & 0x3 {
@@ -1095,5 +1100,28 @@ mod tests {
         assert_eq!(back.align, TextAlign::Right);
         assert_eq!(back.text_overflow, TextOverflow::Ellipsis);
         assert_eq!(back.vertical_align, VerticalAlign::Baseline);
+    }
+
+    #[test]
+    fn every_overflow_mode_survives_the_wire() {
+        for mode in [
+            TextOverflow::Wrap,
+            TextOverflow::Clip,
+            TextOverflow::Ellipsis,
+            TextOverflow::Balance,
+        ] {
+            let style = TextStyle {
+                text_overflow: mode,
+                align: TextAlign::Center,
+                ..TextStyle::default()
+            };
+            let back = TextStyle::from_bytes(&style.to_bytes()).expect("full-size buffer decodes");
+            assert_eq!(back.text_overflow, mode);
+            assert_eq!(
+                back.align,
+                TextAlign::Center,
+                "{mode:?} spilled into the align bits"
+            );
+        }
     }
 }

@@ -801,7 +801,12 @@ pub(crate) fn compute_taffy_layout(
                     // so shrinkable panels blow out their row instead of wrapping.
                     let available_width = known_dimensions.width.or(match available_space.width {
                         AvailableSpace::Definite(w) => Some(w),
-                        AvailableSpace::MinContent if style.text_overflow == TextOverflow::Wrap => {
+                        AvailableSpace::MinContent
+                            if matches!(
+                                style.text_overflow,
+                                TextOverflow::Wrap | TextOverflow::Balance
+                            ) =>
+                        {
                             Some(min_content_paragraph_width(renderer, style, &para.spans))
                         }
                         // A line that is cut rather than wrapped can give up
@@ -814,7 +819,7 @@ pub(crate) fn compute_taffy_layout(
                         (w, cap) => w.or(cap),
                     };
                     let (w, h) = match style.text_overflow {
-                        TextOverflow::Wrap | TextOverflow::Ellipsis => {
+                        TextOverflow::Wrap | TextOverflow::Balance | TextOverflow::Ellipsis => {
                             renderer.measure_paragraph(style, &para.spans, max_width)
                         }
                         // The width only aligns an unwrapped line,

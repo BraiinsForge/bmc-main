@@ -435,6 +435,8 @@ When multiple valid approaches exist, choose based on:
   deliberate **subsets** of the upstream APIs (BOS+ boser REST, uBOS, ESP-Miner, and the Braiins pool and public cloud
   APIs) — a field missing from them does not mean upstream lacks it; verify against the upstream openapi/firmware before
   concluding a field is unavailable
+- check the winding of every SVG icon you add: outlines counter-clockwise, holes clockwise. A clockwise outline renders
+  a pixel fatter all round and closes small cutouts, so reverse its path. The reason is on `include_svg!`.
 - ask the developer which parser a standardised format should use — see below
 
 ## Standardised formats — ask before parsing one by hand

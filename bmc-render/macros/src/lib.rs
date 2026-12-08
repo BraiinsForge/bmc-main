@@ -434,6 +434,14 @@ fn include_mesh_impl(root: &syn::Path, path_lit: &LitStr) -> syn::Result<proc_ma
 /// The path is resolved relative to the crate's `CARGO_MANIFEST_DIR`,
 /// with fallback to parent directories for cross-crate story files.
 /// Cargo tracks the SVG file for recompilation when it changes.
+///
+/// # Winding
+///
+/// Wind outlines counter-clockwise and their holes clockwise, as on screen.
+/// FemtoVG fades a contour's anti-aliasing fringe outward only for that direction,
+/// so a clockwise outline draws about a pixel fatter all round
+/// and closes the small cutouts of an icon drawn at 16–32 px.
+/// Reversing the path's segments fixes it without changing the shape.
 #[proc_macro]
 pub fn include_svg(input: TokenStream) -> TokenStream {
     let AssetInput {

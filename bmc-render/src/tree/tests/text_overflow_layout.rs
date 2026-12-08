@@ -112,6 +112,29 @@ fn natural_width(base_style: TextStyle, text: &str) -> f32 {
 
 const FULL_HEIGHT: Option<(f32, f32)> = Some((0.0, FRAME_H));
 
+/// A column stretches its child across the frame,
+/// wider than the lines balancing leaves.
+#[test]
+fn a_stretched_balanced_paragraph_is_placed_by_its_align() {
+    let base_style = TextStyle {
+        align: TextAlign::Center,
+        ..style(TextOverflow::Balance)
+    };
+    let drawn = render(&para(
+        base_style,
+        "Check the password and that the network is in range, then try again.",
+    ));
+    let [line] = drawn.as_slice() else {
+        panic!("drew {drawn:?}");
+    };
+
+    assert!(line.max_width < FRAME_W, "not narrowed: {line:?}");
+    assert!(
+        (line.x - (FRAME_W - line.max_width) / 2.0).abs() < 0.5,
+        "not centred in the frame: {line:?}"
+    );
+}
+
 #[test]
 fn an_overwide_clip_shrinks_to_its_row_and_is_clipped() {
     let drawn = render(&Node::Row(

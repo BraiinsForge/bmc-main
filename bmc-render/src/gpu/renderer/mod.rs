@@ -49,6 +49,7 @@ mod assets;
 mod fonts;
 mod geometry;
 mod render_targets;
+pub use fonts::SC_SCRIPTS;
 pub(crate) use fonts::{FACES, Fonts, build_font_system};
 use geometry::{
     ARC_CHUNK_MAX, ARC_SEAM_EPS, arc_color_at, arc_point, arc_spans, arc_to_femtovg_angle,
