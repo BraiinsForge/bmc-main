@@ -1,16 +1,16 @@
 # Overlay Protocols
 
-System overlays use six small Wayland protocols beyond `wlr-layer-shell`, each its own crate at the workspace root
+System overlays use small Wayland protocols beyond `wlr-layer-shell`, each its own crate at the workspace root
 (`deck-screen-edge-v1/`, `deck-settings-v1/`, `deck-device-info-v1/`, `deck-alarm-v1/`, `deck-upgrade-v1/`,
-`deck-platform-v1/`) beside `bmc-widget-protocol`. They are shared between the compositor and the overlay framework, so
-they do not live under `system-overlays/`. Each crate carries the `.xml` and generates both server and client bindings
-with `wayland_scanner` (`generate_server_code!` / `generate_client_code!`), matching the `bmc-widget-protocol`
-convention.
+`deck-platform-v1/`, `deck-wifi-setup-v1/`) beside `bmc-widget-protocol`. They are shared between the compositor and the
+overlay framework, so they do not live under `system-overlays/`. Each crate carries the `.xml` and generates both server
+and client bindings with `wayland_scanner` (`generate_server_code!` / `generate_client_code!`), matching the
+`bmc-widget-protocol` convention.
 
-The first two are forks with deliberately renamed interfaces; the device-info, alarm, upgrade and platform protocols are
-Deck-owned. The `deck_` prefix follows the `deck_widget` precedent of not impersonating someone else's protocol: the
-contracts differ from their upstreams, so keeping the upstream interface names would mislead the next reader into
-assuming upstream semantics. The compositor-side dispatch for all six is in
+The first two are forks with deliberately renamed interfaces. The device-info, alarm, upgrade, platform and Wi-Fi setup
+protocols are Deck-owned. The `deck_` prefix follows the `deck_widget` precedent of not impersonating someone else's
+protocol: the contracts differ from their upstreams, so keeping the upstream interface names would mislead the next
+reader into assuming upstream semantics. The compositor-side dispatch for each is in
 [`compositor-integration.md`](compositor-integration.md); the client-side binding is in [`framework.md`](framework.md).
 
 ## `deck_screen_edge_v1`
@@ -31,10 +31,12 @@ the client uninvolved in detection; this protocol adopts the same division.
 
 ### `deck_screen_edge_manager_v1` (version 1)
 
-| Member                                           | Kind    | Args                                                      | Notes                                                                                                                                                                                     |
-| ------------------------------------------------ | ------- | --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `destroy`                                        | request | —                                                         | Destructor. Does not destroy objects created with the manager.                                                                                                                            |
-| `get_auto_hide_screen_edge(id, border, surface)` | request | `id: new_id`, `border: uint(enum)`, `surface: wl_surface` | `invalid_border` for an out-of-range border; `invalid_role` unless `surface` already has the layer-surface role; `already_constructed` if `surface` already has an auto-hide screen edge. |
+Requests:
+
+- `destroy` — Destructor. Does not destroy objects created with the manager.
+- `get_auto_hide_screen_edge(id: new_id, border: uint (enum), surface: wl_surface)` — `invalid_border` for an
+  out-of-range border; `invalid_role` unless `surface` already has the layer-surface role; `already_constructed` if
+  `surface` already has an auto-hide screen edge.
 
 The `border` enum is `top = 1`, `bottom = 2`. A top reveal is a downward gesture; a bottom reveal an upward one. The
 `error` enum is `invalid_border` (border out of range), `invalid_role` (surface lacks the layer-surface role), and
@@ -42,13 +44,18 @@ The `border` enum is `top = 1`, `bottom = 2`. A top reveal is a downward gesture
 
 ### `deck_auto_hide_screen_edge_v1` (version 1)
 
-| Member       | Kind    | Notes                                                                                                                                  |
-| ------------ | ------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `destroy`    | request | Destructor.                                                                                                                            |
-| `deactivate` | request | Disarm the edge and request the surface be shown; the compositor emits `revealed`.                                                     |
-| `activate`   | request | Arm the edge and request the surface be hidden; the compositor emits `hidden`. A spent (already-triggered) edge is re-armed with this. |
-| `revealed`   | event   | The edge gesture fired (or `deactivate` was called). The client allocates, renders, and attaches a buffer. The arming is now spent.    |
-| `hidden`     | event   | The client attaches a NULL buffer and frees its DMA-BUFs.                                                                              |
+Requests:
+
+- `destroy` — Destructor.
+- `deactivate` — Disarm the edge and request the surface be shown; the compositor emits `revealed`.
+- `activate` — Arm the edge and request the surface be hidden; the compositor emits `hidden`. A spent
+  (already-triggered) edge is re-armed with this.
+
+Events:
+
+- `revealed` — The edge gesture fired (or `deactivate` was called). The client allocates, renders, and attaches a
+  buffer. The arming is now spent.
+- `hidden` — The client attaches a NULL buffer and frees its DMA-BUFs.
 
 **Responsibility split.** Layer-shell owns *placement* — the layer surface's anchor/size/exclusive-zone fix where the
 panel lives; the `wl_surface` argument to `get_auto_hide_screen_edge` is only an association. screen-edge owns
@@ -94,21 +101,29 @@ edge-triggered emit) is in [`compositor-integration.md`](compositor-integration.
 
 New for the device-info overlay. A one-way, event-only feed: bmc owns the device lifecycle (setup mode, WiFi
 provisioning) and its recovery policies, and this interface mirrors that state to the overlay for display. The overlay
-sends nothing back — everything the user can trigger from these screens is either overlay-local (touch dismiss of the
-operational flow) or owned by bmc's own policy timers, so the compositor dispatch is pure fan-out with a replay cache
-and needs no command channel back to bmc.
+sends nothing back on it. The network list's scans and joins and a language pick go over protocols of their own, and the
+rest of what the user can trigger from these screens is either overlay-local (touch dismiss of the operational flow) or
+owned by bmc's own policy timers, so this dispatch is pure fan-out with a replay cache and needs no command channel back
+to bmc.
 
 ### `deck_device_info_v1` (version 2)
 
 Version 2 adds `report_ip`, which the IP-report button drives.
 
-| Member                                     | Kind    | Args                                             | Notes                                                                                                                                                                      |
-| ------------------------------------------ | ------- | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `destroy`                                  | request | —                                                | Destructor.                                                                                                                                                                |
-| `device_state(state, boot_flow_delivered)` | event   | `state: uint(enum)`, `boot_flow_delivered: uint` | bmc's `BmcState`; selects the flow. Emitted on bind and on change. See "Once-per-session" below.                                                                           |
-| `setup_progress(state, wifi_ssid)`         | event   | `state: uint(enum)`, `wifi_ssid: string`         | Setup-flow transition (`InitSetupState` + an `idle` entry, with the two `unexpected_error` variants split into their own entries). SSID set only for `connecting_to_wifi`. |
-| `access_point(ssid, setup_url)`            | event   | `ssid: string`, `setup_url: string`              | Setup-AP SSID and wizard URL, e.g. `http://10.0.0.21/`. Both empty while the AP is down.                                                                                   |
-| `report_ip`                                | event   | —, v2                                            | The user pressed the IP-report button. The overlay raises its operational connect-info screen. Edge-driven; not replayed on bind. See "The IP-report button" below.        |
+Requests:
+
+- `destroy` — Destructor.
+
+Events:
+
+- `device_state(state: uint (enum), boot_flow_delivered: uint)` — bmc's `BmcState`; selects the flow. Emitted on bind
+  and on change. See "Once-per-session" below.
+- `setup_progress(state: uint (enum), wifi_ssid: string)` — Setup-flow transition (`InitSetupState` + an `idle` entry,
+  with the two `unexpected_error` variants split into their own entries). SSID set only for `connecting_to_wifi`.
+- `access_point(ssid: string, setup_url: string)` — Setup-AP SSID and wizard URL, e.g. `http://10.0.0.21/`. An empty
+  SSID with the cable's URL where the wizard is reached over the cable. Both empty while neither is reachable.
+- `report_ip` — Since v2. The user pressed the IP-report button. The overlay raises its operational connect-info screen.
+  Edge-driven; not replayed on bind. See "The IP-report button" below.
 
 **Replay-on-bind.** The last value of each of the three state events is cached compositor-side and replayed on bind, so
 a late-binding overlay starts from the complete picture; `report_ip` is not a state and is never replayed (see "The
@@ -161,13 +176,18 @@ rather than reaching into bmc directly.
 
 ### `deck_alarm_v1` (version 1)
 
-| Member                                       | Kind    | Args                                                             | Notes                                                                                                                                            |
-| -------------------------------------------- | ------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `snooze_alarm`                               | request | —                                                                | Ask the compositor to snooze the ringing alarm.                                                                                                  |
-| `dismiss_alarm`                              | request | —                                                                | Ask the compositor to stop (dismiss) the ringing alarm.                                                                                          |
-| `destroy`                                    | request | —                                                                | Destructor.                                                                                                                                      |
-| `alarm_ringing(time, label, snooze_allowed)` | event   | `time: string`, `label: string`, `snooze_allowed: snooze` (enum) | An alarm fired. Carries what the overlay renders: scheduled time (e.g. `07:30`), label (empty if unset), and whether the Snooze button is shown. |
-| `alarm_stopped`                              | event   | —                                                                | The alarm stopped for a reason the overlay did not initiate (timeout, dismissal elsewhere, or bmc fallback). The overlay unmaps.                 |
+Requests:
+
+- `snooze_alarm` — Ask the compositor to snooze the ringing alarm.
+- `dismiss_alarm` — Ask the compositor to stop (dismiss) the ringing alarm.
+- `destroy` — Destructor.
+
+Events:
+
+- `alarm_ringing(time: string, label: string, snooze_allowed: snooze (enum))` — An alarm fired. Carries what the overlay
+  renders: scheduled time (e.g. `07:30`), label (empty if unset), and whether the Snooze button is shown.
+- `alarm_stopped` — The alarm stopped for a reason the overlay did not initiate (timeout, dismissal elsewhere, or bmc
+  fallback). The overlay unmaps.
 
 **Responsibility split.** The overlay sends `dismiss_alarm` / `snooze_alarm`; the compositor forwards them to bmc as
 lossless `AlarmCommand`s (a dedicated mpsc channel, not the lossy broadcast used for scene events), and bmc's alarm
@@ -195,17 +215,22 @@ and the startup screen all bind it, and each decides for itself what a snapshot 
 Version 3 adds the `rebooting` phase: the run has handed the device over to its reboot, which is no longer the flashing
 that can still fail. A client bound below version 3 is sent `firmware_applying` in its place.
 
-| Member                            | Kind    | Args                                                | Notes                                                                                        |
-| --------------------------------- | ------- | --------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `destroy`                         | request | —                                                   | Destructor.                                                                                  |
-| `started(kind)`                   | event   | `kind: kind` (enum)                                 | Opens a snapshot and fixes its presentation kind (`packages` or `firmware`).                 |
-| `phase(phase)`                    | event   | `phase: phase` (enum)                               | The current stage. A new phase starts a new progress interval and clears any prior progress. |
-| `download_progress(hi, lo)`       | event   | `downloaded_bytes_hi/lo: uint`                      | Bytes downloaded with no known total — an indeterminate bar.                                 |
-| `download_progress_with_total(…)` | event   | `downloaded_bytes_hi/lo`, `total_bytes_hi/lo: uint` | Bytes downloaded and the total — a determinate bar.                                          |
-| `succeeded(remaining_ms)`         | event   | `remaining_ms: uint`                                | Terminal success, with how long it still has on screen.                                      |
-| `failed(remaining_ms)`            | event   | `remaining_ms: uint`                                | Terminal failure, with how long it still has on screen.                                      |
-| `snapshot_done`                   | event   | —                                                   | Closes the snapshot; the client commits it.                                                  |
-| `cleared`                         | event   | —, v2                                               | Discards any staged candidate and hides the current presentation.                            |
+Requests:
+
+- `destroy` — Destructor.
+
+Events:
+
+- `started(kind: kind (enum))` — Opens a snapshot and fixes its presentation kind (`packages` or `firmware`).
+- `phase(phase: phase (enum))` — The current stage. A new phase starts a new progress interval and clears any prior
+  progress.
+- `download_progress(downloaded_bytes_hi/lo: uint)` — Bytes downloaded with no known total — an indeterminate bar.
+- `download_progress_with_total(downloaded_bytes_hi/lo: uint, total_bytes_hi/lo: uint)` — Bytes downloaded and the total
+  — a determinate bar.
+- `succeeded(remaining_ms: uint)` — Terminal success, with how long it still has on screen.
+- `failed(remaining_ms: uint)` — Terminal failure, with how long it still has on screen.
+- `snapshot_done` — Closes the snapshot; the client commits it.
+- `cleared` — Since v2. Discards any staged candidate and hides the current presentation.
 
 **Snapshot framing.** Wayland dispatch batches events, so a client that acted on each event as it arrived could paint a
 phase from one snapshot with a byte count from the next. Every snapshot is therefore bracketed by `started` and
@@ -226,26 +251,37 @@ left, not a fresh full interval.
 ## `deck_platform_v1`
 
 New for the mining-status pickaxe, and generic on purpose: it carries the subset of the hardware platform's capability
-set that system overlays consume, since version 2 the product's display name, and since version 3 the display's size and
-shape. The values come from `bmc_platform::HardwareCapabilities`, which bmc also serves to browsers as
-`window.SYSTEM.capabilities`, so an overlay can gate a function on what the board supports without reading the product
-name itself; the name is for copy that addresses the user ("Your Braiins Deck is connected!"), and no client branches on
-it. A capability needed by an overlay goes here first (see the "Geometry versus capability" rule in
-[`README.md`](README.md)); `deck_settings_v1`'s own `capabilities` bitfield predates it and stays where it is because
-its bits describe controls the tray offers, not the board.
+set that system overlays consume, since version 2 the product's display name, since version 3 the display's size and
+shape, and since version 4 whether a plugged-in cable takes the setup AP down. The values come from
+`bmc_platform::HardwareCapabilities`, which bmc also serves to browsers as `window.SYSTEM.capabilities`, so an overlay
+can gate a function on what the board supports without reading the product name itself; the name is for copy that
+addresses the user ("Your Braiins Deck is connected!"), and no client branches on it. A capability needed by an overlay
+goes here first (see the "Geometry versus capability" rule in [`README.md`](README.md)); `deck_settings_v1`'s own
+`capabilities` bitfield predates it and stays where it is because its bits describe controls the tray offers, not the
+board.
 
-### `deck_platform_v1` (version 3)
+### `deck_platform_v1` (version 4)
 
-| Member                               | Kind    | Args                                                | Notes                                                                                                                                                                                                               |
-| ------------------------------------ | ------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `destroy`                            | request | —                                                   | Destructor.                                                                                                                                                                                                         |
-| `capabilities(caps)`                 | event   | `capabilities: uint` (enum bitfield)                | Emitted exactly once per resource, as the first event on bind; static for the compositor's lifetime.                                                                                                                |
-| `product_name(name)`                 | event   | `name: string`                                      | Since v2. The product's marketing name ("Braiins Deck", "Braiins Mini Miner"). Emitted exactly once per resource, right after `capabilities`; static for the compositor's lifetime. A label for copy, never a gate. |
-| `display_info(width, height, shape)` | event   | `width: uint`, `height: uint`, `shape: uint` (enum) | Since v3. The panel's logical size and shape (`rectangular = 0`, `round = 1`). Emitted exactly once per resource, right after `product_name`; static for the compositor's lifetime.                                 |
+Requests:
+
+- `destroy` — Destructor.
+
+Events:
+
+- `capabilities(capabilities: uint (enum bitfield))` — Emitted exactly once per resource, as the first event on bind;
+  static for the compositor's lifetime.
+- `product_name(name: string)` — Since v2. The product's marketing name ("Braiins Deck", "Braiins Mini Miner"). Emitted
+  exactly once per resource, right after `capabilities`; static for the compositor's lifetime. A label for copy, never a
+  gate.
+- `display_info(width: uint, height: uint, shape: uint (enum))` — Since v3. The panel's logical size and shape
+  (`rectangular = 0`, `round = 1`). Emitted exactly once per resource, right after `product_name`; static for the
+  compositor's lifetime.
 
 The `capability` bitfield is `wifi = 1`, `ethernet = 2`, `mining = 4` (the board mines, and a BOS API answers on the
-local host), `boser_managed = 8` (boser owns the device configuration). A client decodes unknown bits with
-`from_bits_truncate`, so a newer compositor adding a bit does not cost the known ones.
+local host), `boser_managed = 8` (boser owns the device configuration), and since v4 `cable_parks_setup_ap = 16` (a
+plugged-in cable takes the setup AP down, the same fact bmc picks its setup AP owner from), which a resource bound below
+v4 never sees. A client decodes unknown bits with `from_bits_truncate`, so a newer compositor adding a bit does not cost
+the known ones.
 
 **Responsibility split.** The compositor derives the bitfield and the name from the `HardwareProfile` it was started
 with (`platform.rs`, `caps_wire` and `Product::display_name`), so there is no second per-product table to keep in step.
@@ -254,7 +290,71 @@ forgotten. On the client side the framework delivers the set through `SystemOver
 name through `SystemOverlay::on_platform_product_name`, both before any other protocol's events and before the first
 `tick`, gated on `uses_platform`, the same way the tray receives `SettingsCaps`. The device-info overlay is the consumer
 of the name: it addresses the user by it and picks its wording and artwork from the `wifi`, `ethernet` and `mining`
-bits. The framework binds the protocol for every overlay and keeps `display_info` for itself: it becomes the `shape` of
-the `OverlayViewport` passed to `render`, round only for a surface that covers the whole panel.
+bits. The settings tray reads `cable_parks_setup_ap` to decide whether a cable hides its setup view. The framework binds
+the protocol for every overlay and keeps `display_info` for itself: it becomes the `shape` of the `OverlayViewport`
+passed to `render`, round only for a surface that covers the whole panel.
 
 Anything else the board can tell an overlay about itself goes here as a version bump, not as a protocol of its own.
+
+## `deck_wifi_setup_v1`
+
+New for setting up Wi-Fi from the device's own screen: the device-info overlay scans, lists the networks and joins the
+one the owner picks. Like `deck_alarm_v1` it is a relay, because bmc owns the Wi-Fi driver and the setup's join. Only
+the device-info overlay binds it. That holds by construction rather than by a client filter, which no global has: a wasm
+widget has no host call that reaches a Wayland global, and a native widget is first-party code, trusted as it is with
+`deck_settings_v1`.
+
+### `deck_wifi_setup_v1` (version 1)
+
+Requests:
+
+- `destroy` — Destructor.
+- `scan` — Answered by `network` events and one `scan_done`, or by one `scan_failed`, sent to every bound client.
+- `connect(join: new_id deck_wifi_join_v1, id: uint, password: string?)` — Join the network a `network` event named. The
+  `join` object answers only this request, with `started` or `declined`. An open network ignores any password, and a
+  secured one given none or an empty one is declined as `missing_password`.
+- `connect_hidden(join: new_id deck_wifi_join_v1, ssid: string, encryption: encryption (enum), password: string?)` —
+  Join a network by name, for one no scan lists. Answered like `connect`, and a blank name is declined as
+  `missing_name`. The `encryption` entries are the web wizard's seven, `none` to `wpa2_wpa3`, and a value outside them
+  is the `invalid_encryption` protocol error.
+
+Events:
+
+- `network(id: uint, ssid: string, signal_dbm: int, secured: uint)` — One entry of a scan. A name arrives once per
+  encryption it is broadcast with.
+- `scan_done` — Closes the entries that arrived since the last one.
+- `setup_client(joined: uint)` — Whether a client has joined the setup AP. Emitted on bind and on each change.
+- `scan_failed` — A scan that failed or was refused. Unlike a `scan_done` with no entries, it says nothing of which
+  networks are around, so the last scan's list stands.
+
+### `deck_wifi_join_v1` (version 1)
+
+The answer to one `connect` or `connect_hidden`, like `wl_callback` for a sync. It has no requests, carries exactly one
+of its two events, and the compositor destroys it after that event. Only the client that asked hears it, so neither
+another client's join nor one from the web wizard can answer it.
+
+Events:
+
+- `started` — The join began. Its progress follows on `deck_device_info_v1`'s `setup_progress`.
+- `declined(reason: decline_reason (enum))` — The join was refused before it began: `busy`, `unknown_network`,
+  `not_in_setup`, `missing_password`, `missing_name`, or `unavailable` when the compositor could not hand the request to
+  bmc.
+
+**Ids, not names.** A `network` carries bmc's id for its name and encryption, and `connect` sends the id back. The
+overlay handles an encryption type only for a network typed in by hand, and two entries with one name keep distinct ids.
+An id keeps its value across scans for as long as bmc runs, so a list drawn from an older scan still joins the network
+it shows.
+
+**Responsibility split.** The compositor advertises the global only on the Deck, the one product whose setup was
+designed to run on its screen. So a bound global is itself the answer: the framework tells the overlay through
+`on_wifi_setup_offered` as it binds it. bmc scans only in the Wi-Fi setup, factory default or reconfiguration. A scan
+that fails, or one asked for outside the setup, is answered with `scan_failed`, so the overlay's wait always ends. A
+`connect` or `connect_hidden` goes through the same join the web wizard uses, so it reports its progress on
+`deck_device_info_v1`'s `setup_progress`. It is declined as `busy` while another join, or a switch to the cable, is
+under way. bmc leaves out entries with no signal, and the compositor sends a NUL in any name as U+FFFD, since the wire
+cannot carry one. Which of the rest the list shows, one row per name and lock state at its strongest and without the
+setup AP itself, is the overlay's call. bmc learns of a joined client by asking the driver for the AP's associated
+clients (`iwinfo assoclist` on nl80211, once `iwinfo info` shows the radio serving as the AP) every two seconds. It asks
+in factory default and reconfiguration, and only while the AP itself is up: an AP that goes down reads as no client. A
+reading that fails, or takes longer than those two seconds, leaves the last one standing. The ESP32 backend cannot list
+the clients, so there `setup_client` stays `false`.

@@ -1,15 +1,15 @@
 # The Concrete Overlays
 
-Five overlays ship today, each a small crate under `system-overlays/` implementing `SystemOverlay` (see
+The overlays are small crates under `system-overlays/` implementing `SystemOverlay` (see
 [`framework.md`](framework.md)). This document covers what each shows, when it maps and dismisses, where its data comes
 from, and its platform gating.
 
 ## Device info (`bmc-overlay-device-info`)
 
-The full-screen transient boot and setup screens: the first-boot setup flow (AP SSID + QR, connecting, connected,
-device-setup IP QR, completed, errors), the same flow over an ethernet cable on the boards that have a port, WiFi
-reconfiguration, and the operational-boot connect-info sequence. It is a port of the stable-26.02 `display_tasks`
-screens onto the overlay framework.
+The full-screen transient boot and setup screens: the first-boot setup flow (the network list or AP SSID + QR,
+connecting, connected, device-setup IP QR, completed, errors), the same flow over an ethernet cable on the boards that
+have a port, WiFi reconfiguration, and the operational-boot connect-info sequence. It is a port of the stable-26.02
+`display_tasks` screens onto the overlay framework.
 
 `LayerConfig::fullscreen` with the layer lowered to `Layer::Bottom`, full input region. It blocks scene touch while
 shown, but sits below a firing alarm (`Top`), the firmware-upgrade splash (`Top`), and the settings tray (`Overlay`).
@@ -23,18 +23,21 @@ bmc owns the lifecycle and drives the overlay over `deck_device_info_v1` (see [`
 `device_state` selects the flow, `setup_progress` steps the setup flow, and `access_point` carries the setup-AP SSID and
 wizard URL (so the overlay hard-codes no AP addressing). The displayed device address comes from the connectivity
 prober's `station_ipv4` — the pick that excludes AP-mode interfaces, so the setup AP's own address never counts as an
-uplink. Until the first `device_state` event the overlay stays unmapped rather than guess a flow.
+uplink. Until the first `device_state` event the overlay stays unmapped rather than guess a flow. The network list scans
+and joins over `deck_wifi_setup_v1`.
 
 `access_point` says one of three things: the SSID and wizard URL while the setup AP is up, the URL alone (an empty SSID)
 where the wizard is reached over the cable, and two empty strings while neither is reachable, which is the pending
 screen. bmc refreshes it every two seconds for as long as a setup screen is up (`publish_access_point` in
-`bmc/src/startup.rs`). The cable wins while the port holds a routable address and its link is up; the SSID is advertised
-only while the AP is up, which bmc asks of whatever owns the AP on that board — its own provisioning state where it
-raises the AP itself, and whether `network.wifi_ap.ipaddr` is bound to an interface on the BMM boards, where the
-platform's hotplug parks the AP behind bmc's back once the cable holds an address and starts it again when the cable
-goes; and a destination that stays unreachable for three refreshes is cleared rather than left up as a dead URL. Nothing
-reachable for half a minute on a board with WiFi is the AP failing to come up, reported and, mid-setup, followed by a
-reboot. A board without WiFi has no AP to bring back, so it keeps waiting for the cable instead.
+`bmc/src/startup.rs`). Where the platform's hotplug owns the AP, the cable wins while the port holds a routable address
+and its link is up. Where bmc raises the AP itself, a cable leaves it up, so an AP that is up wins over the cable, and
+the cable is advertised only while that AP cannot be. The SSID is advertised only while the AP is up, which bmc asks of
+whatever owns the AP on that board — its own provisioning state where it raises the AP itself, and whether
+`network.wifi_ap.ipaddr` is bound to an interface on the BMM boards, where the platform's hotplug parks the AP behind
+bmc's back once the cable holds an address and starts it again when the cable goes. A destination that stays unreachable
+for three refreshes is cleared rather than left up as a dead URL. Nothing reachable for half a minute on a board with
+WiFi is the AP failing to come up, reported and, mid-setup, followed by a reboot. A board without WiFi has no AP to
+bring back, so it keeps waiting for the cable instead.
 
 What the board can offer at all, WiFi, an ethernet port, or both, the compositor tells the overlay over
 `deck_platform_v1` (`wifi` and `ethernet` bits of `capabilities`), together with the product name the screens address
@@ -66,20 +69,45 @@ actually coming; the same failure during WiFi reconfiguration leaves the running
   the upgrade-success screen (see "Opening after an upgrade" below — that applies to this flow only, never the setup
   screens). A board waiting on its cable says "Connecting to network..." and "No network connection" with "Check the
   Ethernet cable" instead, and never mentions WiFi.
-- **First boot** (`factory_default`): setup-start (AP SSID + QR of the wizard URL; a placeholder until `access_point`
-  arrives) → `connecting_to_wifi` → connected (5 s) → setup connect-info (device-setup IP QR) → `device_setup_success` →
-  completed (5 s) → unmap. A `wifi_connection_failed` shows the error until the setup AP (or the cable) is announced
-  again, then returns to setup-start, and the join target is forgotten with it. Setup screens ignore touch — dismissing
-  them would hide the wizard with the AP still up.
-- **First boot over a cable** (`factory_default` with the cable in, or plugged in during the AP screen): setup-start
-  shows the wizard address and its QR alone, since there is no AP to join, and a board with both uplinks offers the
-  cable beside the SSID while the AP is up. Skipping WiFi in the wizard raises the switchover screen ("Your device is
-  being set up...") until the lifecycle advances, which lands on the setup connect-info at once where the cable's
-  address is already known. A cable pulled during the AP-pending screen brings the SSID back once hotplug has the AP up;
-  pulled while the setup connect-info is up, it returns the screen to the connect progress after `ADDRESS_LOSS_GRACE`
-  (10 s), and the address comes back the way it first arrived. A cable pulled once the lifecycle has advanced to
-  SetupPending brings no AP back, since the platform's hotplug only acts while the board is factory-default, so the
-  connect progress is the end state until the cable returns. A board without WiFi asks for the cable in place of the AP.
+- **First boot** (`factory_default`): setup-start (the network list below where it is offered, else AP SSID + QR of the
+  wizard URL, a placeholder until `access_point` arrives) → `connecting_to_wifi` → connected (5 s) → setup connect-info
+  (device-setup IP QR) → `device_setup_success` → completed (5 s) → unmap. A `wifi_connection_failed` shows the error
+  until the setup AP (or the cable) is announced again, then returns to setup-start, and the join target is forgotten
+  with it. Where the network list is offered, a failed join returns to it at once instead (below). Setup screens never
+  dismiss on touch — that would hide the wizard with the AP still up.
+- **The network list**: in a first boot or a Wi-Fi reconfiguration on a board with Wi-Fi, once the framework has bound
+  `deck_wifi_setup_v1`, setup-start is the list of networks a scan found instead, a page at a time. The compositor
+  offers it on the Deck alone. The list shows each name and lock state once, at its strongest, and leaves out the setup
+  AP.
+  - A switch picks the way: "Set up on this device" (the list, the default for each new setup) or "Set up in a web
+    browser" (a code that joins the setup AP, then opens the wizard once a client joins, or the address over the cable).
+    The browser's way waits until `access_point` names the AP or an address.
+  - The list rescans every 10 s only while it is in use and no client is on the AP: a scan takes the AP off the air long
+    enough for a joining client to give up.
+  - A tap on an open network joins it. A secured one opens the on-screen keyboard over the list for its password: its
+    Join key joins, Networks returns to the list on the page it left. The list does not scan while the keyboard is up.
+  - "Other…" beside Refresh, or at the foot of the list on the compact panel, opens a form for a network the list does
+    not show, such as a hidden one: its name, its security (WPA2 to start, the web wizard's seven types on one picker)
+    and, unless that is None, its password. The text rows open the keyboard with Done and Back, and the form shows the
+    password as dots. Connect waits for a name and, on a secured network, a password, then joins over `connect_hidden`.
+    "Other…" reopens the form as it was last left, by Connect or by Networks, with the password typed again. On the
+    compact panel the form's and the picker's buttons share the bottom line.
+  - The connecting screen shows the moment a join is asked for. A join that fails, or that bmc declines, returns to the
+    list with a dialog naming the network and the reason, and a tap anywhere closes it. A decline counts only for the
+    join it answers, matched by the ticket the join was asked with. Once bmc reports progress for any join, a phone's
+    included, the screen follows it and stops waiting for its own answer. After a failed join, the list scans again only
+    once the setup AP is back.
+  - The gallery's "Overlays / Wi-Fi Setup" scene stages each state.
+- **First boot over a cable** (`factory_default` with the cable in, or plugged in during the AP screen): on a board
+  without the network list, setup-start shows the wizard address and its QR alone, since there is no AP to join, and a
+  board with both uplinks offers the cable beside the SSID while the AP is up. Where the list is offered, it stays up
+  over the cable (see above). Skipping WiFi in the wizard raises the switchover screen ("Your device is being set
+  up...") until the lifecycle advances, which lands on the setup connect-info at once where the cable's address is
+  already known. A cable pulled during the AP-pending screen brings the SSID back once hotplug has the AP up; pulled
+  while the setup connect-info is up, it returns the screen to the connect progress after `ADDRESS_LOSS_GRACE` (10 s),
+  and the address comes back the way it first arrived. A cable pulled once the lifecycle has advanced to SetupPending
+  brings no AP back, since the platform's hotplug only acts while the board is factory-default, so the connect progress
+  is the end state until the cable returns. A board without WiFi asks for the cable in place of the AP.
 - **SetupPending boot** (configured but unfinished): connecting, self-advancing to the setup connect-info when the
   station address appears; bmc's watchdog factory-resets if none comes, but only when every poll could actually read the
   uplink — a failed read is not evidence, and the reset destroys the configuration. Where the board has an ethernet port
@@ -92,7 +120,7 @@ actually coming; the same failure during WiFi reconfiguration leaves the running
   out to be mid-setup), it unmaps to scenes instead. The setup-start screen holds like a first boot's, for as long as
   the AP is up: the user asked for this flow from the tray, and hiding it would leave the AP broadcasting behind the
   scenes with nothing on screen to say so. Entering the flow replaces whatever setup screen was up, so a device parked
-  on the connect-info with its setup unfinished shows the AP the moment the tray starts it. Its setup is still
+  on the connect-info with its setup unfinished shows setup-start the moment the tray starts it. Its setup is still
   unfinished: the join clears only the reconfiguration flag and the lifecycle drops back to `setup_pending`, so the
   connected screen goes on to the connect-info instead (`Mode::setup_done` decides) and the wizard finishes at the new
   address. The flow's screens read "Reconfigure Wi-Fi" above their title where a first boot reads "Initial Setup". The
@@ -118,16 +146,18 @@ actually coming; the same failure during WiFi reconfiguration leaves the running
 
 Both connect-info screens hold the last-known address through a transient DHCP loss rather than reading the prober live.
 On the operational screen that stops a flicker; on the setup screen it matters more, since falling back to the
-connect-progress screen would be a dead end — no bmc event is coming, there is no deadline, and setup screens ignore
-touch — while the address is exactly what the user still needs to finish the wizard in a browser. An address reached
-over the cable is the exception on the setup screen: after `ADDRESS_LOSS_GRACE` without it the screen does fall back,
-because a pulled cable is the likely cause, the connect progress brings the address back on the next lease, and a dead
-wizard URL helps nobody. Which it is, the overlay reads off the wording the connect progress would use, so a board that
-has an ethernet port but joined Wi-Fi keeps its address like the Deck: a station that drops out comes back with the same
-one. The screens render through the `bmc-render` tree pipeline with the legacy init-setup SVG icons, the miner outline
-and the ethernet icons embedded at build time; every screen has a gallery cell, one scene per product
+connect-progress screen would be a dead end — no bmc event is coming, there is no deadline, and setup screens never
+dismiss on touch — while the address is exactly what the user still needs to finish the wizard in a browser. An address
+reached over the cable is the exception on the setup screen: after `ADDRESS_LOSS_GRACE` without it the screen does fall
+back, because a pulled cable is the likely cause, the connect progress brings the address back on the next lease, and a
+dead wizard URL helps nobody. Which it is, the overlay reads off the wording the connect progress would use, so a board
+that has an ethernet port but joined Wi-Fi keeps its address like the Deck: a station that drops out comes back with the
+same one. The screens render through the `bmc-render` tree pipeline with the legacy init-setup SVG icons, the miner
+outline and the ethernet icons embedded at build time; every screen has a gallery cell, one scene per product
 (`Overlays / Device Info / BMC100 | BMM101 | BMM100` in `overlays.scene.rs`) staging the screens that product can show
-at its own panel, and the `Screen` knob picks one card for `capture.toml`.
+at its own panel, and the `Screen` knob picks one card for `capture.toml`. The network list has scenes of its own,
+`Overlays / Wi-Fi Setup / BMC100 | BMM101`. The BMM101 one stages the compact layout with the phone pad, ready for the
+Mini Miner, which the compositor does not offer `deck_wifi_setup_v1` yet: its Wi-Fi runs through the ESP32.
 
 ### IP-report button
 
@@ -284,8 +314,8 @@ address table, a brightness slider and labeled buttons; **round** (the BFM100 di
 inside the chord-safe band. The layout modules live under `ui/`, one per arrangement, with the shared parts beside them.
 
 Its `LayerConfig` is built by hand: `Layer::Overlay`, anchored to all four edges, **full** input region (the tray is
-full-screen and blocks scene swipes while it is up). `screen_edge()` returns `ScreenEdge::Top` and `uses_settings()` is
-`true`.
+full-screen and blocks scene swipes while it is up). `screen_edge()` returns `ScreenEdge::Top`, and `uses_settings()`
+and `uses_platform()` are `true`.
 
 ### Reveal and dismiss
 
@@ -331,9 +361,11 @@ because a screen-edge overlay is only shown while both revealed *and* `tick`-vis
 - **Connection** — the compact table's third row, the wide header's WiFi block and the disc's bottom line show the
   signal icon and the station SSID, or the Ethernet icon and "Ethernet" while the cable carries the uplink
   (`Snapshot::cable_uplink`, which holds whenever the observe crate's ranking lands on a wired interface); the wide
-  block's header then reads "Connection". `parts::connection_icon` picks the icon for all three. The cable wins over
-  setup mode too: on the BMM boards the platform's hotplug parks the setup AP while the cable holds an address, and the
-  tray's `wifi_ap` event follows setup-mode transitions only, so the SSID it still holds names a network that is down.
+  block's header then reads "Connection". `parts::connection_icon` picks the icon for all three. Where the platform's
+  hotplug parks the setup AP while the cable holds an address, the cable wins over setup mode too: the tray's `wifi_ap`
+  event follows setup-mode transitions only, so the SSID it still holds names a network that is down. On the Deck bmc
+  owns the AP and keeps it up beside a cable, so there the setup view stays. The tray reads which applies from
+  `deck_platform_v1`'s `cable_parks_setup_ap` bit, and assumes the cable parks the AP until told.
 - **WiFi setup view** — when `on_wifi_ap` reports a non-empty setup-AP SSID, the wide and round layouts replace the
   station info with the SETUP badge and the AP SSID for the user to join from their phone, and every layout hides the
   reconfigure button. The compact table's Connection row shows the problem icon and the badge alone: its value cell

@@ -109,19 +109,25 @@ the compositor free of a dependency into the overlay folder:
 - `deck-upgrade-v1` — one-way upgrade-progress snapshots (`deck_upgrade_v1`).
 - `deck-platform-v1` — the hardware platform's capability set, product name and display, sent once on bind
   (`deck_platform_v1`).
+- `deck-wifi-setup-v1` — on-screen Wi-Fi setup: scan, join by a device-issued id, and whether a client joined the setup
+  AP (`deck_wifi_setup_v1`).
 
-See [`protocols.md`](protocols.md) for all six.
+See [`protocols.md`](protocols.md) for each of them.
 
 ## The concrete overlays
 
-| Overlay       | Crate                       | Layer        | Placement                                   | Input | Screen edge | Compositor IPC                            |
-| ------------- | --------------------------- | ------------ | ------------------------------------------- | ----- | ----------- | ----------------------------------------- |
-| Device info   | `bmc-overlay-device-info`   | `Bottom`     | full-screen                                 | full  | no          | `deck_device_info_v1`, `deck_platform_v1` |
-| Offline       | `bmc-overlay-offline`       | `Background` | bottom-right                                | none  | no          | `deck_platform_v1`                        |
-| Settings tray | `bmc-overlay-settings-tray` | `Overlay`    | full-screen                                 | full  | `Top`       | `deck_settings_v1`                        |
-| Alarm         | `bmc-overlay-alarm`         | `Top`        | full-screen                                 | full  | no          | `deck_alarm_v1`                           |
-| Upgrade (fw)  | `bmc-overlay-upgrade`       | `Top`        | full-screen                                 | full  | no          | `deck_upgrade_v1`                         |
-| Upgrade (pkg) | `bmc-overlay-upgrade`       | `Bottom`     | bottom-right card; full-screen under 400 px | none  | no          | `deck_upgrade_v1`                         |
+Each entry gives the layer, the placement and the input region, then the screen edge where it has one, then the
+compositor IPC:
+
+- **Device info** (`bmc-overlay-device-info`): `Bottom`, full-screen, full input. IPC: `deck_device_info_v1`,
+  `deck_platform_v1`, `deck_wifi_setup_v1`.
+- **Offline** (`bmc-overlay-offline`): `Background`, bottom-right, no input. IPC: `deck_platform_v1`.
+- **Settings tray** (`bmc-overlay-settings-tray`): `Overlay`, full-screen, full input, `Top` edge. IPC:
+  `deck_settings_v1`, `deck_platform_v1`.
+- **Alarm** (`bmc-overlay-alarm`): `Top`, full-screen, full input. IPC: `deck_alarm_v1`.
+- **Upgrade (fw)** (`bmc-overlay-upgrade`): `Top`, full-screen, full input. IPC: `deck_upgrade_v1`.
+- **Upgrade (pkg)** (`bmc-overlay-upgrade`): `Bottom`, bottom-right card (full-screen under 400 px), no input. IPC:
+  `deck_upgrade_v1`.
 
 The startup screen also binds `deck_upgrade_v1`: a boot that follows a package restart skips it, and a boot that follows
 a firmware upgrade opens on the "Update Finished" screen it owns.
@@ -155,8 +161,7 @@ configuration mechanism. Both gates live in `bmc-wasm-host/src/overlays.rs` (`bu
 - [Compositor integration](compositor-integration.md) — how the Smithay compositor advertises `wlr-layer-shell`,
   composites layer surfaces above the scene, tracks their buffers, evicts textures on a NULL-buffer unmap, hit-tests
   touch, suppresses scene-drag, and recognizes the edge-reveal gesture.
-- [Protocols](protocols.md) — the six Wayland protocols `deck_screen_edge_v1`, `deck_settings_v1`,
-  `deck_device_info_v1`, `deck_alarm_v1`, `deck_upgrade_v1` and `deck_platform_v1`: interfaces, requests, events, the
-  responsibility split, and how the forked two diverge from their upstreams.
-- [Overlays](overlays.md) — the five concrete overlays: what each shows, when it maps and dismisses, its data sources,
-  and its platform gating.
+- [Protocols](protocols.md) — the overlay Wayland protocols: interfaces, requests, events, the responsibility split, and
+  how the forked two diverge from their upstreams.
+- [Overlays](overlays.md) — the concrete overlays: what each shows, when it maps and dismisses, its data sources, and
+  its platform gating.

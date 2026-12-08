@@ -12,35 +12,70 @@ For where overlays sit in the system and how the two run modes differ, see [`REA
 An overlay implements `SystemOverlay` (`system-overlays/bmc-system-overlay/src/overlay.rs`). Only three methods are
 required; the rest have defaults so a passive overlay stays small.
 
-| Method                                                                                                     | Required | Purpose                                                                                                                                                                                                                                                |
-| ---------------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `layer_config`                                                                                             | yes      | Static placement and input policy (layer, anchor, size, margins, namespace, input region).                                                                                                                                                             |
-| `tick(now) -> TickOutcome`                                                                                 | yes      | Per-pass background work; reports whether it wants to be on-screen, wants a redraw, and when to wake next. Must not block.                                                                                                                             |
-| `render(renderer, viewport, frame) -> RenderOutcome`                                                       | yes      | Draw the frame into the configured size, in the shape the viewport carries, replaying the last tree on an animation-only `frame`; report what the frame asks for next. The `&mut dyn Renderer` is valid only for this call.                            |
-| `animation_frame_delay_ms()`                                                                               | no       | Least time between frames while the tree animates; the shared widget cadence (33 ms) by default.                                                                                                                                                       |
-| `on_hidden()`                                                                                              | no       | The surface was unmapped; drop what only redraws it, such as the cached tree.                                                                                                                                                                          |
-| `init`                                                                                                     | no       | Called once before the first render.                                                                                                                                                                                                                   |
-| `prewarm(renderer, viewport)`                                                                              | no       | Pay one-time renderer setup (SVG icon decode, glyph atlas) at host startup, not on first reveal.                                                                                                                                                       |
-| `on_touch(event)`                                                                                          | no       | Delivered only when the input region is not `None`.                                                                                                                                                                                                    |
-| `screen_edge() -> Option`                                                                                  | no       | Opt in to edge swipe-reveal (`Top` or `Bottom`); `None` is a normal tick-driven overlay.                                                                                                                                                               |
-| `on_reveal`                                                                                                | no       | Called once per reveal of an armed edge, before its first frame.                                                                                                                                                                                       |
-| `uses_settings() -> bool`                                                                                  | no       | Whether to bind `deck_settings_v1`; gates the settings hooks below.                                                                                                                                                                                    |
-| `on_brightness` / `on_volume` / `on_night_mode` / `on_wifi_ap` / `on_restart_declined` / `on_capabilities` | no       | Settings events from the compositor, delivered before `tick`.                                                                                                                                                                                          |
-| `on_preempted(active)`                                                                                     | no       | A modal full-screen overlay took (or released) the screen; delivered over `deck_settings_v1`, before `tick`. A transient overlay retracts on `true`.                                                                                                   |
-| `drain_settings_requests`                                                                                  | no       | Control requests to send this pass, drained after `render`.                                                                                                                                                                                            |
-| `uses_alarm() -> bool`                                                                                     | no       | Whether to bind `deck_alarm_v1`; gates the alarm hooks below.                                                                                                                                                                                          |
-| `on_alarm_ring(time, label, snooze_allowed)` / `on_alarm_stop`                                             | no       | Firing-alarm events from the compositor, delivered before `tick`.                                                                                                                                                                                      |
-| `drain_alarm_requests`                                                                                     | no       | Alarm control requests (dismiss/snooze) to send this pass, drained after `render`.                                                                                                                                                                     |
-| `uses_upgrade() -> bool`                                                                                   | no       | Whether to bind `deck_upgrade_v1`; gates the upgrade hooks below.                                                                                                                                                                                      |
-| `on_upgrade_state(snapshot)`                                                                               | no       | A complete upgrade snapshot, delivered before `tick` once the framework has seen `snapshot_done`. There is no return path.                                                                                                                             |
-| `on_upgrade_cleared`                                                                                       | no       | Clears the upgrade presentation before `tick`; delivered under the same `uses_upgrade()` gate.                                                                                                                                                         |
-| `uses_device_info() -> bool`                                                                               | no       | Whether to bind `deck_device_info_v1`; gates the device-info hooks below.                                                                                                                                                                              |
-| `on_device_state` / `on_setup_progress` / `on_access_point`                                                | no       | Device lifecycle, setup-flow, and setup-AP events, delivered before `tick`. One latest-wins slot per event kind (the bind replay sends all three). `on_device_state` also reports whether a once-per-session boot sequence has already been delivered. |
-| `on_report_ip`                                                                                             | no       | The user pressed the IP-report button and wants the device address on screen. Delivered last of the device-info hooks, so a press arriving alongside a lifecycle change lands on the screen that change selected. Never replayed on bind.              |
-| `uses_platform() -> bool`                                                                                  | no       | Whether to receive the two `deck_platform_v1` hooks below. The framework binds the protocol either way, for the viewport's shape.                                                                                                                      |
-| `on_platform_capabilities(caps)`                                                                           | no       | The hardware platform's capability set, delivered once before the first `tick` after the bind. An overlay gates a function on it (the corner status starts polling the miner only where `mining` is set).                                              |
-| `on_platform_product_name(name)`                                                                           | no       | The product's display name ("Braiins Deck", "Braiins Mini Miner"), delivered once right after the capabilities; a v1 compositor never sends it. Copy addresses the user by it; behaviour is gated on the capabilities, never on this string.           |
-| `can_reuse_content(now)` / `layer_shell_offset(now, viewport)` / dirty-content hooks                       | no       | Hooks for compositor-positioned slides (see below).                                                                                                                                                                                                    |
+Required:
+
+- `layer_config` — Static placement and input policy (layer, anchor, size, margins, namespace, input region).
+- `tick(now) -> TickOutcome` — Per-pass background work; reports whether it wants to be on-screen, wants a redraw, and
+  when to wake next. Must not block.
+- `render(renderer, viewport, frame) -> RenderOutcome` — Draw the frame into the configured size, in the shape the
+  viewport carries, replaying the last tree on an animation-only `frame`; report what the frame asks for next. The
+  `&mut dyn Renderer` is valid only for this call.
+
+Optional:
+
+- `animation_frame_delay_ms()` — Least time between frames while the tree animates; the shared widget cadence (33 ms) by
+  default. Read after every frame, so an overlay may change it, as device-info does while its keyboard is open.
+- `covers_scene()` — Whether the overlay hides every widget right now. The overlay must then paint every pixel of a
+  full-screen surface opaque: the surface is marked opaque, and the compositor draws nothing under it and parks the
+  widgets in `Prepared` until it uncovers them.
+- `on_hidden()` — The surface was unmapped; drop what only redraws it, such as the cached tree.
+- `init` — Called once before the first render.
+- `prewarm(renderer, viewport)` — Pay one-time renderer setup (SVG icon decode, glyph atlas) at host startup, not on
+  first reveal.
+- `on_touch(event)` — Delivered only when the input region is not `None`.
+- `screen_edge() -> Option` — Opt in to edge swipe-reveal (`Top` or `Bottom`); `None` is a normal tick-driven overlay.
+- `on_reveal` — Called once per reveal of an armed edge, before its first frame.
+- `uses_settings() -> bool` — Whether to bind `deck_settings_v1`; gates the settings hooks below.
+  - `on_brightness` / `on_volume` / `on_night_mode` / `on_wifi_ap` / `on_restart_declined` / `on_capabilities` —
+    Settings events from the compositor, delivered before `tick`.
+  - `on_preempted(active)` — A modal full-screen overlay took (or released) the screen; delivered over
+    `deck_settings_v1`, before `tick`. A transient overlay retracts on `true`.
+  - `drain_settings_requests` — Control requests to send this pass, drained after `render`.
+- `uses_alarm() -> bool` — Whether to bind `deck_alarm_v1`; gates the alarm hooks below.
+  - `on_alarm_ring(time, label, snooze_allowed)` / `on_alarm_stop` — Firing-alarm events from the compositor, delivered
+    before `tick`.
+  - `drain_alarm_requests` — Alarm control requests (dismiss/snooze) to send this pass, drained after `render`.
+- `uses_upgrade() -> bool` — Whether to bind `deck_upgrade_v1`; gates the upgrade hooks below.
+  - `on_upgrade_state(snapshot)` — A complete upgrade snapshot, delivered before `tick` once the framework has seen
+    `snapshot_done`. There is no return path.
+  - `on_upgrade_cleared` — Clears the upgrade presentation before `tick`; delivered under the same `uses_upgrade()`
+    gate.
+- `uses_device_info() -> bool` — Whether to bind `deck_device_info_v1`; gates the device-info hooks below.
+  - `on_device_state` / `on_setup_progress` / `on_access_point` — Device lifecycle, setup-flow, and setup-AP events,
+    delivered before `tick`. One latest-wins slot per event kind (the bind replay sends all three). `on_device_state`
+    also reports whether a once-per-session boot sequence has already been delivered.
+  - `on_report_ip` — The user pressed the IP-report button and wants the device address on screen. Delivered last of the
+    device-info hooks, so a press arriving alongside a lifecycle change lands on the screen that change selected. Never
+    replayed on bind.
+- `uses_platform() -> bool` — Whether to receive the two `deck_platform_v1` hooks below. The framework binds the
+  protocol either way, for the viewport's shape.
+  - `on_platform_capabilities(caps)` — The hardware platform's capability set, delivered once before the first `tick`
+    after the bind. An overlay gates a function on it (the corner status starts polling the miner only where `mining` is
+    set).
+  - `on_platform_product_name(name)` — The product's display name ("Braiins Deck", "Braiins Mini Miner"), delivered once
+    right after the capabilities; a v1 compositor never sends it. Copy addresses the user by it; behaviour is gated on
+    the capabilities, never on this string.
+- `uses_wifi_setup() -> bool` — Whether to bind `deck_wifi_setup_v1`, which gates the Wi-Fi setup hooks below.
+  - `on_wifi_setup_offered` — The global was bound, which the compositor advertises only where the screen sets the Wi-Fi
+    up. Delivered before the global's first event.
+  - `on_wifi_network` / `on_wifi_scan_done` / `on_wifi_scan_failed` / `on_wifi_setup_client` / `on_wifi_join_answered` —
+    Wi-Fi setup events, delivered before `tick` in the order they arrived, so a scan's entries come before the
+    `scan_done` that closes them. A join's answer comes with the `WifiJoinTicket` the overlay asked with, exactly once
+    per join. A decline carrying a reason this overlay was built without arrives as `WifiConnectDeclined::Unknown`.
+  - `drain_wifi_setup_requests` — Scan and connect requests to send this pass, drained after `render`. Each connect
+    carries a ticket the overlay picks, and the framework keeps it on the join's `deck_wifi_join_v1` object.
+- `can_reuse_content(now)` / `layer_shell_offset(now, viewport)` / dirty-content hooks — Hooks for compositor-positioned
+  slides (see below).
 
 `TickOutcome` carries three fields: `visible` (want to be on-screen — when `false` the framework unmaps the surface and
 frees its buffers), `wants_render` (content changed; ignored while `!visible`), and `next_wake` (earliest instant to
@@ -107,17 +142,18 @@ context, runs `init`, and arms the screen edge if the overlay opted in.
 Each host loop pass touches every overlay in a fixed order (`bmc-wasm-host/src/main_loop.rs`):
 
 1. `dispatch(egl)` — drain Wayland events: deliver touch, pick up reveal/hide, settings events (including preemption),
-   and alarm ring/stop events, translate `wl_buffer.release` into freed export slots, and react to a configure-driven
-   resize.
+   alarm ring/stop, device-info and Wi-Fi setup events, translate `wl_buffer.release` into freed export slots, and react
+   to a configure-driven resize.
 2. `tick(now)` — run the overlay's background work and recompute visibility. For a screen-edge overlay, visible means
    *revealed by the compositor* **and** the overlay's own `tick` says it wants to be on screen.
 3. `needs_hide()` → `hide(egl)` — if mapped but no longer visible, attach a NULL buffer, round-trip the unmap, free the
    export buffers, and (for an edge overlay) re-arm the edge.
 4. `needs_render(now)` → `render_hosted_overlay(...)` — if it should draw this pass, render through the shared renderer
    and submit to the overlay's own layer surface.
-5. `forward_settings_requests()` / `forward_alarm_requests()` — drain and send any `deck_settings_v1` / `deck_alarm_v1`
-   requests the overlay produced (a brightness drag or a Stop/Snooze tap is read during `render`, so this runs *after*
-   render so the request goes out the same pass).
+5. `forward_settings_requests()` / `forward_alarm_requests()` / `forward_wifi_setup_requests()` — drain and send any
+   `deck_settings_v1` / `deck_alarm_v1` / `deck_wifi_setup_v1` requests the overlay produced (a brightness drag, a
+   Stop/Snooze tap or a tap on a network is read during `render`, so this runs *after* render so the request goes out
+   the same pass).
 
 A failed or disconnected overlay is shut down (freeing its GPU resources) and dropped from the list; a `retain` would
 skip `shutdown(egl)` and leak, because the render target does not free on `Drop`.

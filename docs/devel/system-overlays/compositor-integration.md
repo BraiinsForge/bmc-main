@@ -3,8 +3,8 @@
 This document describes the compositor-side support for system overlays: advertising `wlr-layer-shell`, compositing
 layer surfaces above the active scene, tracking and reclaiming their buffers, hit-testing touch, suppressing scene
 navigation while an overlay is up, preempting the settings tray for a modal overlay, recognizing the edge-reveal
-gesture, and relaying the alarm and upgrade progress. The five protocols are covered in [`protocols.md`](protocols.md);
-the client side is in [`framework.md`](framework.md).
+gesture, and relaying the alarm, upgrade progress and Wi-Fi setup. The protocols are covered in
+[`protocols.md`](protocols.md), and the client side is in [`framework.md`](framework.md).
 
 All of this lives under `bmc-openwrt/src/compositor/`.
 
@@ -52,8 +52,8 @@ At commit time `commit_layer_surface` processes the buffer assignment:
 - **New buffer** — record the new geometry, enqueue the *old* buffer for `wl_buffer.release` and its `ObjectId` for
   texture invalidation, and mark the new buffer's `ObjectId` dirty for import.
 - **NULL buffer (unmap)** — release the old buffer and invalidate its texture; **`last_geometry` is left in place** (it
-  still backs touch hit-testing). Repainting the vacated region is covered by the full-output damage every layer commit
-  forces, below.
+  still backs touch hit-testing). Repainting the vacated region is covered by the full-output damage an unmap forces,
+  below.
 
 The retained `buffer_id` is what makes NULL-buffer eviction possible: an unmap commit carries no buffer object, so
 without the stored `ObjectId` there would be nothing to match against the renderer's `texture_cache`. This is the
@@ -61,9 +61,10 @@ concrete backing for the framework's "buffers while hidden" guarantee — see [`
 the compositor invalidated a cached import only on buffer-*destroy*; the unmap path extends that so the DMA-BUF is
 reclaimed on both sides.
 
-Hiding an overlay must repaint where it was. Every layer commit — map, unmap, or geometry change — forces full-output
+Hiding an overlay must repaint where it was. A map, an unmap, or a change of geometry or opacity forces full-output
 damage, so the scene shows again with no stale overlay pixels. The partial bottom-right indicator is the sharp case:
-hiding it must repaint its corner, not merely stop drawing it.
+hiding it must repaint its corner, not merely stop drawing it. A commit that only swaps pixels owes the next render just
+the regions its buffer damage names, as a widget's commit does.
 
 ## Touch hit-testing
 
@@ -82,6 +83,11 @@ neighbors should release their buffers rather than stay pre-rendered. Both are d
 is blocked when a full-screen blocker is active **or** any screen edge is currently revealed. On that condition the
 compositor demotes the would-be `Prepared` neighbors to `Dormant`, freeing their buffers since swiping is disabled
 anyway.
+
+A mapped layer whose opaque region covers the whole output hides the scene, which the compositor then neither draws nor
+animates: it parks the `Visible` widgets in `Prepared` after demoting the neighbors, so they render nothing and get no
+frame callbacks, and keep their last buffer to show the moment the layer unmaps or turns translucent. Any client can
+cover the scene this way, in the widget host's process or not.
 
 ## Modal-overlay preemption
 
@@ -196,8 +202,8 @@ the generic `deck_settings_v1` preemption above, not by binding `deck_alarm_v1`.
 ## `deck_device_info_v1` dispatch
 
 The compositor creates the `deck_device_info_v1` global and fans bmc's device lifecycle out to every bound client
-(`device_info.rs`). It carries no incoming requests: bmc owns the lifecycle and its recovery policies, and the overlay
-only renders.
+(`device_info.rs`). It carries no incoming requests: bmc owns the lifecycle and its recovery policies, and on this
+protocol the overlay only renders. Its Wi-Fi requests go over `deck_wifi_setup_v1`, below.
 
 bmc pushes state through three `Compositor` trait methods — `broadcast_device_state`, `broadcast_setup_progress`, and
 `broadcast_access_point` — which arrive as `CompositorCommand`s and land in `DeviceInfoState`. The last value of each
@@ -249,11 +255,37 @@ Snapshots are serialized into a `WireEvent` list bracketed by `started` / `snaps
 
 ## `deck_platform_v1` dispatch
 
-The compositor creates the `deck_platform_v1` global at version 3 and answers every bind with one `capabilities` event,
-followed on a v2 resource by one `product_name` event and on a v3 resource by one `display_info` event (`platform.rs`).
-All are computed once, in `CompositorState::new`, from the profile the compositor was started with — the
-`HardwareCapabilities` that `Compositor::hardware_capabilities` also reports to bmc, `Product::display_name`, and the
-profile's logical display size and shape — so a product gains a capability, a name or a display in `bmc-platform` and
-nowhere else. There is no incoming request beyond `destroy`, no cache to replay and no resource list to prune: nothing
-in it changes, so a bound resource is written to once and then only destroyed. See [`protocols.md`](protocols.md) for
-the bit layout.
+The compositor creates the `deck_platform_v1` global at version 4 and answers every bind with one `capabilities` event,
+without the `cable_parks_setup_ap` bit below v4, followed on a v2 resource by one `product_name` event and on a v3
+resource by one `display_info` event (`platform.rs`). All are computed once, in `CompositorState::new`, from the profile
+the compositor was started with — the `HardwareCapabilities` that `Compositor::hardware_capabilities` also reports to
+bmc, `Product::display_name`, and the profile's logical display size and shape — so a product gains a capability, a name
+or a display in `bmc-platform` and nowhere else. There is no incoming request beyond `destroy`, no cache to replay and
+no resource list to prune: nothing in it changes, so a bound resource is written to once and then only destroyed. See
+[`protocols.md`](protocols.md) for the bit layout.
+
+## `deck_wifi_setup_v1` dispatch
+
+The compositor creates the `deck_wifi_setup_v1` global only on the Deck, and relays between the device-info overlay and
+bmc (`wifi_setup.rs`). It mirrors the alarm dispatch:
+
+- Incoming: `scan`, `connect(join, id, password)` and `connect_hidden(join, ssid, encryption, password)` are buffered as
+  `WifiSetupCommand`s and drained each loop pass into a dedicated mpsc channel to bmc. Each join's `deck_wifi_join_v1`
+  object is held under a `WifiJoinId` the command carries, until bmc answers it. `connect_hidden`'s encryption is mapped
+  to bmc's `EncryptionType` here, and one outside the enum posts `invalid_encryption`. An unknown request is logged by
+  opcode, since a later request's arguments may hold a password, and `WifiSetupCommand`'s `Debug` redacts the passwords
+  the connects carry.
+- Outgoing: bmc calls `broadcast_wifi_scan` and `answer_wifi_join`, which arrive as `CompositorCommand`s. A scan goes
+  out to every live resource as its `network` events and one `scan_done`, or as one `scan_failed`, after pruning dead
+  resources. bmc answers every join, as `started` or `declined`, on the one object its `WifiJoinId` names. A connect the
+  compositor could not hand to bmc is declined there as `unavailable`, so no join waits for an answer that cannot come.
+
+Only `setup_client` is cached: it is replayed on bind and sent again only when it changes. A scan is a one-shot answer,
+stale by the time a later client binds, so it is not cached. bmc's setup-screen refresh calls
+`broadcast_wifi_setup_client` with its first known reading, then whenever a client joins or leaves the AP. bmc's
+device-info listener sends `false` when the setup ends, so a client that was on the AP is not replayed into the next
+setup.
+
+bmc's side is `bmc/src/wifi_setup.rs`, a task started from `bmc/src/startup.rs` that answers each command in turn. It
+reads the device state afresh for every command, hands out the network ids, and starts a join through
+`InitialSetup::connect_to_wifi`, the web wizard's own. See [`protocols.md`](protocols.md) for the responsibility split.

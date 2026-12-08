@@ -77,6 +77,9 @@ Do not scale font sizes by viewport width. Pick layout bands — column count, s
 the actual width and height, but hold font sizes fixed. When space runs out, hide secondary fields rather than shrinking
 or overlapping text.
 
+A heading or message that wraps reads better with `text_overflow: TextOverflow::Balance`, which keeps its line count but
+evens the lines out rather than leaving the last one short. A host that predates it wraps the text as `Wrap` does.
+
 ## Let the renderer cut server strings
 
 Never budget a string by counting its characters: in a proportional font the glyph mix, not the count, decides what
