@@ -146,6 +146,7 @@ pub struct CompositorState {
     pub layer_surfaces: Vec<crate::compositor::layer_surface::LayerEntry>,
     pub screen_edge_sessions: Vec<crate::compositor::screen_edge::ScreenEdgeSession>,
     pub settings: crate::compositor::settings::SettingsState,
+    pub wifi_setup: crate::compositor::wifi_setup::WifiSetupState,
     pub alarm: crate::compositor::alarm::AlarmState,
     pub localization: crate::compositor::localization::LocalizationState,
     pub upgrade: crate::compositor::upgrade::UpgradeState,
@@ -370,7 +371,7 @@ impl CompositorState {
 
         let output_capture_source_state = OutputCaptureSourceState::new::<Self>(&display_handle);
         let image_copy_capture_state = ImageCopyCaptureState::new::<Self>(&display_handle);
-        let hardware_capabilities = profile.capabilities();
+        super::wifi_setup::create_global(&display_handle, profile);
 
         Self {
             display_handle,
@@ -382,7 +383,8 @@ impl CompositorState {
             layer_shell_state,
             layer_surfaces: Vec::new(),
             screen_edge_sessions: Vec::new(),
-            settings: SettingsState::new(caps_for_profile(profile, &hardware_capabilities)),
+            settings: SettingsState::new(caps_for_profile(profile, &profile.capabilities())),
+            wifi_setup: crate::compositor::wifi_setup::WifiSetupState::default(),
             alarm: crate::compositor::alarm::AlarmState::default(),
             localization: crate::compositor::localization::LocalizationState::default(),
             upgrade: crate::compositor::upgrade::UpgradeState::default(),

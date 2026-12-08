@@ -156,6 +156,7 @@ fn make_app_state() -> AppState {
     let (event_tx, _) = tokio::sync::broadcast::channel(64);
     let (settings_tx, _) = mpsc::unbounded_channel();
     let (alarm_tx, _) = mpsc::unbounded_channel();
+    let (wifi_setup_tx, _) = mpsc::unbounded_channel();
     let (_status_tx, status_rx) = mpsc::unbounded_channel();
     let (active_scene_tx, _) = tokio::sync::watch::channel(None);
     let (connected_widgets_tx, _) = tokio::sync::watch::channel(std::collections::BTreeSet::new());
@@ -169,6 +170,7 @@ fn make_app_state() -> AppState {
         event_tx,
         settings_tx,
         alarm_tx,
+        wifi_setup_tx,
         status_rx,
         active_scene_tx,
         connected_widgets_tx,
@@ -1967,6 +1969,24 @@ fn settings_receiver_receives_compositor_settings_commands() {
         rx.try_recv(),
         Ok(SettingsCommand::SetBrightness(42))
     ));
+}
+
+#[test]
+fn a_wifi_setup_request_reaches_bmc_on_the_next_loop_pass() {
+    use bmc::compositor::WifiSetupCommand;
+
+    let mut state = make_app_state();
+    let (wifi_setup_tx, mut wifi_setup_rx) = mpsc::unbounded_channel();
+    state.wifi_setup_tx = wifi_setup_tx;
+    state
+        .compositor
+        .wifi_setup
+        .pending_commands
+        .push(WifiSetupCommand::Scan);
+
+    super::process_protocol_events(&mut state);
+
+    assert_eq!(wifi_setup_rx.try_recv(), Ok(WifiSetupCommand::Scan));
 }
 
 /// Cycling enabled, two scenes, sitting on scene 1 and waiting to cycle.

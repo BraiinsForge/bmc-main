@@ -269,6 +269,11 @@
     "translation": "[Īƞṽȧȧŀīḓ ƒīḗḗŀḓ ƞȧȧḿḗḗ ȧȧŧ {at}: {key}!]",
     "description": "Error on a widget setting's nested value with a malformed field; key is the field's name, at its position"
   },
+  "8ZWH4IGPC2": {
+    "source": "Invalid password!",
+    "translation": "[Īƞṽȧȧŀīḓ ƥȧȧşşẇǿǿřḓ!]",
+    "description": "Error under the Wi-Fi password field when the password holds a character no password can"
+  },
   "9552cBcduS": {
     "source": "Widget package rejected: \"{path}\" must be executable.",
     "translation": "[Ẇīḓɠḗḗŧ ƥȧȧƈķȧȧɠḗḗ řḗḗĵḗḗƈŧḗḗḓ: \"{path}\" ḿŭŭşŧ ƀḗḗ ḗḗẋḗḗƈŭŭŧȧȧƀŀḗḗ.]",
@@ -1558,6 +1563,11 @@
     "source": "Protocol must be specified.",
     "translation": "[Ƥřǿǿŧǿǿƈǿǿŀ ḿŭŭşŧ ƀḗḗ şƥḗḗƈīƒīḗḗḓ.]",
     "description": "Error when neither automatic (DHCP) nor manual network settings are chosen"
+  },
+  "uhLla2EJqD": {
+    "source": "Invalid network name!",
+    "translation": "[Īƞṽȧȧŀīḓ ƞḗḗŧẇǿǿřķ ƞȧȧḿḗḗ!]",
+    "description": "Error under the Wi-Fi network name field when the name holds a character no network name can"
   },
   "usdZzpBanc": {
     "source": "Widget package rejected: \"{path}\" is not the launcher wrapper the widget SDK generates.",

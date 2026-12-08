@@ -476,6 +476,7 @@ mod tests {
         ethernet: true,
         mining: true,
         boser_managed: true,
+        cable_parks_setup_ap: true,
     };
 
     fn overlay_with(snapshot: Option<Snapshot>, statuses: Vec<Status>) -> OfflineOverlay {

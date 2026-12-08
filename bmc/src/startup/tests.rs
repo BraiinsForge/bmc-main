@@ -20,18 +20,21 @@
 // the grant above.
 
 use super::{
-    BoserObservation, Destination, Publication, SETUP_AP_REFRESHES, SETUP_URL_CLEAR_AFTER,
-    SetupPendingWait, boser_observation, current_access_point, forward_upgrade_run_status,
-    post_upgrade_kind, relay_compositor_events, runs_setup_ap, setup_pending_wait,
+    BoserObservation, ClientJoined, Destination, Publication, SETUP_AP_REFRESHES,
+    SETUP_URL_CLEAR_AFTER, SetupPendingWait, boser_observation, clear_setup_ap,
+    current_access_point, forward_upgrade_run_status, post_upgrade_kind, relay_compositor_events,
+    running_setup_ap, runs_setup_ap, setup_ap_client, setup_pending_wait,
 };
+use crate::compositor::testing::RecordingCompositor;
 use crate::compositor::{
     AccessPointInfo, CompositorError, CompositorEvent, UpgradeGeneration, UpgradeKind,
     UpgradeRunSnapshot, UpgradeRunStatus,
 };
 use crate::manager::{BmcState, UpgradeMarker};
 use crate::system_manager::ScreenRequest;
-use bmc_net::NetworkManager;
 use bmc_net::mock::MockNetworkManager;
+use bmc_net::openwrt::SetupApOwner;
+use bmc_net::{NetworkManager, SetupApClient};
 use std::net::Ipv4Addr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -42,6 +45,7 @@ use tokio::time::Instant;
 const AP_HOST: &str = "10.0.0.21";
 
 /// A factory-default board with its setup AP up, as the mock seeds it.
+/// Its cable parks the AP, as the platform's hotplug does.
 fn setup_ap_board() -> MockNetworkManager {
     MockNetworkManager::with_provisioning(true, false).with_captive_portal_host(AP_HOST)
 }
@@ -51,6 +55,16 @@ fn wired(ip: Ipv4Addr) -> AccessPointInfo {
         ssid: String::new(),
         setup_url: format!("http://{ip}/"),
     }
+}
+
+/// The access point one refresh publishes.
+async fn access_point_now(network: &dyn NetworkManager) -> Option<AccessPointInfo> {
+    current_access_point(network, running_setup_ap(network).await).await
+}
+
+/// The client one refresh reports.
+async fn client_now(network: &dyn NetworkManager) -> SetupApClient {
+    setup_ap_client(running_setup_ap(network).await).await
 }
 
 /// What the mock's live setup AP advertises.
@@ -64,7 +78,7 @@ fn mock_ap() -> AccessPointInfo {
 #[tokio::test]
 async fn a_live_setup_ap_is_advertised_with_its_ssid() {
     let network = setup_ap_board();
-    assert_eq!(current_access_point(&network).await, Some(mock_ap()));
+    assert_eq!(access_point_now(&network).await, Some(mock_ap()));
 }
 
 #[tokio::test]
@@ -72,7 +86,7 @@ async fn an_ap_the_platform_took_down_is_not_advertised() {
     let network = setup_ap_board();
     network.provisioning().publish_setup_ap_active(false);
     assert_eq!(
-        current_access_point(&network).await,
+        access_point_now(&network).await,
         None,
         "ap_ssid still answers, but nothing is bound to the AP address"
     );
@@ -187,13 +201,130 @@ fn a_destination_shown_once_never_turns_into_giving_up() {
 }
 
 #[tokio::test]
-async fn a_wired_address_is_advertised_whatever_the_ap_does() {
+async fn a_cable_that_parks_the_ap_is_advertised_whatever_the_ap_does() {
     let ip = Ipv4Addr::new(10, 33, 50, 103);
     let network = setup_ap_board();
     network.publish_ethernet_ipv4(Some(ip));
-    assert_eq!(current_access_point(&network).await, Some(wired(ip)));
+    assert_eq!(access_point_now(&network).await, Some(wired(ip)));
     network.provisioning().publish_setup_ap_active(false);
-    assert_eq!(current_access_point(&network).await, Some(wired(ip)));
+    assert_eq!(access_point_now(&network).await, Some(wired(ip)));
+}
+
+#[tokio::test]
+async fn a_cable_leaves_a_setup_ap_bmc_raised_on_the_screen() {
+    let network = setup_ap_board().with_setup_ap_owner(SetupApOwner::Bmc);
+    network.publish_ethernet_ipv4(Some(Ipv4Addr::new(10, 42, 0, 104)));
+    assert_eq!(access_point_now(&network).await, Some(mock_ap()));
+}
+
+#[tokio::test]
+async fn a_cable_is_advertised_on_a_board_without_wifi() {
+    let ip = Ipv4Addr::new(10, 33, 50, 103);
+    let network = MockNetworkManager::with_provisioning(true, false).without_wifi();
+    network.publish_ethernet_ipv4(Some(ip));
+    assert_eq!(access_point_now(&network).await, Some(wired(ip)));
+}
+
+#[tokio::test]
+async fn a_cable_is_advertised_while_a_setup_ap_bmc_raised_has_no_address() {
+    let ip = Ipv4Addr::new(10, 42, 0, 104);
+    let network =
+        MockNetworkManager::with_provisioning(true, false).with_setup_ap_owner(SetupApOwner::Bmc);
+    network.publish_ethernet_ipv4(Some(ip));
+    assert_eq!(access_point_now(&network).await, Some(wired(ip)));
+}
+
+#[tokio::test]
+async fn a_cable_is_advertised_once_a_setup_ap_bmc_raised_is_down() {
+    let ip = Ipv4Addr::new(10, 42, 0, 104);
+    let network = setup_ap_board().with_setup_ap_owner(SetupApOwner::Bmc);
+    network.publish_ethernet_ipv4(Some(ip));
+    network.provisioning().publish_setup_ap_active(false);
+    assert_eq!(access_point_now(&network).await, Some(wired(ip)));
+}
+
+#[test]
+fn the_first_reading_of_a_client_is_told() {
+    assert_eq!(
+        ClientJoined::default().observe(SetupApClient::Absent),
+        Some(false)
+    );
+}
+
+#[test]
+fn a_client_still_joined_is_told_once() {
+    let mut client = ClientJoined::default();
+    client.observe(SetupApClient::Joined);
+    assert_eq!(client.observe(SetupApClient::Joined), None);
+}
+
+#[test]
+fn a_client_joining_is_told() {
+    let mut client = ClientJoined::default();
+    client.observe(SetupApClient::Absent);
+    assert_eq!(client.observe(SetupApClient::Joined), Some(true));
+}
+
+#[test]
+fn a_client_leaving_is_told() {
+    let mut client = ClientJoined::default();
+    client.observe(SetupApClient::Joined);
+    assert_eq!(client.observe(SetupApClient::Absent), Some(false));
+}
+
+#[test]
+fn an_unknown_reading_keeps_the_client_it_had() {
+    let mut client = ClientJoined::default();
+    client.observe(SetupApClient::Joined);
+    assert_eq!(client.observe(SetupApClient::Unknown), None);
+    assert_eq!(
+        client.observe(SetupApClient::Joined),
+        None,
+        "the client never left, so nothing is told again"
+    );
+}
+
+#[tokio::test]
+async fn a_client_on_the_live_setup_ap_has_joined() {
+    let network = setup_ap_board();
+    network.publish_setup_ap_client(true);
+    assert_eq!(client_now(&network).await, SetupApClient::Joined);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_client_reading_that_hangs_reads_as_unknown_after_one_refresh() {
+    let network = setup_ap_board();
+    network.stall_setup_ap_client();
+    assert_eq!(client_now(&network).await, SetupApClient::Unknown);
+}
+
+#[test]
+fn leaving_the_setup_clears_its_access_point_and_its_client() {
+    fn recorded<T: Clone>(list: &Mutex<Vec<T>>) -> Vec<T> {
+        list.lock().expect("BUG: lock not poisoned").clone()
+    }
+    let compositor = RecordingCompositor::default();
+    clear_setup_ap(&compositor);
+    assert_eq!(
+        (
+            recorded(&compositor.access_points),
+            recorded(&compositor.wifi_setup_clients)
+        ),
+        (vec![None], vec![false]),
+        "the compositor replays both on bind, so neither may outlive the setup"
+    );
+}
+
+#[tokio::test]
+async fn no_client_has_joined_a_setup_ap_that_is_down() {
+    let network = setup_ap_board();
+    network.publish_setup_ap_client(true);
+    network.provisioning().publish_setup_ap_active(false);
+    assert_eq!(
+        client_now(&network).await,
+        SetupApClient::Absent,
+        "a client on an AP that went down cannot stay joined, though the radio gives no answer"
+    );
 }
 
 #[tokio::test]
@@ -201,20 +332,20 @@ async fn a_pulled_cable_hands_the_screen_back_to_the_setup_ap() {
     let ip = Ipv4Addr::new(10, 33, 50, 103);
     let network = setup_ap_board();
     network.publish_ethernet_ipv4(Some(ip));
-    assert_eq!(current_access_point(&network).await, Some(wired(ip)));
+    assert_eq!(access_point_now(&network).await, Some(wired(ip)));
 
     // Hotplug takes the AP down while the cable holds the address,
     // and raises it again once the cable is gone.
     network.provisioning().publish_setup_ap_active(false);
     network.publish_ethernet_ipv4(None);
     assert_eq!(
-        current_access_point(&network).await,
+        access_point_now(&network).await,
         None,
         "between the cable going and the AP coming back there is nothing to advertise"
     );
 
     network.provisioning().publish_setup_ap_active(true);
-    assert_eq!(current_access_point(&network).await, Some(mock_ap()));
+    assert_eq!(access_point_now(&network).await, Some(mock_ap()));
 }
 
 fn snapshot(generation: usize) -> UpgradeRunSnapshot {

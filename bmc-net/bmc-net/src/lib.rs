@@ -174,6 +174,17 @@ fn wired_ipv4(interfaces: &[Interface], name: &str, carrier: bool) -> Option<Ipv
         })
 }
 
+/// Whether a client has joined the setup AP.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SetupApClient {
+    Joined,
+    /// Nobody is on the AP, or the radio answers in station mode.
+    Absent,
+    /// No answer: the radio did not give one, as while it reloads,
+    /// or the backend cannot tell, as the ESP32's cannot.
+    Unknown,
+}
+
 /// Optional WiFi capability: station scan/connect, the setup access point, and
 /// the setup captive portal. Reached through [`NetworkManager::wifi`], which is
 /// `None` on boards without WiFi, so callers discover support without catching
@@ -233,6 +244,11 @@ pub trait WifiControl: Send + Sync + std::fmt::Debug {
     ///
     /// [`ap_ssid`]: WifiControl::ap_ssid
     async fn setup_ap_up(&self) -> bool;
+    /// Whether a client is on the setup AP, as the radio answers right now.
+    async fn setup_ap_client(&self) -> SetupApClient;
+    /// Whether plugging in a cable takes the setup AP down in the first setup,
+    /// as it does where the platform's hotplug owns the AP.
+    fn cable_parks_setup_ap(&self) -> bool;
     /// Subscribes to WiFi lifecycle events (scan start/end).
     fn subscribe_wifi_events(&self) -> broadcast::Receiver<WifiEvent>;
 }

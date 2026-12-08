@@ -31,6 +31,7 @@ use smithay::reexports::wayland_server::{
 };
 
 use super::state::CompositorState;
+use super::wire_text::wire_text;
 
 /// Map the internal snooze-allowed bool to the wire enum.
 fn snooze_flag(allowed: bool) -> Snooze {
@@ -116,9 +117,9 @@ impl AlarmState {
         });
         for r in &self.resources {
             r.alarm_ringing(
-                time.to_owned(),
-                period.to_owned(),
-                label.to_owned(),
+                wire_text(time),
+                wire_text(period),
+                wire_text(label),
                 snooze_flag(snooze_allowed),
             );
         }
@@ -140,9 +141,9 @@ impl AlarmState {
     fn replay_ring(&self, resource: &DeckAlarmV1) {
         if let Some(ring) = &self.ringing {
             resource.alarm_ringing(
-                ring.time.clone(),
-                ring.period.clone(),
-                ring.label.clone(),
+                wire_text(ring.time.as_str()),
+                wire_text(ring.period.as_str()),
+                wire_text(ring.label.as_str()),
                 snooze_flag(ring.snooze_allowed),
             );
         }

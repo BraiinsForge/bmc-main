@@ -1222,6 +1222,7 @@ dependencies = [
  "deck-screen-edge-v1",
  "deck-settings-v1",
  "deck-upgrade-v1",
+ "deck-wifi-setup-v1",
  "drm",
  "flume",
  "futures",
@@ -1487,6 +1488,7 @@ dependencies = [
  "deck-screen-edge-v1",
  "deck-settings-v1",
  "deck-upgrade-v1",
+ "deck-wifi-setup-v1",
  "glow 0.16.0",
  "ii-stopwatch",
  "libc",
@@ -2908,6 +2910,16 @@ name = "deck-upgrade-v1"
 version = "0.1.0"
 dependencies = [
  "bmc-intl-message",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-scanner",
+ "wayland-server",
+]
+
+[[package]]
+name = "deck-wifi-setup-v1"
+version = "0.1.0"
+dependencies = [
  "wayland-backend",
  "wayland-client",
  "wayland-scanner",

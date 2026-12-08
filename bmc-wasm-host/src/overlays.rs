@@ -243,16 +243,13 @@ pub fn render_hosted_overlay(
         overlay.stage_vertical_offset(offset)?;
     }
     overlay.submit()?;
-    // Taken in every build, as taking a report is what empties the touch samples.
-    let touch_report =
-        overlay.touch_latency_committed(bmc_system_overlay::monotonic_ms(), Instant::now());
     #[cfg(feature = "profiling")]
-    if let Some(report) = touch_report {
+    if let Some(report) =
+        overlay.touch_latency_committed(bmc_system_overlay::monotonic_ms(), Instant::now())
+    {
         tracing::info!(target: bmc_render::profile::TARGET,
             overlay = overlay.namespace(), "touch to commit: {report}");
     }
-    #[cfg(not(feature = "profiling"))]
-    let _ = touch_report;
     // The cadence counts from `now`, taken before this overlay's tick and render,
     // so a frame slower than the cadence leaves the next one due. The ramps anchor
     // at a fresh timestamp instead: anchoring them before the tick and render

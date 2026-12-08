@@ -33,10 +33,12 @@ use smithay::reexports::wayland_server::{
 };
 
 use super::state::CompositorState;
+use super::wire_text::wire_text;
 
-const VERSION: u32 = 3;
 const PRODUCT_NAME_SINCE: u32 = 2;
 const DISPLAY_INFO_SINCE: u32 = 3;
+/// Mirrors `since="4"` on the `cable_parks_setup_ap` capability.
+const CABLE_PARKS_SETUP_AP_SINCE: u32 = 4;
 
 /// The wire bitfield for a hardware profile's capability set.
 #[must_use]
@@ -46,7 +48,17 @@ pub fn caps_wire(caps: HardwareCapabilities) -> Capability {
     wire.set(Capability::Ethernet, caps.ethernet_supported);
     wire.set(Capability::Mining, caps.mining_supported);
     wire.set(Capability::BoserManaged, caps.boser_managed);
+    wire.set(Capability::CableParksSetupAp, caps.cable_parks_setup_ap());
     wire
+}
+
+/// `caps` as a resource bound at `version` may see them.
+fn caps_for_version(caps: Capability, version: u32) -> Capability {
+    if version >= CABLE_PARKS_SETUP_AP_SINCE {
+        caps
+    } else {
+        caps - Capability::CableParksSetupAp
+    }
 }
 
 /// The display's logical size and shape as `display_info` carries them.
@@ -93,9 +105,9 @@ impl GlobalDispatch<DeckPlatformV1, ()> for CompositorState {
         data_init: &mut DataInit<'_, Self>,
     ) {
         let resource = data_init.init(resource, ());
-        resource.capabilities(state.platform.caps);
+        resource.capabilities(caps_for_version(state.platform.caps, resource.version()));
         if resource.version() >= PRODUCT_NAME_SINCE {
-            resource.product_name(state.platform.product_name.to_owned());
+            resource.product_name(wire_text(state.platform.product_name));
         }
         if resource.version() >= DISPLAY_INFO_SINCE {
             let display = state.platform.display;
@@ -123,7 +135,10 @@ impl Dispatch<DeckPlatformV1, ()> for CompositorState {
 
 /// Advertise the `deck_platform_v1` global.
 pub fn create_global(display: &DisplayHandle) {
-    display.create_global::<CompositorState, DeckPlatformV1, ()>(VERSION, ());
+    display.create_global::<CompositorState, DeckPlatformV1, ()>(
+        DeckPlatformV1::interface().version,
+        (),
+    );
 }
 
 #[cfg(test)]
@@ -159,7 +174,8 @@ mod tests {
 /// so the bind is checked as a client sees it:
 /// the capability event arrives and carries the profile's bits,
 /// a v2 bind is told the product name after it,
-/// and a v3 bind the display after that.
+/// a v3 bind the display after that,
+/// and only a v4 bind sees the cable-parking bit.
 #[cfg(test)]
 mod bind_wire_test {
     use std::os::unix::net::UnixStream;
@@ -363,6 +379,28 @@ mod bind_wire_test {
         let caps = Capability::from_bits_truncate(seen[0]);
         assert!(!caps.contains(Capability::Mining));
         assert!(caps.contains(Capability::Wifi));
+    }
+
+    #[test]
+    fn a_v4_bind_learns_whether_a_cable_parks_the_setup_ap() {
+        let parks = |product| {
+            let seen = bind_and_collect(product, 4).seen;
+            Capability::from_bits_truncate(seen[0]).contains(Capability::CableParksSetupAp)
+        };
+        assert_eq!(
+            (parks(Product::Bmm101), parks(Product::Bmc100)),
+            (true, false),
+            "a Mini Miner's cable parks the setup AP, bmc keeps a Deck's up"
+        );
+    }
+
+    #[test]
+    fn a_v3_bind_is_never_told_of_cable_parking() {
+        let seen = bind_and_collect(Product::Bmm101, 3).seen;
+        assert!(
+            !Capability::from_bits_truncate(seen[0]).contains(Capability::CableParksSetupAp),
+            "a client bound before version 4 does not know the bit"
+        );
     }
 
     #[test]

@@ -42,6 +42,8 @@ use ::deck_platform_v1::client::deck_platform_v1::{
 };
 use ::deck_upgrade_v1::UpgradeDecoder;
 use ::deck_upgrade_v1::client::deck_upgrade_v1::{self, DeckUpgradeV1};
+use ::deck_wifi_setup_v1::client::deck_wifi_join_v1::{self, DeckWifiJoinV1};
+use ::deck_wifi_setup_v1::client::deck_wifi_setup_v1::{self, DeckWifiSetupV1};
 use anyhow::Context;
 use bmc_shared_utils::language::Language;
 use wayland_client::backend::ObjectId;
@@ -54,7 +56,9 @@ use wayland_protocols::wp::linux_dmabuf::zv1::client::{
 };
 use wayland_protocols_wlr::layer_shell::v1::client::{zwlr_layer_shell_v1, zwlr_layer_surface_v1};
 
-use crate::overlay::{AlarmEvent, InputRegion, LayerConfig, RestartDeclined, ScreenEdge};
+use crate::overlay::{
+    AlarmEvent, InputRegion, LayerConfig, RestartDeclined, ScreenEdge, WifiJoinTicket,
+};
 use ::deck_settings_v1::client::deck_settings_v1::{self, Capability, DeckSettingsV1};
 use bmc_widget::egl::DmaBufInfo;
 use bmc_widget::surface::{
@@ -178,6 +182,13 @@ struct State {
     /// and the second would only restart a hold the first had barely begun.
     pending_report_ip: bool,
 
+    /// Whether this overlay opted into `deck_wifi_setup_v1`
+    /// (its `SystemOverlay::uses_wifi_setup`).
+    wants_wifi_setup: bool,
+    wifi_setup: Option<DeckWifiSetupV1>,
+    /// Every event since the last drain, in arrival order.
+    pending_wifi_setup: Vec<crate::overlay::WifiSetupEvent>,
+
     /// Bound for every overlay: the framework reads the display from it.
     /// Whether its capabilities and product name reach the overlay
     /// is `SystemOverlay::uses_platform`'s call, at delivery.
@@ -257,6 +268,9 @@ impl Default for State {
             pending_setup_progress: None,
             pending_access_point: None,
             pending_report_ip: false,
+            wants_wifi_setup: false,
+            wifi_setup: None,
+            pending_wifi_setup: Vec::new(),
             platform: None,
             platform_display: None,
             pending_platform_caps: None,
@@ -461,6 +475,7 @@ pub struct ProtocolOptIns {
     pub alarm: bool,
     pub upgrade: bool,
     pub device_info: bool,
+    pub wifi_setup: bool,
 }
 
 impl ProtocolOptIns {
@@ -470,6 +485,7 @@ impl ProtocolOptIns {
             alarm: overlay.uses_alarm(),
             upgrade: overlay.uses_upgrade(),
             device_info: overlay.uses_device_info(),
+            wifi_setup: overlay.uses_wifi_setup(),
         }
     }
 }
@@ -492,6 +508,7 @@ impl LayerSurfaceClient {
             wants_alarm: opt_ins.alarm,
             wants_upgrade: opt_ins.upgrade,
             wants_device_info: opt_ins.device_info,
+            wants_wifi_setup: opt_ins.wifi_setup,
             ..State::default()
         };
         queue
@@ -861,6 +878,10 @@ impl LayerSurfaceClient {
         std::mem::take(&mut self.state.pending_report_ip)
     }
 
+    pub(crate) fn take_wifi_setup_events(&mut self) -> Vec<crate::overlay::WifiSetupEvent> {
+        std::mem::take(&mut self.state.pending_wifi_setup)
+    }
+
     /// What an overlay drawing into a surface of `size` is told it draws into.
     #[must_use]
     pub fn viewport(&self, size: (u32, u32)) -> crate::overlay::OverlayViewport {
@@ -910,6 +931,38 @@ impl LayerSurfaceClient {
         match req {
             AlarmRequest::Dismiss => alarm.dismiss_alarm(),
             AlarmRequest::Snooze => alarm.snooze_alarm(),
+        }
+        self.flush()
+    }
+
+    pub fn send_wifi_setup_request(
+        &self,
+        req: crate::overlay::WifiSetupRequest,
+    ) -> anyhow::Result<()> {
+        use crate::overlay::WifiSetupRequest;
+        let wifi_setup = self
+            .state
+            .wifi_setup
+            .as_ref()
+            .context("deck_wifi_setup_v1 not bound")?;
+        let qh = self.queue.handle();
+        match req {
+            WifiSetupRequest::Scan => wifi_setup.scan(),
+            WifiSetupRequest::Connect {
+                ticket,
+                id,
+                password,
+            } => {
+                wifi_setup.connect(id.raw(), password, &qh, ticket);
+            }
+            WifiSetupRequest::ConnectHidden {
+                ticket,
+                ssid,
+                security,
+                password,
+            } => {
+                wifi_setup.connect_hidden(ssid, security, password, &qh, ticket);
+            }
         }
         self.flush()
     }
@@ -1074,9 +1127,17 @@ impl Dispatch<wl_registry::WlRegistry, ()> for State {
                         registry.bind::<DeckDeviceInfoV1, _, _>(name, version.min(2), qh, ());
                     state.device_info = Some(device_info);
                 }
+                "deck_wifi_setup_v1" if state.wants_wifi_setup => {
+                    let wifi_setup =
+                        registry.bind::<DeckWifiSetupV1, _, _>(name, version.min(1), qh, ());
+                    state.wifi_setup = Some(wifi_setup);
+                    state
+                        .pending_wifi_setup
+                        .push(crate::overlay::WifiSetupEvent::Offered);
+                }
                 "deck_platform_v1" => {
                     let platform =
-                        registry.bind::<DeckPlatformV1, _, _>(name, version.min(3), qh, ());
+                        registry.bind::<DeckPlatformV1, _, _>(name, version.min(4), qh, ());
                     state.platform = Some(platform);
                 }
                 _ => {}
@@ -1216,12 +1277,7 @@ impl Dispatch<DeckPlatformV1, ()> for State {
                     // must not drop the known bits with it.
                     WEnum::Unknown(raw) => PlatformCapability::from_bits_truncate(raw),
                 };
-                state.pending_platform_caps = Some(crate::overlay::PlatformCaps {
-                    wifi: caps.contains(PlatformCapability::Wifi),
-                    ethernet: caps.contains(PlatformCapability::Ethernet),
-                    mining: caps.contains(PlatformCapability::Mining),
-                    boser_managed: caps.contains(PlatformCapability::BoserManaged),
-                });
+                state.pending_platform_caps = Some(platform_caps(caps));
             }
             deck_platform_v1::Event::ProductName { name } => {
                 state.pending_platform_product_name = Some(name);
@@ -1401,6 +1457,93 @@ impl Dispatch<DeckDeviceInfoV1, ()> for State {
             deck_device_info_v1::Event::ReportIp => state.pending_report_ip = true,
             other => tracing::debug!(?other, "unhandled deck_device_info_v1 event"),
         }
+    }
+}
+
+fn platform_caps(caps: PlatformCapability) -> crate::overlay::PlatformCaps {
+    crate::overlay::PlatformCaps {
+        wifi: caps.contains(PlatformCapability::Wifi),
+        ethernet: caps.contains(PlatformCapability::Ethernet),
+        mining: caps.contains(PlatformCapability::Mining),
+        boser_managed: caps.contains(PlatformCapability::BoserManaged),
+        cable_parks_setup_ap: caps.contains(PlatformCapability::CableParksSetupAp),
+    }
+}
+
+impl Dispatch<DeckWifiSetupV1, ()> for State {
+    fn event(
+        state: &mut Self,
+        _: &DeckWifiSetupV1,
+        event: deck_wifi_setup_v1::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        state.note_wifi_setup_event(event);
+    }
+}
+
+impl Dispatch<DeckWifiJoinV1, WifiJoinTicket> for State {
+    fn event(
+        state: &mut Self,
+        _: &DeckWifiJoinV1,
+        event: deck_wifi_join_v1::Event,
+        ticket: &WifiJoinTicket,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        state.note_wifi_join_event(*ticket, event);
+    }
+}
+
+impl State {
+    fn note_wifi_join_event(&mut self, ticket: WifiJoinTicket, event: deck_wifi_join_v1::Event) {
+        use crate::overlay::{WifiConnectDeclined, WifiJoinAnswer, WifiSetupEvent};
+        let answer = match event {
+            deck_wifi_join_v1::Event::Started => WifiJoinAnswer::Started,
+            deck_wifi_join_v1::Event::Declined { reason } => {
+                WifiJoinAnswer::Declined(match reason {
+                    WEnum::Value(reason) => WifiConnectDeclined::Reason(reason),
+                    WEnum::Unknown(raw) => {
+                        tracing::warn!(raw, "unknown deck_wifi_join_v1 decline reason");
+                        WifiConnectDeclined::Unknown
+                    }
+                })
+            }
+            other => {
+                tracing::warn!(?other, "unhandled deck_wifi_join_v1 event");
+                return;
+            }
+        };
+        self.pending_wifi_setup
+            .push(WifiSetupEvent::JoinAnswered(ticket, answer));
+    }
+
+    fn note_wifi_setup_event(&mut self, event: deck_wifi_setup_v1::Event) {
+        use crate::overlay::{WifiNetworkId, WifiScanEntry, WifiSetupEvent};
+        let queued = match event {
+            deck_wifi_setup_v1::Event::Network {
+                id,
+                ssid,
+                signal_dbm,
+                secured,
+            } => WifiSetupEvent::Network(WifiScanEntry {
+                id: WifiNetworkId::new(id),
+                ssid,
+                signal_dbm,
+                secured: secured != 0,
+            }),
+            deck_wifi_setup_v1::Event::ScanDone => WifiSetupEvent::ScanDone,
+            deck_wifi_setup_v1::Event::ScanFailed => WifiSetupEvent::ScanFailed,
+            deck_wifi_setup_v1::Event::SetupClient { joined } => {
+                WifiSetupEvent::SetupClient(joined != 0)
+            }
+            other => {
+                tracing::warn!(?other, "unhandled deck_wifi_setup_v1 event");
+                return;
+            }
+        };
+        self.pending_wifi_setup.push(queued);
     }
 }
 
@@ -1627,6 +1770,117 @@ mod tests {
         assert_eq!(
             state.pending_languages,
             Some(vec![Language::EN_GB, Language::ZH])
+        );
+    }
+
+    #[test]
+    fn scans_in_one_round_are_queued_entry_by_entry_in_order_a_failed_one_too() {
+        use crate::overlay::{WifiNetworkId, WifiScanEntry, WifiSetupEvent};
+        use ::deck_wifi_setup_v1::client::deck_wifi_setup_v1::Event;
+        let network = |id, ssid: &str| Event::Network {
+            id,
+            ssid: ssid.to_owned(),
+            signal_dbm: -50,
+            secured: 1,
+        };
+        let entry = |id, ssid: &str| {
+            WifiSetupEvent::Network(WifiScanEntry {
+                id: WifiNetworkId::new(id),
+                ssid: ssid.to_owned(),
+                signal_dbm: -50,
+                secured: true,
+            })
+        };
+        let mut state = State::default();
+        for event in [
+            network(0, "Home"),
+            Event::ScanDone,
+            network(1, "Cafe"),
+            Event::ScanDone,
+            Event::ScanFailed,
+        ] {
+            state.note_wifi_setup_event(event);
+        }
+        assert_eq!(
+            state.pending_wifi_setup,
+            [
+                entry(0, "Home"),
+                WifiSetupEvent::ScanDone,
+                entry(1, "Cafe"),
+                WifiSetupEvent::ScanDone,
+                WifiSetupEvent::ScanFailed,
+            ]
+        );
+    }
+
+    #[test]
+    fn each_platform_capability_bit_reaches_its_own_field() {
+        use crate::overlay::PlatformCaps;
+        assert_eq!(
+            [
+                platform_caps(PlatformCapability::Wifi),
+                platform_caps(PlatformCapability::Ethernet),
+                platform_caps(PlatformCapability::Mining),
+                platform_caps(PlatformCapability::BoserManaged),
+                platform_caps(PlatformCapability::CableParksSetupAp),
+            ],
+            [
+                PlatformCaps {
+                    wifi: true,
+                    ..PlatformCaps::default()
+                },
+                PlatformCaps {
+                    ethernet: true,
+                    ..PlatformCaps::default()
+                },
+                PlatformCaps {
+                    mining: true,
+                    ..PlatformCaps::default()
+                },
+                PlatformCaps {
+                    boser_managed: true,
+                    ..PlatformCaps::default()
+                },
+                PlatformCaps {
+                    cable_parks_setup_ap: true,
+                    ..PlatformCaps::default()
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn a_decline_with_a_reason_this_client_does_not_know_is_still_queued() {
+        use crate::overlay::{WifiConnectDeclined, WifiJoinAnswer, WifiSetupEvent};
+        use ::deck_wifi_setup_v1::client::deck_wifi_join_v1::Event;
+        let mut state = State::default();
+        state.note_wifi_join_event(
+            WifiJoinTicket(3),
+            Event::Declined {
+                reason: WEnum::Unknown(99),
+            },
+        );
+        assert_eq!(
+            state.pending_wifi_setup,
+            [WifiSetupEvent::JoinAnswered(
+                WifiJoinTicket(3),
+                WifiJoinAnswer::Declined(WifiConnectDeclined::Unknown)
+            )]
+        );
+    }
+
+    #[test]
+    fn a_started_join_is_queued_with_its_ticket() {
+        use crate::overlay::{WifiJoinAnswer, WifiSetupEvent};
+        use ::deck_wifi_setup_v1::client::deck_wifi_join_v1::Event;
+        let mut state = State::default();
+        state.note_wifi_join_event(WifiJoinTicket(5), Event::Started);
+        assert_eq!(
+            state.pending_wifi_setup,
+            [WifiSetupEvent::JoinAnswered(
+                WifiJoinTicket(5),
+                WifiJoinAnswer::Started
+            )]
         );
     }
 

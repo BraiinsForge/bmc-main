@@ -30,6 +30,7 @@ use smithay::reexports::wayland_server::{
 };
 
 use super::state::CompositorState;
+use super::wire_text::wire_text;
 
 #[derive(Debug, Default)]
 pub struct LocalizationState {
@@ -55,7 +56,7 @@ impl LocalizationState {
         }
         self.resources.retain(Resource::is_alive);
         for resource in &self.resources {
-            resource.language(language.map(Language::tag));
+            resource.language(language.map(Language::tag).map(wire_text));
         }
         self.language_announced = true;
         self.language = language;
@@ -72,7 +73,7 @@ impl LocalizationState {
         }
         self.resources.retain(Resource::is_alive);
         for resource in &self.resources {
-            resource.languages(tags.clone());
+            resource.languages(wire_text(tags.as_str()));
         }
         self.offered = Some(tags);
     }
@@ -97,10 +98,16 @@ impl GlobalDispatch<DeckLocalizationV1, ()> for CompositorState {
     ) {
         let resource = data_init.init(resource, ());
         if let Some(tags) = &state.localization.offered {
-            resource.languages(tags.clone());
+            resource.languages(wire_text(tags.as_str()));
         }
         if state.localization.language_announced {
-            resource.language(state.localization.language.map(Language::tag));
+            resource.language(
+                state
+                    .localization
+                    .language
+                    .map(Language::tag)
+                    .map(wire_text),
+            );
         }
         state.localization.resources.push(resource);
     }

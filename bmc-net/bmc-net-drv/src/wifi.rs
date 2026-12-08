@@ -127,6 +127,10 @@ pub trait WifiDriver: Debug + Send + Sync {
     async fn reset_config(&self) -> Result<()>;
     /// SSID currently advertised in AP mode, if any.
     async fn ap_ssid(&self) -> Option<String>;
+    /// Whether a client is associated with the access point,
+    /// `false` while the radio answers in station mode.
+    /// An error where the radio gives no answer or the backend cannot tell.
+    async fn ap_has_client(&self) -> Result<bool>;
     /// SSID currently joined in station mode, if any.
     async fn sta_ssid(&self) -> Option<String>;
     /// Name of the underlying WiFi device (e.g. "wlan0").

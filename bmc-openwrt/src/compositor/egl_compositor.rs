@@ -42,7 +42,8 @@ use super::{
 use bmc::compositor::{
     AccessPointInfo, ActiveScene, AlarmCommand, Compositor, CompositorError, CompositorEvent,
     DeclineReason, InstanceId, LedRequestStatusEvent, SceneLayout, SettingsCommand, SetupProgress,
-    WidgetAction, WidgetInstanceKey, WidgetRegistration,
+    WidgetAction, WidgetInstanceKey, WidgetRegistration, WifiJoinAnswer, WifiJoinId,
+    WifiScanAnswer, WifiSetupCommand,
 };
 use bmc::manager::BmcState;
 use bmc_platform::TouchTransform;
@@ -260,6 +261,8 @@ pub struct EglCompositor {
     settings_rx: Mutex<Option<mpsc::UnboundedReceiver<SettingsCommand>>>,
     alarm_tx: mpsc::UnboundedSender<AlarmCommand>,
     alarm_rx: Mutex<Option<mpsc::UnboundedReceiver<AlarmCommand>>>,
+    wifi_setup_tx: mpsc::UnboundedSender<WifiSetupCommand>,
+    wifi_setup_rx: Mutex<Option<mpsc::UnboundedReceiver<WifiSetupCommand>>>,
     thread_handle: Mutex<Option<JoinHandle<()>>>,
     device_access: DeviceAccessConfig,
     profile: bmc_platform::HardwareProfile,
@@ -328,6 +331,7 @@ impl EglCompositor {
         let (connected_widgets_tx, _) = watch::channel(BTreeSet::new());
         let (settings_tx, settings_rx) = mpsc::unbounded_channel();
         let (alarm_tx, alarm_rx) = mpsc::unbounded_channel();
+        let (wifi_setup_tx, wifi_setup_rx) = mpsc::unbounded_channel();
 
         Self {
             wayland_display: Mutex::new(None),
@@ -344,6 +348,8 @@ impl EglCompositor {
             settings_rx: Mutex::new(Some(settings_rx)),
             alarm_tx,
             alarm_rx: Mutex::new(Some(alarm_rx)),
+            wifi_setup_tx,
+            wifi_setup_rx: Mutex::new(Some(wifi_setup_rx)),
             thread_handle: Mutex::new(None),
             device_access,
             profile,
@@ -390,6 +396,7 @@ impl EglCompositor {
         event_tx: broadcast::Sender<CompositorEvent>,
         settings_tx: mpsc::UnboundedSender<SettingsCommand>,
         alarm_tx: mpsc::UnboundedSender<AlarmCommand>,
+        wifi_setup_tx: mpsc::UnboundedSender<WifiSetupCommand>,
         status_rx: mpsc::UnboundedReceiver<LedRequestStatusEvent>,
         active_scene_tx: watch::Sender<Option<ActiveScene>>,
         connected_widgets_tx: watch::Sender<BTreeSet<InstanceId>>,
@@ -554,6 +561,7 @@ impl EglCompositor {
             event_tx,
             settings_tx,
             alarm_tx,
+            wifi_setup_tx,
             status_rx,
             active_scene_tx,
             connected_widgets_tx,
@@ -1082,6 +1090,7 @@ struct AppState {
     event_tx: broadcast::Sender<CompositorEvent>,
     settings_tx: mpsc::UnboundedSender<SettingsCommand>,
     alarm_tx: mpsc::UnboundedSender<AlarmCommand>,
+    wifi_setup_tx: mpsc::UnboundedSender<WifiSetupCommand>,
     status_rx: mpsc::UnboundedReceiver<LedRequestStatusEvent>,
     /// Latest active scene, published to consumers via a `watch` channel.
     active_scene_tx: watch::Sender<Option<ActiveScene>>,
@@ -2640,6 +2649,15 @@ fn handle_command(state: &mut AppState, cmd: CompositorCommand) {
         CompositorCommand::SetWifiAp { ssid } => {
             state.compositor.settings.set_wifi_ap(ssid);
         }
+        CompositorCommand::WifiScan { answer } => {
+            state.compositor.wifi_setup.scan(&answer);
+        }
+        CompositorCommand::SetWifiSetupClient { joined } => {
+            state.compositor.wifi_setup.set_setup_client(joined);
+        }
+        CompositorCommand::AnswerWifiJoin { join, answer } => {
+            state.compositor.wifi_setup.answer_join(join, answer);
+        }
         CompositorCommand::SetVolume { value } => {
             state.compositor.settings.set_volume(value);
         }
@@ -2743,7 +2761,7 @@ fn emit_active_scene_changed_if_changed(
 #[expect(
     clippy::too_many_lines,
     reason = "linear drain-and-forward dispatcher; one independent block per \
-              compositor subsystem (widgets, actions, settings, alarm, status)"
+              compositor subsystem (widgets, actions, settings, alarm, status, Wi-Fi setup)"
 )]
 fn process_protocol_events(state: &mut AppState) {
     let mut connected_set_changed = false;
@@ -2858,6 +2876,13 @@ fn process_protocol_events(state: &mut AppState) {
         }
     }
 
+    for cmd in state.compositor.wifi_setup.drain_commands() {
+        if let Err(e) = state.wifi_setup_tx.send(cmd) {
+            tracing::error!(?e, "dropped Wi-Fi setup command: handler receiver closed");
+            state.compositor.wifi_setup.decline_undelivered(&e.0);
+        }
+    }
+
     // Status acks come from the tokio side, so they have no calloop wake
     // source of their own — they are drained here every loop iteration. The
     // loop iterates at least every `FRAME_CALLBACK_TICK` (the tick is
@@ -2918,6 +2943,7 @@ impl Compositor for EglCompositor {
         let event_tx = self.event_tx.clone();
         let settings_tx = self.settings_tx.clone();
         let alarm_tx = self.alarm_tx.clone();
+        let wifi_setup_tx = self.wifi_setup_tx.clone();
         let status_rx = self
             .status_rx
             .lock()
@@ -2946,6 +2972,7 @@ impl Compositor for EglCompositor {
                     event_tx,
                     settings_tx,
                     alarm_tx,
+                    wifi_setup_tx,
                     status_rx,
                     active_scene_tx,
                     connected_widgets_tx,
@@ -3127,6 +3154,28 @@ impl Compositor for EglCompositor {
             .map_err(|e| CompositorError::SendError(e.to_string()))
     }
 
+    fn broadcast_wifi_scan(&self, answer: WifiScanAnswer) -> Result<(), CompositorError> {
+        self.command_tx
+            .send(CompositorCommand::WifiScan { answer })
+            .map_err(|e| CompositorError::SendError(e.to_string()))
+    }
+
+    fn broadcast_wifi_setup_client(&self, joined: bool) -> Result<(), CompositorError> {
+        self.command_tx
+            .send(CompositorCommand::SetWifiSetupClient { joined })
+            .map_err(|e| CompositorError::SendError(e.to_string()))
+    }
+
+    fn answer_wifi_join(
+        &self,
+        join: WifiJoinId,
+        answer: WifiJoinAnswer,
+    ) -> Result<(), CompositorError> {
+        self.command_tx
+            .send(CompositorCommand::AnswerWifiJoin { join, answer })
+            .map_err(|e| CompositorError::SendError(e.to_string()))
+    }
+
     fn broadcast_alarm_ring(
         &self,
         time: String,
@@ -3224,6 +3273,14 @@ impl Compositor for EglCompositor {
             .expect("BUG: alarm_rx lock poisoned")
             .take()
             .expect("BUG: alarm_receiver already taken")
+    }
+
+    fn wifi_setup_receiver(&self) -> mpsc::UnboundedReceiver<WifiSetupCommand> {
+        self.wifi_setup_rx
+            .lock()
+            .expect("BUG: wifi_setup_rx lock poisoned")
+            .take()
+            .expect("BUG: wifi_setup_receiver already taken")
     }
 
     fn request_status_sender(&self) -> mpsc::UnboundedSender<LedRequestStatusEvent> {

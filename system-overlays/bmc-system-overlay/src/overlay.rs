@@ -291,7 +291,7 @@ pub enum RestartDeclined {
 /// supports. Plain bools so overlays never touch the raw protocol bitfield.
 #[expect(
     clippy::struct_excessive_bools,
-    reason = "independent per-board hardware flags, mirroring bmc_platform::HardwareCapabilities"
+    reason = "independent per-board facts, one per wire capability bit"
 )]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct PlatformCaps {
@@ -299,6 +299,8 @@ pub struct PlatformCaps {
     pub ethernet: bool,
     pub mining: bool,
     pub boser_managed: bool,
+    /// A plugged-in cable takes the setup access point down.
+    pub cable_parks_setup_ap: bool,
 }
 
 /// A control request an overlay wants to send over `deck_alarm_v1`. The
@@ -316,6 +318,147 @@ pub enum AlarmRequest {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LocalizationRequest {
     SetLanguage(Language),
+}
+
+/// A scanned network's ID, as the backend handed it out.
+/// Opaque: an overlay keeps it and sends it back as it got it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WifiNetworkId(u32);
+
+impl WifiNetworkId {
+    /// The ID as the backend sent it.
+    #[must_use]
+    pub const fn new(raw: u32) -> Self {
+        Self(raw)
+    }
+
+    pub(crate) const fn raw(self) -> u32 {
+        self.0
+    }
+}
+
+/// One entry of a Wi-Fi scan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WifiScanEntry {
+    pub id: WifiNetworkId,
+    pub ssid: String,
+    pub signal_dbm: i32,
+    /// Whether joining asks for a password.
+    pub secured: bool,
+}
+
+/// A request an overlay wants to send over `deck_wifi_setup_v1`.
+#[derive(Clone, PartialEq, Eq)]
+pub enum WifiSetupRequest {
+    /// The results come back as [`SystemOverlay::on_wifi_network`]
+    /// calls, closed by [`SystemOverlay::on_wifi_scan_done`],
+    /// or as one [`SystemOverlay::on_wifi_scan_failed`].
+    Scan,
+    /// Join the scanned network `id` names;
+    /// `password` is `None` for an open one.
+    /// Answered by [`SystemOverlay::on_wifi_join_answered`] with `ticket`.
+    Connect {
+        ticket: WifiJoinTicket,
+        id: WifiNetworkId,
+        password: Option<String>,
+    },
+    /// Join a network by name, scanned or not;
+    /// `password` is `None` for an open one.
+    /// Answered like [`Self::Connect`].
+    ConnectHidden {
+        ticket: WifiJoinTicket,
+        ssid: String,
+        security: WifiSecurity,
+        password: Option<String>,
+    },
+}
+
+/// Keeps the password out of the logs a request is traced into.
+impl std::fmt::Debug for WifiSetupRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let redacted = |password: &Option<String>| password.as_ref().map(|_| "<redacted>");
+        match self {
+            Self::Scan => f.write_str("Scan"),
+            Self::Connect {
+                ticket,
+                id,
+                password,
+            } => f
+                .debug_struct("Connect")
+                .field("ticket", ticket)
+                .field("id", id)
+                .field("password", &redacted(password))
+                .finish(),
+            Self::ConnectHidden {
+                ticket,
+                ssid,
+                security,
+                password,
+            } => f
+                .debug_struct("ConnectHidden")
+                .field("ticket", ticket)
+                .field("ssid", ssid)
+                .field("security", security)
+                .field("password", &redacted(password))
+                .finish(),
+        }
+    }
+}
+
+/// How a network is secured (the `deck_wifi_setup_v1` wire enum).
+pub use ::deck_wifi_setup_v1::client::deck_wifi_setup_v1::Encryption as WifiSecurity;
+
+/// Why a connect was declined (the `deck_wifi_join_v1` wire enum).
+pub use ::deck_wifi_setup_v1::client::deck_wifi_join_v1::DeclineReason as WifiConnectDeclineReason;
+
+/// The overlay's name for one join, which its answer comes back with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WifiJoinTicket(pub u64);
+
+/// A connect refused before its join began,
+/// as the compositor reported it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WifiConnectDeclined {
+    Reason(WifiConnectDeclineReason),
+    /// A reason from a newer compositor
+    /// that this overlay has no words for.
+    Unknown,
+}
+
+/// What one join was told.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WifiJoinAnswer {
+    /// Its progress follows on [`SystemOverlay::on_setup_progress`].
+    Started,
+    Declined(WifiConnectDeclined),
+}
+
+/// An incoming `deck_wifi_setup_v1` event, queued in arrival order:
+/// a scan's entries must reach the overlay before the `scan_done`
+/// that closes them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum WifiSetupEvent {
+    /// The global was bound, which the compositor
+    /// advertises only where the screen sets the Wi-Fi up.
+    Offered,
+    Network(WifiScanEntry),
+    ScanDone,
+    SetupClient(bool),
+    JoinAnswered(WifiJoinTicket, WifiJoinAnswer),
+    ScanFailed,
+}
+
+impl WifiSetupEvent {
+    pub(crate) fn deliver(self, overlay: &mut dyn SystemOverlay) {
+        match self {
+            Self::Offered => overlay.on_wifi_setup_offered(),
+            Self::Network(entry) => overlay.on_wifi_network(&entry),
+            Self::ScanDone => overlay.on_wifi_scan_done(),
+            Self::SetupClient(joined) => overlay.on_wifi_setup_client(joined),
+            Self::JoinAnswered(ticket, answer) => overlay.on_wifi_join_answered(ticket, answer),
+            Self::ScanFailed => overlay.on_wifi_scan_failed(),
+        }
+    }
 }
 
 /// An incoming `deck_alarm_v1` event. The client collapses ring/stop into a
@@ -1028,6 +1171,64 @@ pub trait SystemOverlay {
         Vec::new()
     }
 
+    /// Whether this overlay binds `deck_wifi_setup_v1`.
+    /// `false` (default) means the framework neither binds it
+    /// nor passes on its events and requests.
+    fn uses_wifi_setup(&self) -> bool {
+        false
+    }
+
+    /// The device sets its Wi-Fi up from this screen, delivered before `tick`:
+    /// the compositor advertises `deck_wifi_setup_v1` only where it does,
+    /// so binding it is the proof.
+    ///
+    /// Default: no-op.
+    fn on_wifi_setup_offered(&mut self) {}
+
+    /// One entry of a Wi-Fi scan, delivered before `tick`.
+    ///
+    /// A scan's entries arrive one at a time,
+    /// and the same name may arrive more than once.
+    ///
+    /// Default: no-op.
+    fn on_wifi_network(&mut self, _entry: &WifiScanEntry) {}
+
+    /// The scan whose entries arrived since the last
+    /// call has ended, delivered before `tick`.
+    ///
+    /// Default: no-op.
+    fn on_wifi_scan_done(&mut self) {}
+
+    /// A scan failed or was refused, delivered before `tick`.
+    ///
+    /// It says nothing of which networks are around,
+    /// so the last scan's list still stands.
+    ///
+    /// Default: no-op.
+    fn on_wifi_scan_failed(&mut self) {}
+
+    /// Whether a client has joined the setup
+    /// access point, delivered before `tick`.
+    ///
+    /// Sent once on bind and again whenever it changes.
+    ///
+    /// Default: no-op.
+    fn on_wifi_setup_client(&mut self, _joined: bool) {}
+
+    /// The answer to the join this overlay asked for with `ticket`, delivered before `tick`.
+    /// Every join gets exactly one, and no other client's join answers it.
+    ///
+    /// Default: no-op.
+    fn on_wifi_join_answered(&mut self, _ticket: WifiJoinTicket, _answer: WifiJoinAnswer) {}
+
+    /// The Wi-Fi setup requests made since the last drain,
+    /// those made during this pass's render included.
+    ///
+    /// Default: none.
+    fn drain_wifi_setup_requests(&mut self) -> Vec<WifiSetupRequest> {
+        Vec::new()
+    }
+
     /// Whether a hosted slide frame can reuse its attached content.
     /// Return `false` for content changes or frames that need a fresh paint.
     /// Standalone ignores both hooks and repaints every frame without sliding.
@@ -1141,6 +1342,34 @@ mod tests {
         assert!(c.anchor.contains(Anchor::Right));
         assert_eq!(c.size, (0, 0));
         assert_eq!(c.input, InputRegion::Full);
+    }
+
+    #[test]
+    fn a_traced_connect_request_hides_its_password() {
+        let request = WifiSetupRequest::Connect {
+            ticket: WifiJoinTicket(1),
+            id: WifiNetworkId::new(7),
+            password: Some("hunter22".to_owned()),
+        };
+        let traced = format!("{request:?}");
+        assert!(!traced.contains("hunter22"), "password in {traced}");
+        assert!(
+            traced.contains("redacted"),
+            "a set password reads as set: {traced}"
+        );
+    }
+
+    #[test]
+    fn a_traced_hidden_connect_request_hides_its_password() {
+        let request = WifiSetupRequest::ConnectHidden {
+            ticket: WifiJoinTicket(1),
+            ssid: "HiddenNet".to_owned(),
+            security: WifiSecurity::Wpa2,
+            password: Some("hunter22".to_owned()),
+        };
+        let traced = format!("{request:?}");
+        assert!(!traced.contains("hunter22"), "password in {traced}");
+        assert!(traced.contains("HiddenNet"), "the name stays: {traced}");
     }
 
     #[derive(Default)]
@@ -1323,6 +1552,7 @@ mod tests {
         ethernet: true,
         mining: true,
         boser_managed: true,
+        cable_parks_setup_ap: true,
     };
 
     fn miner_events() -> PlatformEvents {

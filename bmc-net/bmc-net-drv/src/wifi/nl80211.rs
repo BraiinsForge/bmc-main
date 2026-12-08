@@ -20,7 +20,7 @@
 // of such proprietary license or if you have any other questions, please
 // contact us at opensource@braiins.com.
 
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use async_trait::async_trait;
 use bmc_net_types::wifi::{EncryptionType, WifiMode, WifiScanItem, WifiStatus};
 use log::{debug, warn};
@@ -46,6 +46,7 @@ use super::utils::{
 use super::{SharedCache, WifiDriver};
 use crate::WIRELESS_CONFIG_FILE_PATH;
 
+mod clients;
 mod scanner;
 mod sta;
 
@@ -202,6 +203,17 @@ impl WifiDriver for OpenwrtWifiManager {
         }
     }
 
+    async fn ap_has_client(&self) -> Result<bool> {
+        let device = WifiUtils::get_device_by_syspath(&self.wlan_dev_syspath).await?;
+        // The live mode, not the saved one: an AP written to the config
+        // is still a station until the reload switches the radio.
+        let mode = radio_mode(&device).await?;
+        if !clients::lists_clients(&mode).with_context(|| format!("reading {device}'s clients"))? {
+            return Ok(false);
+        }
+        clients::any_associated(&device).await
+    }
+
     async fn sta_ssid(&self) -> Option<String> {
         let uci = UciHelper::new(&self.wlan_dev_syspath);
         let config = uci.wifi_iface_find_enabled().await?;
@@ -351,6 +363,13 @@ struct IwinfoInfo {
     mode: String,
 }
 
+/// The mode `iwinfo` reports `device` in right now, [`IWINFO_AP_MODE`] for an access point.
+async fn radio_mode(device: &str) -> Result<String> {
+    let param = json!({ "device": device }).to_string();
+    let output = CommandUtils::call_ubus_cmd(&["call", "iwinfo", "info", &param]).await?;
+    Ok(serde_json::from_str::<IwinfoInfo>(&output)?.mode)
+}
+
 /// Polls `iwinfo` until the device under `syspath` reports it is beaconing as
 /// an access point.
 ///
@@ -383,18 +402,13 @@ async fn wait_for_ap_active(syspath: &str, attempts: u8) -> Result<()> {
                 continue;
             }
         };
-        let ubus_param = json!({ "device": device }).to_string();
-
-        match CommandUtils::call_ubus_cmd(&["call", "iwinfo", "info", &ubus_param]).await {
-            Ok(output) => match serde_json::from_str::<IwinfoInfo>(&output) {
-                Ok(info) if info.mode == IWINFO_AP_MODE => return Ok(()),
-                Ok(info) => {
-                    mode_observed = true;
-                    debug!("{device} is in mode {}, waiting for AP", info.mode);
-                }
-                Err(e) => debug!("Unable to parse iwinfo info for {device}: {e}"),
-            },
-            Err(e) => debug!("Unable to query iwinfo info for {device}: {e}"),
+        match radio_mode(&device).await {
+            Ok(mode) if mode == IWINFO_AP_MODE => return Ok(()),
+            Ok(mode) => {
+                mode_observed = true;
+                debug!("{device} is in mode {mode}, waiting for AP");
+            }
+            Err(e) => debug!("Unable to read iwinfo info for {device}: {e:#}"),
         }
     }
 

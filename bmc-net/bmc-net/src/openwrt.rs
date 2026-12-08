@@ -41,7 +41,7 @@ use crate::command::{
     call_command_to_string, call_command_unbounded, run_sourced, run_sourced_to_string,
 };
 use crate::provisioning::{ProvisioningState, UciProvisioningState};
-use crate::{NetworkConfig, NetworkManager, WifiControl};
+use crate::{NetworkConfig, NetworkManager, SetupApClient, WifiControl};
 
 const WIFI_EVENTS_CAPACITY: usize = 10;
 
@@ -748,6 +748,24 @@ impl WifiControl for UciNetworkManager {
         })
         .await
         .expect("BUG: interface walk task panicked")
+    }
+
+    async fn setup_ap_client(&self) -> SetupApClient {
+        let Ok(driver) = self.wifi_driver() else {
+            return SetupApClient::Unknown;
+        };
+        match driver.ap_has_client().await {
+            Ok(true) => SetupApClient::Joined,
+            Ok(false) => SetupApClient::Absent,
+            Err(e) => {
+                tracing::debug!("cannot tell whether a client joined the setup AP: {e:#}");
+                SetupApClient::Unknown
+            }
+        }
+    }
+
+    fn cable_parks_setup_ap(&self) -> bool {
+        self.setup_ap_owner == SetupApOwner::Platform
     }
 
     fn subscribe_wifi_events(&self) -> broadcast::Receiver<WifiEvent> {

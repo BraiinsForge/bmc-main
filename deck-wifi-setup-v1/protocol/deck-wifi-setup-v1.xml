@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="deck_wifi_setup_v1">
+  <copyright>
+    Copyright (C) 2026  Braiins Forge s.r.o.
+    SPDX-License-Identifier: MIT
+  </copyright>
+
+  <interface name="deck_wifi_setup_v1" version="1">
+    <description summary="Deck on-screen Wi-Fi setup">
+      Lets a system overlay set up the device's Wi-Fi from its own screen:
+      scan for networks, join one,
+      and learn whether a client has joined the setup access point instead.
+      bmc owns the Wi-Fi driver,
+      so the overlay relays through the compositor's Wayland connection.
+      Only the device-info overlay binds this interface.
+
+      The progress of a join that started arrives as deck_device_info_v1 setup_progress,
+      the same feed the web wizard's joins report on.
+    </description>
+
+    <request name="destroy" type="destructor">
+      <description summary="destroy the Wi-Fi setup interface"/>
+    </request>
+
+    <request name="scan">
+      <description summary="scan for networks">
+        Each scan request is answered by network events, then one scan_done,
+        sent to every bound client rather than only the one that asked.
+        A scan that fails, or one refused outside the Wi-Fi setup,
+        is answered by one scan_failed instead.
+      </description>
+    </request>
+
+    <request name="connect">
+      <description summary="join a scanned network">
+        Join the network a network event named by id.
+        The join object answers only this request, with started or declined.
+        A secured network given no password or an empty one is declined as missing_password.
+        An open network ignores any password it is given.
+      </description>
+      <arg name="join" type="new_id" interface="deck_wifi_join_v1" summary="answers this join"/>
+      <arg name="id" type="uint" summary="the id of a network event"/>
+      <arg name="password" type="string" allow-null="true" summary="null for an open network"/>
+    </request>
+
+    <event name="network">
+      <description summary="one entry of a scan">
+        One network a scan found.
+        The same name may arrive more than once in a scan,
+        once per encryption it is broadcast with.
+        The id is the device's, opaque to the client,
+        which sends it back unchanged in connect.
+        A network keeps its id across scans.
+      </description>
+      <arg name="id" type="uint" summary="the network's id, for connect"/>
+      <arg name="ssid" type="string" summary="the network's name"/>
+      <arg name="signal_dbm" type="int" summary="signal level in dBm, closer to 0 is stronger"/>
+      <arg name="secured" type="uint" summary="nonzero when joining asks for a password"/>
+    </event>
+
+    <event name="scan_done">
+      <description summary="a scan has ended">
+        The scan whose network events arrived since the last scan_done has ended.
+      </description>
+    </event>
+
+    <event name="setup_client">
+      <description summary="whether a client joined the setup access point">
+        Emitted once on bind and again whenever it changes.
+      </description>
+      <arg name="joined" type="uint" summary="nonzero while a client is joined"/>
+    </event>
+
+    <event name="scan_failed">
+      <description summary="a scan failed">
+        A scan failed, or was refused outside the Wi-Fi setup,
+        so it says nothing of which networks are around:
+        unlike a scan_done with no entries, it leaves the last scan's list standing.
+        Sent to every bound client, like a scan's answer.
+      </description>
+    </event>
+
+    <enum name="encryption">
+      <description summary="how a network is secured">
+        The types the web wizard offers for a network typed in by hand.
+      </description>
+      <entry name="none" value="0" summary="an open network"/>
+      <entry name="wep" value="1"/>
+      <entry name="wep_shared" value="2"/>
+      <entry name="wpa" value="3"/>
+      <entry name="wpa_wpa2" value="4"/>
+      <entry name="wpa2" value="5"/>
+      <entry name="wpa2_wpa3" value="6"/>
+    </enum>
+
+    <enum name="error">
+      <entry name="invalid_encryption" value="0" summary="connect_hidden named no encryption entry"/>
+    </enum>
+
+    <request name="connect_hidden">
+      <description summary="join a network by its name">
+        Join a network no scan has to list, such as one that hides its name.
+        Answered like connect, a blank name declined as missing_name.
+        An open network ignores any password it is given.
+      </description>
+      <arg name="join" type="new_id" interface="deck_wifi_join_v1" summary="answers this join"/>
+      <arg name="ssid" type="string" summary="the network's name"/>
+      <arg name="encryption" type="uint" enum="encryption" summary="how the network is secured"/>
+      <arg name="password" type="string" allow-null="true" summary="null for an open network"/>
+    </request>
+  </interface>
+
+  <interface name="deck_wifi_join_v1" version="1">
+    <description summary="the answer to one join">
+      Created by connect or connect_hidden,
+      it carries exactly one event, started or declined,
+      and the compositor destroys it after that event.
+      An answer reaches only the client that asked,
+      so it never answers another client's join, or a join started from the web wizard.
+    </description>
+
+    <enum name="decline_reason">
+      <description summary="why a join was declined"/>
+      <entry name="busy" value="0" summary="another join, or a switch to the cable, is under way"/>
+      <entry name="unknown_network" value="1" summary="no scanned network has this id"/>
+      <entry name="not_in_setup" value="2" summary="the device is not setting up its Wi-Fi"/>
+      <entry name="missing_password" value="3" summary="a secured network was given no password or an empty one"/>
+      <entry name="missing_name" value="4" summary="connect_hidden was given a blank name"/>
+      <entry name="unavailable" value="5" summary="the device's Wi-Fi setup is not taking requests"/>
+    </enum>
+
+    <event name="started" type="destructor">
+      <description summary="the join began">
+        Its progress follows on deck_device_info_v1 setup_progress.
+      </description>
+    </event>
+
+    <event name="declined" type="destructor">
+      <description summary="the join did not start">
+        The request was refused before its join began.
+      </description>
+      <arg name="reason" type="uint" enum="decline_reason" summary="why it was refused"/>
+    </event>
+  </interface>
+</protocol>

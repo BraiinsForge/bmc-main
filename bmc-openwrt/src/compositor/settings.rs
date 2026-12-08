@@ -34,6 +34,7 @@ use smithay::reexports::wayland_server::{
 };
 
 use super::state::CompositorState;
+use super::wire_text::wire_text;
 
 /// A control request from the overlay, drained by the compositor loop and
 /// forwarded to bmc through the widget action channel.
@@ -119,7 +120,7 @@ impl SettingsState {
     pub fn set_wifi_ap(&mut self, ssid: Option<String>) {
         self.last_wifi_ap.clone_from(&ssid);
         self.prune();
-        let s = ssid.unwrap_or_default();
+        let s = wire_text(ssid.unwrap_or_default());
         for r in &self.resources {
             r.wifi_ap(s.clone());
         }
@@ -143,7 +144,7 @@ impl SettingsState {
     pub fn set_night_mode(&mut self, active: bool, until: Option<String>) {
         self.prune();
         for r in self.resources.iter().filter(|r| r.version() >= 2) {
-            r.night_mode(u32::from(active), until.clone());
+            r.night_mode(u32::from(active), until.clone().map(wire_text));
         }
         self.last_night_mode = Some((active, until));
     }
@@ -159,7 +160,7 @@ impl SettingsState {
             if r.version() >= deck_settings_v1::EVT_RESTART_DECLINED_REASON_SINCE {
                 r.restart_declined_reason(reason);
             } else {
-                r.restart_declined(reason.english().to_owned());
+                r.restart_declined(wire_text(reason.english()));
             }
         }
     }
@@ -206,10 +207,12 @@ impl GlobalDispatch<DeckSettingsV1, ()> for CompositorState {
                 resource.volume(u32::from(v));
             }
             if let Some((active, until)) = state.settings.last_night_mode.clone() {
-                resource.night_mode(u32::from(active), until);
+                resource.night_mode(u32::from(active), until.map(wire_text));
             }
         }
-        resource.wifi_ap(state.settings.last_wifi_ap.clone().unwrap_or_default());
+        resource.wifi_ap(wire_text(
+            state.settings.last_wifi_ap.clone().unwrap_or_default(),
+        ));
         state.settings.resources.push(resource);
     }
 }

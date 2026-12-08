@@ -8,7 +8,7 @@
     and display geometry to overlay clients
   </copyright>
 
-  <interface name="deck_platform_v1" version="3">
+  <interface name="deck_platform_v1" version="4">
     <description summary="Deck platform capability feed">
       Tells a client what the hardware it runs on can do,
       so an overlay can decide which of its functions to run
@@ -32,14 +32,15 @@
 
     <enum name="capability" bitfield="true">
       <description summary="what the hardware platform supports">
-        One bit per optional hardware function.
-        A bit that is unset means the board has no such hardware or firmware path,
-        and a client should not start the function that depends on it.
+        One bit per fact about the board,
+        set when the board does what its entry says.
       </description>
       <entry name="wifi" value="1" summary="a WiFi station interface"/>
       <entry name="ethernet" value="2" summary="a wired Ethernet interface"/>
       <entry name="mining" value="4" summary="the board mines; a BOS API answers on the local host"/>
       <entry name="boser_managed" value="8" summary="boser owns the device configuration"/>
+      <entry name="cable_parks_setup_ap" value="16" since="4"
+             summary="a plugged-in cable takes the setup access point down"/>
     </enum>
 
     <event name="capabilities">

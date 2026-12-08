@@ -1099,6 +1099,7 @@ mod tests {
             ethernet: true,
             mining: true,
             boser_managed: true,
+            cable_parks_setup_ap: false,
         });
         overlay.on_platform_product_name("Braiins Mini Miner");
         assert_eq!(overlay.device_name, "Braiins Mini Miner");

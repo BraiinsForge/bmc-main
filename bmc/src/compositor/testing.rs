@@ -72,6 +72,10 @@ pub(crate) struct RecordingCompositor {
     credential_update_attempts: AtomicUsize,
     shutdown_calls: AtomicUsize,
     report_ip_broadcasts: AtomicUsize,
+    pub(crate) wifi_scans: Mutex<Vec<WifiScanAnswer>>,
+    pub(crate) wifi_join_answers: Mutex<Vec<(WifiJoinId, WifiJoinAnswer)>>,
+    pub(crate) wifi_setup_clients: Mutex<Vec<bool>>,
+    pub(crate) access_points: Mutex<Vec<Option<AccessPointInfo>>>,
 }
 
 impl RecordingCompositor {
@@ -463,6 +467,42 @@ impl Compositor for RecordingCompositor {
         Ok(())
     }
 
+    fn broadcast_wifi_scan(&self, answer: WifiScanAnswer) -> Result<(), CompositorError> {
+        self.wifi_scans
+            .lock()
+            .expect("BUG: recording compositor lock must not be poisoned")
+            .push(answer);
+        Ok(())
+    }
+
+    fn answer_wifi_join(
+        &self,
+        join: WifiJoinId,
+        answer: WifiJoinAnswer,
+    ) -> Result<(), CompositorError> {
+        self.wifi_join_answers
+            .lock()
+            .expect("BUG: recording compositor lock must not be poisoned")
+            .push((join, answer));
+        Ok(())
+    }
+
+    fn broadcast_wifi_setup_client(&self, joined: bool) -> Result<(), CompositorError> {
+        self.wifi_setup_clients
+            .lock()
+            .expect("BUG: recording compositor lock must not be poisoned")
+            .push(joined);
+        Ok(())
+    }
+
+    fn broadcast_access_point(&self, ap: Option<AccessPointInfo>) -> Result<(), CompositorError> {
+        self.access_points
+            .lock()
+            .expect("BUG: recording compositor lock must not be poisoned")
+            .push(ap);
+        Ok(())
+    }
+
     fn update_widget_params(
         &self,
         key: WidgetInstanceKey,
@@ -543,6 +583,11 @@ impl Compositor for RecordingCompositor {
     }
 
     fn alarm_receiver(&self) -> tokio::sync::mpsc::UnboundedReceiver<AlarmCommand> {
+        let (_tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        rx
+    }
+
+    fn wifi_setup_receiver(&self) -> tokio::sync::mpsc::UnboundedReceiver<WifiSetupCommand> {
         let (_tx, rx) = tokio::sync::mpsc::unbounded_channel();
         rx
     }

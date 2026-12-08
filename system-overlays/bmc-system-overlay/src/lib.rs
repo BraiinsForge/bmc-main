@@ -34,6 +34,7 @@ mod standalone;
 mod surface;
 #[cfg(test)]
 pub(crate) mod test_support;
+#[cfg(feature = "touch-latency")]
 mod touch_latency;
 mod tree;
 
@@ -48,10 +49,13 @@ pub use overlay::{
     InputRegion, LayerConfig, LocalizationRequest, NextFrame, OverlayViewport, PlatformCaps,
     RenderOutcome, RestartDeclined, SURFACE_LAYERING, ScreenEdge, SettingsCaps, SettingsRequest,
     SetupStep, SystemOverlay, TickOutcome, TouchEvent, TreeFrameProfile, UpgradeKind, UpgradePhase,
-    UpgradeSnapshot, UpgradeState, UpgradeUpdate, begin_surface_frame, paint_surface_frame,
+    UpgradeSnapshot, UpgradeState, UpgradeUpdate, WifiConnectDeclineReason, WifiConnectDeclined,
+    WifiJoinAnswer, WifiJoinTicket, WifiNetworkId, WifiScanEntry, WifiSecurity, WifiSetupRequest,
+    begin_surface_frame, paint_surface_frame,
 };
 pub use standalone::run_standalone;
 pub use surface::{LayerSurfaceClient, TouchStamp, TouchStampKind};
+#[cfg(feature = "touch-latency")]
 pub use touch_latency::{HeldTally, TouchLatencyReport, monotonic_ms};
 pub use tree::{Layering, OverlayFrame, TouchInput, TreeFrame, TreeUi};
 

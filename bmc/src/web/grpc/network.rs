@@ -458,7 +458,7 @@ pub(crate) async fn scan_wifi_response(
     Ok(ScanWifiResponse {
         networks: available_wifi
             .into_iter()
-            .filter(|wifi| wifi.signal_strength() != SignalStrength::Offline)
+            .filter(crate::wifi_setup::is_heard)
             .map(|wifi| WifiNetwork {
                 signal_strength: into_grpc_signal_strength(wifi.signal_strength()).into(),
                 ssid: wifi.ssid,
@@ -472,6 +472,30 @@ pub(crate) fn try_into_wifi_network_config(
     intl: &Intl,
     request: SetWifiRequest,
 ) -> Result<WifiNetworkConfig, ConnectError> {
+    let mut violations = Vec::new();
+    if request.ssid.contains('\0') {
+        let description = format_message!(
+            intl,
+            default_message: "Invalid network name!",
+            description: "Error under the Wi-Fi network name field when the name holds a character no network name can",
+        );
+        violations.push(violation("ssid", description));
+    }
+    if request
+        .password
+        .as_deref()
+        .is_some_and(|password| password.contains('\0'))
+    {
+        let description = format_message!(
+            intl,
+            default_message: "Invalid password!",
+            description: "Error under the Wi-Fi password field when the password holds a character no password can",
+        );
+        violations.push(violation("password", description));
+    }
+    if !violations.is_empty() {
+        return Err(bad_request(intl, violations));
+    }
     let encryption = try_into_encryption_type(intl, request.encryption_type)?;
 
     Ok(WifiNetworkConfig {

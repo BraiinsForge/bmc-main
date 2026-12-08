@@ -20,6 +20,7 @@
 // the grant above.
 
 use crate::system_upgrade::SystemUpgradeService;
+use crate::wifi_setup::SetupJoin;
 use crate::{
     BmcManager,
     config::ConfigHandle,
@@ -79,13 +80,27 @@ impl StateService {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Debug)]
 pub(crate) struct InitialSetup<T: BmcManager, F: FirmwareIndex> {
     manager: Arc<T>,
     in_progress: Arc<AtomicBool>,
     state_service: StateService,
     config_handle: Arc<RwLock<ConfigHandle>>,
     system_upgrade_service: SystemUpgradeService<F, T>,
+}
+
+// By hand: a derive would require the manager and the firmware index
+// to be `Clone`, where only the handles to them are cloned.
+impl<T: BmcManager, F: FirmwareIndex> Clone for InitialSetup<T, F> {
+    fn clone(&self) -> Self {
+        Self {
+            manager: Arc::clone(&self.manager),
+            in_progress: Arc::clone(&self.in_progress),
+            state_service: self.state_service.clone(),
+            config_handle: Arc::clone(&self.config_handle),
+            system_upgrade_service: self.system_upgrade_service.clone(),
+        }
+    }
 }
 
 impl<T: BmcManager, F: FirmwareIndex> InitialSetup<T, F> {
@@ -111,7 +126,7 @@ impl<T: BmcManager, F: FirmwareIndex> InitialSetup<T, F> {
     pub(crate) fn connect_to_wifi(
         &self,
         config: WifiNetworkConfig,
-        is_reconfig: bool,
+        setup: SetupJoin,
     ) -> Result<(), WifiSetupError> {
         self.in_progress
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Relaxed)
@@ -128,10 +143,13 @@ impl<T: BmcManager, F: FirmwareIndex> InitialSetup<T, F> {
                 },
             });
 
-            if is_reconfig {
-                Self::handle_wifi_reconfig(manager, config, &state_service).await;
-            } else {
-                Self::handle_wifi_initial_setup(manager, config, &state_service).await;
+            match setup {
+                SetupJoin::Reconfiguration => {
+                    Self::handle_wifi_reconfig(manager, config, &state_service).await;
+                }
+                SetupJoin::First => {
+                    Self::handle_wifi_initial_setup(manager, config, &state_service).await;
+                }
             }
 
             in_progress.store(false, Ordering::Release);

@@ -351,6 +351,13 @@ pub enum ResetButtonOwner {
 }
 
 impl HardwareCapabilities {
+    /// Whether the platform's cable hotplug, rather than bmc, owns the setup access point
+    /// and takes it down while a cable is up.
+    #[must_use]
+    pub fn cable_parks_setup_ap(&self) -> bool {
+        self.wifi_supported && self.ethernet_supported
+    }
+
     /// BMC owns the reset button during initial setup, when boser stays stopped.
     pub async fn reset_button_owner(
         &self,

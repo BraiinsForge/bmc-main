@@ -210,11 +210,8 @@ async fn run(args: Args, linear_pe: LinearPe) -> Result<()> {
     let profile = bmc_platform::HardwareProfile::for_product(manager.platform().product());
     info!(product = ?profile.product, "resolved hardware profile");
 
-    // On a board with an ethernet uplink the platform's hotplug decides
-    // whether the setup AP runs, from the cable state; bmc only owns the AP
-    // where WiFi is the sole uplink.
-    if !profile.capabilities().ethernet_supported
-        && let Some(wifi) = manager.network_manager().wifi()
+    if let Some(wifi) = manager.network_manager().wifi()
+        && !wifi.cable_parks_setup_ap()
         && let Err(err) = wifi.init_wifi_ap().await
     {
         error!(?err, "Failed to setup init WiFi AP");

@@ -337,11 +337,9 @@ async fn create_network_manager(
     product: Product,
     wifi_manager: Option<Arc<dyn WifiDriver>>,
 ) -> UciNetworkManager {
-    let ethernet_supported = HardwareProfile::for_product(product)
-        .capabilities()
-        .ethernet_supported;
+    let caps = HardwareProfile::for_product(product).capabilities();
 
-    let (network_section, interface_name) = if ethernet_supported {
+    let (network_section, interface_name) = if caps.ethernet_supported {
         (
             Manager::ETH_NETWORK_SECTION,
             bmc_net_drv::DEFAULT_ETH_INTERFACE.to_owned(),
@@ -362,8 +360,7 @@ async fn create_network_manager(
         wifi_manager,
         interface_name,
         product.display_name().to_owned(),
-        // A board with an ethernet port leaves the setup AP to the platform's hotplug.
-        if ethernet_supported {
+        if caps.cable_parks_setup_ap() {
             SetupApOwner::Platform
         } else {
             SetupApOwner::Bmc

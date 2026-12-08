@@ -529,6 +529,10 @@ impl WifiDriver for Esp32WifiManager {
         get_softap_ssid().await
     }
 
+    async fn ap_has_client(&self) -> Result<bool> {
+        bail!("the ESP32 backend cannot list the softAP's clients")
+    }
+
     async fn sta_ssid(&self) -> Option<String> {
         match self.uci().await.ok()?.wifi_iface_find_enabled().await {
             Some(config) if config.mode == WifiMode::Station => Some(config.ssid),

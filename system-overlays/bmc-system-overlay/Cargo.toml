@@ -22,6 +22,7 @@ deck-platform-v1 = { workspace = true }
 deck-screen-edge-v1 = { workspace = true }
 deck-settings-v1 = { workspace = true }
 deck-upgrade-v1 = { workspace = true }
+deck-wifi-setup-v1 = { workspace = true }
 glow.workspace = true
 ii-stopwatch.workspace = true
 libc.workspace = true
@@ -37,6 +38,9 @@ wayland-protocols-wlr = { workspace = true, features = ["client"] }
 # Exposes test-only `TreeUi` introspection and the recorder and real-GL layer checks
 # to downstream crates' tests.
 test-support = ["bmc-render/gl-harness", "bmc-render/test-support"]
+# Times each touch to the commit that answers it,
+# for a profiling host to report.
+touch-latency = []
 # Forwards `bmc-render/frame-timings`, so a tree frame's profile carries what keying its static half cost.
 frame-timings = ["bmc-render/frame-timings"]
 

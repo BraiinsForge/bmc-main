@@ -26,6 +26,7 @@ profiling = [
     "bmc-render/profiling",
     "bmc-wasm-runtime/profiling",
     "bmc-system-overlay/frame-timings",
+    "bmc-system-overlay/touch-latency",
 ]
 
 [dependencies]

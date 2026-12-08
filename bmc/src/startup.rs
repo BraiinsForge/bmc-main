@@ -50,7 +50,7 @@ use crate::widget::{Coordinator, UpgradeWidgetLifecycle, WidgetManager, WidgetRe
 use anyhow::Result;
 use bmc_button::Buttons;
 use bmc_led::led_driver::LedDriver;
-use bmc_net::NetworkManager;
+use bmc_net::{NetworkManager, SetupApClient, WifiControl};
 use bmc_platform::{HardwareCapabilities, HardwareProfile};
 use bmc_scheduler::JobScheduler;
 use bmc_upgrade::firmware::FirmwareIndex;
@@ -219,6 +219,24 @@ struct Destination {
     misses: usize,
 }
 
+/// Whether a client has joined the setup AP, as last read.
+#[derive(Debug, Default)]
+struct ClientJoined(Option<bool>);
+
+impl ClientJoined {
+    /// Folds one reading in, returning whether a client joined
+    /// only when the overlay has not heard it yet.
+    /// An unknown reading leaves the last one standing.
+    fn observe(&mut self, reading: SetupApClient) -> Option<bool> {
+        let joined = match reading {
+            SetupApClient::Joined => true,
+            SetupApClient::Absent => false,
+            SetupApClient::Unknown => return None,
+        };
+        (self.0.replace(joined) != Some(joined)).then_some(joined)
+    }
+}
+
 /// What one refresh asks of the overlay.
 #[derive(Debug, PartialEq, Eq)]
 enum Publication {
@@ -261,33 +279,72 @@ impl Destination {
 }
 
 /// The access point the setup screen should advertise right now:
-/// SSID + URL while the AP broadcasts, URL alone over a wired uplink,
+/// SSID + URL while the AP broadcasts and can be named, the cable's URL
+/// where the cable parks the AP or while the AP cannot be advertised,
 /// `None` while neither is reachable (the AP may still be coming up).
-async fn current_access_point(network: &dyn NetworkManager) -> Option<AccessPointInfo> {
-    // The wired uplink wins while the cable is in - the boot-time AP is about
-    // to be parked by the platform's hotplug anyway, and the screen must not
-    // flash an SSID that is going away.
-    if let Some(ip) = network.ethernet_ipv4().await {
-        return Some(AccessPointInfo {
-            ssid: String::new(),
-            setup_url: format!("http://{ip}/"),
-        });
+async fn current_access_point(
+    network: &dyn NetworkManager,
+    setup_ap: Option<&dyn WifiControl>,
+) -> Option<AccessPointInfo> {
+    let wired = network.ethernet_ipv4().await.map(|ip| AccessPointInfo {
+        ssid: String::new(),
+        setup_url: format!("http://{ip}/"),
+    });
+    let Some(wifi) = setup_ap else {
+        return wired;
+    };
+    // Where the cable parks the AP, the screen shows the cable
+    // at once rather than flash an SSID that is going away.
+    if wired.is_some() && wifi.cable_parks_setup_ap() {
+        return wired;
     }
-
-    let wifi = network.wifi()?;
-    // The platform's hotplug parks the AP without telling bmc, and the SSID
-    // read below is configuration that outlives it.
-    if !wifi.setup_ap_up().await {
-        return None;
-    }
-    let host = wifi.captive_portal_redirect_host().await?;
+    let Some(host) = wifi.captive_portal_redirect_host().await else {
+        return wired;
+    };
     // `ap_ssid` never falls back to the joined station network, so the screen
     // cannot advertise the station SSID while the AP is still coming up.
-    let ssid = wifi.ap_ssid().await?;
+    let Some(ssid) = wifi.ap_ssid().await else {
+        return wired;
+    };
     Some(AccessPointInfo {
         ssid,
         setup_url: format!("http://{host}/"),
     })
+}
+
+/// The Wi-Fi radio while it broadcasts the setup AP.
+/// The platform's hotplug parks the AP without telling bmc,
+/// and its SSID is configuration that outlives it, so the radio is asked.
+async fn running_setup_ap(network: &dyn NetworkManager) -> Option<&dyn WifiControl> {
+    let wifi = network.wifi()?;
+    wifi.setup_ap_up().await.then_some(wifi)
+}
+
+/// Tell the overlays the setup AP is gone, and any client with it.
+fn clear_setup_ap(compositor: &dyn Compositor) {
+    if let Err(err) = compositor.broadcast_access_point(None) {
+        warn!(%err, "failed to signal access point to overlay");
+    }
+    // The compositor replays this on bind, so a client
+    // that was on the AP must not outlive it there.
+    if let Err(err) = compositor.broadcast_wifi_setup_client(false) {
+        warn!(%err, "failed to signal the setup AP's client to overlay");
+    }
+}
+
+/// Whether a client has joined the setup AP: never while the AP is down,
+/// and unknown where the radio does not answer within one refresh.
+async fn setup_ap_client(setup_ap: Option<&dyn WifiControl>) -> SetupApClient {
+    // A down radio gives no answer,
+    // which would keep a client that left with the AP.
+    let Some(wifi) = setup_ap else {
+        return SetupApClient::Absent;
+    };
+    // The refresh waits for this reading, and a stuck `ubus` call
+    // would hold the access point back for its 20 s timeout.
+    tokio::time::timeout(SETUP_URL_REFRESH_PERIOD, wifi.setup_ap_client())
+        .await
+        .unwrap_or(SetupApClient::Unknown)
 }
 
 /// The `SetupPending` recovery policy carried over from stable-26.02:
@@ -373,7 +430,8 @@ async fn fail_setup<T: BmcManager>(compositor: &dyn Compositor, manager: &T, sta
 /// Keep the setup screen's destination in step with what is reachable:
 /// the setup AP's SSID and wizard URL, the wizard URL alone over a wired uplink,
 /// nothing while neither answers, or the failure report when the AP never came up.
-/// An ethernet cable plugged or pulled swaps between these while the screen is up.
+/// An ethernet cable plugged or pulled can swap between these while the screen is up.
+/// Each refresh also reports whether a client has joined the setup AP.
 ///
 /// Runs in its own task, not the listener's: the wait inside it runs
 /// to half a minute, while transitions must keep flowing throughout.
@@ -387,11 +445,22 @@ async fn publish_access_point<T: BmcManager>(
     // WiFi has no AP to bring back, only a cable to wait for.
     let may_give_up = manager.network_manager().wifi().is_some();
     let mut destination = Destination::default();
+    let mut client = ClientJoined::default();
     let mut refresh = tokio::time::interval(SETUP_URL_REFRESH_PERIOD);
     refresh.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         refresh.tick().await;
-        let current = current_access_point(manager.network_manager()).await;
+        let network = manager.network_manager();
+        let setup_ap = running_setup_ap(network).await;
+        let (joined, current) = tokio::join!(
+            setup_ap_client(setup_ap),
+            current_access_point(network, setup_ap)
+        );
+        if let Some(joined) = client.observe(joined)
+            && let Err(err) = compositor.broadcast_wifi_setup_client(joined)
+        {
+            warn!(%err, "failed to signal the setup AP's client to overlay");
+        }
         let published = match destination.observe(current, may_give_up) {
             Publication::Keep => continue,
             Publication::Show(ap) => compositor.broadcast_access_point(Some(ap)),
@@ -530,8 +599,8 @@ fn spawn_device_info_listener<T: BmcManager + 'static>(
                         manager.clone(),
                         state,
                     )));
-                } else if let Err(err) = compositor.broadcast_access_point(None) {
-                    warn!(%err, "failed to signal access point to overlay");
+                } else {
+                    clear_setup_ap(&*compositor);
                 }
             }
             tokio::select! {
@@ -901,6 +970,11 @@ where
                 .network_manager()
                 .provisioning()
                 .watch_setup_ap_active(),
+        );
+        crate::wifi_setup::spawn_wifi_setup_handler(
+            compositor.clone(),
+            manager.clone(),
+            initial_setup.clone(),
         );
 
         let alarm_bus = AlarmBus::new();

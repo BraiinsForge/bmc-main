@@ -41,12 +41,13 @@ use tokio::sync::{Notify, watch};
 
 use super::boser_managed::StubBmcManager;
 use super::{
-    assert_worded, field_violations, no_session, reasons, status_text, the_reason, wire_request,
+    assert_worded, field_violations, no_session, reasons, status_text, the_reason,
+    violation_fields, wire_request,
 };
 use crate::initial_setup::{InitSetupState, StateService, Uplink, WifiJoins, WifiSetupError};
 use crate::web::grpc::network::{
     NetworkService, WifiJoinFailure, failed_wifi_status, into_grpc_wifi_status,
-    parse_network_config, try_into_encryption_type,
+    parse_network_config, try_into_encryption_type, try_into_wifi_network_config,
 };
 use crate::web::grpc::shared::ToStatus as _;
 
@@ -76,8 +77,29 @@ fn every_refused_network_field_is_worded() {
             the_reason(field_violations(&no_encryption)),
         ];
         refusals.extend(reasons::<2>(refused(&bad_address)));
+        let nul = try_into_wifi_network_config(intl, wifi_holding_a_nul())
+            .expect_err("BUG: a NUL is refused");
+        refusals.extend(reasons::<2>(field_violations(&nul)));
         refusals
     });
+}
+
+/// A join request whose name and password each hold a NUL.
+fn wifi_holding_a_nul() -> SetWifiRequest {
+    SetWifiRequest {
+        ssid: "Home\0Net".to_owned(),
+        password: Some("se\0cret".to_owned()),
+        encryption_type: EncryptionType::Wpa2.into(),
+    }
+}
+
+#[test]
+fn a_nul_in_the_name_or_the_password_is_refused_on_its_field() {
+    let intl = bmc_intl::shared_formatter(Language::EN);
+    let error = try_into_wifi_network_config(&intl, wifi_holding_a_nul())
+        .expect_err("a NUL cannot reach the network setup");
+    assert_eq!(error.code, ErrorCode::InvalidArgument);
+    assert_eq!(violation_fields(&error), ["ssid", "password"]);
 }
 
 #[test]

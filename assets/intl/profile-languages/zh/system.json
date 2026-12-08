@@ -269,6 +269,11 @@
     "translation": "{at} 处的字段名称无效：{key}！",
     "description": "Error on a widget setting's nested value with a malformed field; key is the field's name, at its position"
   },
+  "8ZWH4IGPC2": {
+    "source": "Invalid password!",
+    "translation": "密码无效！",
+    "description": "Error under the Wi-Fi password field when the password holds a character no password can"
+  },
   "9552cBcduS": {
     "source": "Widget package rejected: \"{path}\" must be executable.",
     "translation": "小组件软件包被拒绝：“{path}”必须是可执行文件。",
@@ -1558,6 +1563,11 @@
     "source": "Protocol must be specified.",
     "translation": "必须指定协议。",
     "description": "Error when neither automatic (DHCP) nor manual network settings are chosen"
+  },
+  "uhLla2EJqD": {
+    "source": "Invalid network name!",
+    "translation": "网络名称无效！",
+    "description": "Error under the Wi-Fi network name field when the name holds a character no network name can"
   },
   "usdZzpBanc": {
     "source": "Widget package rejected: \"{path}\" is not the launcher wrapper the widget SDK generates.",

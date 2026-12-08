@@ -35,6 +35,7 @@ use crate::overlay::{
     whole_millis_up,
 };
 use crate::surface::LayerSurfaceClient;
+#[cfg(feature = "touch-latency")]
 use crate::touch_latency::{Hold, TouchLatency, TouchLatencyReport, monotonic_ms};
 
 /// Bound on how long `HostedOverlay::hide` waits for its presentation fence
@@ -80,6 +81,7 @@ pub struct HostedOverlay {
     revealed: bool,
     /// The device language the overlay's frames are worded in.
     localized: Localized,
+    #[cfg(feature = "touch-latency")]
     touch_latency: TouchLatency,
     /// Whether the last paint drew a tree, rather than leaving its buffer transparent.
     painted_tree: bool,
@@ -124,6 +126,7 @@ impl HostedOverlay {
             screen_edge,
             revealed: false,
             localized: Localized::new(),
+            #[cfg(feature = "touch-latency")]
             touch_latency: TouchLatency::default(),
             painted_tree: false,
         })
@@ -164,41 +167,17 @@ impl HostedOverlay {
         for ev in self.client.drain_touch() {
             self.overlay.on_touch(ev);
         }
+        #[cfg(feature = "touch-latency")]
         if let Some(stamp) = self.client.take_touch_stamp() {
             self.touch_latency.touched(stamp, monotonic_ms());
         }
     }
 
-    /// Drain Wayland events before delegating a compositor-driven target resize.
-    pub fn dispatch_with_target_resize(
-        &mut self,
-        resize_target: impl FnOnce(
-            &mut OverlayRenderTarget,
-            &mut LayerSurfaceClient,
-            bool,
-            u32,
-            u32,
-        ) -> anyhow::Result<()>,
-    ) -> anyhow::Result<()> {
-        // Non-blocking: the host already polled the fd. poll_dispatch(0) runs the
-        // correct prepare_read -> poll(0) -> read -> dispatch sequence.
-        self.client.poll_dispatch(0)?;
-        self.deliver_touch();
-        if self.screen_edge.is_some() {
-            if self.client.take_reveal() {
-                self.revealed = true;
-                self.overlay.on_reveal();
-                self.frames.request_fresh();
-            }
-            if self.client.take_hidden() {
-                self.revealed = false;
-            }
-        }
-        deliver_platform_events(&mut *self.overlay, self.client.take_platform_events());
-        self.deliver_language();
+    /// Hand the overlay the events of each control protocol it opted into.
+    fn deliver_protocol_events(&mut self) {
         if self.overlay.uses_settings() {
-            // Capabilities go first: the wire sends them first on bind, and
-            // the trait promises them before any other settings event.
+            // Capabilities go first: the wire sends them first on bind,
+            // and the trait promises them before any other settings event.
             if let Some(caps) = self.client.take_capabilities() {
                 self.overlay.on_capabilities(caps);
             }
@@ -251,6 +230,43 @@ impl HostedOverlay {
                 self.overlay.on_report_ip();
             }
         }
+        if self.overlay.uses_wifi_setup() {
+            for event in self.client.take_wifi_setup_events() {
+                event.deliver(&mut *self.overlay);
+            }
+        }
+    }
+
+    /// Drain Wayland events before delegating
+    /// a compositor-driven target resize.
+    pub fn dispatch_with_target_resize(
+        &mut self,
+        resize_target: impl FnOnce(
+            &mut OverlayRenderTarget,
+            &mut LayerSurfaceClient,
+            bool,
+            u32,
+            u32,
+        ) -> anyhow::Result<()>,
+    ) -> anyhow::Result<()> {
+        // Non-blocking: the host already polled the fd.
+        // poll_dispatch(0) runs the correct sequence:
+        //  prepare_read -> poll(0) -> read -> dispatch
+        self.client.poll_dispatch(0)?;
+        self.deliver_touch();
+        if self.screen_edge.is_some() {
+            if self.client.take_reveal() {
+                self.revealed = true;
+                self.overlay.on_reveal();
+                self.frames.request_fresh();
+            }
+            if self.client.take_hidden() {
+                self.revealed = false;
+            }
+        }
+        deliver_platform_events(&mut *self.overlay, self.client.take_platform_events());
+        self.deliver_language();
+        self.deliver_protocol_events();
         for released in self.client.drain_released_buffers() {
             self.target.mark_released_buffer(&released);
         }
@@ -324,6 +340,7 @@ impl HostedOverlay {
 
     /// Tell the touch latency which gate held back the frame a touch
     /// waits for, on a pass where [`Self::needs_render`] declined.
+    #[cfg(feature = "touch-latency")]
     pub fn touch_latency_held(&mut self, now: Instant) {
         let gate = self.render_gate(now);
         let hold = if !gate.wants_render {
@@ -611,6 +628,7 @@ impl HostedOverlay {
 
     /// Time a frame just committed at `now_ms` against the touch it answers,
     /// on that touch's clock, and return the window's summary once it is due.
+    #[cfg(feature = "touch-latency")]
     pub fn touch_latency_committed(
         &mut self,
         now_ms: u32,
@@ -621,6 +639,7 @@ impl HostedOverlay {
 
     /// Note a frame starting at `now_ms`, on the touches'
     /// clock, which ends a touch's wait.
+    #[cfg(feature = "touch-latency")]
     pub fn touch_latency_render_started(&mut self, now_ms: u32) {
         self.touch_latency.render_started(now_ms);
     }
@@ -687,6 +706,23 @@ impl HostedOverlay {
         for req in self.overlay.drain_alarm_requests() {
             if let Err(e) = self.client.send_alarm_request(req) {
                 tracing::warn!("alarm request failed: {e}");
+            }
+        }
+    }
+
+    /// Forward the overlay's Wi-Fi setup requests to the compositor.
+    ///
+    /// Runs after render, so a request made
+    /// while rendering goes out the same pass.
+    ///
+    /// No-op unless the overlay opted into `deck_wifi_setup_v1`.
+    pub fn forward_wifi_setup_requests(&mut self) {
+        if !self.overlay.uses_wifi_setup() {
+            return;
+        }
+        for req in self.overlay.drain_wifi_setup_requests() {
+            if let Err(e) = self.client.send_wifi_setup_request(req) {
+                tracing::warn!("Wi-Fi setup request failed: {e}");
             }
         }
     }

@@ -44,6 +44,8 @@ mod state;
 mod touch_gesture;
 mod upgrade;
 mod widget_tracker;
+mod wifi_setup;
+mod wire_text;
 
 pub use commands::{CompositorCommand, CompositorResponse};
 pub use device_access::DeviceAccessConfig;

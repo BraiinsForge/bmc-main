@@ -35,6 +35,7 @@ use smithay::reexports::wayland_server::{
 };
 
 use super::state::CompositorState;
+use super::wire_text::wire_text;
 
 fn device_state_wire(state: BmcState) -> DeviceState {
     match state {
@@ -52,7 +53,7 @@ fn setup_progress_wire(progress: &SetupProgress) -> (SetupState, String) {
     match progress {
         SetupProgress::Idle => (SetupState::Idle, String::new()),
         SetupProgress::ConnectingToWifi { wifi_ssid } => {
-            (SetupState::ConnectingToWifi, wifi_ssid.clone())
+            (SetupState::ConnectingToWifi, wire_text(wifi_ssid.as_str()))
         }
         SetupProgress::SwitchingUplink => (SetupState::SwitchingUplink, String::new()),
         SetupProgress::WifiConnectionSuccess => (SetupState::WifiConnectionSuccess, String::new()),
@@ -72,7 +73,12 @@ fn setup_progress_wire(progress: &SetupProgress) -> (SetupState, String) {
 fn access_point_wire(ap: Option<&AccessPointInfo>) -> (String, String) {
     ap.map_or_else(
         || (String::new(), String::new()),
-        |ap| (ap.ssid.clone(), ap.setup_url.clone()),
+        |ap| {
+            (
+                wire_text(ap.ssid.as_str()),
+                wire_text(ap.setup_url.as_str()),
+            )
+        },
     )
 }
 
@@ -604,6 +610,37 @@ mod replay_wire_test {
                 },
                 Seen::AccessPoint {
                     ssid: "Deck setup".to_owned(),
+                    setup_url: "http://10.0.0.21/".to_owned(),
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn a_name_holding_a_nul_reaches_a_client_with_the_nul_replaced() {
+        let (mut display, mut compositor) = compositor();
+        compositor
+            .device_info
+            .set_setup_progress(SetupProgress::ConnectingToWifi {
+                wifi_ssid: "Home\0Net".to_owned(),
+            });
+        compositor
+            .device_info
+            .set_access_point(Some(AccessPointInfo {
+                ssid: "Deck\0setup".to_owned(),
+                setup_url: "http://10.0.0.21/".to_owned(),
+            }));
+
+        let replaced = char::REPLACEMENT_CHARACTER;
+        assert_eq!(
+            bind_and_collect(&mut display, &mut compositor),
+            vec![
+                Seen::SetupProgress {
+                    state: SetupState::ConnectingToWifi as u32,
+                    wifi_ssid: format!("Home{replaced}Net"),
+                },
+                Seen::AccessPoint {
+                    ssid: format!("Deck{replaced}setup"),
                     setup_url: "http://10.0.0.21/".to_owned(),
                 },
             ]

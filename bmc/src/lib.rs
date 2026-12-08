@@ -58,6 +58,7 @@ mod timezone_boser;
 pub mod utils;
 mod web;
 pub mod widget;
+mod wifi_setup;
 
 pub use led_coordinator::{Layer, LedCoordinatorHandle, spawn_led_coordinator};
 pub use manager::{BmcManager, UpgradeError, UpgradeMarker};

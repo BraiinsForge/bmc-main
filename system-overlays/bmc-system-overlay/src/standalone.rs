@@ -112,6 +112,7 @@ pub fn run_standalone(mut overlay: Box<dyn SystemOverlay>) -> anyhow::Result<()>
         deliver_settings_events(&mut client, &mut *overlay);
         deliver_alarm_events(&mut client, &mut *overlay);
         deliver_device_info_events(&mut client, &mut *overlay);
+        deliver_wifi_setup_events(&mut client, &mut *overlay);
 
         let now = Instant::now();
         let tick =
@@ -169,6 +170,7 @@ pub fn run_standalone(mut overlay: Box<dyn SystemOverlay>) -> anyhow::Result<()>
 
         forward_settings_requests(&mut client, &mut *overlay);
         forward_alarm_requests(&mut client, &mut *overlay);
+        forward_wifi_setup_requests(&mut client, &mut *overlay);
         forward_localization_requests(&mut client, &mut *overlay);
 
         // A frame's cadence counts from its start, so the wait after it is measured
@@ -285,6 +287,26 @@ fn deliver_device_info_events(client: &mut LayerSurfaceClient, overlay: &mut dyn
     }
     if client.take_report_ip() {
         overlay.on_report_ip();
+    }
+}
+
+fn deliver_wifi_setup_events(client: &mut LayerSurfaceClient, overlay: &mut dyn SystemOverlay) {
+    if !overlay.uses_wifi_setup() {
+        return;
+    }
+    for event in client.take_wifi_setup_events() {
+        event.deliver(overlay);
+    }
+}
+
+fn forward_wifi_setup_requests(client: &mut LayerSurfaceClient, overlay: &mut dyn SystemOverlay) {
+    if !overlay.uses_wifi_setup() {
+        return;
+    }
+    for req in overlay.drain_wifi_setup_requests() {
+        if let Err(e) = client.send_wifi_setup_request(req) {
+            tracing::warn!("Wi-Fi setup request failed: {e}");
+        }
     }
 }
 

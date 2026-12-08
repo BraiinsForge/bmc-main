@@ -20,7 +20,8 @@
 
 use bmc::compositor::{
     AccessPointInfo, CompositorEvent, DeclineReason, SceneCycling, SceneLayout, SetupProgress,
-    UpgradeRunSnapshot, WidgetAction, WidgetInstanceKey, WidgetRegistration,
+    UpgradeRunSnapshot, WidgetAction, WidgetInstanceKey, WidgetRegistration, WifiJoinAnswer,
+    WifiJoinId, WifiScanAnswer,
 };
 use bmc::manager::BmcState;
 use bmc_widget_protocol::SettingUpdate;
@@ -66,6 +67,16 @@ pub enum CompositorCommand {
     },
     SetWifiAp {
         ssid: Option<String>,
+    },
+    WifiScan {
+        answer: WifiScanAnswer,
+    },
+    SetWifiSetupClient {
+        joined: bool,
+    },
+    AnswerWifiJoin {
+        join: WifiJoinId,
+        answer: WifiJoinAnswer,
     },
     SetVolume {
         value: u8,

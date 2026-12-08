@@ -39,6 +39,7 @@ use super::conversions::{
 use super::json_fd;
 use super::json_fd::JsonFd;
 use crate::compositor::widget_tracker::LifecycleState;
+use crate::compositor::wire_text::wire_text;
 
 #[derive(Debug, Clone)]
 pub struct WidgetData {
@@ -112,7 +113,7 @@ impl WidgetSurface for DeckWidgetSurfaceV2 {
         viewport_shape: bmc_widget_protocol::server::deck_widget_surface_v2::ViewportShape,
         token: String,
     ) {
-        self.configure(width, height, viewport_shape, token);
+        self.configure(width, height, viewport_shape, wire_text(token));
     }
 
     fn display_info(
@@ -619,11 +620,15 @@ fn emit_setting(surface: &DeckWidgetSurfaceV2, setting: &SettingUpdate) {
     match setting {
         SettingUpdate::Language(language) => {
             if surface.version() >= LANGUAGE_EVENT_SINCE {
-                surface.language(language.map(bmc_widget_protocol::Language::tag));
+                surface.language(
+                    language
+                        .map(bmc_widget_protocol::Language::tag)
+                        .map(wire_text),
+                );
             }
         }
         SettingUpdate::Languages(_) => {}
-        SettingUpdate::Timezone(tz) => surface.timezone(tz.clone()),
+        SettingUpdate::Timezone(tz) => surface.timezone(wire_text(tz.as_str())),
         SettingUpdate::NightMode(enabled) => surface.night_mode(night_mode_to_protocol(*enabled)),
         SettingUpdate::DateFormat(d) => surface.date_format(date_format_to_protocol(*d)),
         SettingUpdate::TimeFormat(t) => surface.time_format(time_format_to_protocol(*t)),
@@ -652,7 +657,7 @@ fn emit_setting(surface: &DeckWidgetSurfaceV2, setting: &SettingUpdate) {
                 presence_to_protocol(present),
                 fire_at_utc_ms_hi,
                 fire_at_utc_ms_lo,
-                name,
+                wire_text(name),
             );
         }
     }

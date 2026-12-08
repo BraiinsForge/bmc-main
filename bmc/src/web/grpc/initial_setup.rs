@@ -28,9 +28,10 @@ use crate::web::grpc::network::{
     into_network_config, parse_network_config, scan_wifi_response, try_into_wifi_network_config,
 };
 use crate::web::grpc::shared::{
-    StatusExt as _, ToStatus, bad_request, missing_value, require_state, try_from_number_format,
-    violation,
+    StatusExt as _, ToStatus, bad_request, internal_error, missing_value, require_state,
+    try_from_number_format, violation,
 };
+use crate::wifi_setup::SetupJoin;
 use crate::{
     BmcManager,
     initial_setup::{DeviceSetupConfig, InitialSetup, MinerSetupParams, PoolEntry, SkipWifiError},
@@ -116,10 +117,7 @@ where
     async fn require_wifi_setup(&self, intl: &Intl) -> Result<BmcState, ConnectError> {
         require_state(
             &*self.manager,
-            |state| match state {
-                BmcState::FactoryDefault | BmcState::WifiReconfiguration => true,
-                BmcState::SetupPending | BmcState::Operational | BmcState::Unsupported => false,
-            },
+            |state| crate::wifi_setup::setup_join(state).is_some(),
             || {
                 format_message!(
                     intl,
@@ -164,7 +162,7 @@ where
         let intl = intl(&ctx);
         let state = self.require_wifi_setup(&intl).await?;
 
-        if request.ssid.trim().is_empty() {
+        if crate::wifi_setup::is_blank_name(request.ssid) {
             return Err(bad_request(
                 &intl,
                 vec![violation("ssid", missing_value(&intl))],
@@ -172,10 +170,15 @@ where
         }
 
         let config = try_into_wifi_network_config(&intl, request.to_owned_message())?;
-        let is_reconfig = state == BmcState::WifiReconfiguration;
+        let Some(setup) = crate::wifi_setup::setup_join(state) else {
+            return Err(internal_error(
+                &intl,
+                "the Wi-Fi setup gate let a non-setup state in",
+            ));
+        };
 
         self.product_setup
-            .connect_wifi(config, is_reconfig)
+            .connect_wifi(config, setup)
             .or_status(&intl)?;
         Response::ok(Empty::default())
     }
@@ -281,7 +284,7 @@ pub(crate) trait ProductSetup: Send + Sync {
     fn connect_wifi(
         &self,
         config: WifiNetworkConfig,
-        is_reconfig: bool,
+        setup: SetupJoin,
     ) -> Result<(), WifiSetupError>;
     async fn skip_wifi(&self, intl: &Intl) -> Result<(), ConnectError>;
     async fn setup_device(&self, intl: &Intl, request: SettingsRequest)
@@ -304,9 +307,9 @@ impl<T: BmcManager, F: FirmwareIndex> ProductSetup for DisplaySetup<T, F> {
     fn connect_wifi(
         &self,
         config: WifiNetworkConfig,
-        is_reconfig: bool,
+        setup: SetupJoin,
     ) -> Result<(), WifiSetupError> {
-        self.inner.connect_to_wifi(config, is_reconfig)
+        self.inner.connect_to_wifi(config, setup)
     }
 
     async fn skip_wifi(&self, intl: &Intl) -> Result<(), ConnectError> {
@@ -342,9 +345,9 @@ impl<T: BmcManager, F: FirmwareIndex> ProductSetup for MinerSetup<T, F> {
     fn connect_wifi(
         &self,
         config: WifiNetworkConfig,
-        is_reconfig: bool,
+        setup: SetupJoin,
     ) -> Result<(), WifiSetupError> {
-        self.inner.connect_to_wifi(config, is_reconfig)
+        self.inner.connect_to_wifi(config, setup)
     }
 
     async fn skip_wifi(&self, intl: &Intl) -> Result<(), ConnectError> {

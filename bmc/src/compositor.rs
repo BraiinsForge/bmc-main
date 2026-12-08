@@ -26,6 +26,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use bmc_net_types::wifi::EncryptionType;
 use thiserror::Error;
 use tokio::sync::{broadcast, mpsc, watch};
 
@@ -322,6 +323,101 @@ pub enum AlarmCommand {
     Snooze,
 }
 
+/// Wi-Fi setup commands the device-info
+/// overlay sends over `deck_wifi_setup_v1`.
+#[derive(Clone, PartialEq, Eq)]
+pub enum WifiSetupCommand {
+    /// Answered by [`Compositor::broadcast_wifi_scan`].
+    Scan,
+    /// Join the scanned network `id` names.
+    /// `password` is `None` for an open one.
+    Connect {
+        join: WifiJoinId,
+        id: u32,
+        password: Option<String>,
+    },
+    /// Join a network by name, scanned or not.
+    /// `password` is `None` for an open one.
+    ConnectHidden {
+        join: WifiJoinId,
+        ssid: String,
+        encryption: EncryptionType,
+        password: Option<String>,
+    },
+}
+
+/// Keeps the password out of the logs a command is traced into.
+impl std::fmt::Debug for WifiSetupCommand {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let redacted = |password: &Option<String>| password.as_ref().map(|_| "<redacted>");
+        match self {
+            Self::Scan => f.write_str("Scan"),
+            Self::Connect { join, id, password } => f
+                .debug_struct("Connect")
+                .field("join", join)
+                .field("id", id)
+                .field("password", &redacted(password))
+                .finish(),
+            Self::ConnectHidden {
+                join,
+                ssid,
+                encryption,
+                password,
+            } => f
+                .debug_struct("ConnectHidden")
+                .field("join", join)
+                .field("ssid", ssid)
+                .field("encryption", encryption)
+                .field("password", &redacted(password))
+                .finish(),
+        }
+    }
+}
+
+/// One entry of a Wi-Fi scan, as the device-info overlay is told it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WifiScanEntry {
+    /// bmc's id for the entry's name and encryption,
+    /// the same on every scan.
+    pub id: u32,
+    pub ssid: String,
+    pub signal_dbm: i32,
+    pub secured: bool,
+}
+
+/// How a Wi-Fi setup scan ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WifiScanAnswer {
+    /// The networks it found, none if none are around.
+    Found(Vec<WifiScanEntry>),
+    /// It failed or was refused, so it says
+    /// nothing of which networks are around.
+    Failed,
+}
+
+/// The compositor's name for the `deck_wifi_join_v1` object that answers one join.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct WifiJoinId(pub u64);
+
+/// What one Wi-Fi setup join is told.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WifiJoinAnswer {
+    Started,
+    Declined(WifiConnectDecline),
+}
+
+/// Why a Wi-Fi setup join did not start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WifiConnectDecline {
+    Busy,
+    UnknownNetwork,
+    NotInSetup,
+    MissingPassword,
+    MissingName,
+    /// The compositor could not hand the request to bmc.
+    Unavailable,
+}
+
 /// Setup access point shown on the device-info overlay's setup-start screen.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AccessPointInfo {
@@ -482,6 +578,33 @@ pub trait Compositor: Send + Sync {
         Ok(())
     }
 
+    /// Answer a Wi-Fi setup scan via the `deck_wifi_setup_v1` `network` events
+    /// and the `scan_done` that closes them, or one `scan_failed`.
+    ///
+    /// Default: no-op.
+    fn broadcast_wifi_scan(&self, _answer: WifiScanAnswer) -> Result<(), CompositorError> {
+        Ok(())
+    }
+
+    /// Report whether a client has joined the setup access point
+    /// via the `deck_wifi_setup_v1` `setup_client` event.
+    ///
+    /// Default: no-op.
+    fn broadcast_wifi_setup_client(&self, _joined: bool) -> Result<(), CompositorError> {
+        Ok(())
+    }
+
+    /// Answer the one join `join` names, on its `deck_wifi_join_v1` object.
+    ///
+    /// Default: no-op.
+    fn answer_wifi_join(
+        &self,
+        _join: WifiJoinId,
+        _answer: WifiJoinAnswer,
+    ) -> Result<(), CompositorError> {
+        Ok(())
+    }
+
     /// Report the device lifecycle state to the device-info overlay
     /// via the `deck_device_info_v1` `device_state` event. Default: no-op.
     fn broadcast_device_state(&self, _state: BmcState) -> Result<(), CompositorError> {
@@ -566,6 +689,10 @@ pub trait Compositor: Send + Sync {
     /// Get a receiver for one-shot alarm commands (dismiss, snooze) sent by the
     /// alarm overlay over `deck_alarm_v1`.
     fn alarm_receiver(&self) -> mpsc::UnboundedReceiver<AlarmCommand>;
+
+    /// Get a receiver for the Wi-Fi setup commands
+    /// the device-info overlay sends over `deck_wifi_setup_v1`.
+    fn wifi_setup_receiver(&self) -> mpsc::UnboundedReceiver<WifiSetupCommand>;
 
     /// Get a sender for LED request status updates flowing back to the
     /// originating widget. The compositor owns the receiver and emits
@@ -653,8 +780,36 @@ pub(crate) async fn run_night_mode_cycling_task(
 mod tests {
     use super::{
         CompositorError, CompositorReceipt, CredentialUpdateReceipt, SceneLayout, ScenePlaceholder,
-        WidgetPlacement,
+        WidgetPlacement, WifiJoinId, WifiSetupCommand,
     };
+
+    #[test]
+    fn a_traced_connect_command_hides_its_password() {
+        let command = WifiSetupCommand::Connect {
+            join: WifiJoinId(1),
+            id: 7,
+            password: Some("hunter22".to_owned()),
+        };
+        let traced = format!("{command:?}");
+        assert!(!traced.contains("hunter22"), "password in {traced}");
+        assert!(
+            traced.contains("redacted"),
+            "a set password reads as set: {traced}"
+        );
+    }
+
+    #[test]
+    fn a_traced_hidden_connect_command_hides_its_password() {
+        let command = WifiSetupCommand::ConnectHidden {
+            join: WifiJoinId(1),
+            ssid: "HiddenNet".to_owned(),
+            encryption: bmc_net_types::wifi::EncryptionType::Wpa2,
+            password: Some("hunter22".to_owned()),
+        };
+        let traced = format!("{command:?}");
+        assert!(!traced.contains("hunter22"), "password in {traced}");
+        assert!(traced.contains("HiddenNet"), "the name stays: {traced}");
+    }
 
     fn placement() -> WidgetPlacement {
         WidgetPlacement {

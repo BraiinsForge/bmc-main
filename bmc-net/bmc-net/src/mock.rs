@@ -31,8 +31,18 @@ use bmc_net_types::network::{
 use bmc_net_types::wifi::{EncryptionType, WifiConfiguration, WifiMode, WifiScanItem, WifiStatus};
 use tokio::sync::{Notify, broadcast};
 
+use crate::openwrt::SetupApOwner;
 use crate::provisioning::{MockProvisioningState, ProvisioningState};
-use crate::{NetworkConfig, NetworkManager, WifiControl};
+use crate::{NetworkConfig, NetworkManager, SetupApClient, WifiControl};
+
+/// What reading the mock's setup AP client gives while the AP is up.
+#[derive(Debug, Clone, Copy)]
+enum ClientReading {
+    Joined,
+    Absent,
+    /// No answer ever comes, as from a stuck `ubus` call.
+    Hangs,
+}
 
 /// Stateful in-memory [`NetworkManager`] for mock platforms and tests: setters
 /// update observable state, so callers can exercise the config and
@@ -42,8 +52,8 @@ pub struct MockNetworkManager {
     hostname: Mutex<Option<String>>,
     network_config: Mutex<NetworkProtocolConfig>,
     connected_wifi: Mutex<Option<WifiNetworkConfig>>,
-    /// Whether [`WifiControl::wifi_save_and_connect`] fails,
-    /// as a join with a wrong password does.
+    /// Whether a join fails, as one with a wrong password does:
+    /// [`WifiControl::wifi_save_and_connect`] and [`WifiControl::wifi_initial_setup`] alike.
     join_fails: bool,
     /// Holds every [`WifiControl::wifi_save_and_connect`] until notified,
     /// so a test can act while a join is in flight.
@@ -60,10 +70,38 @@ pub struct MockNetworkManager {
     /// What [`NetworkConfig::ethernet_ipv4`] reports.
     /// The trait's default reads the host's real `eth0`, which no test wants to depend on.
     ethernet_ipv4: Mutex<Option<Ipv4Addr>>,
+    /// Who raises the setup AP, or `None` on a board without Wi-Fi,
+    /// where [`NetworkManager::wifi`] does not answer.
+    wifi: Option<SetupApOwner>,
+    setup_ap_client: Mutex<ClientReading>,
     /// Signalled after every successful hostname write; see
     /// [`NetworkConfig::hostname_change_notifier`].
     hostname_changed: Arc<Notify>,
 }
+
+/// What a mock scan finds, one entry per name
+/// and encryption as the real drivers report it, strongest first.
+///
+/// It holds the setup AP's own name, a name broadcast with two encryptions,
+/// open and secured networks across the signal bands, a name with diacritics,
+/// one at the 32-byte SSID limit, and enough for several pages.
+const MOCK_SCAN: &[(&str, i32, EncryptionType)] = &[
+    ("Home", -42, EncryptionType::Wpa2_3),
+    ("MockAP", -50, EncryptionType::Wpa2),
+    ("Workshop", -55, EncryptionType::Wpa1_2),
+    ("Cafe Guest", -58, EncryptionType::None),
+    ("Office", -63, EncryptionType::Wpa2),
+    ("Home", -67, EncryptionType::Wpa2),
+    ("Žluťoučký kůň", -69, EncryptionType::Wpa2),
+    ("Neighbour 5G", -71, EncryptionType::Wpa2_3),
+    (
+        "ThisNetworkNameIsThirtyTwoBytes!",
+        -74,
+        EncryptionType::Wpa2,
+    ),
+    ("Library Free Wi-Fi", -79, EncryptionType::None),
+    ("Printer-Setup", -84, EncryptionType::None),
+];
 
 /// Capacity of the mock WiFi event channel: enough for a scan's
 /// start/end pair to be buffered for a listener that is momentarily behind.
@@ -83,6 +121,8 @@ impl Default for MockNetworkManager {
             provisioning: MockProvisioningState::default(),
             captive_portal_host: Mutex::new(None),
             ethernet_ipv4: Mutex::new(None),
+            wifi: Some(SetupApOwner::Platform),
+            setup_ap_client: Mutex::new(ClientReading::Absent),
             hostname_changed: Arc::new(Notify::new()),
         }
     }
@@ -115,8 +155,10 @@ impl MockNetworkManager {
         self
     }
 
-    /// Makes every [`WifiControl::wifi_save_and_connect`] fail and keep the
-    /// station it had, as the real drivers do after a failed join.
+    /// Makes every join fail.
+    /// [`WifiControl::wifi_save_and_connect`] keeps the station it had,
+    /// as the real drivers do, and [`WifiControl::wifi_initial_setup`]
+    /// leaves the device in its setup.
     #[must_use]
     pub fn with_failing_join(self) -> Self {
         Self {
@@ -135,6 +177,22 @@ impl MockNetworkManager {
         }
     }
 
+    /// Takes the Wi-Fi away, as on a board with only a cable.
+    #[must_use]
+    pub fn without_wifi(self) -> Self {
+        Self { wifi: None, ..self }
+    }
+
+    /// Gives the board Wi-Fi whose setup AP `owner` raises,
+    /// and so decides whether a cable parks it.
+    #[must_use]
+    pub fn with_setup_ap_owner(self, owner: SetupApOwner) -> Self {
+        Self {
+            wifi: Some(owner),
+            ..self
+        }
+    }
+
     /// Sets the host [`WifiControl::captive_portal_redirect_host`] reports, so
     /// the captive-portal redirect is exercisable against the mock.
     #[must_use]
@@ -149,6 +207,21 @@ impl MockNetworkManager {
     /// holds the manager, which is the half of it a builder cannot reach.
     pub fn publish_ethernet_ipv4(&self, ip: Option<Ipv4Addr>) {
         *lock(&self.ethernet_ipv4) = ip;
+    }
+
+    /// Joins a client to the mock's setup AP,
+    /// or lets it leave with `false`.
+    pub fn publish_setup_ap_client(&self, joined: bool) {
+        *lock(&self.setup_ap_client) = if joined {
+            ClientReading::Joined
+        } else {
+            ClientReading::Absent
+        };
+    }
+
+    /// Hangs every reading of the setup AP's client from now on.
+    pub fn stall_setup_ap_client(&self) {
+        *lock(&self.setup_ap_client) = ClientReading::Hangs;
     }
 }
 
@@ -213,11 +286,12 @@ impl WifiControl for MockNetworkManager {
         // Bracket the scan with the same events the real managers emit, so the
         // LED and widget scan listeners fire in mock runs too.
         let _ = self.wifi_event_sender.send(WifiEvent::ScanStarted);
-        let items = vec![WifiScanItem::new(
-            "MockAP".to_owned(),
-            -50,
-            EncryptionType::Wpa2,
-        )];
+        let items = MOCK_SCAN
+            .iter()
+            .map(|(ssid, signal_dbm, encryption)| {
+                WifiScanItem::new((*ssid).to_owned(), *signal_dbm, *encryption)
+            })
+            .collect();
         let _ = self.wifi_event_sender.send(WifiEvent::ScanEnded);
         Ok(items)
     }
@@ -298,6 +372,12 @@ impl WifiControl for MockNetworkManager {
     }
 
     async fn wifi_initial_setup(&self, config: WifiNetworkConfig) -> Result<(), InitialSetupError> {
+        if self.join_fails {
+            return Err(InitialSetupError::WifiConnectionFailure(format!(
+                "mock join to {} failed",
+                config.ssid
+            )));
+        }
         *lock(&self.connected_wifi) = Some(config);
         self.provisioning
             .advance()
@@ -337,6 +417,23 @@ impl WifiControl for MockNetworkManager {
         *self.provisioning.watch_setup_ap_active().borrow()
     }
 
+    async fn setup_ap_client(&self) -> SetupApClient {
+        // A down AP may leave the real radio without an answer.
+        if !self.setup_ap_up().await {
+            return SetupApClient::Unknown;
+        }
+        let reading = *lock(&self.setup_ap_client);
+        match reading {
+            ClientReading::Joined => SetupApClient::Joined,
+            ClientReading::Absent => SetupApClient::Absent,
+            ClientReading::Hangs => std::future::pending().await,
+        }
+    }
+
+    fn cable_parks_setup_ap(&self) -> bool {
+        self.wifi == Some(SetupApOwner::Platform)
+    }
+
     fn subscribe_wifi_events(&self) -> broadcast::Receiver<WifiEvent> {
         self.wifi_event_sender.subscribe()
     }
@@ -344,7 +441,7 @@ impl WifiControl for MockNetworkManager {
 
 impl NetworkManager for MockNetworkManager {
     fn wifi(&self) -> Option<&dyn WifiControl> {
-        Some(self)
+        self.wifi.map(|_| self as &dyn WifiControl)
     }
 
     fn provisioning(&self) -> &dyn ProvisioningState {
@@ -362,6 +459,28 @@ mod tests {
             .build()
             .expect("BUG: failed to build test runtime")
             .block_on(future)
+    }
+
+    #[test]
+    fn a_failing_first_join_leaves_the_device_in_its_setup() {
+        block_on(async {
+            let mock = MockNetworkManager::with_provisioning(true, false).with_failing_join();
+            let joined = mock
+                .wifi_initial_setup(WifiNetworkConfig {
+                    ssid: "Home".to_owned(),
+                    password: Some("pass".to_owned()),
+                    encryption: EncryptionType::Wpa2,
+                })
+                .await;
+            assert!(
+                matches!(joined, Err(InitialSetupError::WifiConnectionFailure(_))),
+                "{joined:?}"
+            );
+            assert_eq!(
+                mock.provisioning().device_state().await,
+                BmcState::FactoryDefault
+            );
+        });
     }
 
     #[test]

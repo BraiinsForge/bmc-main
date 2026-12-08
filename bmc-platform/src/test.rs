@@ -100,6 +100,19 @@ fn connectivity_and_mining_capabilities_per_product() {
     }
 }
 
+#[test]
+fn only_a_board_with_wifi_and_a_port_has_its_cable_park_the_setup_ap() {
+    for (product, parks) in [
+        (Product::Bmc100, false),
+        (Product::Bmm100, false),
+        (Product::Bmm101, true),
+        (Product::Bfm100, true),
+    ] {
+        let caps = HardwareProfile::for_product(product).capabilities();
+        assert_eq!(caps.cable_parks_setup_ap(), parks, "{product:?}");
+    }
+}
+
 #[tokio::test]
 async fn reset_button_ownership_follows_provisioning_on_every_product() {
     for (product, after_setup) in [
