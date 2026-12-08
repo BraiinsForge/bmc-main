@@ -265,8 +265,7 @@ const ROUND_WIFI_ICON_SIZE: f32 = 20.0;
 const ROUND_WIFI_TEXT_SIZE: u32 = 14;
 
 /// Top edge (px) of the control rows on round panels: below the chord-safe
-/// close target, so control and close hit regions are disjoint
-/// (hit-testing favors the smaller region).
+/// close target, so control and close hit regions are disjoint.
 const ROUND_CONTROLS_TOP: f32 = 142.0;
 
 /// Gap kept below the Wi-Fi info on round panels, so it clears the curved
@@ -293,7 +292,7 @@ pub enum WifiView<'a> {
     Idle,
     /// Setup mode: compact row with a SETUP badge and the AP SSID.
     Setup { ap_ssid: &'a str },
-    /// The cable carries the uplink, which outranks setup mode too.
+    /// The cable carries the uplink.
     Cable,
 }
 

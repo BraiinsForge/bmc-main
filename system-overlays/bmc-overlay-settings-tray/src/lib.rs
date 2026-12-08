@@ -39,8 +39,9 @@ use bmc_intl::{Intl, format_lazy};
 use bmc_render::renderer::Renderer;
 use bmc_system_overlay::{
     Anchor, FrameKind, InputRegion, Layer, LayerConfig, Layering, NextFrame, OverlayFrame,
-    OverlayViewport, RenderOutcome, RestartDeclined, SURFACE_LAYERING, ScreenEdge, SettingsRequest,
-    SnapshotVersion, SystemOverlay, TickOutcome, TouchEvent, TreeUi, VersionedSnapshot,
+    OverlayViewport, PlatformCaps, RenderOutcome, RestartDeclined, SURFACE_LAYERING, ScreenEdge,
+    SettingsRequest, SnapshotVersion, SystemOverlay, TickOutcome, TouchEvent, TreeUi,
+    VersionedSnapshot,
 };
 
 use crate::dismiss::Pt;
@@ -287,8 +288,7 @@ pub struct SettingsTrayView {
     pub wifi_signal: Option<i32>,
     pub ssid: Option<String>,
     pub setup_ssid: Option<String>,
-    /// Whether the cable carries the uplink.
-    pub cable_uplink: bool,
+    pub cable: Cable,
     pub wifi_button: bool,
     /// Forced pressed key for gallery injection; the runtime leaves this
     /// `None` and derives the pressed key from the tree's touch state.
@@ -315,7 +315,7 @@ impl SettingsTrayView {
             wifi_signal: None,
             ssid: None,
             setup_ssid: None,
-            cable_uplink: false,
+            cable: Cable::default(),
             wifi_button: true,
             pressed_key: None,
         }
@@ -342,13 +342,42 @@ impl SettingsTrayView {
     }
 }
 
-/// What the connection line shows: the cable while it carries the uplink,
-/// even over a running setup, then the setup AP, then the station.
+/// The cable, as the connection line weighs it against a running setup.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Cable {
+    pub carries_uplink: bool,
+    /// Whether the cable takes the setup AP down, as the platform's hotplug does.
+    pub parks_setup_ap: bool,
+}
+
+impl Default for Cable {
+    /// No cable, and one that would park the AP,
+    /// until the platform says otherwise.
+    fn default() -> Self {
+        Self {
+            carries_uplink: false,
+            parks_setup_ap: true,
+        }
+    }
+}
+
+impl Cable {
+    /// Whether the cable takes the line from a running setup:
+    /// only one that parks the setup AP does.
+    fn hides_setup(self) -> bool {
+        self.carries_uplink && self.parks_setup_ap
+    }
+}
+
+/// What the connection line shows: the setup AP unless the cable hides it,
+/// then the cable while it carries the uplink, then the station.
 fn wifi_view(view: &SettingsTrayView) -> WifiView<'_> {
-    if view.cable_uplink {
+    if view.cable.hides_setup() {
         WifiView::Cable
     } else if let Some(ssid) = view.setup_ssid.as_deref() {
         WifiView::Setup { ap_ssid: ssid }
+    } else if view.cable.carries_uplink {
+        WifiView::Cable
     } else {
         WifiView::Idle
     }
@@ -427,7 +456,7 @@ pub struct SettingsTrayOverlay {
     ip: Option<String>,
     wifi_signal: Option<i32>,
     ssid: Option<String>,
-    cable_uplink: bool,
+    cable: Cable,
     /// Version of the last connectivity snapshot folded into the fields
     /// above (`None` = none yet); lets `refresh_network` skip unchanged reads.
     snapshot_version: Option<SnapshotVersion>,
@@ -486,7 +515,7 @@ impl SettingsTrayOverlay {
             ip: None,
             wifi_signal: None,
             ssid: None,
-            cable_uplink: false,
+            cable: Cable::default(),
             snapshot_version: None,
             setup_ssid: None,
             button: ButtonState::default(),
@@ -520,7 +549,7 @@ impl SettingsTrayOverlay {
         view.wifi_signal = self.wifi_signal;
         view.ssid.clone_from(&self.ssid);
         view.setup_ssid.clone_from(&self.setup_ssid);
-        view.cable_uplink = self.cable_uplink;
+        view.cable = self.cable;
         view.with_caps(self.caps)
     }
 }
@@ -543,11 +572,11 @@ impl SettingsTrayOverlay {
         let content_changed = ip != self.ip
             || snapshot.station_ssid != self.ssid
             || signal_band_changed
-            || snapshot.cable_uplink != self.cable_uplink;
+            || snapshot.cable_uplink != self.cable.carries_uplink;
         self.ip = ip;
         self.wifi_signal = snapshot.wifi_signal_dbm;
         self.ssid = snapshot.station_ssid;
-        self.cable_uplink = snapshot.cable_uplink;
+        self.cable.carries_uplink = snapshot.cable_uplink;
         self.content_dirty |= content_changed;
     }
 
@@ -818,6 +847,17 @@ impl SystemOverlay for SettingsTrayOverlay {
 
     fn uses_settings(&self) -> bool {
         true
+    }
+
+    fn uses_platform(&self) -> bool {
+        true
+    }
+
+    fn on_platform_capabilities(&mut self, caps: PlatformCaps) {
+        if self.cable.parks_setup_ap != caps.cable_parks_setup_ap {
+            self.cable.parks_setup_ap = caps.cable_parks_setup_ap;
+            self.content_dirty = true;
+        }
     }
 
     fn on_reveal(&mut self) {
@@ -1557,16 +1597,116 @@ mod view_tests {
         let _ = overlay.tick(now);
 
         assert!(overlay.content_dirty(), "the row must switch to the cable");
-        assert!(overlay.view(now, &english()).cable_uplink);
+        assert!(overlay.view(now, &english()).cable.carries_uplink);
     }
 
     #[test]
-    fn the_cable_outranks_a_running_setup() {
+    fn a_cable_that_parks_the_setup_ap_outranks_it() {
         let mut view = SettingsTrayView::resting();
         view.setup_ssid = Some("Mini-Setup".to_owned());
         assert!(matches!(wifi_view(&view), WifiView::Setup { .. }));
-        view.cable_uplink = true;
+        view.cable.carries_uplink = true;
         assert!(matches!(wifi_view(&view), WifiView::Cable));
+    }
+
+    #[test]
+    fn a_cable_that_parks_the_setup_ap_takes_the_line_from_the_setup() {
+        let now = Instant::now();
+        let mut overlay = SettingsTrayOverlay::new(None, now);
+        overlay.on_platform_capabilities(PlatformCaps {
+            wifi: true,
+            cable_parks_setup_ap: true,
+            ..PlatformCaps::default()
+        });
+        overlay.on_wifi_ap(Some("Mini-Setup"));
+        overlay.cable.carries_uplink = true;
+
+        let view = overlay.view(now, &english());
+        assert!(
+            matches!(wifi_view(&view), WifiView::Cable),
+            "the platform's hotplug parks this board's AP once the cable is in"
+        );
+    }
+
+    #[test]
+    fn an_ethernet_port_alone_keeps_the_setup_ap_on_the_line() {
+        let now = Instant::now();
+        let mut overlay = SettingsTrayOverlay::new(None, now);
+        overlay.on_platform_capabilities(PlatformCaps {
+            wifi: true,
+            ethernet: true,
+            ..PlatformCaps::default()
+        });
+        overlay.on_wifi_ap(Some("Mini-Setup"));
+        overlay.cable.carries_uplink = true;
+
+        let view = overlay.view(now, &english());
+        assert!(
+            matches!(
+                wifi_view(&view),
+                WifiView::Setup {
+                    ap_ssid: "Mini-Setup"
+                }
+            ),
+            "a port alone says nothing of what a cable does to the setup AP"
+        );
+    }
+
+    #[test]
+    fn learning_the_cable_parks_nothing_dirties_content() {
+        let now = Instant::now();
+        let mut overlay = SettingsTrayOverlay::new(None, now);
+        let _ = overlay.take_content_dirty();
+
+        overlay.on_platform_capabilities(PlatformCaps {
+            wifi: true,
+            ..PlatformCaps::default()
+        });
+
+        assert!(
+            overlay.content_dirty(),
+            "a setup the cable hid may now take the line"
+        );
+    }
+
+    #[test]
+    fn a_cable_that_parks_nothing_shows_outside_a_setup() {
+        let now = Instant::now();
+        let mut overlay = SettingsTrayOverlay::new(None, now);
+        overlay.on_platform_capabilities(PlatformCaps {
+            wifi: true,
+            ..PlatformCaps::default()
+        });
+        overlay.cable.carries_uplink = true;
+
+        let view = overlay.view(now, &english());
+        assert!(
+            matches!(wifi_view(&view), WifiView::Cable),
+            "with no setup running, the cable carries the uplink"
+        );
+    }
+
+    #[test]
+    fn a_cable_that_parks_nothing_leaves_the_setup_ap_on_the_line() {
+        let now = Instant::now();
+        let mut overlay = SettingsTrayOverlay::new(None, now);
+        overlay.on_platform_capabilities(PlatformCaps {
+            wifi: true,
+            ..PlatformCaps::default()
+        });
+        overlay.on_wifi_ap(Some("Deck setup"));
+        overlay.cable.carries_uplink = true;
+
+        let view = overlay.view(now, &english());
+        assert!(
+            matches!(
+                wifi_view(&view),
+                WifiView::Setup {
+                    ap_ssid: "Deck setup"
+                }
+            ),
+            "bmc raises this board's AP, and a cable leaves it up"
+        );
     }
 }
 
