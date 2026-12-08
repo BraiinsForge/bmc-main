@@ -168,11 +168,12 @@ fn moving_damage_on_a_screen_paints_as_a_full_paint_does() {
         build_device_info_tree(
             &intl,
             &DeviceInfoView::TurningApOff,
-            *icons,
+            icons,
             tier_for(SIZE),
             "Braiins Deck",
             false,
             FlowKind::FirstBoot,
+            None,
             None,
         )
         .expect("BUG: every view but Done builds a tree")

@@ -1269,10 +1269,13 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "bmc-intl",
+ "bmc-net-types",
  "bmc-render",
+ "bmc-render-keyboard",
  "bmc-system-overlay",
  "tempfile",
  "tracing",
+ "unicode-script",
 ]
 
 [[package]]

@@ -38,6 +38,8 @@ wayland-protocols-wlr = { workspace = true, features = ["client"] }
 # Exposes test-only `TreeUi` introspection and the recorder and real-GL layer checks
 # to downstream crates' tests.
 test-support = ["bmc-render/gl-harness", "bmc-render/test-support"]
+# Exposes what the gallery's scenes read off a drawn tree.
+scene = []
 # Times each touch to the commit that answers it,
 # for a profiling host to report.
 touch-latency = []

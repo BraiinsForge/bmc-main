@@ -657,6 +657,7 @@ impl TreeUi {
 
     /// Every element the last render drew that
     /// a touch can land on, by its touch key.
+    #[cfg(feature = "scene")]
     pub fn touch_regions(&self) -> impl Iterator<Item = (&str, bmc_render::interaction::Rect)> {
         self.walk.interaction.hit_regions()
     }

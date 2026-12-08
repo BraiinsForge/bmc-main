@@ -33,9 +33,22 @@ use bmc_render::ui::{
     FontFamily, FontWeight, GRAY_40, GRAY_60, Justify, Node, PropsData, QrStyle, Span, TRANSPARENT,
     TextAlign, TextStyle, VIOLET_50, WHITE, col, fixed_height, paragraph, row, text,
 };
-use bmc_system_overlay::{AccessPoint, Language, OverlayFrame, RenderOutcome, TouchEvent, TreeUi};
+use bmc_render_keyboard::KeySet;
+use bmc_system_overlay::{
+    AccessPoint, Language, OverlayFrame, RenderOutcome, TouchEvent, TreeUi, WifiConnectDeclined,
+    WifiNetworkId, WifiSecurity,
+};
 
 use crate::icons::{DeviceInfoIcons, Icon, LanguageChoice};
+use crate::wifi_list::{Page, WifiList};
+
+mod choose_wifi;
+
+#[cfg(test)]
+pub(crate) use choose_wifi::Arrow;
+pub(crate) use choose_wifi::ListKey;
+#[cfg(test)]
+pub(crate) use choose_wifi::ManualKey;
 
 /// Which uplinks the board offers, as far as the screens care.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,6 +85,20 @@ pub enum DeviceInfoView {
         ap: Option<AccessPoint>,
         uplinks: Uplinks,
     },
+    /// The network list, and the browser's way where there is one.
+    ChooseWifi {
+        networks: WifiList,
+        page: usize,
+        /// A scan the owner asked for with Refresh is under way.
+        refreshing: bool,
+        ways: SetupWays,
+        uplinks: Uplinks,
+        /// Over the list until the owner closes it.
+        failure: Option<FailedJoin>,
+    },
+    /// A network typed in by hand,
+    /// for one the list does not show.
+    ManualWifi(ManualWifi),
     SetupConnecting {
         link: Link,
     },
@@ -118,6 +145,153 @@ pub enum DeviceInfoView {
     Done,
 }
 
+/// Setting the device up from another device's browser.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BrowserSetup {
+    /// Nothing joined yet: the code joins the setup AP `ssid`.
+    JoinAp { ssid: String },
+    /// A client joined: the code opens the wizard at `url`, for a browser that did not.
+    Wizard { url: String },
+    /// Over the cable, with no AP: the wizard's address from the start.
+    OverCable { url: String },
+}
+
+impl BrowserSetup {
+    /// The browser's way through `ap`, which names no SSID over the cable.
+    #[must_use]
+    pub fn through(ap: &AccessPoint, client_joined: bool) -> Self {
+        let url = ap.setup_url.clone();
+        if ap.ssid.is_empty() {
+            Self::OverCable { url }
+        } else if client_joined {
+            Self::Wizard { url }
+        } else {
+            Self::JoinAp {
+                ssid: ap.ssid.clone(),
+            }
+        }
+    }
+}
+
+/// The setup screen's two ways, each filling the screen, switched on purpose.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum SetupMode {
+    /// The device's own list.
+    #[default]
+    OnDevice,
+    /// Another device's browser, through the setup AP or over the cable.
+    Browser,
+}
+
+/// The ways the setup screen can offer right now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SetupWays {
+    /// No browser's way yet: the switch shows it starting.
+    DeviceOnly,
+    /// Both, with the switch between them showing `shown`.
+    Both {
+        browser: BrowserSetup,
+        shown: SetupMode,
+    },
+}
+
+/// A tap the network list asks the overlay to act on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WifiTap {
+    /// The scan entry `id` names was picked.
+    Network {
+        id: WifiNetworkId,
+    },
+    /// The pager asked for the page at this index, one the list has.
+    ShowPage(usize),
+    /// The user asked for a fresh scan.
+    Refresh,
+    /// The user switched the setup to this way.
+    ShowMode(SetupMode),
+    DismissFailure,
+    /// Type in a network the list does not show.
+    OtherNetwork,
+    Manual(ManualTap),
+}
+
+/// A network typed in by hand, as its screens show it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ManualWifi {
+    pub ssid: String,
+    pub security: WifiSecurity,
+    /// The form shows dots, never the password.
+    pub password_set: bool,
+    pub screen: ManualScreen,
+}
+
+impl ManualWifi {
+    /// The form a tap on "Other…" opens.
+    #[must_use]
+    pub fn blank() -> Self {
+        Self {
+            ssid: String::new(),
+            security: WifiSecurity::Wpa2,
+            password_set: false,
+            screen: ManualScreen::Form,
+        }
+    }
+
+    /// A name, and a password unless the network is open.
+    #[must_use]
+    pub fn ready(&self) -> bool {
+        !self.ssid.trim().is_empty() && (self.security == WifiSecurity::None || self.password_set)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ManualScreen {
+    Form,
+    /// The security picker over the form.
+    Security,
+}
+
+/// A tap on the form or its security picker.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ManualTap {
+    /// Back to the list, the form dropped.
+    ToNetworks,
+    Connect,
+    EditName,
+    EditPassword,
+    ChooseSecurity,
+    /// From the picker, back to the form with this security.
+    PickSecurity(WifiSecurity),
+    /// From the picker, back to the form unchanged.
+    KeepSecurity,
+}
+
+/// The security types the picker offers, in the web wizard's order.
+pub const SECURITY_CHOICES: [WifiSecurity; 7] = [
+    WifiSecurity::None,
+    WifiSecurity::Wep,
+    WifiSecurity::WepShared,
+    WifiSecurity::Wpa,
+    WifiSecurity::WpaWpa2,
+    WifiSecurity::Wpa2,
+    WifiSecurity::Wpa2Wpa3,
+];
+
+/// A join the list asked for that did not go through.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FailedJoin {
+    /// `None` when the join failed before its network was named.
+    pub ssid: Option<String>,
+    pub why: JoinFailure,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JoinFailure {
+    /// The device refused to start it.
+    Declined(WifiConnectDeclined),
+    /// It started and did not connect.
+    Failed,
+}
+
 /// Persistent render caches for the overlay's tree UI.
 pub struct DeviceInfoRenderState {
     pub(crate) tree: TreeUi,
@@ -151,6 +325,7 @@ impl DeviceInfoRenderState {
     }
 
     /// Every element the last render drew that a touch can land on, by its touch key.
+    #[cfg(feature = "scene")]
     pub fn touch_regions(&self) -> impl Iterator<Item = (&str, bmc_render::interaction::Rect)> {
         self.tree.touch_regions()
     }
@@ -227,6 +402,10 @@ const CABLE_HINT: Message = message_descriptor!(
     default_message: "or connect the Ethernet cable",
     description: "Device-info setup line under the Wi-Fi instructions, the wired alternative on a board with an Ethernet port",
 );
+const OPEN_BROWSER_AT: Message = message_descriptor!(
+    default_message: "Open the web browser at",
+    description: "Device-info wired setup, title above the setup wizard's address",
+);
 const CONNECT_CABLE_TITLE: Message = message_descriptor!(
     default_message: "Connect the Ethernet cable",
     description: "Device-info setup title on a board without Wi-Fi, before its cable is plugged in",
@@ -260,6 +439,8 @@ const TRAY_HINT_GAP: f32 = 8.0;
 /// Gap between a QR column's two headline lines, tight enough that the pair
 /// reads as one sentence rather than two blocks.
 const HEADLINE_GAP: f32 = 4.0;
+/// Keeps a screen's outer columns off the panel edges, on top of the column gap.
+const SCREEN_EDGE_INSET: f32 = 8.0;
 
 /// Widest artwork a screen's leading icon may draw, one field per group of screens that share a size.
 /// The groups follow what a screen puts around the icon, not the panel:
@@ -292,7 +473,7 @@ pub(crate) enum SetupApIcon {
 }
 
 impl SetupApIcon {
-    fn pick(self, icons: DeviceInfoIcons) -> Icon {
+    fn pick(self, icons: &DeviceInfoIcons) -> Icon {
         match self {
             Self::WifiConnect => icons.wifi_connect,
             Self::Wifi => icons.wifi,
@@ -345,6 +526,10 @@ pub(crate) struct Tier {
     separator_height: f32,
     /// Edge inset either side of the connect-info screen's content.
     horizontal_space: f32,
+    wifi_setup: choose_wifi::Theme,
+    /// The keys text is typed on: the compact panel
+    /// is too small for a full keyboard's.
+    pub(crate) key_set: KeySet,
 }
 
 const TIER_WIDE: Tier = Tier {
@@ -371,6 +556,8 @@ const TIER_WIDE: Tier = Tier {
     column_gap: 40.0,
     separator_height: 336.0,
     horizontal_space: 120.0,
+    wifi_setup: choose_wifi::Theme::WIDE,
+    key_set: KeySet::Full,
 };
 
 const TIER_COMPACT: Tier = Tier {
@@ -398,6 +585,8 @@ const TIER_COMPACT: Tier = Tier {
     column_gap: 16.0,
     separator_height: 180.0,
     horizontal_space: 24.0,
+    wifi_setup: choose_wifi::Theme::COMPACT,
+    key_set: KeySet::MultiTap,
 };
 
 /// The Deck's authored layout above the tray's wide threshold,
@@ -481,13 +670,12 @@ fn icon_within(icon: Icon, max_width: f32) -> Node {
             ..PropsData::default()
         },
         touch_key: None,
-        // TRANSPARENT keeps the SVG's own colors instead of tinting it.
         draws: vec![Draw::Svg {
             x: 0.0,
             y: 0.0,
             w: width,
             h: height,
-            color: TRANSPARENT,
+            color: icon.tint,
             icon_id: icon.id,
             anti_alias: true,
             fills: Vec::new(),
@@ -557,7 +745,7 @@ fn screen(tier: Tier, columns: Vec<Node>) -> Node {
 /// It carries no touch key: the whole screen already dismisses, and a target
 /// that swallowed the touch would make the rest of the screen do nothing.
 /// It is here so the screen says it can be closed.
-fn close_affordance(icon_id: Icon) -> Node {
+pub(crate) fn close_affordance(icon_id: Icon) -> Node {
     let glyph_inset = (CLOSE_TARGET - CLOSE_GLYPH) / 2.0;
     Node::Canvas {
         props: PropsData {
@@ -573,7 +761,7 @@ fn close_affordance(icon_id: Icon) -> Node {
             y: glyph_inset,
             w: CLOSE_GLYPH,
             h: CLOSE_GLYPH,
-            color: TRANSPARENT,
+            color: GRAY_40,
             icon_id: icon_id.id,
             anti_alias: true,
             fills: Vec::new(),
@@ -682,8 +870,12 @@ pub(crate) fn offers_language_switch(view: &DeviceInfoView) -> bool {
         // The AP's own screen and the wired address; without an AP, the board
         // that has no Wi-Fi waits on its cable while the other waits on the AP.
         DeviceInfoView::SetupStart { ap, uplinks } => ap.is_some() || !uplinks.wifi,
+        DeviceInfoView::ChooseWifi { .. } => true,
         DeviceInfoView::SetupConnectInfo { ip, .. } => ip.is_some(),
-        DeviceInfoView::TurningApOff
+        // Its header holds its own controls,
+        // and the list offers the switch a tap back.
+        DeviceInfoView::ManualWifi(_)
+        | DeviceInfoView::TurningApOff
         | DeviceInfoView::SetupConnecting { .. }
         | DeviceInfoView::SetupConnected { .. }
         | DeviceInfoView::SetupCompleted
@@ -701,9 +893,12 @@ pub(crate) fn offers_language_switch(view: &DeviceInfoView) -> bool {
 /// cropped to a circle by a black ring, since the renderer has no clip and the screen is black.
 /// The one not current is veiled rather than recoloured, since a flag's colours are the flag.
 /// `flag_x` is the flag's offset within the target: centred, or flush with a column's edge.
-fn flag_chip(language: Language, flag: Icon, current: bool, flag_x: f32) -> Node {
-    let (cx, cy) = (flag_x + FLAG_SIZE / 2.0, FLAG_TARGET / 2.0);
+/// `scale` shrinks the whole chip, target, flag and ring alike.
+fn flag_chip(language: Language, flag: Icon, current: bool, flag_x: f32, scale: f32) -> Node {
+    let (target, size, ring) = (FLAG_TARGET * scale, FLAG_SIZE * scale, FLAG_RING * scale);
+    let (cx, cy) = (flag_x + size / 2.0, target / 2.0);
     let (w, h) = flag_extent(flag.size);
+    let (w, h) = (w * scale, h * scale);
     let mut draws = vec![
         Draw::Svg {
             x: cx - w / 2.0,
@@ -718,10 +913,10 @@ fn flag_chip(language: Language, flag: Icon, current: bool, flag_x: f32) -> Node
         Draw::Arc {
             cx,
             cy,
-            radius: f32::midpoint(FLAG_SIZE, FLAG_RING),
+            radius: f32::midpoint(size, ring),
             start_angle: 0.0,
             end_angle: TAU,
-            width: FLAG_RING,
+            width: ring,
             fill: ArcFill::Solid(BLACK),
             segments: ArcSegments::Continuous,
             cap: ArcCap::Butt,
@@ -731,14 +926,14 @@ fn flag_chip(language: Language, flag: Icon, current: bool, flag_x: f32) -> Node
         draws.push(Draw::Circle {
             cx,
             cy,
-            r: FLAG_SIZE / 2.0,
+            r: size / 2.0,
             fill: Fill::Solid(BLACK.with_alpha(FLAG_DIM)),
         });
     }
     Node::Canvas {
         props: PropsData {
-            width: FLAG_TARGET,
-            height: FLAG_TARGET,
+            width: target,
+            height: target,
             ..PropsData::default()
         },
         touch_key: Some(language_key(language)),
@@ -783,17 +978,17 @@ pub enum LanguageSwitch {
 }
 
 impl Switch<'_> {
-    fn render(self, placement: PropsData, flag_x: f32) -> Node {
+    fn render(self, placement: PropsData, flag_x: f32, scale: f32) -> Node {
         row(
             PropsData {
-                height: FLAG_TARGET,
+                height: FLAG_TARGET * scale,
                 cross_align: CrossAlign::Center,
                 ..placement
             },
             self.choices.iter().map(|choice| {
                 let current = Some(choice.language) == self.current;
                 match choice.flag {
-                    Some(flag) => flag_chip(choice.language, flag, current, flag_x),
+                    Some(flag) => flag_chip(choice.language, flag, current, flag_x, scale),
                     None => name_chip(choice, current),
                 }
             }),
@@ -801,7 +996,21 @@ impl Switch<'_> {
     }
 
     fn line(self) -> Node {
-        self.render(PropsData::default(), 0.0)
+        self.render(PropsData::default(), 0.0, 1.0)
+    }
+
+    fn centred_line(self) -> Node {
+        self.render(PropsData::default(), (FLAG_TARGET - FLAG_SIZE) / 2.0, 1.0)
+    }
+
+    /// Chips `target` tall, each flag flush right so the last ends on the column's edge.
+    fn line_of(self, target: f32) -> Node {
+        let scale = target / FLAG_TARGET;
+        self.render(
+            PropsData::default(),
+            (FLAG_TARGET - FLAG_SIZE) * scale,
+            scale,
+        )
     }
 
     fn corner(self) -> Node {
@@ -812,6 +1021,7 @@ impl Switch<'_> {
                 ..PropsData::default()
             },
             (FLAG_TARGET - FLAG_SIZE) / 2.0,
+            1.0,
         )
     }
 
@@ -848,6 +1058,8 @@ fn dismisses_on_touch(view: &DeviceInfoView) -> bool {
         DeviceInfoView::SetupFatal { dismissible, .. }
         | DeviceInfoView::SetupError { dismissible } => *dismissible,
         DeviceInfoView::SetupStart { .. }
+        | DeviceInfoView::ChooseWifi { .. }
+        | DeviceInfoView::ManualWifi(_)
         | DeviceInfoView::TurningApOff
         | DeviceInfoView::SetupConnecting { .. }
         | DeviceInfoView::SetupConnected { .. }
@@ -855,6 +1067,56 @@ fn dismisses_on_touch(view: &DeviceInfoView) -> bool {
         | DeviceInfoView::SetupCompleted
         | DeviceInfoView::UpgradeSuccess
         | DeviceInfoView::Done => false,
+    }
+}
+
+/// The touch keys a screen draws held while a finger is on them.
+struct Presses(Vec<String>);
+
+impl Presses {
+    fn on(view: &DeviceInfoView, wifi_page: Option<Page<'_>>) -> Self {
+        if let DeviceInfoView::ManualWifi(manual) = view {
+            return Self(choose_wifi::manual_keys(manual));
+        }
+        Self(
+            wifi_page
+                .into_iter()
+                .flat_map(ListKey::all_on)
+                .map(|target| target.key())
+                .collect(),
+        )
+    }
+
+    /// The one under a finger, as the tree last hit-tested it.
+    fn held(&self, tree: &TreeUi) -> Option<&str> {
+        self.0
+            .iter()
+            .find(|key| tree.is_pressed(key))
+            .map(String::as_str)
+    }
+}
+
+/// The page of networks `view` shows on `tier`:
+/// the only screen with controls that show a press or turn a page.
+fn shown_wifi_page(view: &DeviceInfoView, tier: Tier) -> Option<Page<'_>> {
+    match view {
+        DeviceInfoView::ChooseWifi { networks, page, .. } => {
+            Some(networks.page(*page, tier.wifi_setup.rows))
+        }
+        DeviceInfoView::SetupStart { .. }
+        | DeviceInfoView::ManualWifi(_)
+        | DeviceInfoView::TurningApOff
+        | DeviceInfoView::SetupConnecting { .. }
+        | DeviceInfoView::SetupConnected { .. }
+        | DeviceInfoView::SetupConnectInfo { .. }
+        | DeviceInfoView::SetupCompleted
+        | DeviceInfoView::SetupError { .. }
+        | DeviceInfoView::SetupFatal { .. }
+        | DeviceInfoView::UpgradeSuccess
+        | DeviceInfoView::Connecting { .. }
+        | DeviceInfoView::Success { .. }
+        | DeviceInfoView::Failed { .. }
+        | DeviceInfoView::Done => None,
     }
 }
 
@@ -1011,16 +1273,27 @@ fn template_tree_with_icon_width(
     )
 }
 
-/// What the QR column beside a template's text says.
-#[derive(Debug, Clone, Copy)]
-struct QrColumn<'a> {
-    headline: [&'a str; 2],
-    /// Encoded in the code, and spelled out under it.
-    url: &'a str,
+/// A screen of two columns either side of a rule, the right one `qr_column_width` wide.
+fn split_screen(tier: Tier, left: Node, right: Node) -> Node {
+    screen(
+        tier,
+        vec![
+            fixed_width(SCREEN_EDGE_INSET),
+            left,
+            vertical_separator(tier),
+            row(
+                PropsData {
+                    width: tier.qr_column_width,
+                    ..PropsData::default()
+                },
+                [right],
+            ),
+            fixed_width(SCREEN_EDGE_INSET),
+        ],
+    )
 }
 
-/// `template_tree` with a second column to its right, on the far side of a rule:
-/// the same icon + text stack, and a QR under its own headline beside it.
+/// `template_tree` with the setup wizard's QR column to its right.
 /// The setup screen with its AP up is the only screen laid out this way,
 /// so the eyebrow is on, the stack packs to the top,
 /// and it is that screen's icon width the stack draws within.
@@ -1031,38 +1304,40 @@ fn template_tree_with_qr(
     icon_id: Icon,
     title_text: &str,
     lines: Vec<Node>,
-    column: QrColumn<'_>,
+    setup_url: &str,
 ) -> Node {
-    /// Keeps the outer columns off the panel edges, on top of the column gap.
-    const EDGE_INSET: f32 = 8.0;
-
-    screen(
+    split_screen(
         tier,
-        vec![
-            fixed_width(EDGE_INSET),
-            screen_column(
+        screen_column(
+            tier,
+            Justify::Start,
+            template_children(
+                intl,
                 tier,
-                Justify::Start,
-                template_children(
-                    intl,
-                    tier,
-                    Some(flow_kind),
-                    icon_within(icon_id, tier.icon_width.ap_up),
-                    title_text,
-                    lines,
-                ),
+                Some(flow_kind),
+                icon_within(icon_id, tier.icon_width.ap_up),
+                title_text,
+                lines,
             ),
-            vertical_separator(tier),
-            qr_column(intl, tier, column),
-            fixed_width(EDGE_INSET),
-        ],
+        ),
+        qr_column(intl, tier, setup_url),
     )
 }
 
-/// The QR column, `QR_COLUMN_WIDTH` wide: a headline, the code,
-/// and the address it encodes.
+/// The setup wizard's address as a QR code under a headline for a client
+/// that joined the AP but did not open the wizard, and spelled out under it.
 /// Centered rather than packed, since its stack leaves no room for a top inset.
-fn qr_column(intl: &Intl, tier: Tier, column: QrColumn<'_>) -> Node {
+fn qr_column(intl: &Intl, tier: Tier, setup_url: &str) -> Node {
+    let nothing_happens = format_message!(
+        intl,
+        default_message: "Connected but nothing happens?",
+        description: "Device-info setup, first line of the headline above the QR code",
+    );
+    let scan = format_message!(
+        intl,
+        default_message: "Scan the code!",
+        description: "Device-info setup, second line of the headline above the QR code",
+    );
     let open_directly = format_message!(
         intl,
         default_message: "Or open directly in browser:",
@@ -1074,28 +1349,20 @@ fn qr_column(intl: &Intl, tier: Tier, column: QrColumn<'_>) -> Node {
             gap: HEADLINE_GAP,
             ..PropsData::default()
         },
-        column
-            .headline
-            .map(|line| title_small(tier, line, TextAlign::Center)),
+        [nothing_happens, scan].map(|line| title_small(tier, &line, TextAlign::Center)),
     );
-    row(
-        PropsData {
-            width: tier.qr_column_width,
-            ..PropsData::default()
-        },
-        [screen_column(
-            tier,
-            Justify::Center,
-            vec![
-                headline,
-                qr(column.url, tier.qr_column),
-                labeled(
-                    tier,
-                    &open_directly,
-                    content(tier, column.url, TextAlign::Center),
-                ),
-            ],
-        )],
+    screen_column(
+        tier,
+        Justify::Center,
+        vec![
+            headline,
+            qr(setup_url, tier.qr_column),
+            labeled(
+                tier,
+                &open_directly,
+                content(tier, setup_url, TextAlign::Center),
+            ),
+        ],
     )
 }
 
@@ -1204,7 +1471,7 @@ fn connected_info_url_tree(
 fn connecting_parts(
     intl: &Intl,
     tier: Tier,
-    icons: DeviceInfoIcons,
+    icons: &DeviceInfoIcons,
     link: &Link,
 ) -> (Icon, String, Vec<Node>) {
     match link {
@@ -1227,7 +1494,7 @@ fn setup_connecting_tree(
     intl: &Intl,
     tier: Tier,
     flow_kind: FlowKind,
-    icons: DeviceInfoIcons,
+    icons: &DeviceInfoIcons,
     link: &Link,
 ) -> Node {
     let (icon_id, title_text, lines) = connecting_parts(intl, tier, icons, link);
@@ -1244,7 +1511,7 @@ fn setup_connecting_tree(
 
 /// The operational flow's connect progress: the setup screen's parts, centered
 /// and saying what the device is still waiting for.
-fn connecting_tree(intl: &Intl, tier: Tier, icons: DeviceInfoIcons, link: &Link) -> Node {
+fn connecting_tree(intl: &Intl, tier: Tier, icons: &DeviceInfoIcons, link: &Link) -> Node {
     let (icon_id, title_text, mut lines) = connecting_parts(intl, tier, icons, link);
     lines.push(content(
         tier,
@@ -1273,7 +1540,7 @@ fn setup_start_tree(
     intl: &Intl,
     tier: Tier,
     flow_kind: FlowKind,
-    icons: DeviceInfoIcons,
+    icons: &DeviceInfoIcons,
     device_icon: Icon,
     device_name: &str,
     ap: Option<&AccessPoint>,
@@ -1285,11 +1552,7 @@ fn setup_start_tree(
         // Setup over a wired uplink: no AP to join, so no WiFi column -
         // only the wizard address as text and QR code.
         Some(ap) if ap.ssid.is_empty() => {
-            let open_at = format_message!(
-                intl,
-                default_message: "Open the web browser at",
-                description: "Device-info wired setup, title above the setup wizard's address",
-            );
+            let open_at = format_lazy(intl, &OPEN_BROWSER_AT);
             connected_info_url_tree(intl, tier, device_icon, &open_at, &ap.setup_url, switch)
         }
         Some(ap) => {
@@ -1298,16 +1561,6 @@ fn setup_start_tree(
                 default_message: "Connect to {device_name} Wi-Fi",
                 description: "Device-info setup title asking to join the device's own network; device_name is the product name",
                 values: { device_name: device_name },
-            );
-            let nothing_happens = format_message!(
-                intl,
-                default_message: "Connected but nothing happens?",
-                description: "Device-info setup, first line of the headline above the QR code",
-            );
-            let scan = format_message!(
-                intl,
-                default_message: "Scan the code!",
-                description: "Device-info setup, second line of the headline above the QR code",
             );
             let (switch_line, switch_corner) = Switch::placed(switch, tier);
             let mut lines = vec![ssid_line(intl, tier, &ap.ssid)];
@@ -1322,10 +1575,7 @@ fn setup_start_tree(
                 tier.ap_up_icon.pick(icons),
                 &join,
                 lines,
-                QrColumn {
-                    headline: [&nothing_happens, &scan],
-                    url: &ap.setup_url,
-                },
+                &ap.setup_url,
             );
             cornered(tree, switch_corner)
         }
@@ -1368,7 +1618,7 @@ fn setup_connect_info_tree(
     intl: &Intl,
     tier: Tier,
     flow_kind: FlowKind,
-    icons: DeviceInfoIcons,
+    icons: &DeviceInfoIcons,
     device_icon: Icon,
     ip: Option<Ipv4Addr>,
     link: &Link,
@@ -1393,7 +1643,7 @@ fn setup_connect_info_tree(
 fn setup_fatal_tree(
     intl: &Intl,
     tier: Tier,
-    icons: DeviceInfoIcons,
+    icons: &DeviceInfoIcons,
     device_name: &str,
     restarting: bool,
 ) -> Node {
@@ -1553,7 +1803,7 @@ fn success_tree(
 
 /// The boot connect that got no address: over Wi-Fi, the network it tried;
 /// over the cable, a pointer at the cable.
-fn failed_tree(intl: &Intl, tier: Tier, icons: DeviceInfoIcons, link: &Link) -> Node {
+fn failed_tree(intl: &Intl, tier: Tier, icons: &DeviceInfoIcons, link: &Link) -> Node {
     let (icon_id, title_text, lines) = match link {
         Link::Wifi { ssid } => {
             let title_text = format_message!(
@@ -1591,20 +1841,22 @@ fn failed_tree(intl: &Intl, tier: Tier, icons: DeviceInfoIcons, link: &Link) -> 
     )
 }
 
+/// `pressed` is the touch key under a finger, for the screens that show one held.
 #[must_use]
 #[expect(
     clippy::too_many_arguments,
-    reason = "the formatter, the view, its artwork and panel, the device, the flow and the switch"
+    reason = "the formatter, the view, its artwork and panel, the device, the flow, the switch and the press"
 )]
 pub fn build_device_info_tree(
     intl: &Intl,
     view: &DeviceInfoView,
-    icons: DeviceInfoIcons,
+    icons: &DeviceInfoIcons,
     tier: Tier,
     device_name: &str,
     miner: bool,
     flow_kind: FlowKind,
     switch: Option<Switch<'_>>,
+    pressed: Option<&str>,
 ) -> Option<Node> {
     // The screens picture the device itself; a miner is not a desktop clock.
     let device_icon = if miner {
@@ -1625,6 +1877,29 @@ pub fn build_device_info_tree(
             *uplinks,
             switch,
         ),
+        DeviceInfoView::ChooseWifi {
+            networks,
+            page,
+            refreshing,
+            ways,
+            uplinks,
+            failure,
+        } => choose_wifi::tree(
+            intl,
+            tier,
+            flow_kind,
+            icons,
+            networks.page(*page, tier.wifi_setup.rows),
+            *refreshing,
+            ways,
+            *uplinks,
+            failure.as_ref(),
+            switch,
+            pressed,
+        ),
+        DeviceInfoView::ManualWifi(manual) => {
+            choose_wifi::manual_tree(intl, tier, icons, manual, pressed)
+        }
         DeviceInfoView::TurningApOff => turning_ap_off_tree(intl, tier, flow_kind, icons.ethernet),
         DeviceInfoView::SetupConnecting { link } => {
             setup_connecting_tree(intl, tier, flow_kind, icons, link)
@@ -1665,11 +1940,17 @@ pub fn build_device_info_tree(
 }
 
 /// A drawn frame: what it asks of the schedule,
-/// and the language whose chip its touch released on, if any.
+/// and what its touches released on, if anything.
 #[derive(Debug, Default)]
 pub struct DeviceInfoFrame {
     pub outcome: RenderOutcome,
     pub picked: Option<Language>,
+    pub wifi_tap: Option<WifiTap>,
+    /// The page of networks drawn, after a shorter list moved it to its last.
+    pub shown_page: Option<usize>,
+    /// A finger landed on or left a control that shows a press,
+    /// which this frame drew before its touches came in, so the next one must redraw.
+    pub pressed_changed: bool,
 }
 
 /// Draw `view`, with the language switch where `language_switch` shows it.
@@ -1707,16 +1988,32 @@ pub fn render_device_info(
             })
         }
     };
+    let tier = tier_for(size);
+    let wifi_page = shown_wifi_page(view, tier);
+    // Under a dialog the list only shows.
+    let dialog_up = matches!(
+        view,
+        DeviceInfoView::ChooseWifi {
+            failure: Some(_),
+            ..
+        }
+    );
+    // The dialog closes on a touch and draws no press.
+    let presses = Presses::on(view, wifi_page.filter(|_| !dialog_up));
+    // The tree is built from this sample,
+    // so the press after the render is compared with it.
+    let pressed = presses.held(&state.tree);
     let build = || {
         build_device_info_tree(
             intl,
             view,
-            icons,
-            tier_for(size),
+            &icons,
+            tier,
             device_name,
             miner,
             flow_kind,
             switch,
+            pressed,
         )
         .expect("BUG: every view but Done has a tree")
     };
@@ -1728,6 +2025,23 @@ pub fn render_device_info(
                 .clicks
                 .keys()
                 .find_map(|key| language_for_key(key)),
+            wifi_tap: if let DeviceInfoView::ManualWifi(manual) = view {
+                tree_frame
+                    .result
+                    .clicks
+                    .keys()
+                    .find_map(|key| choose_wifi::manual_tap(key, manual))
+            } else {
+                wifi_page.and_then(|shown| {
+                    tree_frame
+                        .result
+                        .clicks
+                        .keys()
+                        .find_map(|key| ListKey::parse(key)?.tap(shown))
+                })
+            },
+            shown_page: wifi_page.map(|shown| shown.index),
+            pressed_changed: presses.held(&state.tree) != pressed,
         },
         Err(err) => {
             tracing::error!("device-info tree render failed: {err}");
@@ -1739,11 +2053,14 @@ pub fn render_device_info(
 #[cfg(test)]
 mod tests {
     use super::{
-        AccessPoint, DeviceInfoRenderState, DeviceInfoView, FLAG_RING, FLAG_SIZE, FlowKind,
-        LanguageSwitch, Link, SetupApIcon, TIER_COMPACT, TIER_WIDE, Tier, Uplinks,
+        AccessPoint, BrowserSetup, DeviceInfoRenderState, DeviceInfoView, FLAG_RING, FLAG_SIZE,
+        FlowKind, Language, LanguageChoice, LanguageSwitch, Link, ManualScreen, ManualWifi,
+        SetupApIcon, SetupMode, SetupWays, Switch, TIER_COMPACT, TIER_WIDE, Tier, Uplinks,
         build_device_info_tree, dismisses_on_touch, flag_extent, render_device_info, tier_for,
         tray_hint,
     };
+    use crate::fixtures;
+    use crate::wifi_list::WifiList;
     use bmc_render::partition::test_support::{add_animated_draw, move_dynamic_content};
     use bmc_render::partition::tree_static_key;
     use bmc_render::renderer::test_support::ShapingRecorder;
@@ -1755,10 +2072,10 @@ mod tests {
     const DECK_PANEL: (u32, u32) = (1_280, 480);
     use crate::icons::{DeviceInfoIcons, Icon};
     use bmc_intl::Intl;
-    use bmc_render::ui::{Draw, FontWeight, Node, SvgId, WHITE};
+    use bmc_render::ui::{Draw, FontWeight, Node, SvgId, TRANSPARENT, WHITE};
     use std::net::Ipv4Addr;
 
-    fn english() -> Intl {
+    pub(super) fn english() -> Intl {
         bmc_intl::formatter(bmc_intl::Language::default())
     }
 
@@ -1770,6 +2087,7 @@ mod tests {
             Icon {
                 id: None,
                 size: (24.0, 24.0),
+                tint: TRANSPARENT,
             },
         );
         let Node::Row(_, children) = &hint else {
@@ -1817,9 +2135,42 @@ mod tests {
         }
     }
 
+    fn choose_wifi_views() -> [DeviceInfoView; 4] {
+        let both = |joined, shown| SetupWays::Both {
+            browser: BrowserSetup::through(&setup_ap(), joined),
+            shown,
+        };
+        let view = |networks, ways, uplinks| DeviceInfoView::ChooseWifi {
+            networks,
+            page: 0,
+            refreshing: false,
+            ways,
+            uplinks,
+            failure: None,
+        };
+        [
+            view(
+                WifiList::new(fixtures::scan(SETUP_SSID), Some(SETUP_SSID)),
+                both(false, SetupMode::OnDevice),
+                Uplinks::WIFI_ONLY,
+            ),
+            view(
+                WifiList::default(),
+                both(false, SetupMode::Browser),
+                Uplinks::WIFI_ONLY,
+            ),
+            view(
+                WifiList::default(),
+                both(true, SetupMode::Browser),
+                Uplinks::WIFI_ONLY,
+            ),
+            view(WifiList::default(), SetupWays::DeviceOnly, BOTH),
+        ]
+    }
+
     /// Every view the gallery has a cell for, `Done` included.
     fn all_views() -> Vec<DeviceInfoView> {
-        vec![
+        let mut views = vec![
             DeviceInfoView::SetupStart {
                 ap: None,
                 uplinks: Uplinks::WIFI_ONLY,
@@ -1881,7 +2232,22 @@ mod tests {
             DeviceInfoView::Failed { link: wifi(None) },
             DeviceInfoView::Failed { link: Link::Cable },
             DeviceInfoView::Done,
-        ]
+        ];
+        views.extend(choose_wifi_views());
+        let filled = ManualWifi {
+            ssid: "Hidden".to_owned(),
+            password_set: true,
+            ..ManualWifi::blank()
+        };
+        views.extend([
+            DeviceInfoView::ManualWifi(ManualWifi::blank()),
+            DeviceInfoView::ManualWifi(filled.clone()),
+            DeviceInfoView::ManualWifi(ManualWifi {
+                screen: ManualScreen::Security,
+                ..filled
+            }),
+        ]);
+        views
     }
 
     /// The views a board waiting on its cable shows.
@@ -1901,7 +2267,10 @@ mod tests {
             | DeviceInfoView::Failed { link } => *link == Link::Cable,
             // Nothing here names how the device is reached: the screens that
             // do name a network are reporting a Wi-Fi join that happened.
-            DeviceInfoView::TurningApOff
+            // The network list only ever lists Wi-Fi.
+            DeviceInfoView::ChooseWifi { .. }
+            | DeviceInfoView::ManualWifi(_)
+            | DeviceInfoView::TurningApOff
             | DeviceInfoView::SetupConnected { .. }
             | DeviceInfoView::SetupCompleted
             | DeviceInfoView::SetupError { .. }
@@ -1913,7 +2282,7 @@ mod tests {
     }
 
     /// Direct children of a container node, if any.
-    fn children(node: &Node) -> Option<&[Node]> {
+    pub(super) fn children(node: &Node) -> Option<&[Node]> {
         match node {
             Node::Column(_, kids)
             | Node::Row(_, kids)
@@ -1936,7 +2305,7 @@ mod tests {
     }
 
     /// Every span the screen puts on the panel, in render order.
-    fn texts(node: &Node) -> Vec<String> {
+    pub(super) fn texts(node: &Node) -> Vec<String> {
         let mut out = Vec::new();
         if let Node::Paragraph { spans, .. } = node {
             out.extend(spans.iter().map(|span| span.text.clone()));
@@ -1960,7 +2329,7 @@ mod tests {
     }
 
     /// What the screen's QR codes encode.
-    fn qr_payloads(tree: &Node) -> Vec<&str> {
+    pub(super) fn qr_payloads(tree: &Node) -> Vec<&str> {
         draws(tree)
             .into_iter()
             .filter_map(|draw| {
@@ -1974,7 +2343,7 @@ mod tests {
     }
 
     /// Which registered icons the screen draws.
-    fn icon_ids(tree: &Node) -> Vec<SvgId> {
+    pub(super) fn icon_ids(tree: &Node) -> Vec<SvgId> {
         draws(tree)
             .into_iter()
             .filter_map(|draw| {
@@ -1989,12 +2358,13 @@ mod tests {
 
     /// Icons whose IDs all differ, so a screen reaching for the wrong one fails
     /// instead of matching the `None` every default icon shares.
-    fn distinct_icons() -> DeviceInfoIcons {
+    pub(super) fn distinct_icons() -> DeviceInfoIcons {
         let mut next = 1;
         let mut id = || {
             let icon = Icon {
                 id: SvgId::from_wire(next),
                 size: (24.0, 24.0),
+                tint: TRANSPARENT,
             };
             next += 1;
             icon
@@ -2012,6 +2382,19 @@ mod tests {
             error: id(),
             close: id(),
             swipe_down: id(),
+            wifi_signal_problem: id(),
+            wifi_signal_low: id(),
+            wifi_signal_fair: id(),
+            wifi_signal_strong: id(),
+            lock_closed: id(),
+            lock_open: id(),
+            refresh_glyph: id(),
+            touch: id(),
+            globe: id(),
+            chevron_left: id(),
+            chevron_right: id(),
+            add: id(),
+            wifi_glyph: id(),
         }
     }
 
@@ -2023,11 +2406,12 @@ mod tests {
         build_device_info_tree(
             &english(),
             view,
-            distinct_icons(),
+            &distinct_icons(),
             tier_for(DECK_PANEL),
             DEVICE_NAME,
             false,
             flow_kind,
+            None,
             None,
         )
         .expect("BUG: every view but Done builds a tree")
@@ -2049,11 +2433,12 @@ mod tests {
             let tree = build_device_info_tree(
                 &english(),
                 &view,
-                DeviceInfoIcons::default(),
+                &DeviceInfoIcons::default(),
                 tier_for(DECK_PANEL),
                 DEVICE_NAME,
                 false,
                 FlowKind::FirstBoot,
+                None,
                 None,
             );
             assert_eq!(
@@ -2312,11 +2697,12 @@ mod tests {
         let tree = build_device_info_tree(
             &english(),
             &DeviceInfoView::TurningApOff,
-            distinct_icons(),
+            &distinct_icons(),
             tier_for(DECK_PANEL),
             DEVICE_NAME,
             true,
             FlowKind::FirstBoot,
+            None,
             None,
         )
         .expect("BUG: view builds a tree");
@@ -2462,11 +2848,12 @@ mod tests {
                     ap: Some(setup_ap()),
                     uplinks: Uplinks::WIFI_ONLY,
                 },
-                icons,
+                &icons,
                 tier,
                 DEVICE_NAME,
                 false,
                 FlowKind::FirstBoot,
+                None,
                 None,
             )
             .expect("BUG: the setup screen builds a tree");
@@ -2485,11 +2872,12 @@ mod tests {
             let Some(tree) = build_device_info_tree(
                 &english(),
                 &view,
-                DeviceInfoIcons::default(),
+                &DeviceInfoIcons::default(),
                 tier_for(DECK_PANEL),
                 DEVICE_NAME,
                 false,
                 FlowKind::FirstBoot,
+                None,
                 None,
             ) else {
                 continue;
@@ -2643,11 +3031,12 @@ mod tests {
                     let tree = build_device_info_tree(
                         &english(),
                         view,
-                        distinct_icons(),
+                        &distinct_icons(),
                         tier,
                         DEVICE_NAME,
                         miner,
                         FlowKind::FirstBoot,
+                        None,
                         None,
                     )
                     .expect("BUG: every view but Done builds a tree");
@@ -2683,6 +3072,73 @@ mod tests {
             assert!(
                 w.hypot(h) / 2.0 <= FLAG_SIZE / 2.0 + FLAG_RING + 1e-3,
                 "{vw}:{vh} drew at {w}×{h}, its corners outside the ring"
+            );
+        }
+    }
+
+    /// Each flag as (its target's width, centre x, radius).
+    fn flag_circles(line: &Node) -> Vec<(f32, f32, f32)> {
+        children(line)
+            .unwrap_or_default()
+            .iter()
+            .filter_map(|chip| {
+                let Node::Canvas { props, draws, .. } = chip else {
+                    return None;
+                };
+                draws.iter().find_map(|draw| {
+                    if let Draw::Arc {
+                        cx, radius, width, ..
+                    } = draw
+                    {
+                        Some((props.width, *cx, radius - width / 2.0))
+                    } else {
+                        None
+                    }
+                })
+            })
+            .collect()
+    }
+
+    #[test]
+    fn every_line_of_flags_keeps_each_flag_inside_its_target() {
+        let choices = ["en", "zh"].map(|tag| LanguageChoice {
+            language: Language::parse(tag).expect("BUG: a known language tag"),
+            flag: Some(Icon {
+                id: None,
+                size: (512.0, 512.0),
+                tint: TRANSPARENT,
+            }),
+            native_name: tag.to_owned(),
+        });
+        let switch = Switch {
+            choices: &choices,
+            current: None,
+        };
+        for (name, line) in [
+            ("line", switch.line()),
+            ("centred", switch.centred_line()),
+            ("compact", switch.line_of(34.0)),
+        ] {
+            let circles = flag_circles(&line);
+            assert_eq!(circles.len(), choices.len(), "{name}: {circles:?}");
+            for (target, cx, r) in circles {
+                assert!(
+                    cx - r >= -1e-3 && cx + r <= target + 1e-3,
+                    "{name}: a flag at {cx}±{r} leaves its {target} px target"
+                );
+            }
+        }
+        for (target, cx, _) in flag_circles(&switch.centred_line()) {
+            assert!(
+                (cx - target / 2.0).abs() < 1e-3,
+                "a centred line's flag sits at {cx} of {target}"
+            );
+        }
+        for (target, cx, r) in flag_circles(&switch.line_of(34.0)) {
+            assert!(
+                (cx + r - target).abs() < 1e-3,
+                "a compact line's flag ends at {} of {target}",
+                cx + r
             );
         }
     }

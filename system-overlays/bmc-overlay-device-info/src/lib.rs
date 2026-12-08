@@ -28,12 +28,19 @@
 //! What the board is and what it can connect with come over `deck_platform_v1`,
 //! so the overlay never reads the hardware profile itself.
 
+#[cfg(any(test, feature = "scene"))]
+pub mod fixtures;
 mod icons;
+mod text_entry;
 mod ui;
+mod wifi_flow;
+pub mod wifi_list;
+mod wifi_setup;
 
 pub use ui::{
-    DeviceInfoRenderState, DeviceInfoView, FlowKind, LanguageSwitch, Link, Uplinks,
-    render_device_info,
+    BrowserSetup, DeviceInfoRenderState, DeviceInfoView, FailedJoin, FlowKind, JoinFailure,
+    LanguageSwitch, Link, ManualScreen, ManualTap, ManualWifi, SECURITY_CHOICES, SetupMode,
+    SetupWays, Uplinks, WifiTap, render_device_info,
 };
 
 use std::net::Ipv4Addr;
@@ -45,8 +52,12 @@ use bmc_system_overlay::{
     AccessPoint, DeviceState, FrameKind, Language, Layer, LayerConfig, LocalizationRequest,
     NextFrame, OverlayFrame, OverlayViewport, PlatformCaps, RenderOutcome, SetupStep,
     SnapshotVersion, SystemOverlay, TickOutcome, TouchEvent, TreeUi, UpgradeKind, UpgradeSnapshot,
-    UpgradeState, VersionedSnapshot,
+    UpgradeState, VersionedSnapshot, WifiJoinAnswer, WifiJoinTicket, WifiScanEntry,
+    WifiSetupRequest,
 };
+
+pub use text_entry::{TextEntry, TextFrame, Typing, render_text_entry};
+use wifi_setup::WifiSetup;
 
 /// Generic screen hold (legacy `SCREEN_DURATION`): connected, completed,
 /// setup-error, and post-upgrade success screens.
@@ -64,6 +75,8 @@ const WAIT_FOR_IP: Duration = Duration::from_secs(20);
 const FATAL_SCREEN_TIMEOUT: Duration = Duration::from_mins(1);
 /// Snapshot re-read (wake) cadence while a screen depends on prober state.
 const POLL: Duration = Duration::from_secs(1);
+/// One keyboard frame per refresh of the Deck's panel.
+const KEYBOARD_FRAME_DELAY_MS: u32 = 16;
 /// How long a board on its cable keeps a connect-info address the prober no longer sees:
 /// long enough to ride out a lease renew,
 /// short enough that a pulled cable does not leave a dead wizard URL on the screen.
@@ -410,26 +423,31 @@ pub struct DeviceInfoOverlay {
     /// so a screen waiting on a connection can tell a Wi-Fi join from a cable,
     /// and a board without Wi-Fi is never asked to join one.
     uplinks: Uplinks,
-    /// Whether the device offers its languages, as it does by naming them;
-    /// a device that never does gets no switch.
+    wifi: WifiSetup,
+    /// Whether the device offers its languages, as it does by naming them.
+    /// A device that never does gets no switch.
     offers_languages: bool,
-    /// The offered language the device speaks: `None` until it says, and while it speaks none of them.
+    /// The offered language the device speaks:
+    /// `None` until it says, and while it speaks none of them.
     language: Option<Language>,
-    /// The language a tap asked for, shown as current until the device answers.
+    /// The language a tap asked for,
+    /// shown as current until the device answers.
     chosen: Option<Language>,
     localized: Localized,
-    /// The switch's request since the framework last drained it; a newer pick replaces it.
+    /// The switch's request since the framework last drained it.
+    /// A newer pick replaces it.
     pending_request: Option<LocalizationRequest>,
     /// Where the gesture under way went on its press.
     gesture: Option<TouchRoute>,
     env: Box<dyn Env>,
 }
 
-/// The two ways the screens take a touch: the language switch's chips,
-/// hit-tested in the tree, or a press anywhere acting on the screen as a whole.
+/// The two ways the screens take a touch: controls hit-tested in the tree
+/// (the language switch's chips and the network list's),
+/// or a press anywhere acting on the screen as a whole.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TouchRoute {
-    Switch,
+    Tree,
     Screen,
 }
 
@@ -464,6 +482,7 @@ impl Default for DeviceInfoOverlay {
             device_name: "Braiins Deck".to_owned(),
             miner: false,
             uplinks: Uplinks::WIFI_ONLY,
+            wifi: WifiSetup::default(),
             offers_languages: false,
             language: None,
             chosen: None,
@@ -547,11 +566,14 @@ impl DeviceInfoOverlay {
     fn touch_route(&mut self, event: TouchEvent) -> Option<TouchRoute> {
         match event {
             TouchEvent::Down { .. } => {
-                // A screen with the switch never dismisses, so its touches are all the switch's.
-                let route = if self.language_switch() == LanguageSwitch::Hidden {
+                // A screen with the switch or the list never dismisses,
+                // so its touches are all its controls'.
+                let route = if self.language_switch() == LanguageSwitch::Hidden
+                    && !self.shows_wifi_list()
+                {
                     TouchRoute::Screen
                 } else {
-                    TouchRoute::Switch
+                    TouchRoute::Tree
                 };
                 self.gesture = Some(route);
                 self.gesture
@@ -561,10 +583,81 @@ impl DeviceInfoOverlay {
         }
     }
 
+    fn render_screen(
+        &mut self,
+        r: &mut dyn Renderer,
+        viewport: OverlayViewport,
+        frame: FrameKind,
+    ) -> RenderOutcome {
+        let view = self.view();
+        let switch = self.language_switch();
+        let drawn = render_device_info(
+            r,
+            viewport.size(),
+            &mut self.render_state,
+            &view,
+            self.localized.intl(),
+            &self.device_name,
+            self.miner,
+            flow_kind(self.screen, self.mode),
+            switch,
+            OverlayFrame::on_surface(frame),
+        );
+        if let Some(page) = drawn.shown_page {
+            self.wifi.keep_shown_page(page);
+        }
+        // The language already shown asks for nothing:
+        // re-asking would only round-trip a no-op.
+        // Any other is marked current at once, since
+        // the answer takes a save and a broadcast.
+        let already_current = |language| {
+            switch
+                == LanguageSwitch::Shown {
+                    current: Some(language),
+                }
+        };
+        if let Some(language) = drawn.picked.filter(|&language| !already_current(language)) {
+            tracing::info!(%language, "device-info overlay asks for a language");
+            self.chosen = Some(language);
+            self.pending_request = Some(LocalizationRequest::SetLanguage(language));
+            return RenderOutcome {
+                next: NextFrame::Rebuild,
+                ..drawn.outcome
+            };
+        }
+        let tapped = drawn.wifi_tap.is_some();
+        if let Some(tap) = drawn.wifi_tap {
+            self.wifi.act_on(tap);
+            if self.wifi.typing() {
+                self.render_state.tree.restart();
+            }
+            self.follow_join();
+        }
+        // A tap and a press each show on the frame after the one that saw them.
+        if tapped || drawn.pressed_changed {
+            return RenderOutcome {
+                next: NextFrame::Rebuild,
+                ..drawn.outcome
+            };
+        }
+        drawn.outcome
+    }
+
     #[must_use]
     fn view(&self) -> DeviceInfoView {
         match self.screen {
             Screen::Hidden | Screen::Done => DeviceInfoView::Done,
+            Screen::SetupStart if self.shows_wifi_list() => match self.wifi.manual() {
+                Some(manual) => DeviceInfoView::ManualWifi(manual),
+                None => DeviceInfoView::ChooseWifi {
+                    networks: self.wifi.list(self.ap.as_ref().map(|ap| ap.ssid.as_str())),
+                    page: self.wifi.page(),
+                    refreshing: self.wifi.refreshing(),
+                    ways: self.setup_ways(),
+                    uplinks: self.uplinks,
+                    failure: self.wifi.failure().cloned(),
+                },
+            },
             Screen::SetupStart => DeviceInfoView::SetupStart {
                 ap: self.ap.clone(),
                 uplinks: self.uplinks,
@@ -665,6 +758,22 @@ impl SystemOverlay for DeviceInfoOverlay {
         true
     }
 
+    fn uses_wifi_setup(&self) -> bool {
+        true
+    }
+
+    fn covers_scene(&self) -> bool {
+        self.wifi.typing()
+    }
+
+    fn animation_frame_delay_ms(&self) -> u32 {
+        if self.wifi.typing() {
+            KEYBOARD_FRAME_DELAY_MS
+        } else {
+            bmc_render::animation::DEFAULT_ANIMATION_FRAME_DELAY_MS
+        }
+    }
+
     fn uses_platform(&self) -> bool {
         true
     }
@@ -675,6 +784,7 @@ impl SystemOverlay for DeviceInfoOverlay {
             wifi: caps.wifi,
             ethernet: caps.ethernet,
         };
+        self.wifi.confirm_board(self.uplinks);
         self.dirty = true;
     }
 
@@ -705,6 +815,7 @@ impl SystemOverlay for DeviceInfoOverlay {
                 );
                 if !same_flow && !awaiting_restart {
                     self.screen = Screen::SetupStart;
+                    self.wifi.start_flow();
                 }
             }
             // A wizard round lands here after its join, whatever mode it ran in,
@@ -737,6 +848,9 @@ impl SystemOverlay for DeviceInfoOverlay {
 
     fn on_setup_progress(&mut self, step: SetupStep, wifi_ssid: &str) {
         let now = Instant::now();
+        if step != SetupStep::Idle {
+            self.wifi.follow_progress();
+        }
         // Any real step (re)enters the setup flow, including from a dismissed reconfiguration screen (`Done`).
         // Mirrors the legacy listener, which set the screen unconditionally.
         self.screen = match step {
@@ -755,8 +869,18 @@ impl SystemOverlay for DeviceInfoOverlay {
                 Screen::SetupConnected { since: now }
             }
             SetupStep::WifiConnectionFailed => {
-                self.target_ssid = None;
-                Screen::SetupError { since: now }
+                let ssid = self.target_ssid.take();
+                if self.fails_onto_the_list() {
+                    self.wifi.fail_join(FailedJoin {
+                        ssid,
+                        why: JoinFailure::Failed,
+                    });
+                    // bmc brings the AP back after it reports the failure.
+                    self.wifi.wait_for_ap();
+                    Screen::SetupStart
+                } else {
+                    Screen::SetupError { since: now }
+                }
             }
             SetupStep::DeviceSetupSuccess => Screen::SetupCompleted { since: now },
             SetupStep::UnexpectedError { restarting } => Screen::SetupFatal {
@@ -769,8 +893,11 @@ impl SystemOverlay for DeviceInfoOverlay {
 
     fn on_access_point(&mut self, ap: Option<&AccessPoint>) {
         self.ap = ap.cloned();
-        if self.ap.is_some() && matches!(self.screen, Screen::SetupError { .. }) {
-            self.screen = Screen::SetupStart;
+        if self.ap.is_some() {
+            self.wifi.ap_back();
+            if matches!(self.screen, Screen::SetupError { .. }) {
+                self.screen = Screen::SetupStart;
+            }
         }
         self.dirty = true;
     }
@@ -827,12 +954,15 @@ impl SystemOverlay for DeviceInfoOverlay {
         let (next, stepped) = step(self.screen, self.mode, now, self.station_ip);
         self.screen = next;
         let screen_changed = stepped | self.drop_lost_address(now);
+        let scans = self.wifi.tick_scans(self.scans_on_its_own(), now);
+        self.dirty |= scans.changed;
         let visible = self.screen.visible();
         let next_wake = match next_deadline(self.screen, self.mode) {
             Some(NextWake::At(deadline)) => Some(deadline),
             Some(NextWake::Poll) => Some(now + POLL),
             None => None,
         };
+        let next_wake = next_wake.into_iter().chain(scans.wake).min();
         let dirty = std::mem::take(&mut self.dirty);
         TickOutcome {
             visible,
@@ -848,42 +978,26 @@ impl SystemOverlay for DeviceInfoOverlay {
         _device_language: &Intl,
         frame: FrameKind,
     ) -> RenderOutcome {
-        let view = self.view();
-        let switch = self.language_switch();
         // Its own formatter, not `_device_language`: the words follow a tap at once,
         // ahead of the device's answer, and still speak its language once the switch is gone.
         self.localized
             .set(self.chosen.or(self.language).unwrap_or_default());
-        let drawn = render_device_info(
-            r,
-            viewport.size(),
-            &mut self.render_state,
-            &view,
-            self.localized.intl(),
-            &self.device_name,
-            self.miner,
-            flow_kind(self.screen, self.mode),
-            switch,
-            OverlayFrame::on_surface(frame),
-        );
-        // The language already shown asks for nothing: re-asking would only round-trip a no-op.
-        // Any other is marked current at once, since the answer takes a save and a broadcast.
-        let already_current = |language| {
-            switch
-                == LanguageSwitch::Shown {
-                    current: Some(language),
-                }
-        };
-        if let Some(language) = drawn.picked.filter(|&language| !already_current(language)) {
-            tracing::info!(%language, "device-info overlay asks for a language");
-            self.chosen = Some(language);
-            self.pending_request = Some(LocalizationRequest::SetLanguage(language));
+        if !self.shows_wifi_list() {
+            self.wifi.close_over_list();
+        }
+        if self.wifi.typing() {
+            if let Some(outcome) = self.render_keyboard(r, viewport, frame) {
+                return outcome;
+            }
+            // A different tree: its animations start over.
+            self.render_state.tree.restart();
+            // Its tick asks for the scan the keyboard held back.
             return RenderOutcome {
                 next: NextFrame::Rebuild,
-                ..drawn.outcome
+                ..self.render_screen(r, viewport, frame)
             };
         }
-        drawn.outcome
+        self.render_screen(r, viewport, frame)
     }
 
     fn tree_ui(&mut self) -> Option<&mut TreeUi> {
@@ -907,12 +1021,55 @@ impl SystemOverlay for DeviceInfoOverlay {
         self.pending_request.take().into_iter().collect()
     }
 
+    fn on_wifi_network(&mut self, entry: &WifiScanEntry) {
+        self.wifi.add_entry(entry);
+    }
+
+    fn on_wifi_scan_done(&mut self) {
+        self.dirty |= self.wifi.finish_scan();
+    }
+
+    fn on_wifi_scan_failed(&mut self) {
+        self.dirty |= self.wifi.fail_scan();
+    }
+
+    fn on_wifi_setup_offered(&mut self) {
+        self.dirty |= self.wifi.set_protocol_offered();
+    }
+
+    fn on_wifi_setup_client(&mut self, joined: bool) {
+        self.dirty |= self.wifi.set_client_joined(joined);
+    }
+
+    fn drain_wifi_setup_requests(&mut self) -> Vec<WifiSetupRequest> {
+        self.wifi.drain_requests()
+    }
+
+    /// A declined join goes back to the list it left, with the reason over it.
+    fn on_wifi_join_answered(&mut self, ticket: WifiJoinTicket, answer: WifiJoinAnswer) {
+        match answer {
+            WifiJoinAnswer::Started => {
+                let _ = self.wifi.take_pending(ticket);
+            }
+            WifiJoinAnswer::Declined(declined) => {
+                tracing::info!(?declined, "the device declined a Wi-Fi join");
+                self.give_up_join(ticket, JoinFailure::Declined(declined));
+            }
+        }
+    }
+
     fn on_touch(&mut self, event: TouchEvent) {
-        if self.touch_route(event) == Some(TouchRoute::Switch) {
-            // The next render hit-tests the press and the release together,
-            // so only the end of the gesture asks for a frame.
+        if self.touch_route(event) == Some(TouchRoute::Tree) {
+            // A render hit-tests every touch pushed since the last one.
+            // The switch shows no press, so it waits for the end of the gesture.
+            // The list's controls do, so on its screen a landing finger asks for a frame too.
+            // The keyboard follows the finger, so it asks for one at every step.
             self.render_state.push_touch(event);
-            self.dirty |= matches!(event, TouchEvent::Up { .. } | TouchEvent::Cancel);
+            self.dirty |= match event {
+                TouchEvent::Up { .. } | TouchEvent::Cancel => true,
+                TouchEvent::Down { .. } => self.shows_wifi_list(),
+                TouchEvent::Motion { .. } => self.wifi.typing(),
+            };
             return;
         }
         if !matches!(event, TouchEvent::Down { .. }) {
@@ -941,1963 +1098,4 @@ impl SystemOverlay for DeviceInfoOverlay {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::cell::RefCell;
-    use std::rc::Rc;
-
-    use bmc_system_overlay::Snapshot;
-
-    use super::*;
-    use bmc_system_overlay::layer_check::assert_release_frees_the_layer;
-
-    fn t0() -> Instant {
-        Instant::now()
-    }
-
-    fn setup_ap() -> AccessPoint {
-        AccessPoint {
-            ssid: "Deck setup".to_owned(),
-            setup_url: "http://10.0.0.21/".to_owned(),
-        }
-    }
-
-    /// A prober the test publishes to, versioned like the real one:
-    /// each publish is a new version, and a reader that has folded
-    /// the current one in gets no re-read.
-    #[derive(Clone, Default)]
-    struct Prober(Rc<RefCell<Option<VersionedSnapshot>>>);
-
-    impl Prober {
-        fn publish(&self, ip: Option<Ipv4Addr>) {
-            self.publish_snapshot(ip, None);
-        }
-
-        /// The same on a board with a station network saved, which the prober
-        /// reports whether or not the address on `ip` came over it.
-        fn publish_joined(&self, ip: Option<Ipv4Addr>, ssid: &str) {
-            self.publish_snapshot(ip, Some(ssid.to_owned()));
-        }
-
-        fn publish_snapshot(&self, ip: Option<Ipv4Addr>, station_ssid: Option<String>) {
-            let mut slot = self.0.borrow_mut();
-            let version = slot
-                .as_ref()
-                .map_or(SnapshotVersion::FIRST, |latest| latest.version.next());
-            *slot = Some(VersionedSnapshot {
-                version,
-                snapshot: Snapshot {
-                    ipv4: ip,
-                    station_ipv4: ip,
-                    station_ssid,
-                    wifi_signal_dbm: None,
-                    cable_uplink: false,
-                },
-            });
-        }
-    }
-
-    impl Env for Prober {
-        fn snapshot_if_changed(&self, seen: Option<SnapshotVersion>) -> Option<VersionedSnapshot> {
-            let slot = self.0.borrow();
-            let latest = slot.as_ref()?;
-            (seen != Some(latest.version)).then(|| latest.clone())
-        }
-    }
-
-    fn overlay_with_prober(ip: Option<Ipv4Addr>) -> (DeviceInfoOverlay, Prober) {
-        let prober = Prober::default();
-        prober.publish(ip);
-        let overlay = DeviceInfoOverlay {
-            env: Box::new(prober.clone()),
-            ..DeviceInfoOverlay::default()
-        };
-        (overlay, prober)
-    }
-
-    fn overlay_with_ip(ip: Option<Ipv4Addr>) -> DeviceInfoOverlay {
-        overlay_with_prober(ip).0
-    }
-
-    fn succeeded(kind: UpgradeKind, remaining: Duration) -> UpgradeSnapshot {
-        UpgradeSnapshot {
-            kind,
-            state: UpgradeState::Succeeded { remaining },
-        }
-    }
-
-    #[test]
-    fn releasing_frees_the_layer_a_screen_captured() {
-        let mut overlay = DeviceInfoOverlay::default();
-        overlay.on_device_state(DeviceState::FactoryDefault, false);
-        let viewport = OverlayViewport::rectangular(1_280, 480);
-        assert_release_frees_the_layer(&mut overlay, (1_280, 480), |overlay, layers| {
-            let _ = overlay.render(
-                layers,
-                viewport,
-                &bmc_intl::formatter(bmc_intl::Language::default()),
-                FrameKind::Fresh,
-            );
-        });
-    }
-
-    #[test]
-    fn a_failed_join_leaves_no_ssid_behind() {
-        let mut overlay = wired_board(BOTH, None);
-        overlay.on_device_state(DeviceState::FactoryDefault, false);
-        overlay.on_setup_progress(SetupStep::ConnectingToWifi, "HomeNet");
-        overlay.on_setup_progress(SetupStep::WifiConnectionFailed, "");
-        // The cable goes in: the wired setup screen, then the lifecycle advances.
-        overlay.on_access_point(Some(&AccessPoint {
-            ssid: String::new(),
-            setup_url: "http://10.33.50.103/".to_owned(),
-        }));
-        overlay.on_device_state(DeviceState::SetupPending, false);
-        assert_eq!(
-            overlay.view(),
-            DeviceInfoView::SetupConnecting { link: Link::Cable },
-            "the network the join gave up on must not be named again"
-        );
-    }
-
-    const BOTH: Uplinks = Uplinks {
-        wifi: true,
-        ethernet: true,
-    };
-    const CABLE_ONLY: Uplinks = Uplinks {
-        wifi: false,
-        ethernet: true,
-    };
-
-    /// The compositor's platform event for a board with these uplinks.
-    fn platform_with(uplinks: Uplinks) -> PlatformCaps {
-        PlatformCaps {
-            wifi: uplinks.wifi,
-            ethernet: uplinks.ethernet,
-            ..PlatformCaps::default()
-        }
-    }
-
-    fn wired_board(uplinks: Uplinks, ip: Option<Ipv4Addr>) -> DeviceInfoOverlay {
-        let mut overlay = overlay_with_ip(ip);
-        overlay.on_platform_capabilities(platform_with(uplinks));
-        overlay
-    }
-
-    #[test]
-    fn a_board_reads_as_the_deck_until_the_compositor_says_otherwise() {
-        let overlay = DeviceInfoOverlay::default();
-        assert_eq!(overlay.device_name, "Braiins Deck");
-        assert!(!overlay.miner);
-        assert_eq!(overlay.uplinks, Uplinks::WIFI_ONLY);
-    }
-
-    #[test]
-    fn the_platform_events_name_the_board_and_its_uplinks() {
-        let mut overlay = DeviceInfoOverlay::default();
-        overlay.on_platform_capabilities(PlatformCaps {
-            wifi: false,
-            ethernet: true,
-            mining: true,
-            boser_managed: true,
-            cable_parks_setup_ap: false,
-        });
-        overlay.on_platform_product_name("Braiins Mini Miner");
-        assert_eq!(overlay.device_name, "Braiins Mini Miner");
-        assert!(overlay.miner);
-        assert_eq!(overlay.uplinks, CABLE_ONLY);
-        assert!(overlay.dirty, "a change of wording is a change of content");
-    }
-
-    #[test]
-    fn an_ethernet_only_setup_pending_boot_waits_on_its_cable() {
-        let mut overlay = wired_board(CABLE_ONLY, None);
-        overlay.on_device_state(DeviceState::SetupPending, false);
-        assert_eq!(
-            overlay.view(),
-            DeviceInfoView::SetupConnecting { link: Link::Cable }
-        );
-    }
-
-    #[test]
-    fn a_wifi_less_board_asks_for_a_cable_while_the_ap_is_pending() {
-        let mut overlay = wired_board(CABLE_ONLY, None);
-        overlay.on_device_state(DeviceState::FactoryDefault, false);
-        assert_eq!(
-            overlay.view(),
-            DeviceInfoView::SetupStart {
-                ap: None,
-                uplinks: CABLE_ONLY,
-            }
-        );
-    }
-
-    #[test]
-    fn a_join_in_flight_keeps_the_wifi_wording_on_a_wired_board() {
-        let mut overlay = wired_board(BOTH, None);
-        overlay.on_device_state(DeviceState::FactoryDefault, false);
-        overlay.on_setup_progress(SetupStep::ConnectingToWifi, "HomeNet");
-        assert_eq!(
-            overlay.view(),
-            DeviceInfoView::SetupConnecting {
-                link: Link::Wifi {
-                    ssid: Some("HomeNet".to_owned())
-                }
-            }
-        );
-    }
-
-    #[test]
-    fn a_wired_board_with_no_station_configured_waits_on_its_cable() {
-        let mut overlay = wired_board(BOTH, None);
-        overlay.on_device_state(DeviceState::SetupPending, false);
-        assert_eq!(
-            overlay.view(),
-            DeviceInfoView::SetupConnecting { link: Link::Cable }
-        );
-    }
-
-    /// A wired board mid-setup, its connect-info address on screen.
-    fn wired_connect_info(uplinks: Uplinks, ip: Ipv4Addr) -> (DeviceInfoOverlay, Prober) {
-        let (mut overlay, prober) = overlay_with_prober(Some(ip));
-        overlay.on_platform_capabilities(platform_with(uplinks));
-        overlay.on_device_state(DeviceState::SetupPending, false);
-        // The lifecycle only opens the connect progress; the tick that reads
-        // the address is what moves the screen on to the connect info.
-        let _ = overlay.tick(t0());
-        assert_eq!(overlay.screen, Screen::SetupConnectInfo { ip: Some(ip) });
-        (overlay, prober)
-    }
-
-    #[test]
-    fn a_wired_board_drops_a_connect_info_address_the_cable_lost() {
-        let ip = Ipv4Addr::new(10, 33, 50, 103);
-        let (mut overlay, prober) = wired_connect_info(BOTH, ip);
-        let start = t0();
-
-        prober.publish(None);
-        let _ = overlay.tick(start + POLL);
-        assert_eq!(
-            overlay.screen,
-            Screen::SetupConnectInfo { ip: Some(ip) },
-            "a blip keeps the address"
-        );
-
-        let _ = overlay.tick(start + POLL + ADDRESS_LOSS_GRACE);
-        assert_eq!(overlay.screen, Screen::SetupConnecting);
-        assert_eq!(
-            overlay.view(),
-            DeviceInfoView::SetupConnecting { link: Link::Cable }
-        );
-
-        prober.publish(Some(ip));
-        let _ = overlay.tick(start + POLL + ADDRESS_LOSS_GRACE + POLL);
-        assert_eq!(
-            overlay.screen,
-            Screen::SetupConnectInfo { ip: Some(ip) },
-            "the cable going back in brings the address back"
-        );
-    }
-
-    #[test]
-    fn a_loss_before_the_lifecycle_advances_waits_for_it() {
-        let ip = Ipv4Addr::new(10, 33, 50, 103);
-        let (mut overlay, prober) = overlay_with_prober(Some(ip));
-        overlay.on_platform_capabilities(platform_with(BOTH));
-        overlay.on_device_state(DeviceState::FactoryDefault, false);
-        overlay.screen = Screen::SetupConnectInfo { ip: Some(ip) };
-        let start = t0();
-
-        prober.publish(None);
-        let _ = overlay.tick(start);
-        let _ = overlay.tick(start + ADDRESS_LOSS_GRACE + POLL);
-        assert_eq!(
-            overlay.screen,
-            Screen::SetupConnectInfo { ip: Some(ip) },
-            "in AP mode nothing would move the screen off the connect progress"
-        );
-
-        overlay.on_device_state(DeviceState::SetupPending, false);
-        let advanced = start + ADDRESS_LOSS_GRACE + 2 * POLL;
-        let _ = overlay.tick(advanced);
-        let _ = overlay.tick(advanced + ADDRESS_LOSS_GRACE);
-        assert_eq!(
-            overlay.screen,
-            Screen::SetupConnecting,
-            "the grace counts from the lifecycle advancing"
-        );
-    }
-
-    #[test]
-    fn a_loss_shorter_than_the_grace_starts_the_count_over() {
-        let ip = Ipv4Addr::new(10, 33, 50, 103);
-        let (mut overlay, prober) = wired_connect_info(BOTH, ip);
-        let start = t0();
-        let half = ADDRESS_LOSS_GRACE / 2;
-
-        prober.publish(None);
-        let _ = overlay.tick(start);
-        prober.publish(Some(ip));
-        let _ = overlay.tick(start + half);
-        prober.publish(None);
-        let _ = overlay.tick(start + half + POLL);
-        let _ = overlay.tick(start + half + POLL + half);
-        assert_eq!(
-            overlay.screen,
-            Screen::SetupConnectInfo { ip: Some(ip) },
-            "two short losses do not add up to one long one"
-        );
-    }
-
-    #[test]
-    fn the_deck_keeps_its_connect_info_address_through_a_loss() {
-        let ip = Ipv4Addr::new(10, 0, 0, 5);
-        let (mut overlay, prober) = wired_connect_info(Uplinks::WIFI_ONLY, ip);
-        prober.publish(None);
-        // The first tick past the loss only starts the grace; the second is
-        // what would drop the address, so both are needed to prove it holds.
-        let start = t0() + POLL;
-        let _ = overlay.tick(start);
-        let _ = overlay.tick(start + ADDRESS_LOSS_GRACE);
-        assert_eq!(overlay.screen, Screen::SetupConnectInfo { ip: Some(ip) });
-    }
-
-    #[test]
-    fn a_board_with_a_port_keeps_an_address_its_wifi_join_produced() {
-        let ip = Ipv4Addr::new(10, 33, 50, 103);
-        let (mut overlay, prober) = overlay_with_prober(None);
-        overlay.on_platform_capabilities(platform_with(BOTH));
-        prober.publish_joined(Some(ip), "HomeNet");
-        overlay.on_device_state(DeviceState::SetupPending, false);
-        let _ = overlay.tick(t0());
-        assert_eq!(overlay.screen, Screen::SetupConnectInfo { ip: Some(ip) });
-
-        prober.publish_joined(None, "HomeNet");
-        let start = t0() + POLL;
-        let _ = overlay.tick(start);
-        let _ = overlay.tick(start + ADDRESS_LOSS_GRACE);
-        assert_eq!(
-            overlay.screen,
-            Screen::SetupConnectInfo { ip: Some(ip) },
-            "the port is not the cable: a station that drops out comes back with the same address"
-        );
-    }
-
-    #[test]
-    fn the_button_reports_no_network_on_an_unplugged_wired_board() {
-        let mut overlay = dismissed_operational(None);
-        overlay.on_platform_capabilities(platform_with(CABLE_ONLY));
-        overlay.on_report_ip();
-        let _ = overlay.tick(t0());
-        assert_eq!(overlay.view(), DeviceInfoView::Failed { link: Link::Cable });
-    }
-
-    #[test]
-    fn skipping_wifi_forgets_a_join_that_was_tried_first() {
-        let mut overlay = overlay_with_ip(None);
-        overlay.on_device_state(DeviceState::FactoryDefault, false);
-        overlay.on_setup_progress(SetupStep::ConnectingToWifi, "HomeNet");
-        overlay.on_setup_progress(SetupStep::SwitchingUplink, "");
-        assert_eq!(overlay.target_ssid, None);
-    }
-
-    #[test]
-    fn skipping_wifi_over_a_cable_lands_on_the_connect_info() {
-        let ip = Ipv4Addr::new(10, 33, 50, 103);
-        let mut overlay = overlay_with_ip(Some(ip));
-        overlay.on_device_state(DeviceState::FactoryDefault, false);
-        overlay.on_setup_progress(SetupStep::SwitchingUplink, "");
-        overlay.on_device_state(DeviceState::SetupPending, false);
-        let _ = overlay.tick(t0());
-        assert_eq!(
-            overlay.screen,
-            Screen::SetupConnectInfo { ip: Some(ip) },
-            "the cable's address is already there, so the connect progress does not hold"
-        );
-    }
-
-    #[test]
-    fn hidden_until_the_first_device_state() {
-        let mut overlay = overlay_with_ip(Some(Ipv4Addr::new(10, 0, 0, 5)));
-        let tick = overlay.tick(t0());
-        assert!(!tick.visible);
-        assert_eq!(tick.next_wake, None);
-    }
-
-    #[test]
-    fn operational_runs_the_connect_flow() {
-        let mut overlay = overlay_with_ip(Some(Ipv4Addr::new(10, 0, 0, 5)));
-        overlay.on_device_state(DeviceState::Operational, false);
-        let start = t0();
-        let tick = overlay.tick(start);
-        assert!(tick.visible);
-        assert!(matches!(overlay.screen, Screen::OpSuccess { .. }));
-
-        let tick2 = overlay.tick(start + SUCCESS_VISIBLE_FOR + POLL);
-        assert!(!tick2.visible);
-        assert_eq!(overlay.screen, Screen::Done);
-    }
-
-    #[test]
-    fn a_language_change_redraws_once_and_the_same_language_again_does_not() {
-        let mut overlay = overlay_with_ip(Some(Ipv4Addr::new(10, 0, 0, 5)));
-        overlay.on_device_state(DeviceState::Operational, false);
-        let start = t0();
-        assert!(overlay.tick(start).wants_render);
-        assert!(
-            !overlay.tick(start + POLL).wants_render,
-            "nothing changed, so nothing to draw"
-        );
-
-        overlay.on_language(Some(Language::ZH));
-        assert!(
-            overlay.tick(start + POLL).wants_render,
-            "a new language is new content"
-        );
-        overlay.on_language(Some(Language::ZH));
-        assert!(
-            !overlay.tick(start + POLL).wants_render,
-            "the language already shown is not a change"
-        );
-    }
-
-    #[test]
-    fn a_resumed_bind_does_not_replay_the_boot_flow() {
-        let mut overlay = overlay_with_ip(Some(Ipv4Addr::new(10, 0, 0, 5)));
-        overlay.on_device_state(DeviceState::Operational, true);
-        assert_eq!(overlay.screen, Screen::Hidden);
-        let tick = overlay.tick(t0());
-        assert!(!tick.visible);
-        assert_eq!(tick.next_wake, None);
-    }
-
-    #[test]
-    fn a_resumed_bind_does_not_replay_the_upgrade_screen() {
-        let mut overlay = overlay_with_ip(None);
-        overlay.on_upgrade_state(succeeded(UpgradeKind::Firmware, Duration::from_secs(3)));
-        overlay.on_device_state(DeviceState::Operational, true);
-        assert_eq!(overlay.screen, Screen::Hidden);
-    }
-
-    #[test]
-    fn a_resumed_bind_still_enters_the_setup_flow() {
-        // Unlike the boot sequence, these reflect a standing condition:
-        // the device really is waiting in setup right now.
-        let mut overlay = overlay_with_ip(None);
-        overlay.on_device_state(DeviceState::FactoryDefault, true);
-        assert!(matches!(overlay.screen, Screen::SetupStart));
-
-        let mut pending = overlay_with_ip(Some(Ipv4Addr::new(10, 0, 0, 5)));
-        pending.on_device_state(DeviceState::SetupPending, true);
-        let _ = pending.tick(t0());
-        assert_eq!(
-            pending.screen,
-            Screen::SetupConnectInfo {
-                ip: Some(Ipv4Addr::new(10, 0, 0, 5))
-            },
-            "the setup connect-info must come back for a restarted overlay"
-        );
-    }
-
-    #[test]
-    fn operational_without_ip_fails_after_deadline() {
-        let mut overlay = overlay_with_ip(None);
-        overlay.on_device_state(DeviceState::Operational, false);
-        let start = t0();
-        let _ = overlay.tick(start);
-        let _ = overlay.tick(start + WAIT_FOR_IP);
-        assert!(matches!(overlay.screen, Screen::OpFailed { .. }));
-    }
-
-    #[test]
-    fn factory_default_shows_setup_start_and_ignores_touch() {
-        let mut overlay = overlay_with_ip(None);
-        overlay.on_device_state(DeviceState::FactoryDefault, false);
-        overlay.on_access_point(Some(&setup_ap()));
-        let tick = overlay.tick(t0());
-        assert!(tick.visible);
-        assert_eq!(
-            overlay.view(),
-            DeviceInfoView::SetupStart {
-                ap: Some(setup_ap()),
-                uplinks: Uplinks::WIFI_ONLY,
-            }
-        );
-
-        overlay.on_touch(TouchEvent::Down {
-            id: 0,
-            x: 0.0,
-            y: 0.0,
-        });
-        assert!(overlay.tick(t0()).visible, "setup screens ignore touch");
-    }
-
-    #[test]
-    fn first_boot_success_walks_to_connect_info() {
-        let mut overlay = overlay_with_ip(Some(Ipv4Addr::new(10, 0, 0, 5)));
-        overlay.on_device_state(DeviceState::FactoryDefault, false);
-        overlay.on_setup_progress(SetupStep::ConnectingToWifi, "HomeNet");
-        assert_eq!(overlay.screen, Screen::SetupConnecting);
-
-        overlay.on_setup_progress(SetupStep::WifiConnectionSuccess, "");
-        let start = t0();
-        let _ = overlay.tick(start + HOLD);
-        assert_eq!(
-            overlay.screen,
-            Screen::SetupConnectInfo {
-                ip: Some(Ipv4Addr::new(10, 0, 0, 5))
-            }
-        );
-        assert_eq!(
-            overlay.view(),
-            DeviceInfoView::SetupConnectInfo {
-                ip: Some(Ipv4Addr::new(10, 0, 0, 5)),
-                link: Link::Wifi {
-                    ssid: Some("HomeNet".to_owned())
-                },
-            }
-        );
-
-        overlay.on_setup_progress(SetupStep::DeviceSetupSuccess, "");
-        let _ = overlay.tick(start + HOLD + HOLD);
-        assert_eq!(overlay.screen, Screen::Done);
-    }
-
-    #[test]
-    fn a_join_target_never_reaches_the_operational_screens() {
-        // The target belongs to the setup flow. The operational screens name
-        // the network the device is configured for, which is the prober's.
-        let mut overlay = overlay_with_ip(None);
-        overlay.on_device_state(DeviceState::WifiReconfiguration, false);
-        overlay.on_setup_progress(SetupStep::ConnectingToWifi, "HomeNet");
-        assert_eq!(
-            overlay.view(),
-            DeviceInfoView::SetupConnecting {
-                link: Link::Wifi {
-                    ssid: Some("HomeNet".to_owned())
-                }
-            }
-        );
-
-        overlay.screen = Screen::OpConnecting { since: t0() };
-        assert_eq!(
-            overlay.view(),
-            DeviceInfoView::Connecting {
-                link: Link::Wifi { ssid: None }
-            },
-            "the stale target must not survive into the connect screen"
-        );
-    }
-
-    #[test]
-    fn ap_mode_connecting_does_not_self_advance_on_ip() {
-        // In AP mode the join outcome must come from bmc's setup event;
-        // a station address appearing early must not skip ahead.
-        let mut overlay = overlay_with_ip(Some(Ipv4Addr::new(10, 0, 0, 5)));
-        overlay.on_device_state(DeviceState::FactoryDefault, false);
-        overlay.on_setup_progress(SetupStep::ConnectingToWifi, "HomeNet");
-        let _ = overlay.tick(t0());
-        assert_eq!(overlay.screen, Screen::SetupConnecting);
-    }
-
-    #[test]
-    fn skipping_wifi_shows_the_switchover_until_the_lifecycle_advances() {
-        // Ethernet skip: the switching event raises the switchover screen the
-        // moment the user skips, and only the lifecycle advance moves it on.
-        let mut overlay = overlay_with_ip(Some(Ipv4Addr::new(10, 0, 0, 5)));
-        overlay.on_device_state(DeviceState::FactoryDefault, false);
-        assert_eq!(overlay.screen, Screen::SetupStart);
-
-        overlay.on_setup_progress(SetupStep::SwitchingUplink, "");
-        assert_eq!(overlay.screen, Screen::SetupSwitching);
-        assert_eq!(overlay.view(), DeviceInfoView::TurningApOff);
-
-        // No timer moves it: the teardown can take as long as it takes.
-        let _ = overlay.tick(t0() + HOLD + HOLD);
-        assert_eq!(overlay.screen, Screen::SetupSwitching);
-
-        overlay.on_device_state(DeviceState::SetupPending, false);
-        let _ = overlay.tick(t0());
-        assert_eq!(
-            overlay.screen,
-            Screen::SetupConnectInfo {
-                ip: Some(Ipv4Addr::new(10, 0, 0, 5))
-            }
-        );
-    }
-
-    #[test]
-    fn skipping_wifi_without_the_event_still_leaves_the_ap_screen() {
-        // A lifecycle advance with no setup event (e.g. an overlay restarted
-        // mid-teardown that missed the replay) must still leave the stale AP
-        // screen for the connect flow.
-        let mut overlay = DeviceInfoOverlay::default();
-        overlay.on_device_state(DeviceState::FactoryDefault, false);
-        assert_eq!(overlay.screen, Screen::SetupStart);
-        overlay.on_device_state(DeviceState::SetupPending, false);
-        assert_eq!(overlay.screen, Screen::SetupConnecting);
-    }
-
-    #[test]
-    fn setup_pending_advances_to_connect_info_on_ip() {
-        let mut overlay = overlay_with_ip(Some(Ipv4Addr::new(10, 0, 0, 5)));
-        overlay.on_device_state(DeviceState::SetupPending, false);
-        let _ = overlay.tick(t0());
-        assert_eq!(
-            overlay.screen,
-            Screen::SetupConnectInfo {
-                ip: Some(Ipv4Addr::new(10, 0, 0, 5))
-            }
-        );
-    }
-
-    #[test]
-    fn connection_failure_returns_to_setup_start_once_the_ap_is_back() {
-        let mut overlay = overlay_with_ip(None);
-        overlay.on_device_state(DeviceState::FactoryDefault, false);
-        overlay.on_setup_progress(SetupStep::WifiConnectionFailed, "");
-
-        let _ = overlay.tick(t0() + HOLD + HOLD);
-        assert!(
-            matches!(overlay.screen, Screen::SetupError { .. }),
-            "no timer moves the failure screen; the AP may still be down"
-        );
-        assert_eq!(
-            overlay.view(),
-            DeviceInfoView::SetupError { dismissible: false }
-        );
-
-        overlay.on_access_point(Some(&AccessPoint {
-            ssid: "Deck setup".to_owned(),
-            setup_url: "http://10.0.0.21/".to_owned(),
-        }));
-        assert_eq!(overlay.screen, Screen::SetupStart);
-    }
-
-    #[test]
-    fn reconfig_success_shows_where_the_device_is_reached_now() {
-        let new_ip = Ipv4Addr::new(192, 168, 1, 20);
-        let (mut overlay, prober) = overlay_with_prober(None);
-        overlay.on_device_state(DeviceState::WifiReconfiguration, false);
-        overlay.on_setup_progress(SetupStep::ConnectingToWifi, "HomeNet");
-        // Reconfiguration exits AP mode before the success event arrives.
-        overlay.on_device_state(DeviceState::Operational, false);
-        assert_eq!(
-            overlay.screen,
-            Screen::SetupConnecting,
-            "flow survives the lifecycle flip"
-        );
-
-        prober.publish(Some(new_ip));
-        overlay.on_setup_progress(SetupStep::WifiReconfigSuccess, "");
-        let start = t0();
-        let _ = overlay.tick(start + HOLD);
-        assert!(matches!(
-            overlay.screen,
-            Screen::OpSuccess { ip, .. } if ip == new_ip
-        ));
-
-        let tick = overlay.tick(start + HOLD + SUCCESS_VISIBLE_FOR);
-        assert_eq!(overlay.screen, Screen::Done);
-        assert!(!tick.visible);
-    }
-
-    const EYEBROW_FIRST_BOOT: &str = "Initial Setup";
-    const EYEBROW_WIFI_RECONFIGURATION: &str = "Reconfigure Wi-Fi";
-
-    /// The eyebrow the screen on show draws, if any.
-    fn eyebrow_drawn(overlay: &mut DeviceInfoOverlay) -> Option<&'static str> {
-        let mut recorder = recorder_for(PANEL);
-        let _ = overlay.render(&mut recorder, PANEL, &english(), FrameKind::Fresh);
-        let texts = recorder.drawn_texts();
-        [EYEBROW_FIRST_BOOT, EYEBROW_WIFI_RECONFIGURATION]
-            .into_iter()
-            .find(|eyebrow| texts.contains(eyebrow))
-    }
-
-    #[test]
-    fn a_reconfiguration_is_named_as_one_through_its_flip_to_operational() {
-        let (mut overlay, prober) = overlay_with_prober(None);
-        overlay.on_device_state(DeviceState::WifiReconfiguration, false);
-        overlay.on_setup_progress(SetupStep::ConnectingToWifi, "HomeNet");
-        assert_eq!(
-            eyebrow_drawn(&mut overlay),
-            Some(EYEBROW_WIFI_RECONFIGURATION)
-        );
-
-        // In bmc's order: the lifecycle leaves the reconfiguration before its success.
-        overlay.on_device_state(DeviceState::Operational, false);
-        assert_eq!(
-            eyebrow_drawn(&mut overlay),
-            Some(EYEBROW_WIFI_RECONFIGURATION)
-        );
-        prober.publish(Some(Ipv4Addr::new(192, 168, 1, 20)));
-        overlay.on_setup_progress(SetupStep::WifiReconfigSuccess, "");
-        assert_eq!(
-            eyebrow_drawn(&mut overlay),
-            Some(EYEBROW_WIFI_RECONFIGURATION)
-        );
-    }
-
-    #[test]
-    fn a_reconfiguration_begun_mid_setup_hands_back_to_the_initial_setup() {
-        let mut overlay = overlay_with_ip(None);
-        overlay.on_device_state(DeviceState::SetupPending, false);
-        overlay.on_device_state(DeviceState::WifiReconfiguration, false);
-        overlay.on_setup_progress(SetupStep::ConnectingToWifi, "HomeNet");
-        assert_eq!(
-            eyebrow_drawn(&mut overlay),
-            Some(EYEBROW_WIFI_RECONFIGURATION)
-        );
-
-        // In bmc's order: leaving the reconfiguration lands the unfinished device on SetupPending,
-        // whose screens are the wizard's again, as on the cable path.
-        overlay.on_device_state(DeviceState::SetupPending, false);
-        assert_eq!(eyebrow_drawn(&mut overlay), Some(EYEBROW_FIRST_BOOT));
-        overlay.on_setup_progress(SetupStep::WifiReconfigSuccess, "");
-        assert_eq!(eyebrow_drawn(&mut overlay), Some(EYEBROW_FIRST_BOOT));
-
-        // No address yet, so the wizard's connect screen draws its connect progress.
-        let _ = overlay.tick(t0() + HOLD);
-        assert_eq!(overlay.screen, Screen::SetupConnectInfo { ip: None });
-        assert_eq!(eyebrow_drawn(&mut overlay), Some(EYEBROW_FIRST_BOOT));
-        overlay.on_setup_progress(SetupStep::DeviceSetupSuccess, "");
-        assert_eq!(eyebrow_drawn(&mut overlay), Some(EYEBROW_FIRST_BOOT));
-    }
-
-    #[test]
-    fn a_reconfiguration_begun_mid_setup_that_skips_to_the_cable_hands_back_to_the_initial_setup() {
-        let mut overlay = overlay_with_ip(None);
-        overlay.on_device_state(DeviceState::SetupPending, false);
-        overlay.on_device_state(DeviceState::WifiReconfiguration, false);
-        overlay.on_setup_progress(SetupStep::SwitchingUplink, "");
-        assert_eq!(
-            eyebrow_drawn(&mut overlay),
-            Some(EYEBROW_WIFI_RECONFIGURATION)
-        );
-
-        overlay.on_device_state(DeviceState::SetupPending, false);
-        assert_eq!(overlay.screen, Screen::SetupConnecting);
-        assert_eq!(eyebrow_drawn(&mut overlay), Some(EYEBROW_FIRST_BOOT));
-    }
-
-    #[test]
-    fn a_first_boot_ready_handled_after_its_operational_is_named_the_initial_setup() {
-        let mut overlay = overlay_with_ip(Some(Ipv4Addr::new(10, 0, 0, 5)));
-        overlay.on_device_state(DeviceState::FactoryDefault, false);
-        overlay.on_device_state(DeviceState::SetupPending, false);
-        // Both drained in one frame, and the runner applies the lifecycle before the step.
-        overlay.on_device_state(DeviceState::Operational, false);
-        overlay.on_setup_progress(SetupStep::DeviceSetupSuccess, "");
-        assert!(matches!(overlay.screen, Screen::SetupCompleted { .. }));
-        assert_eq!(eyebrow_drawn(&mut overlay), Some(EYEBROW_FIRST_BOOT));
-    }
-
-    #[test]
-    fn a_first_boot_is_named_the_initial_setup_through_its_last_screen() {
-        let mut overlay = overlay_with_ip(Some(Ipv4Addr::new(10, 0, 0, 5)));
-        overlay.on_device_state(DeviceState::FactoryDefault, false);
-        overlay.on_setup_progress(SetupStep::ConnectingToWifi, "HomeNet");
-        assert_eq!(eyebrow_drawn(&mut overlay), Some(EYEBROW_FIRST_BOOT));
-
-        // In bmc's order: the setup's success comes before
-        // the lifecycle's Operational, with a frame between them.
-        overlay.on_device_state(DeviceState::SetupPending, false);
-        overlay.on_setup_progress(SetupStep::DeviceSetupSuccess, "");
-        assert_eq!(eyebrow_drawn(&mut overlay), Some(EYEBROW_FIRST_BOOT));
-        overlay.on_device_state(DeviceState::Operational, false);
-        assert!(matches!(overlay.screen, Screen::SetupCompleted { .. }));
-        assert_eq!(eyebrow_drawn(&mut overlay), Some(EYEBROW_FIRST_BOOT));
-    }
-
-    #[test]
-    fn a_join_asked_for_in_the_settings_is_named_a_reconfiguration() {
-        let (mut overlay, _prober) = settled_overlay(Some(Ipv4Addr::new(10, 0, 0, 5)));
-        overlay.on_setup_progress(SetupStep::ConnectingToWifi, "HomeNet");
-        assert_eq!(
-            eyebrow_drawn(&mut overlay),
-            Some(EYEBROW_WIFI_RECONFIGURATION)
-        );
-        overlay.on_setup_progress(SetupStep::WifiConnectionSuccess, "");
-        assert_eq!(
-            eyebrow_drawn(&mut overlay),
-            Some(EYEBROW_WIFI_RECONFIGURATION)
-        );
-    }
-
-    #[test]
-    fn a_join_asked_for_in_the_settings_that_fails_is_named_a_reconfiguration() {
-        let (mut overlay, _prober) = settled_overlay(Some(Ipv4Addr::new(10, 0, 0, 5)));
-        overlay.on_setup_progress(SetupStep::ConnectingToWifi, "HomeNet");
-        overlay.on_setup_progress(SetupStep::WifiConnectionFailed, "");
-        assert!(matches!(overlay.screen, Screen::SetupError { .. }));
-        assert_eq!(
-            eyebrow_drawn(&mut overlay),
-            Some(EYEBROW_WIFI_RECONFIGURATION)
-        );
-    }
-
-    /// The flow named on Operational is a reconfiguration's,
-    /// which a plain boot's screens must never show.
-    #[test]
-    fn an_operational_boot_draws_no_eyebrow() {
-        let mut overlay = overlay_with_ip(Some(Ipv4Addr::new(10, 0, 0, 5)));
-        overlay.on_device_state(DeviceState::Operational, false);
-        assert!(matches!(overlay.screen, Screen::OpConnecting { .. }));
-        assert_eq!(eyebrow_drawn(&mut overlay), None);
-        let _ = overlay.tick(t0());
-        assert!(matches!(overlay.screen, Screen::OpSuccess { .. }));
-        assert_eq!(eyebrow_drawn(&mut overlay), None);
-
-        let mut upgraded = overlay_with_ip(None);
-        upgraded.on_upgrade_state(succeeded(UpgradeKind::Firmware, Duration::from_secs(3)));
-        upgraded.on_device_state(DeviceState::Operational, false);
-        assert!(matches!(upgraded.screen, Screen::OpUpgraded { .. }));
-        assert_eq!(eyebrow_drawn(&mut upgraded), None);
-    }
-
-    #[test]
-    fn a_set_up_device_skipping_wifi_while_redoing_it_leaves_the_switchover() {
-        let (mut overlay, _prober) = settled_overlay(Some(Ipv4Addr::new(10, 0, 0, 5)));
-        overlay.on_device_state(DeviceState::WifiReconfiguration, false);
-        overlay.on_setup_progress(SetupStep::SwitchingUplink, "");
-        assert_eq!(overlay.screen, Screen::SetupSwitching);
-
-        // Skipping clears only the reconfiguration, so the lifecycle lands on Operational.
-        overlay.on_device_state(DeviceState::Operational, false);
-        let _ = overlay.tick(t0());
-        assert!(matches!(overlay.screen, Screen::OpConnecting { .. }));
-    }
-
-    #[test]
-    fn a_join_asked_for_while_the_first_boot_says_ready_is_named_a_reconfiguration() {
-        let mut overlay = overlay_with_ip(Some(Ipv4Addr::new(10, 0, 0, 5)));
-        overlay.on_device_state(DeviceState::FactoryDefault, false);
-        overlay.on_device_state(DeviceState::SetupPending, false);
-        overlay.on_setup_progress(SetupStep::DeviceSetupSuccess, "");
-        overlay.on_device_state(DeviceState::Operational, false);
-        assert!(matches!(overlay.screen, Screen::SetupCompleted { .. }));
-
-        overlay.on_setup_progress(SetupStep::ConnectingToWifi, "HomeNet");
-        assert_eq!(
-            eyebrow_drawn(&mut overlay),
-            Some(EYEBROW_WIFI_RECONFIGURATION)
-        );
-    }
-
-    /// An operational device whose boot screens have already run.
-    fn settled_overlay(ip: Option<Ipv4Addr>) -> (DeviceInfoOverlay, Prober) {
-        let (mut overlay, prober) = overlay_with_prober(ip);
-        overlay.on_device_state(DeviceState::Operational, true);
-        assert!(!overlay.tick(t0()).visible);
-        (overlay, prober)
-    }
-
-    #[test]
-    fn an_operational_join_waits_for_its_outcome_and_then_shows_the_new_address() {
-        let old_ip = Ipv4Addr::new(10, 0, 0, 5);
-        let new_ip = Ipv4Addr::new(192, 168, 1, 20);
-        let (mut overlay, prober) = settled_overlay(Some(old_ip));
-
-        overlay.on_setup_progress(SetupStep::ConnectingToWifi, "HomeNet");
-        let _ = overlay.tick(t0() + WAIT_FOR_IP);
-        assert_eq!(
-            overlay.view(),
-            DeviceInfoView::SetupConnecting {
-                link: Link::Wifi {
-                    ssid: Some("HomeNet".to_owned())
-                }
-            },
-            "the address the device is leaving does not end the join"
-        );
-
-        prober.publish(Some(new_ip));
-        overlay.on_setup_progress(SetupStep::WifiConnectionSuccess, "");
-        let start = t0();
-        assert!(matches!(overlay.screen, Screen::SetupConnected { .. }));
-        let _ = overlay.tick(start + HOLD);
-        assert!(matches!(
-            overlay.screen,
-            Screen::OpSuccess { ip, .. } if ip == new_ip
-        ));
-    }
-
-    #[test]
-    fn an_operational_join_with_no_address_yet_returns_to_the_scenes() {
-        let (mut overlay, _prober) = settled_overlay(None);
-        overlay.on_setup_progress(SetupStep::ConnectingToWifi, "HomeNet");
-        overlay.on_setup_progress(SetupStep::WifiConnectionSuccess, "");
-
-        let tick = overlay.tick(t0() + HOLD);
-        assert_eq!(overlay.screen, Screen::Done);
-        assert!(!tick.visible);
-    }
-
-    #[test]
-    fn an_operational_join_failure_closes_on_its_own() {
-        let (mut overlay, _prober) = settled_overlay(Some(Ipv4Addr::new(10, 0, 0, 5)));
-        overlay.on_setup_progress(SetupStep::ConnectingToWifi, "HomeNet");
-        overlay.on_setup_progress(SetupStep::WifiConnectionFailed, "");
-        let start = t0();
-        let tick = overlay.tick(start);
-        assert_eq!(
-            overlay.view(),
-            DeviceInfoView::SetupError { dismissible: true }
-        );
-        assert!(
-            tick.next_wake.is_some(),
-            "the failure screen schedules its own close"
-        );
-
-        let tick = overlay.tick(start + FAILURE_VISIBLE_FOR);
-        assert_eq!(overlay.screen, Screen::Done);
-        assert!(!tick.visible);
-    }
-
-    #[test]
-    fn an_operational_join_failure_closes_on_touch() {
-        let (mut overlay, _prober) = settled_overlay(Some(Ipv4Addr::new(10, 0, 0, 5)));
-        overlay.on_setup_progress(SetupStep::WifiConnectionFailed, "");
-
-        overlay.on_touch(TouchEvent::Down {
-            id: 0,
-            x: 0.0,
-            y: 0.0,
-        });
-        assert_eq!(overlay.screen, Screen::Done);
-    }
-
-    #[test]
-    fn reconfig_success_mid_setup_returns_to_the_connect_info_in_either_order() {
-        // bmc reads the lifecycle through a shell script after the join,
-        // so the success event may land on either side of it.
-        for success_first in [false, true] {
-            let old_ip = Ipv4Addr::new(10, 0, 0, 5);
-            let new_ip = Ipv4Addr::new(192, 168, 1, 20);
-            let (mut overlay, prober) = overlay_with_prober(Some(old_ip));
-            overlay.on_device_state(DeviceState::SetupPending, false);
-            let _ = overlay.tick(t0());
-            assert_eq!(
-                overlay.screen,
-                Screen::SetupConnectInfo { ip: Some(old_ip) }
-            );
-
-            overlay.on_device_state(DeviceState::WifiReconfiguration, false);
-            overlay.on_access_point(Some(&setup_ap()));
-            assert_eq!(
-                overlay.view(),
-                DeviceInfoView::SetupStart {
-                    ap: Some(setup_ap()),
-                    uplinks: Uplinks::WIFI_ONLY,
-                },
-                "success first: {success_first}"
-            );
-            overlay.on_setup_progress(SetupStep::ConnectingToWifi, "HomeNet");
-            // The join re-homes the station before either event arrives.
-            prober.publish(Some(new_ip));
-            if success_first {
-                overlay.on_setup_progress(SetupStep::WifiReconfigSuccess, "");
-                assert_eq!(
-                    eyebrow_drawn(&mut overlay),
-                    Some(EYEBROW_WIFI_RECONFIGURATION)
-                );
-                overlay.on_device_state(DeviceState::SetupPending, false);
-                assert_eq!(eyebrow_drawn(&mut overlay), Some(EYEBROW_FIRST_BOOT));
-            } else {
-                overlay.on_device_state(DeviceState::SetupPending, false);
-                // A poll in between self-advances the connecting screen
-                // on the station address; the success still lands over it.
-                let _ = overlay.tick(t0());
-                overlay.on_setup_progress(SetupStep::WifiReconfigSuccess, "");
-            }
-            let start = t0();
-            let tick = overlay.tick(start);
-            assert!(tick.visible, "success first: {success_first}");
-            assert!(
-                matches!(overlay.screen, Screen::SetupConnected { .. }),
-                "success first: {success_first}"
-            );
-
-            let tick = overlay.tick(start + HOLD);
-            assert_eq!(
-                overlay.screen,
-                Screen::SetupConnectInfo { ip: Some(new_ip) },
-                "success first: {success_first}"
-            );
-            assert!(tick.visible, "the wizard is not finished");
-        }
-    }
-
-    #[test]
-    fn reconfig_resumed_from_a_reboot_mid_setup_ends_on_the_connect_info() {
-        // A reboot mid-reconfiguration keeps both flags, so the device boots
-        // straight into WifiReconfiguration with the overlay cold.
-        let ip = Ipv4Addr::new(10, 0, 0, 5);
-        let mut overlay = overlay_with_ip(Some(ip));
-        overlay.on_device_state(DeviceState::WifiReconfiguration, false);
-        assert_eq!(overlay.screen, Screen::SetupStart);
-        overlay.on_setup_progress(SetupStep::ConnectingToWifi, "HomeNet");
-        overlay.on_setup_progress(SetupStep::WifiReconfigSuccess, "");
-        overlay.on_device_state(DeviceState::SetupPending, false);
-
-        let start = t0();
-        let _ = overlay.tick(start);
-        let tick = overlay.tick(start + HOLD);
-        assert_eq!(overlay.screen, Screen::SetupConnectInfo { ip: Some(ip) });
-        assert!(tick.visible);
-    }
-
-    #[test]
-    fn a_lifecycle_broadcast_after_the_hold_brings_the_wizard_back() {
-        // The hold decides on the mode it has, so a broadcast slower than
-        // the hold unmaps first; the scenes show until it lands.
-        let ip = Ipv4Addr::new(10, 0, 0, 5);
-        let mut overlay = overlay_with_ip(Some(ip));
-        overlay.on_device_state(DeviceState::SetupPending, false);
-        let _ = overlay.tick(t0());
-        overlay.on_device_state(DeviceState::WifiReconfiguration, false);
-        overlay.on_setup_progress(SetupStep::ConnectingToWifi, "HomeNet");
-        overlay.on_setup_progress(SetupStep::WifiReconfigSuccess, "");
-
-        let start = t0();
-        let tick = overlay.tick(start + HOLD);
-        assert_eq!(
-            overlay.screen,
-            Screen::Done,
-            "the hold ran out on the stale mode"
-        );
-        assert!(!tick.visible);
-
-        overlay.on_device_state(DeviceState::SetupPending, false);
-        let tick = overlay.tick(start + HOLD);
-        assert_eq!(overlay.screen, Screen::SetupConnectInfo { ip: Some(ip) });
-        assert!(tick.visible);
-    }
-
-    #[test]
-    fn setup_start_never_times_out() {
-        for state in [
-            DeviceState::FactoryDefault,
-            DeviceState::WifiReconfiguration,
-        ] {
-            let mut overlay = overlay_with_ip(None);
-            overlay.on_device_state(state, false);
-            let tick = overlay.tick(t0() + Duration::from_hours(1));
-            assert_eq!(overlay.screen, Screen::SetupStart, "{state:?}");
-            assert!(tick.visible, "{state:?}");
-            assert_eq!(
-                tick.next_wake, None,
-                "{state:?}: only a setup event moves it"
-            );
-        }
-    }
-
-    #[test]
-    fn a_fatal_screen_mid_setup_is_sticky() {
-        // Neither variant steps aside from an unfinished wizard; both wait
-        // for something outside the overlay: the device restarting,
-        // or the user restarting it.
-        for restarting in [true, false] {
-            let mut overlay = overlay_with_ip(None);
-            overlay.on_device_state(DeviceState::SetupPending, false);
-            overlay.on_setup_progress(SetupStep::UnexpectedError { restarting }, "");
-            let tick = overlay.tick(t0() + FATAL_SCREEN_TIMEOUT + HOLD);
-            assert!(matches!(overlay.screen, Screen::SetupFatal { .. }));
-            assert!(tick.visible, "restarting={restarting}");
-            assert_eq!(tick.next_wake, None, "restarting={restarting}");
-
-            overlay.on_touch(TouchEvent::Down {
-                id: 0,
-                x: 0.0,
-                y: 0.0,
-            });
-            assert!(
-                overlay.tick(t0()).visible,
-                "a touch must not dismiss an unresolved failure (restarting={restarting})"
-            );
-        }
-    }
-
-    #[test]
-    fn a_pending_restart_is_waited_out_even_with_scenes_behind_it() {
-        let mut overlay = overlay_with_ip(None);
-        overlay.on_device_state(DeviceState::WifiReconfiguration, false);
-        overlay.on_setup_progress(SetupStep::UnexpectedError { restarting: true }, "");
-        let tick = overlay.tick(t0() + FATAL_SCREEN_TIMEOUT + HOLD);
-        assert!(matches!(overlay.screen, Screen::SetupFatal { .. }));
-        assert!(tick.visible, "the restart is worth waiting for");
-        assert_eq!(tick.next_wake, None);
-    }
-
-    #[test]
-    fn re_entering_setup_over_a_dismissible_fatal_brings_the_screens_back() {
-        let mut overlay = overlay_with_ip(None);
-        overlay.on_device_state(DeviceState::WifiReconfiguration, false);
-        overlay.on_setup_progress(SetupStep::UnexpectedError { restarting: false }, "");
-
-        overlay.on_device_state(DeviceState::WifiReconfiguration, false);
-        assert!(matches!(overlay.screen, Screen::SetupStart));
-    }
-
-    #[test]
-    fn reconfiguring_from_setup_pending_starts_the_setup_flow() {
-        // The tray button flips a SetupPending device into WifiReconfiguration.
-        // Its AP is now up, so the screen telling the user about it
-        // has to replace whatever the SetupPending flow had on show.
-        for ip in [Some(Ipv4Addr::new(10, 0, 0, 5)), None] {
-            let mut overlay = overlay_with_ip(ip);
-            overlay.on_device_state(DeviceState::SetupPending, false);
-            let _ = overlay.tick(t0());
-            let before = overlay.screen;
-            assert!(before.setup_in_progress(), "{ip:?}: {before:?}");
-
-            overlay.on_device_state(DeviceState::WifiReconfiguration, false);
-            assert_eq!(overlay.screen, Screen::SetupStart, "from {before:?}");
-        }
-    }
-
-    #[test]
-    fn the_join_moving_the_lifecycle_to_setup_pending_leaves_the_flow_alone() {
-        // A first boot's join clears the factory flag, so SetupPending arrives
-        // around the success event; whichever comes first, the flow stays.
-        let mut overlay = overlay_with_ip(Some(Ipv4Addr::new(10, 0, 0, 5)));
-        overlay.on_device_state(DeviceState::FactoryDefault, false);
-        overlay.on_setup_progress(SetupStep::ConnectingToWifi, "HomeNet");
-        overlay.on_setup_progress(SetupStep::WifiConnectionSuccess, "");
-
-        overlay.on_device_state(DeviceState::SetupPending, false);
-        assert!(matches!(overlay.screen, Screen::SetupConnected { .. }));
-    }
-
-    #[test]
-    fn a_repeated_setup_state_leaves_a_live_flow_alone() {
-        // The AP watch re-broadcasts the same state once the AP is verified up.
-        let mut overlay = overlay_with_ip(None);
-        overlay.on_device_state(DeviceState::WifiReconfiguration, false);
-        overlay.on_setup_progress(SetupStep::ConnectingToWifi, "HomeNet");
-
-        overlay.on_device_state(DeviceState::WifiReconfiguration, false);
-        assert_eq!(overlay.screen, Screen::SetupConnecting);
-    }
-
-    #[test]
-    fn a_pending_restart_survives_a_lifecycle_change() {
-        let mut overlay = overlay_with_ip(None);
-        overlay.on_device_state(DeviceState::SetupPending, false);
-        overlay.on_setup_progress(SetupStep::UnexpectedError { restarting: true }, "");
-
-        overlay.on_device_state(DeviceState::WifiReconfiguration, false);
-        assert!(matches!(
-            overlay.screen,
-            Screen::SetupFatal {
-                restarting: true,
-                ..
-            }
-        ));
-    }
-
-    #[test]
-    fn re_entering_setup_leaves_a_pending_restart_on_screen() {
-        let mut overlay = overlay_with_ip(None);
-        overlay.on_device_state(DeviceState::WifiReconfiguration, false);
-        overlay.on_setup_progress(SetupStep::UnexpectedError { restarting: true }, "");
-
-        overlay.on_device_state(DeviceState::WifiReconfiguration, false);
-        assert!(matches!(overlay.screen, Screen::SetupFatal { .. }));
-    }
-
-    #[test]
-    fn a_fatal_screen_over_scenes_times_out() {
-        let mut overlay = overlay_with_ip(None);
-        overlay.on_device_state(DeviceState::WifiReconfiguration, false);
-        overlay.on_setup_progress(SetupStep::UnexpectedError { restarting: false }, "");
-        // After the event, so the screen's own `since` cannot be later.
-        let start = t0();
-
-        let tick = overlay.tick(start);
-        assert!(tick.visible, "the user still has to read it");
-        assert!(tick.next_wake.is_some(), "a timeout is armed");
-
-        let tick = overlay.tick(start + FATAL_SCREEN_TIMEOUT);
-        assert_eq!(overlay.screen, Screen::Done);
-        assert!(!tick.visible, "the device goes back to its scenes");
-    }
-
-    #[test]
-    fn a_touch_dismisses_a_fatal_screen_that_has_scenes_behind_it() {
-        let mut overlay = overlay_with_ip(None);
-        overlay.on_device_state(DeviceState::WifiReconfiguration, false);
-        overlay.on_setup_progress(SetupStep::UnexpectedError { restarting: false }, "");
-        overlay.on_touch(TouchEvent::Down {
-            id: 0,
-            x: 0.0,
-            y: 0.0,
-        });
-        assert_eq!(overlay.screen, Screen::Done);
-    }
-
-    #[test]
-    fn the_fatal_screen_says_whether_a_restart_is_coming() {
-        let mut overlay = overlay_with_ip(None);
-        overlay.on_device_state(DeviceState::WifiReconfiguration, false);
-        overlay.on_setup_progress(SetupStep::UnexpectedError { restarting: false }, "");
-        assert_eq!(
-            overlay.view(),
-            DeviceInfoView::SetupFatal {
-                restarting: false,
-                dismissible: true,
-            }
-        );
-
-        overlay.on_setup_progress(SetupStep::UnexpectedError { restarting: true }, "");
-        assert_eq!(
-            overlay.view(),
-            DeviceInfoView::SetupFatal {
-                restarting: true,
-                dismissible: false,
-            }
-        );
-    }
-
-    #[test]
-    fn the_close_glyph_never_outlives_the_touch_that_backs_it() {
-        // The view's flag is what draws the X, and `on_touch` is what honours
-        // it; a screen offering one that does nothing is the failure here.
-        for (state, dismissible) in [
-            (DeviceState::WifiReconfiguration, true),
-            (DeviceState::Operational, true),
-            (DeviceState::FactoryDefault, false),
-            (DeviceState::SetupPending, false),
-        ] {
-            let mut overlay = overlay_with_ip(None);
-            overlay.on_device_state(state, false);
-            overlay.on_setup_progress(SetupStep::UnexpectedError { restarting: false }, "");
-            assert_eq!(
-                overlay.view(),
-                DeviceInfoView::SetupFatal {
-                    restarting: false,
-                    dismissible,
-                },
-                "{state:?}"
-            );
-
-            overlay.on_touch(TouchEvent::Down {
-                id: 0,
-                x: 0.0,
-                y: 0.0,
-            });
-            assert_eq!(
-                overlay.screen == Screen::Done,
-                dismissible,
-                "the touch must agree with the glyph: {state:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn package_upgrade_success_skips_the_connect_screen() {
-        let mut overlay = overlay_with_ip(Some(Ipv4Addr::new(10, 0, 0, 5)));
-        overlay.on_device_state(DeviceState::Operational, false);
-        overlay.on_upgrade_state(succeeded(UpgradeKind::Packages, Duration::from_secs(3)));
-        assert_eq!(overlay.screen, Screen::Done);
-    }
-
-    #[test]
-    fn upgrade_clear_does_not_start_or_restart_the_boot_sequence() {
-        let mut overlay = overlay_with_ip(Some(Ipv4Addr::new(10, 0, 0, 5)));
-        overlay.on_device_state(DeviceState::Operational, true);
-        assert_eq!(overlay.screen, Screen::Hidden);
-
-        overlay.on_upgrade_cleared();
-
-        assert_eq!(overlay.screen, Screen::Hidden);
-        assert_eq!(overlay.post_upgrade, None);
-
-        let mut active = overlay_with_ip(None);
-        active.on_device_state(DeviceState::Operational, false);
-        active.on_upgrade_state(succeeded(UpgradeKind::Firmware, Duration::from_secs(3)));
-        assert!(matches!(active.screen, Screen::OpUpgraded { .. }));
-        let screen = active.screen;
-
-        active.on_upgrade_cleared();
-
-        assert_eq!(active.screen, screen);
-        assert_eq!(active.post_upgrade, Some(UpgradeKind::Firmware));
-    }
-
-    #[test]
-    fn firmware_upgrade_success_opens_the_flow_and_hands_over_to_connecting() {
-        let mut overlay = overlay_with_ip(None);
-        overlay.on_device_state(DeviceState::Operational, false);
-        overlay.on_upgrade_state(succeeded(UpgradeKind::Firmware, Duration::from_secs(3)));
-        assert!(matches!(overlay.screen, Screen::OpUpgraded { .. }));
-        let start = t0();
-        let tick = overlay.tick(start);
-        assert!(tick.visible);
-        assert_eq!(overlay.view(), DeviceInfoView::UpgradeSuccess);
-
-        let _ = overlay.tick(start + HOLD);
-        assert!(matches!(overlay.screen, Screen::OpConnecting { .. }));
-    }
-
-    #[test]
-    fn a_success_snapshot_before_the_lifecycle_still_opens_the_flow() {
-        // The compositor replays `deck_upgrade_v1` before `deck_device_info_v1`,
-        // so this is the ordering a post-upgrade boot actually sees.
-        let mut overlay = overlay_with_ip(None);
-        overlay.on_upgrade_state(succeeded(UpgradeKind::Firmware, Duration::from_secs(3)));
-        assert_eq!(overlay.screen, Screen::Hidden, "no flow to show it in yet");
-
-        overlay.on_device_state(DeviceState::Operational, false);
-        assert!(matches!(overlay.screen, Screen::OpUpgraded { .. }));
-    }
-
-    #[test]
-    fn a_package_success_before_the_lifecycle_still_skips_the_flow() {
-        let mut overlay = overlay_with_ip(Some(Ipv4Addr::new(10, 0, 0, 5)));
-        overlay.on_upgrade_state(succeeded(UpgradeKind::Packages, Duration::from_secs(3)));
-        overlay.on_device_state(DeviceState::Operational, false);
-        assert_eq!(overlay.screen, Screen::Done);
-    }
-
-    #[test]
-    fn touch_skips_the_success_screen_into_the_connect_flow() {
-        let mut overlay = overlay_with_ip(None);
-        overlay.on_device_state(DeviceState::Operational, false);
-        overlay.on_upgrade_state(succeeded(UpgradeKind::Firmware, Duration::from_secs(3)));
-        let _ = overlay.tick(t0());
-
-        overlay.on_touch(TouchEvent::Down {
-            id: 0,
-            x: 0.0,
-            y: 0.0,
-        });
-        assert!(matches!(overlay.screen, Screen::OpConnecting { .. }));
-        let tick = overlay.tick(t0());
-        assert!(tick.visible, "the flow continues rather than handing off");
-        assert!(
-            tick.wants_render,
-            "the connect screen must replace the success screen"
-        );
-    }
-
-    #[test]
-    fn upgrade_snapshots_leave_the_setup_flow_alone() {
-        let mut overlay = overlay_with_ip(None);
-        overlay.on_device_state(DeviceState::FactoryDefault, false);
-        overlay.on_upgrade_state(succeeded(UpgradeKind::Packages, Duration::from_secs(3)));
-        assert!(
-            matches!(overlay.screen, Screen::SetupStart),
-            "a package restart must not skip the setup screens"
-        );
-    }
-
-    #[test]
-    fn a_late_upgrade_cannot_resurrect_a_dismissed_flow() {
-        let mut overlay = overlay_with_ip(Some(Ipv4Addr::new(10, 0, 0, 5)));
-        overlay.on_device_state(DeviceState::Operational, false);
-        let start = t0();
-        let _ = overlay.tick(start);
-        let _ = overlay.tick(start + SUCCESS_VISIBLE_FOR);
-        assert_eq!(overlay.screen, Screen::Done);
-
-        overlay.on_upgrade_state(succeeded(UpgradeKind::Firmware, Duration::from_secs(3)));
-        assert_eq!(overlay.screen, Screen::Done);
-    }
-
-    #[test]
-    fn setup_connect_info_keeps_its_address_through_a_probe_loss() {
-        let shown = Ipv4Addr::new(10, 0, 0, 5);
-        let (next, changed) = step(
-            Screen::SetupConnectInfo { ip: Some(shown) },
-            Mode::SetupPending,
-            t0(),
-            None,
-        );
-        assert_eq!(
-            next,
-            Screen::SetupConnectInfo { ip: Some(shown) },
-            "the QR must stay up: the user needs it to finish the wizard"
-        );
-        assert!(!changed);
-    }
-
-    #[test]
-    fn setup_connect_info_picks_up_a_late_address() {
-        let ip = Ipv4Addr::new(10, 0, 0, 5);
-        let (next, changed) = step(
-            Screen::SetupConnectInfo { ip: None },
-            Mode::SetupPending,
-            t0(),
-            Some(ip),
-        );
-        assert_eq!(next, Screen::SetupConnectInfo { ip: Some(ip) });
-        assert!(changed);
-    }
-
-    #[test]
-    fn op_success_keeps_last_ip_through_transient_probe_loss() {
-        let start = t0();
-        let shown = Ipv4Addr::new(10, 0, 0, 5);
-        let (next, changed) = step(
-            Screen::OpSuccess {
-                since: start,
-                ip: shown,
-            },
-            Mode::Operational,
-            start + POLL,
-            None,
-        );
-        assert_eq!(
-            next,
-            Screen::OpSuccess {
-                since: start,
-                ip: shown
-            }
-        );
-        assert!(!changed);
-    }
-
-    #[test]
-    fn op_touch_dismisses_immediately() {
-        let mut overlay = overlay_with_ip(None);
-        overlay.on_device_state(DeviceState::Operational, false);
-        let _ = overlay.tick(t0());
-        overlay.on_touch(TouchEvent::Down {
-            id: 0,
-            x: 0.0,
-            y: 0.0,
-        });
-        let tick = overlay.tick(t0());
-        assert!(!tick.visible);
-        assert_eq!(tick.next_wake, None);
-    }
-
-    /// A device sitting on its scenes, its boot sequence long spent.
-    fn dismissed_operational(ip: Option<Ipv4Addr>) -> DeviceInfoOverlay {
-        let mut overlay = overlay_with_ip(ip);
-        overlay.on_device_state(DeviceState::Operational, true);
-        let _ = overlay.tick(t0());
-        assert_eq!(overlay.screen, Screen::Hidden);
-        overlay
-    }
-
-    #[test]
-    fn the_button_brings_the_address_back_after_the_boot_flow_is_spent() {
-        let ip = Ipv4Addr::new(10, 0, 0, 5);
-        let mut overlay = dismissed_operational(Some(ip));
-
-        overlay.on_report_ip();
-        let start = t0();
-        let tick = overlay.tick(start);
-
-        assert!(tick.visible);
-        assert_eq!(overlay.view(), DeviceInfoView::Success { ip });
-        assert!(
-            !overlay.tick(start + SUCCESS_VISIBLE_FOR + POLL).visible,
-            "the screen must hand back to the scenes on its own timer"
-        );
-    }
-
-    #[test]
-    fn the_button_answers_with_the_failure_screen_when_there_is_no_address() {
-        let mut overlay = dismissed_operational(None);
-
-        overlay.on_report_ip();
-        let _ = overlay.tick(t0());
-
-        assert_eq!(
-            overlay.view(),
-            DeviceInfoView::Failed {
-                link: Link::Wifi { ssid: None }
-            }
-        );
-    }
-
-    #[test]
-    fn the_button_shows_the_address_that_changed_while_the_screen_was_away() {
-        let (mut overlay, prober) = overlay_with_prober(Some(Ipv4Addr::new(10, 0, 0, 5)));
-        overlay.on_device_state(DeviceState::Operational, true);
-        let _ = overlay.tick(t0());
-        assert_eq!(overlay.screen, Screen::Hidden);
-        let renewed = Ipv4Addr::new(10, 0, 0, 7);
-        prober.publish(Some(renewed));
-
-        overlay.on_report_ip();
-
-        assert!(matches!(overlay.screen, Screen::OpSuccess { ip, .. } if ip == renewed));
-    }
-
-    #[test]
-    fn the_button_leaves_a_boot_still_waiting_for_its_address_alone() {
-        let (mut overlay, prober) = overlay_with_prober(None);
-        overlay.on_device_state(DeviceState::Operational, false);
-        let start = t0();
-        let _ = overlay.tick(start);
-        assert!(matches!(overlay.screen, Screen::OpConnecting { .. }));
-
-        overlay.on_report_ip();
-
-        assert!(
-            matches!(overlay.screen, Screen::OpConnecting { .. }),
-            "a press before the lease must not end the wait with a failure screen"
-        );
-        let ip = Ipv4Addr::new(10, 0, 0, 5);
-        prober.publish(Some(ip));
-        let _ = overlay.tick(start + POLL);
-        assert_eq!(overlay.view(), DeviceInfoView::Success { ip });
-    }
-
-    #[test]
-    fn the_button_leaves_the_post_upgrade_screen_alone() {
-        let mut overlay = overlay_with_ip(Some(Ipv4Addr::new(10, 0, 0, 5)));
-        overlay.on_upgrade_state(succeeded(UpgradeKind::Firmware, Duration::from_secs(3)));
-        overlay.on_device_state(DeviceState::Operational, false);
-        assert!(matches!(overlay.screen, Screen::OpUpgraded { .. }));
-
-        overlay.on_report_ip();
-
-        assert!(matches!(overlay.screen, Screen::OpUpgraded { .. }));
-    }
-
-    #[test]
-    fn the_button_leaves_a_setup_flow_alone() {
-        let mut overlay = overlay_with_ip(Some(Ipv4Addr::new(10, 0, 0, 5)));
-        overlay.on_device_state(DeviceState::FactoryDefault, false);
-        overlay.on_access_point(Some(&setup_ap()));
-
-        overlay.on_report_ip();
-
-        assert_eq!(
-            overlay.screen,
-            Screen::SetupStart,
-            "a device mid-setup stays in the wizard"
-        );
-    }
-
-    /// A reconfiguration that died after the lifecycle already went operational.
-    fn fatal_over_scenes(restarting: bool) -> DeviceInfoOverlay {
-        let mut overlay = overlay_with_ip(Some(Ipv4Addr::new(10, 0, 0, 5)));
-        overlay.on_device_state(DeviceState::WifiReconfiguration, false);
-        overlay.on_device_state(DeviceState::Operational, false);
-        overlay.on_setup_progress(SetupStep::UnexpectedError { restarting }, "");
-        assert!(matches!(overlay.screen, Screen::SetupFatal { .. }));
-        overlay
-    }
-
-    #[test]
-    fn the_button_sends_a_dismissible_fatal_away_like_a_touch_would() {
-        let mut overlay = fatal_over_scenes(false);
-        assert!(
-            overlay.failure_dismissible(),
-            "the screen draws the close glyph"
-        );
-
-        overlay.on_report_ip();
-
-        assert_eq!(
-            overlay.view(),
-            DeviceInfoView::Success {
-                ip: Ipv4Addr::new(10, 0, 0, 5)
-            }
-        );
-    }
-
-    #[test]
-    fn the_button_leaves_a_pending_restart_on_screen() {
-        let mut overlay = fatal_over_scenes(true);
-        assert!(
-            !overlay.failure_dismissible(),
-            "the screen draws no close glyph"
-        );
-
-        overlay.on_report_ip();
-
-        assert!(matches!(
-            overlay.screen,
-            Screen::SetupFatal {
-                restarting: true,
-                ..
-            }
-        ));
-    }
-
-    #[test]
-    fn the_button_does_nothing_before_the_lifecycle_is_known() {
-        let mut overlay = overlay_with_ip(Some(Ipv4Addr::new(10, 0, 0, 5)));
-
-        overlay.on_report_ip();
-
-        assert_eq!(overlay.screen, Screen::Hidden);
-    }
-
-    /// The Deck panel.
-    const PANEL: OverlayViewport = OverlayViewport {
-        width: 1_280,
-        height: 480,
-        shape: bmc_system_overlay::DisplayShape::Rectangular,
-    };
-
-    fn recorder_for(panel: OverlayViewport) -> bmc_render::renderer::test_support::ShapingRecorder {
-        #[expect(
-            clippy::cast_precision_loss,
-            reason = "a panel edge is a few thousand pixels, exact in f32"
-        )]
-        bmc_render::renderer::test_support::ShapingRecorder::new(
-            panel.width as f32,
-            panel.height as f32,
-        )
-    }
-
-    /// The framework's formatter, which device-info leaves aside for its own.
-    fn english() -> Intl {
-        bmc_intl::formatter(Language::default())
-    }
-
-    /// Czech, whose pack in [`install_languages`] brings a name and no flag.
-    fn czech() -> Language {
-        Language::parse("cs").expect("BUG: `cs` is a tag")
-    }
-
-    /// Put the profile's packs and a flagless Czech pack in effect,
-    /// whatever packs the host has, so the switch shows flags and a name chip.
-    fn install_languages() {
-        let flagless = tempfile::tempdir().expect("BUG: a temporary directory");
-        std::fs::create_dir(flagless.path().join("cs"))
-            .expect("BUG: a writable temporary directory");
-        std::fs::write(
-            flagless.path().join("cs/info.json"),
-            r#"{ "name": "Čeština" }"#,
-        )
-        .expect("BUG: a writable temporary directory");
-        let profile = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../assets/intl/profile-languages");
-        // A pack without CLDR data is refused, as its text could not format.
-        std::fs::copy(
-            profile.join("zh/cldr.postcard"),
-            flagless.path().join("cs/cldr.postcard"),
-        )
-        .expect("BUG: the profile's zh pack carries a CLDR blob");
-
-        // Only the facts, read here and now, so the directory can go once they are.
-        let (translations, report) =
-            bmc_intl::Translations::read(&[profile, flagless.path().to_owned()]);
-
-        assert!(report.is_clean(), "{report}");
-        bmc_intl::Translations::install(translations);
-    }
-
-    /// The first setup's screen with its AP up, on a device that offers every installed pack
-    /// and speaks British English.
-    fn setup_start_in_british() -> DeviceInfoOverlay {
-        install_languages();
-        let mut overlay = overlay_with_ip(None);
-        overlay.on_device_state(DeviceState::FactoryDefault, false);
-        overlay.on_access_point(Some(&setup_ap()));
-        overlay.on_languages(&bmc_intl::Translations::shared().languages());
-        overlay.on_language(Some(Language::EN_GB));
-        let _ = overlay.tick(t0());
-        overlay
-    }
-
-    fn switch_showing(current: Language) -> LanguageSwitch {
-        LanguageSwitch::Shown {
-            current: Some(current),
-        }
-    }
-
-    fn chip_center(overlay: &mut DeviceInfoOverlay, language: Language) -> (f64, f64) {
-        let _ = overlay.render(
-            &mut recorder_for(PANEL),
-            PANEL,
-            &english(),
-            FrameKind::Fresh,
-        );
-        let rect = overlay
-            .render_state
-            .element_bounds(&ui::language_key(language))
-            .unwrap_or_else(|| panic!("{language} has no chip on screen"));
-        let (x, y) = rect.centre();
-        (f64::from(x), f64::from(y))
-    }
-
-    /// The offered languages a fresh render lays out a chip for.
-    fn chips_laid_out(overlay: &mut DeviceInfoOverlay) -> Vec<Language> {
-        let _ = overlay.render(
-            &mut recorder_for(PANEL),
-            PANEL,
-            &english(),
-            FrameKind::Fresh,
-        );
-        bmc_intl::Translations::shared()
-            .languages()
-            .into_iter()
-            .filter(|&language| {
-                overlay
-                    .render_state
-                    .element_bounds(&ui::language_key(language))
-                    .is_some()
-            })
-            .collect()
-    }
-
-    /// Which of `candidates` a fresh render lays out a chip for, left to right.
-    fn chips_in_order(overlay: &mut DeviceInfoOverlay, candidates: &[Language]) -> Vec<Language> {
-        let _ = overlay.render(
-            &mut recorder_for(PANEL),
-            PANEL,
-            &english(),
-            FrameKind::Fresh,
-        );
-        let mut laid_out: Vec<(f32, Language)> = candidates
-            .iter()
-            .filter_map(|&language| {
-                overlay
-                    .render_state
-                    .element_bounds(&ui::language_key(language))
-                    .map(|rect| (rect.x, language))
-            })
-            .collect();
-        laid_out.sort_by(|a, b| a.0.total_cmp(&b.0));
-        laid_out.into_iter().map(|(_, language)| language).collect()
-    }
-
-    /// A tap at `at` and the one frame that follows it: only the release
-    /// asks for a frame, so it hit-tests the press and the release together.
-    fn tap(overlay: &mut DeviceInfoOverlay, at: (f64, f64)) -> RenderOutcome {
-        overlay.on_touch(TouchEvent::Down {
-            id: 0,
-            x: at.0,
-            y: at.1,
-        });
-        overlay.on_touch(TouchEvent::Up { id: 0 });
-        overlay.render(
-            &mut recorder_for(PANEL),
-            PANEL,
-            &english(),
-            FrameKind::Fresh,
-        )
-    }
-
-    #[test]
-    fn a_tap_on_another_language_asks_for_it_once() {
-        let mut overlay = setup_start_in_british();
-
-        let american = chip_center(&mut overlay, Language::EN_US);
-        assert_eq!(
-            tap(&mut overlay, american).next,
-            NextFrame::Rebuild,
-            "the choice is drawn at once, without waiting for the device"
-        );
-        assert_eq!(
-            overlay.drain_localization_requests(),
-            vec![LocalizationRequest::SetLanguage(Language::EN_US)]
-        );
-        assert_eq!(
-            overlay.language_switch(),
-            switch_showing(Language::EN_US),
-            "shown as current before the device answers"
-        );
-
-        overlay.on_language(Some(Language::EN_US));
-        let _ = tap(&mut overlay, american);
-        assert!(
-            overlay.drain_localization_requests().is_empty(),
-            "spoken now, so the same tap asks for nothing"
-        );
-    }
-
-    #[test]
-    fn the_device_has_the_last_word_on_what_the_switch_shows() {
-        let mut overlay = setup_start_in_british();
-        let american = chip_center(&mut overlay, Language::EN_US);
-        let _ = tap(&mut overlay, american);
-        overlay.dirty = false;
-
-        overlay.on_language(Some(Language::EN_GB));
-
-        assert_eq!(
-            overlay.language_switch(),
-            switch_showing(Language::EN_GB),
-            "refused: the device answered with what it speaks"
-        );
-        assert!(overlay.dirty, "the switch is drawn again");
-    }
-
-    #[test]
-    fn a_device_speaking_none_it_offers_keeps_the_switch_with_no_chip_current() {
-        let mut overlay = setup_start_in_british();
-
-        overlay.on_language(None);
-
-        assert_eq!(
-            overlay.language_switch(),
-            LanguageSwitch::Shown { current: None }
-        );
-        let british = chip_center(&mut overlay, Language::EN_GB);
-        let _ = tap(&mut overlay, british);
-        assert_eq!(
-            overlay.drain_localization_requests(),
-            vec![LocalizationRequest::SetLanguage(Language::EN_GB)],
-            "no chip is current, so any asks"
-        );
-    }
-
-    #[test]
-    fn no_switch_on_a_device_that_never_offers_its_languages() {
-        let mut overlay = overlay_with_ip(None);
-        overlay.on_device_state(DeviceState::FactoryDefault, false);
-        overlay.on_access_point(Some(&setup_ap()));
-        let _ = overlay.tick(t0());
-
-        assert_eq!(overlay.language_switch(), LanguageSwitch::Hidden);
-        assert_eq!(chips_laid_out(&mut overlay), Vec::<Language>::new());
-    }
-
-    #[test]
-    fn a_set_up_device_redoing_its_wifi_offers_no_switch() {
-        install_languages();
-        let mut overlay = overlay_with_ip(None);
-        overlay.on_device_state(DeviceState::WifiReconfiguration, false);
-        overlay.on_access_point(Some(&setup_ap()));
-        overlay.on_languages(&bmc_intl::Translations::shared().languages());
-        overlay.on_language(Some(Language::EN_GB));
-        let _ = overlay.tick(t0());
-
-        assert_eq!(overlay.language_switch(), LanguageSwitch::Hidden);
-        assert_eq!(chips_laid_out(&mut overlay), Vec::<Language>::new());
-    }
-
-    #[test]
-    fn the_setup_screen_speaks_the_device_language_over_the_framework_formatter() {
-        let drawn_in = |language| {
-            let mut overlay = setup_start_in_british();
-            overlay.on_language(Some(language));
-            let mut recorder = recorder_for(PANEL);
-            let _ = overlay.render(&mut recorder, PANEL, &english(), FrameKind::Fresh);
-            recorder
-        };
-        let english = drawn_in(Language::EN_GB);
-        let english = english.drawn_texts();
-        let chinese = drawn_in(Language::ZH);
-        let chinese = chinese.drawn_texts();
-
-        let eyebrow = "Initial Setup";
-        assert!(english.contains(&eyebrow), "{english:?}");
-        assert!(
-            !chinese.contains(&eyebrow) && chinese.len() == english.len(),
-            "the setup screen must speak the device language, not the formatter's: {chinese:?}"
-        );
-    }
-
-    /// The wide tier only: the compact tier's one line runs past its column
-    /// from the fourth chip, a layout the switch keeps until its design is approved.
-    #[test]
-    fn every_offered_language_has_a_chip_on_the_deck_panel() {
-        let mut overlay = setup_start_in_british();
-        let _ = overlay.render(
-            &mut recorder_for(PANEL),
-            PANEL,
-            &english(),
-            FrameKind::Fresh,
-        );
-
-        let offered = bmc_intl::Translations::shared().languages();
-        assert!(
-            offered.contains(&Language::ZH) && offered.contains(&czech()),
-            "the fixture's packs are in effect: {offered:?}"
-        );
-        #[expect(
-            clippy::cast_precision_loss,
-            reason = "a panel edge is a few thousand pixels, exact in f32"
-        )]
-        let (width, height) = (PANEL.width as f32, PANEL.height as f32);
-        for language in offered {
-            let rect = overlay
-                .render_state
-                .element_bounds(&ui::language_key(language))
-                .unwrap_or_else(|| panic!("{language} has no chip"));
-            assert!(
-                rect.x >= 0.0 && rect.y >= 0.0 && rect.right() <= width && rect.bottom() <= height,
-                "{rect:?} is off the panel"
-            );
-        }
-    }
-
-    #[test]
-    fn a_press_on_a_switch_that_goes_away_is_released_by_its_lift() {
-        let mut overlay = setup_start_in_british();
-        let american = chip_center(&mut overlay, Language::EN_US);
-        overlay.on_touch(TouchEvent::Down {
-            id: 0,
-            x: american.0,
-            y: american.1,
-        });
-        let _ = overlay.render(
-            &mut recorder_for(PANEL),
-            PANEL,
-            &english(),
-            FrameKind::Fresh,
-        );
-        let chip = ui::language_key(Language::EN_US);
-        assert!(
-            overlay.render_state.tree.is_pressed(&chip),
-            "the press lands on the chip"
-        );
-
-        overlay.on_access_point(None);
-        assert_eq!(
-            overlay.language_switch(),
-            LanguageSwitch::Hidden,
-            "the switch is gone"
-        );
-        overlay.on_touch(TouchEvent::Up { id: 0 });
-        let _ = overlay.render(
-            &mut recorder_for(PANEL),
-            PANEL,
-            &english(),
-            FrameKind::Fresh,
-        );
-
-        assert!(
-            !overlay.render_state.tree.is_pressed(&chip),
-            "the lift ends the press the switch took"
-        );
-        assert!(overlay.drain_localization_requests().is_empty());
-    }
-
-    #[test]
-    fn the_switch_shows_what_the_device_offers_not_every_pack_it_reads() {
-        let mut overlay = setup_start_in_british();
-        assert!(
-            chips_laid_out(&mut overlay).contains(&czech()),
-            "offered with every pack this process reads"
-        );
-
-        let french = Language::parse("fr").expect("BUG: `fr` is a tag");
-        let offered = [Language::ZH, Language::EN_GB, french];
-
-        overlay.on_languages(&offered);
-
-        assert_eq!(
-            chips_in_order(
-                &mut overlay,
-                &[czech(), Language::EN_GB, Language::ZH, french]
-            ),
-            offered,
-            "bmc's list in bmc's order: no cs, and fr though this process has no pack for it"
-        );
-    }
-
-    #[test]
-    fn a_tap_on_a_language_named_without_a_flag_asks_for_it() {
-        let mut overlay = setup_start_in_british();
-
-        let at = chip_center(&mut overlay, czech());
-        let _ = tap(&mut overlay, at);
-
-        assert_eq!(
-            overlay.drain_localization_requests(),
-            vec![LocalizationRequest::SetLanguage(czech())]
-        );
-    }
-}
+mod tests;

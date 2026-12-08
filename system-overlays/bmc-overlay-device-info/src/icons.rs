@@ -26,7 +26,7 @@
 use bmc_intl::Translations;
 use bmc_render::include_svg;
 use bmc_render::renderer::Renderer;
-use bmc_render::ui::{Svg, SvgId, svg::svg_viewbox};
+use bmc_render::ui::{Color, Svg, SvgId, TRANSPARENT, VIOLET_60, svg::svg_viewbox};
 use bmc_system_overlay::{Language, register_icon};
 
 const WIFI: Svg = include_svg!("assets/wifi.svg");
@@ -41,12 +41,31 @@ const MINER: Svg = include_svg!("assets/miner.svg");
 /// Resolves to the repo-root `assets/`, shared with the settings tray.
 const ETHERNET: Svg = include_svg!("assets/icons/ethernet.svg");
 const ETHERNET_ERROR: Svg = include_svg!("assets/ethernet_error.svg");
+
+/// How large the 140 px pictures draw their art within their padding,
+/// so a cropped picture drawn at it matches them.
+const PICTURE_ART: f32 = 124.0;
 /// Its own artwork, since the legacy init-setup set
 /// has no icon for a failure that is not about WiFi.
 const ERROR: Svg = include_svg!("assets/error.svg");
 /// Resolves to the repo-root `assets/`, shared with the settings tray.
 const CLOSE: Svg = include_svg!("assets/icons/close.svg");
 const SWIPE_DOWN: Svg = include_svg!("assets/swipe_down.svg");
+// Resolved from the repo-root `assets/`, shared with the settings tray.
+const WIFI_SIGNAL_PROBLEM: Svg = include_svg!("assets/icons/wifi/signal-problem.svg");
+const WIFI_SIGNAL_LOW: Svg = include_svg!("assets/icons/wifi/signal-low.svg");
+const WIFI_SIGNAL_FAIR: Svg = include_svg!("assets/icons/wifi/signal-fair.svg");
+const WIFI_SIGNAL_STRONG: Svg = include_svg!("assets/icons/wifi/signal-strong.svg");
+const LOCK_CLOSED: Svg = include_svg!("assets/icons/lock-closed.svg");
+const LOCK_OPEN: Svg = include_svg!("assets/icons/lock-open.svg");
+/// A glyph for a button, unlike `REFRESH`, the restart screen's artwork.
+const REFRESH_GLYPH: Svg = include_svg!("assets/icons/refresh.svg");
+const TOUCH: Svg = include_svg!("assets/icons/touch.svg");
+const GLOBE: Svg = include_svg!("assets/icons/globe.svg");
+const CHEVRON_LEFT: Svg = include_svg!("assets/icons/chevron-left.svg");
+const CHEVRON_RIGHT: Svg = include_svg!("assets/icons/chevron-right.svg");
+const ADD: Svg = include_svg!("assets/icons/add.svg");
+const WIFI_GLYPH: Svg = include_svg!("assets/icons/wifi.svg");
 
 /// A registered icon and the viewBox it was authored at.
 /// The host scales X and Y independently,
@@ -55,6 +74,9 @@ const SWIPE_DOWN: Svg = include_svg!("assets/swipe_down.svg");
 pub struct Icon {
     pub id: Option<SvgId>,
     pub size: (f32, f32),
+    /// The colour it is drawn in as a screen's picture.
+    /// `TRANSPARENT` keeps the artwork's own colours.
+    pub tint: Color,
 }
 
 /// All icon handles the device-info screens render with.
@@ -72,6 +94,19 @@ pub struct DeviceInfoIcons {
     pub error: Icon,
     pub close: Icon,
     pub swipe_down: Icon,
+    pub wifi_signal_problem: Icon,
+    pub wifi_signal_low: Icon,
+    pub wifi_signal_fair: Icon,
+    pub wifi_signal_strong: Icon,
+    pub lock_closed: Icon,
+    pub lock_open: Icon,
+    pub refresh_glyph: Icon,
+    pub touch: Icon,
+    pub globe: Icon,
+    pub chevron_left: Icon,
+    pub chevron_right: Icon,
+    pub add: Icon,
+    pub wifi_glyph: Icon,
 }
 
 #[must_use]
@@ -84,6 +119,7 @@ pub fn register_icons(renderer: &mut dyn Renderer) -> DeviceInfoIcons {
                 renderer.register_svg(icon.name, icon.source.data())
             }),
             size: icon.viewbox(),
+            tint: TRANSPARENT,
         }
     };
     DeviceInfoIcons {
@@ -94,11 +130,30 @@ pub fn register_icons(renderer: &mut dyn Renderer) -> DeviceInfoIcons {
         refresh: reg(&REFRESH),
         desktop_clock: reg(&DESKTOP_CLOCK),
         miner: reg(&MINER),
-        ethernet: reg(&ETHERNET),
+        // Its art fills its 24 px box, while screens
+        // draw a picture at its authored size.
+        ethernet: Icon {
+            tint: VIOLET_60,
+            size: (PICTURE_ART, PICTURE_ART),
+            ..reg(&ETHERNET)
+        },
         ethernet_error: reg(&ETHERNET_ERROR),
         error: reg(&ERROR),
         close: reg(&CLOSE),
         swipe_down: reg(&SWIPE_DOWN),
+        wifi_signal_problem: reg(&WIFI_SIGNAL_PROBLEM),
+        wifi_signal_low: reg(&WIFI_SIGNAL_LOW),
+        wifi_signal_fair: reg(&WIFI_SIGNAL_FAIR),
+        wifi_signal_strong: reg(&WIFI_SIGNAL_STRONG),
+        lock_closed: reg(&LOCK_CLOSED),
+        lock_open: reg(&LOCK_OPEN),
+        refresh_glyph: reg(&REFRESH_GLYPH),
+        touch: reg(&TOUCH),
+        globe: reg(&GLOBE),
+        chevron_left: reg(&CHEVRON_LEFT),
+        chevron_right: reg(&CHEVRON_RIGHT),
+        add: reg(&ADD),
+        wifi_glyph: reg(&WIFI_GLYPH),
     }
 }
 
@@ -132,6 +187,7 @@ pub fn language_choices(
                         Icon {
                             id: Some(id),
                             size: svg_viewbox(&compiled).unwrap_or((1.0, 1.0)),
+                            tint: TRANSPARENT,
                         }
                     })
                 }

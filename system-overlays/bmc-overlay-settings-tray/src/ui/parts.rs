@@ -30,8 +30,8 @@ use std::time::Duration;
 use bmc_intl::{Intl, format_message};
 use bmc_render::ui::{
     AnimProperty, AnimationDef, BLACK, Color, ColorSpace, CrossAlign, Draw, Easing, Fill,
-    FontWeight, GREEN_50, LoopMode, Node, PropsData, QrStyle, SvgId, TRANSPARENT, TextAlign,
-    TextOverflow, TextStyle, WHITE, col, row, text,
+    FontWeight, GRAY_40, GREEN_50, LoopMode, Node, PropsData, QrStyle, SvgId, TRANSPARENT,
+    TextAlign, TextOverflow, TextStyle, WHITE, col, row, text,
 };
 use bmc_system_overlay::DisplayShape;
 
@@ -175,9 +175,35 @@ pub(super) fn connection_icon(
     size: f32,
 ) -> Node {
     match view {
-        WifiView::Cable => svg_icon(icons.cable, size, WHITE),
+        WifiView::Cable => cable_icon(icons.cable, size),
         WifiView::Idle => wifi_icon(icons, wifi_signal, size),
         WifiView::Setup { .. } => wifi_icon(icons, None, size),
+    }
+}
+
+/// Inset, as its art reaches the edges of its box.
+fn cable_icon(icon_id: Option<SvgId>, size: f32) -> Node {
+    // As much of its box as a padded 140 px icon's art takes of its own.
+    const ART: f32 = 124.0 / 140.0;
+    let art = size * ART;
+    let inset = (size - art) / 2.0;
+    Node::Canvas {
+        props: PropsData {
+            width: size,
+            height: size,
+            ..PropsData::default()
+        },
+        touch_key: None,
+        draws: vec![Draw::Svg {
+            x: inset,
+            y: inset,
+            w: art,
+            h: art,
+            color: WHITE,
+            icon_id,
+            anti_alias: true,
+            fills: Vec::new(),
+        }],
     }
 }
 
@@ -352,7 +378,7 @@ pub(super) fn close_button(panel: &Panel, tier: Tier, icon: Option<SvgId>) -> No
             y: glyph_inset,
             w: CLOSE_GLYPH,
             h: CLOSE_GLYPH,
-            color: TRANSPARENT,
+            color: GRAY_40,
             icon_id: icon,
             anti_alias: true,
             fills: Vec::new(),

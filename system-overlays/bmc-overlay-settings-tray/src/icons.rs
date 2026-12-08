@@ -28,20 +28,19 @@ use bmc_system_overlay::register_icon;
 
 use crate::ui::{ControlIcons, WifiIcons};
 
-const PROBLEM: Svg = include_svg!("assets/wifi/signal-problem.svg");
-const LOW: Svg = include_svg!("assets/wifi/signal-low.svg");
-const FAIR: Svg = include_svg!("assets/wifi/signal-fair.svg");
-const STRONG: Svg = include_svg!("assets/wifi/signal-strong.svg");
-
 const SOUND_LOW: Svg = include_svg!("assets/controls/sound-low.svg");
 const SOUND_HIGH: Svg = include_svg!("assets/controls/sound-high.svg");
 const BRIGHTNESS_LOW: Svg = include_svg!("assets/controls/brightness-low.svg");
 const BRIGHTNESS_HIGH: Svg = include_svg!("assets/controls/brightness-high.svg");
 const NIGHT_MODE: Svg = include_svg!("assets/controls/nightmode.svg");
 const RESTART: Svg = include_svg!("assets/controls/restart.svg");
-/// These two resolve to the repo-root `assets/`, shared with the device-info overlay.
+// Resolved from the repo-root `assets/`, not this crate's.
 const CLOSE: Svg = include_svg!("assets/icons/close.svg");
 const ETHERNET: Svg = include_svg!("assets/icons/ethernet.svg");
+const WIFI_SIGNAL_PROBLEM: Svg = include_svg!("assets/icons/wifi/signal-problem.svg");
+const WIFI_SIGNAL_LOW: Svg = include_svg!("assets/icons/wifi/signal-low.svg");
+const WIFI_SIGNAL_FAIR: Svg = include_svg!("assets/icons/wifi/signal-fair.svg");
+const WIFI_SIGNAL_STRONG: Svg = include_svg!("assets/icons/wifi/signal-strong.svg");
 
 /// All icon handles the tray renders with.
 #[derive(Debug, Clone, Copy, Default)]
@@ -63,10 +62,10 @@ pub fn register_icons(renderer: &mut dyn Renderer) -> TrayIcons {
     };
     TrayIcons {
         wifi: WifiIcons {
-            problem: reg(&PROBLEM),
-            low: reg(&LOW),
-            fair: reg(&FAIR),
-            strong: reg(&STRONG),
+            problem: reg(&WIFI_SIGNAL_PROBLEM),
+            low: reg(&WIFI_SIGNAL_LOW),
+            fair: reg(&WIFI_SIGNAL_FAIR),
+            strong: reg(&WIFI_SIGNAL_STRONG),
             cable: reg(&ETHERNET),
         },
         controls: ControlIcons {
