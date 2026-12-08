@@ -101,7 +101,7 @@ class View extends Component<Props, State> {
                 description: 'Line under the title of the setup step listing the Wi-Fi networks',
             }),
             otherNetworks: formatMessage({
-                defaultMessage: 'Other Networks',
+                defaultMessage: 'Other…',
                 description: 'Link under the Wi-Fi list to enter a network that is not listed',
             }),
             refresh: formatMessage({

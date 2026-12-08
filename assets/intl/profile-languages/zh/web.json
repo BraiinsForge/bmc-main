@@ -1213,6 +1213,11 @@
     "translation": "显示密码",
     "description": "Tooltip and screen-reader name of the button revealing a password field's text"
   },
+  "T3PyV2kDFi": {
+    "source": "Other…",
+    "translation": "其他…",
+    "description": "Link under the Wi-Fi list to enter a network that is not listed"
+  },
   "T8JZHei06V": {
     "source": "Mon",
     "translation": "周一"
@@ -1343,11 +1348,6 @@
   "YAgYL60fLm": {
     "source": "Tuesday",
     "translation": "星期二"
-  },
-  "YAykn0B71V": {
-    "source": "Other Networks",
-    "translation": "其他网络",
-    "description": "Link under the Wi-Fi list to enter a network that is not listed"
   },
   "YEeUZJzlqw": {
     "source": "Failed to install the widget package!",
