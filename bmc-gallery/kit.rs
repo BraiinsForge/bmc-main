@@ -26,6 +26,7 @@ mod bridge;
 mod flow;
 mod images;
 pub(crate) mod language;
+mod overlay;
 mod round;
 mod settings;
 mod size;
@@ -36,6 +37,7 @@ pub use bridge::{CustomFrame, CustomInputRenderFn, CustomRenderFn, DeckSceneCtx,
 pub use flow::{Titled, WrappingFlow, stage_width, titled};
 pub use images::seed_image;
 pub use language::{LANGUAGE, intl, language};
+pub use overlay::{draw_backdrop, matrix_sizes, overlay_touch};
 pub use settings::system_settings;
 pub use size::{
     AUTO_HEIGHT_MAX, DEVICE_HEIGHT, DEVICE_VIEWPORTS, DEVICE_WIDTH, DeckSize, DeviceViewport,

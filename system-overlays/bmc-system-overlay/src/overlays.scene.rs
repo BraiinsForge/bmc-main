@@ -20,22 +20,26 @@
 
 //! Gallery previews for the system overlays.
 //!
-//! This file is *not* compiled by `bmc-system-overlay`; it is discovered by the
-//! gallery build script and compiled into the `bmc-gallery` scenes dylib, whose
-//! Cargo manifest provides the `bmc_overlay_*` crates used below (the same
-//! arrangement as `bmc-render/src/keyboard.scene.rs`).
+//! This file is *not* compiled by `bmc-system-overlay`;
+//! it is discovered by the gallery build script and compiled
+//! into the `bmc-gallery` scenes dylib, whose Cargo manifest
+//! provides the `bmc_overlay_*` crates used below
+//! (the same arrangement as `bmc-render/src/keyboard.scene.rs`).
 
 use std::cell::RefCell;
 use std::net::Ipv4Addr;
 use std::thread::LocalKey;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use bmc_gallery::prelude::*;
 
 use bmc_overlay_alarm::{AlarmRenderState, AlarmView, RingMotion, render_alarm};
+use bmc_overlay_device_info::fixtures;
+use bmc_overlay_device_info::wifi_list::WifiList;
 use bmc_overlay_device_info::{
-    DeviceInfoRenderState, DeviceInfoView, FlowKind, LanguageSwitch, Link, Uplinks,
-    render_device_info,
+    BrowserSetup, DeviceInfoRenderState, DeviceInfoView, FailedJoin, FlowKind, JoinFailure,
+    LanguageSwitch, Link, ManualScreen, ManualWifi, SetupMode, SetupWays, TextEntry, TextFrame,
+    Typing, Uplinks, WifiTap, render_device_info, render_text_entry,
 };
 use bmc_overlay_offline::{Connectivity, OfflineView, Status, decide, render_offline};
 use bmc_overlay_settings_tray::ui::{Action, BRIGHTNESS_UP_KEY, Hold, Phase, Status as TrayStatus};
@@ -44,26 +48,18 @@ use bmc_overlay_settings_tray::{
 };
 use bmc_overlay_upgrade::{Surface, SurfaceTier, UpgradeRenderState, UpgradeView, render_upgrade};
 use bmc_platform::{HardwareProfile, Product};
-use bmc_render::renderer::Renderer;
-use bmc_render::ui::Color;
 use bmc_system_overlay::{
-    AccessPoint, DeclineReason, DisplayShape, DownloadProgress, FrameKind, Language, OverlayFrame,
-    OverlayViewport, SettingsCaps, TouchEvent, UpgradeKind, UpgradePhase,
+    AccessPoint, DeclineReason, DisplayShape, DownloadProgress, FrameKind, Language, Layering,
+    OverlayFrame, OverlayViewport, SettingsCaps, UpgradeKind, UpgradePhase,
+    WifiConnectDeclineReason, WifiConnectDeclined, WifiNetworkId, WifiSecurity,
 };
 
 scene_meta! { title: "Overlays" }
 
-/// Deck display dimensions; the fullscreen overlays render at this size.
+/// Deck display dimensions;
+/// the fullscreen overlays render at this size.
 const DISPLAY_W: u32 = 1_280;
 const DISPLAY_H: u32 = 480;
-
-/// What a transparent overlay (the chip, the tray's empty band) is read against:
-/// the stage's own backdrop, or a flat fill standing in for a widget beneath.
-fn draw_backdrop(r: &mut dyn Renderer, w: f32, h: f32, flat: bool) {
-    if flat {
-        r.fill_rect(0.0, 0.0, w, h, Color::from_rgba(32, 32, 32, 255));
-    }
-}
 
 /// One tray page: the surface the compositor would configure,
 /// the capabilities it would advertise, and the sample data shown.
@@ -75,8 +71,7 @@ struct TrayStage {
     ip: &'static str,
     ssid: &'static str,
     brightness: u8,
-    /// Whether the board has an Ethernet port for the cable variants to plug in.
-    has_ethernet: bool,
+    product: Product,
 }
 
 const BMC100_TRAY: TrayStage = TrayStage {
@@ -94,7 +89,7 @@ const BMC100_TRAY: TrayStage = TrayStage {
     ip: "192.168.1.42",
     ssid: "Braiins-WiFi",
     brightness: 70,
-    has_ethernet: false,
+    product: Product::Bmc100,
 };
 
 const BMM101_TRAY: TrayStage = TrayStage {
@@ -112,7 +107,7 @@ const BMM101_TRAY: TrayStage = TrayStage {
     ip: "10.0.0.42",
     ssid: "Workshop-WiFi",
     brightness: 55,
-    has_ethernet: true,
+    product: Product::Bmm101,
 };
 
 const BFM100_TRAY: TrayStage = TrayStage {
@@ -130,12 +125,13 @@ const BFM100_TRAY: TrayStage = TrayStage {
     ip: "10.0.0.7",
     ssid: "Studio-WiFi",
     brightness: 60,
-    has_ethernet: true,
+    product: Product::Bfm100,
 };
 
-/// The tray at rest on one stage: connected, night mode scheduled, nothing held.
+/// The tray at rest on one stage: connected,
+/// night mode scheduled, nothing held.
 fn tray_view(stage: TrayStage, caps: SettingsCaps) -> SettingsTrayView {
-    SettingsTrayView {
+    let mut view = SettingsTrayView {
         brightness: stage.brightness,
         hostname: Some(stage.hostname.to_owned()),
         ip: Some(stage.ip.to_owned()),
@@ -147,12 +143,16 @@ fn tray_view(stage: TrayStage, caps: SettingsCaps) -> SettingsTrayView {
             until: Some("22:00".to_owned()),
         }),
         ..SettingsTrayView::resting()
-    }
-    .with_caps(Some(caps))
+    };
+    view.cable.parks_setup_ap = HardwareProfile::for_product(stage.product)
+        .capabilities()
+        .cable_parks_setup_ap();
+    view.with_caps(Some(caps))
 }
 
-/// Worst-case view: every control group visible at once (volume, brightness,
-/// night mode, restart, the WiFi hold) on the given stage.
+/// Worst-case view: every control group visible at once
+/// (volume, brightness, night mode, restart, the WiFi hold)
+/// on the given stage.
 fn all_groups_view(base: SettingsTrayView) -> SettingsTrayView {
     let mut view = base;
     view.show_volume = true;
@@ -193,15 +193,34 @@ fn device_info_cell(
     board: Board,
     flow_kind: FlowKind,
 ) -> CustomInputRenderFn {
-    Box::new(move |r, interaction, w, h, _delta| {
+    Box::new(move |r, interaction, w, h, delta_ms| {
         draw_backdrop(r, w, h, flat);
         let intl = intl();
-        let touch_regions = state_key.with_borrow_mut(|stage| {
+        let (touch_regions, animating) = state_key.with_borrow_mut(|stage| {
             for event in interaction.frame_events() {
                 if let Some(touch) = overlay_touch(*event) {
                     stage.render.push_touch(touch);
                 }
             }
+            let mut view = view.clone();
+            let mut opens_on = None;
+            if let DeviceInfoView::ChooseWifi {
+                page,
+                ways,
+                failure,
+                ..
+            } = &mut view
+            {
+                opens_on = Some(*page);
+                *page = stage.wifi_page(*page);
+                if let SetupWays::Both { shown, .. } = ways {
+                    *shown = stage.wifi_way.unwrap_or(*shown);
+                }
+                if stage.dismissed {
+                    *failure = None;
+                }
+            }
+            let frame = stage.clock.next_frame(delta_ms);
             let drawn = render_device_info(
                 r,
                 (w as u32, h as u32),
@@ -211,7 +230,8 @@ fn device_info_cell(
                 board.name,
                 board.miner,
                 flow_kind,
-                // As on the device: a set-up device redoing its Wi-Fi offers no switch.
+                // As on the device: a set-up device
+                // redoing its Wi-Fi offers no switch.
                 match (flow_kind, language()) {
                     (FlowKind::FirstBoot, Some(current)) => LanguageSwitch::Shown {
                         current: Some(current),
@@ -220,9 +240,76 @@ fn device_info_cell(
                         LanguageSwitch::Hidden
                     }
                 },
-                OverlayFrame::unlayered(FrameKind::Fresh),
+                frame,
             );
             stage.picked = drawn.picked;
+            let moved = match (drawn.wifi_tap, opens_on) {
+                (Some(WifiTap::ShowPage(page)), Some(opens_on)) => {
+                    stage.wifi_turn = Some(WifiTurn { opens_on, page });
+                    true
+                }
+                (Some(WifiTap::ShowMode(shown)), _) => {
+                    stage.wifi_way = Some(shown);
+                    true
+                }
+                (Some(WifiTap::DismissFailure), _) => {
+                    stage.dismissed = true;
+                    true
+                }
+                _ => false,
+            };
+            let touch_regions = stage
+                .render
+                .touch_regions()
+                .map(|(key, rect)| (key.to_owned(), rect))
+                .collect();
+            // A press, a page turn and a switch each show
+            // on the frame after the one that saw them.
+            (touch_regions, moved || drawn.pressed_changed)
+        });
+        CustomFrame {
+            animating,
+            touch_regions,
+        }
+    })
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a stage hands its cell a size in whole positive logical pixels"
+)]
+fn keyboard_cell(
+    typing: Typing,
+    state_key: &'static LocalKey<RefCell<KeyboardStage>>,
+    flat: bool,
+) -> CustomInputRenderFn {
+    Box::new(move |r, interaction, w, h, delta_ms| {
+        draw_backdrop(r, w, h, flat);
+        let intl = intl();
+        let touch_regions = state_key.with_borrow_mut(|stage| {
+            for event in interaction.frame_events() {
+                if let Some(touch) = overlay_touch(*event) {
+                    stage.render.push_touch(touch);
+                }
+            }
+            let entry = stage
+                .entry
+                .get_or_insert_with(|| TextEntry::new(typing.clone(), ""));
+            let overlay_frame = stage.clock.next_frame(delta_ms);
+            let frame = render_text_entry(
+                r,
+                (w as u32, h as u32),
+                &mut stage.render,
+                entry,
+                &intl,
+                overlay_frame,
+            );
+            // Its confirm and cancel keys start the card over,
+            // as they leave the keyboard on the device.
+            if matches!(frame, TextFrame::Confirmed(_) | TextFrame::Cancelled) {
+                stage.entry = None;
+            }
             stage
                 .render
                 .touch_regions()
@@ -230,18 +317,69 @@ fn device_info_cell(
                 .collect()
         });
         CustomFrame {
-            // Still, for the same reason as the offline card: a view and nothing else.
-            animating: false,
+            // The cursor blinks.
+            animating: true,
             touch_regions,
         }
     })
 }
 
-/// A device-info stage's retained state: the overlay's caches,
-/// and the language a tap on the screen's own switch picked this frame.
+/// A keyboard card's retained state.
+struct KeyboardStage {
+    render: DeviceInfoRenderState,
+    entry: Option<TextEntry>,
+    clock: FrameClock,
+}
+
+impl KeyboardStage {
+    fn new() -> Self {
+        let now = Instant::now();
+        Self {
+            render: DeviceInfoRenderState::new(now),
+            entry: None,
+            clock: FrameClock(now),
+        }
+    }
+}
+
+thread_local! {
+    static WIFI_SETUP_PASSWORD: RefCell<KeyboardStage> = RefCell::new(KeyboardStage::new());
+    static WIFI_SETUP_MANUAL_NAME: RefCell<KeyboardStage> = RefCell::new(KeyboardStage::new());
+}
+
+/// A device-info stage's retained state.
 struct DeviceInfoStage {
     render: DeviceInfoRenderState,
     picked: Option<Language>,
+    wifi_turn: Option<WifiTurn>,
+    /// Overrides the card's opening way once its switch is tapped.
+    wifi_way: Option<SetupMode>,
+    /// The card's dialog was closed.
+    dismissed: bool,
+    clock: FrameClock,
+}
+
+/// The time a card's frames are drawn at, advanced by the gallery's frame steps:
+/// a recording sets them to its frame rate, however long a frame takes to encode.
+struct FrameClock(Instant);
+
+impl FrameClock {
+    /// The frame `delta_ms` after the last one.
+    fn next_frame(&mut self, delta_ms: u32) -> OverlayFrame {
+        self.0 += Duration::from_millis(delta_ms.into());
+        OverlayFrame {
+            kind: FrameKind::Fresh,
+            layering: Layering::Unlayered,
+            now: self.0,
+        }
+    }
+}
+
+/// The page the pager turned a network list to, from the one its card opens on.
+#[derive(Clone, Copy)]
+struct WifiTurn {
+    opens_on: usize,
+    page: usize,
 }
 
 impl DeviceInfoStage {
@@ -249,39 +387,20 @@ impl DeviceInfoStage {
         Self {
             render: DeviceInfoRenderState::new(now),
             picked: None,
+            wifi_turn: None,
+            wifi_way: None,
+            dismissed: false,
+            clock: FrameClock(now),
         }
     }
-}
 
-/// A stage pointer event as the touch the overlay hit-tests; a wheel is no touch.
-fn overlay_touch(event: bmc_render::interaction::TouchEvent) -> Option<TouchEvent> {
-    use bmc_render::interaction::TouchEvent as Pointer;
-    Some(match event {
-        Pointer::Down { x, y } => TouchEvent::Down {
-            id: 0,
-            x: f64::from(x),
-            y: f64::from(y),
-        },
-        Pointer::Move { x, y } => TouchEvent::Motion {
-            id: 0,
-            x: f64::from(x),
-            y: f64::from(y),
-        },
-        Pointer::Up => TouchEvent::Up { id: 0 },
-        Pointer::Cancel => TouchEvent::Cancel,
-        Pointer::Scroll { .. } => return None,
-    })
-}
-
-/// One retained state per stage: every card is drawn each frame and holds its own caches,
-/// so a shared state would make each draw continue the previous card's animation.
-/// Pages staging the same catalogue once per product share a set — only one draws at a time.
-macro_rules! render_states {
-    ($ty:ty; $($state:ident),+ $(,)?) => {
-        thread_local! {
-            $(static $state: RefCell<$ty> = RefCell::new(<$ty>::new(Instant::now()));)+
-        }
-    };
+    /// The page a card opening on `opens_on` shows: where the pager turned it,
+    /// unless the `Page` knob has since moved the page it opens on.
+    fn wifi_page(&self, opens_on: usize) -> usize {
+        self.wifi_turn
+            .filter(|turn| turn.opens_on == opens_on)
+            .map_or(opens_on, |turn| turn.page)
+    }
 }
 
 render_states!(
@@ -289,6 +408,24 @@ render_states!(
     DI_SETUP_START,
     DI_SETUP_START_CABLE,
     DI_SETUP_START_PENDING,
+    WIFI_SETUP_LIST,
+    WIFI_SETUP_ONE_PAGE,
+    WIFI_SETUP_REFRESHING,
+    WIFI_SETUP_EMPTY,
+    WIFI_SETUP_BROWSER,
+    WIFI_SETUP_CLIENT_JOINED,
+    WIFI_SETUP_AP_PENDING,
+    WIFI_SETUP_OVER_CABLE,
+    WIFI_SETUP_CONNECTING,
+    WIFI_SETUP_JOIN_FAILED,
+    WIFI_SETUP_BUSY,
+    WIFI_SETUP_GONE,
+    WIFI_SETUP_NO_PASSWORD,
+    WIFI_SETUP_ENDED,
+    WIFI_SETUP_MANUAL,
+    WIFI_SETUP_MANUAL_READY,
+    WIFI_SETUP_MANUAL_OPEN,
+    WIFI_SETUP_MANUAL_SECURITY,
     DI_TURNING_AP_OFF,
     DI_SETUP_CONNECTING,
     DI_SETUP_CONNECTING_CABLE,
@@ -398,7 +535,8 @@ fn upgrade_cell(
                 OverlayFrame::unlayered(FrameKind::Fresh),
             );
         });
-        // Handed a clock of its own, so it can animate — the running phases never settle.
+        // Handed a clock of its own, so it can animate
+        // — the running phases never settle.
         true
     })
 }
@@ -428,16 +566,6 @@ fn upgrade_stage(
         section.size,
         upgrade_cell(view, state, flat, section.tier),
     );
-}
-
-/// What `matrix_with` measures its columns from: one entry per cell,
-/// every card in a section being staged at the same size.
-#[expect(
-    clippy::cast_precision_loss,
-    reason = "an overlay surface is a few hundred pixels across"
-)]
-fn matrix_sizes(size: (u32, u32), count: usize) -> Vec<egui::Vec2> {
-    vec![egui::vec2(size.0 as f32, size.1 as f32); count]
 }
 
 render_states!(
@@ -557,7 +685,8 @@ fn device_info_stage(
 }
 
 /// The product a device-info stage renders for: its panel,
-/// and what the compositor tells the overlay over `deck_platform_v1` on the device.
+/// and what the compositor tells the overlay
+/// over `deck_platform_v1` on the device.
 #[derive(Clone, Copy)]
 struct Board {
     size: (u32, u32),
@@ -897,6 +1026,396 @@ mod device_info_bmm100 {
     }
 }
 
+/// Every heading `wifi_setup_screens` can stage; the `Screen` knob picks one.
+const WIFI_SETUP_SCREENS: &[&str] = &[
+    "All",
+    "Networks",
+    "One page",
+    "Refreshing",
+    "Nothing found",
+    "Browser",
+    "Client joined",
+    "AP pending",
+    "Over the cable",
+    "Password",
+    "Other network",
+    "Network name",
+    "Ready to connect",
+    "Open network",
+    "Security",
+    "Connecting",
+    "Join failed",
+    "Busy",
+    "Network gone",
+    "No password",
+    "Setup ended",
+];
+
+/// A card per state. A tap on a card's switch shows its other way.
+/// It draws on the device-info overlay's surface, which owns the setup screens.
+#[expect(
+    clippy::too_many_lines,
+    reason = "a flat catalogue: one card per setup state, which reads worse \
+              split across helpers than listed in one place"
+)]
+fn wifi_setup_screens(ctx: &mut SceneCtx, ui: &mut Ui, product: Product) {
+    let flow_kind = if ctx.toggle("Wi-Fi reconfiguration", false).get() {
+        FlowKind::WifiReconfiguration
+    } else {
+        FlowKind::FirstBoot
+    };
+    let picked = WIFI_SETUP_SCREENS[ctx.select("Screen", WIFI_SETUP_SCREENS, 0).get()];
+    // The page every list opens on, the last one where a list has fewer;
+    // the full fixture scan fills three on either panel.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a whole-step slider between 1 and 3"
+    )]
+    let opening_page = ctx.slider("Page", 1.0, 1.0, 3.0, 1.0).get() as usize - 1;
+    let board = board(product);
+    let ap = AccessPoint {
+        ssid: format!("{} AP", board.name),
+        setup_url: "http://10.0.0.21/".to_owned(),
+    };
+    let setup_ssid = Some(ap.ssid.as_str());
+    let networks = WifiList::new(fixtures::scan(&ap.ssid), setup_ssid);
+    // One page's worth, once the setup AP and the second sighting are dropped.
+    let few_networks = WifiList::new(fixtures::scan(&ap.ssid).into_iter().take(6), setup_ssid);
+    let one_page = WifiList::new(fixtures::scan(&ap.ssid).into_iter().take(3), setup_ssid);
+    let both = |joined, shown| SetupWays::Both {
+        browser: BrowserSetup::through(&ap, joined),
+        shown,
+    };
+    let list = |networks, page, ways, failure, state| {
+        WifiSetupScreen::View(
+            DeviceInfoView::ChooseWifi {
+                networks,
+                page,
+                refreshing: false,
+                ways,
+                uplinks: board.uplinks,
+                failure,
+            },
+            state,
+        )
+    };
+    // The fixture scan's strongest secured network, the one the cards type for.
+    let picked_network = "HomeNet";
+    // One no scan lists, typed in by hand.
+    let hidden_network = "MyHiddenNet";
+    let failed = |why| {
+        Some(FailedJoin {
+            ssid: Some(picked_network.to_owned()),
+            why,
+        })
+    };
+    let declined = |reason| failed(JoinFailure::Declined(WifiConnectDeclined::Reason(reason)));
+    let failure_card = |heading, caption, failure, state| WifiSetupCard {
+        heading,
+        caption,
+        screen: list(
+            networks.clone(),
+            opening_page,
+            both(false, SetupMode::OnDevice),
+            failure,
+            state,
+        ),
+    };
+    let cards = [
+        WifiSetupCard {
+            heading: "Networks",
+            caption: "nearby networks, a page at a time, the browser's way a switch away",
+            screen: list(
+                networks.clone(),
+                opening_page,
+                both(false, SetupMode::OnDevice),
+                None,
+                &WIFI_SETUP_LIST,
+            ),
+        },
+        WifiSetupCard {
+            heading: "One page",
+            caption: "a list that fits one page: no pager",
+            screen: list(
+                one_page,
+                0,
+                both(false, SetupMode::OnDevice),
+                None,
+                &WIFI_SETUP_ONE_PAGE,
+            ),
+        },
+        WifiSetupCard {
+            heading: "Refreshing",
+            caption: "Refresh tapped: its glyph turns until the scan is in",
+            screen: WifiSetupScreen::View(
+                DeviceInfoView::ChooseWifi {
+                    networks: networks.clone(),
+                    page: opening_page,
+                    refreshing: true,
+                    ways: both(false, SetupMode::OnDevice),
+                    uplinks: board.uplinks,
+                    failure: None,
+                },
+                &WIFI_SETUP_REFRESHING,
+            ),
+        },
+        WifiSetupCard {
+            heading: "Nothing found",
+            caption: "no network found yet; the device keeps looking",
+            screen: list(
+                WifiList::default(),
+                0,
+                both(false, SetupMode::OnDevice),
+                None,
+                &WIFI_SETUP_EMPTY,
+            ),
+        },
+        WifiSetupCard {
+            heading: "Browser",
+            caption: "switched to the browser's way: the code joins the setup AP",
+            screen: list(
+                few_networks.clone(),
+                opening_page,
+                both(false, SetupMode::Browser),
+                None,
+                &WIFI_SETUP_BROWSER,
+            ),
+        },
+        WifiSetupCard {
+            heading: "Client joined",
+            caption: "a client joined the AP: the code opens the setup wizard",
+            screen: list(
+                few_networks.clone(),
+                opening_page,
+                both(true, SetupMode::Browser),
+                None,
+                &WIFI_SETUP_CLIENT_JOINED,
+            ),
+        },
+        WifiSetupCard {
+            heading: "AP pending",
+            caption: "networks found before the AP is up: the browser's way still starting",
+            screen: list(
+                few_networks.clone(),
+                opening_page,
+                SetupWays::DeviceOnly,
+                None,
+                &WIFI_SETUP_AP_PENDING,
+            ),
+        },
+        WifiSetupCard {
+            heading: "Password",
+            caption: "a secured network tapped: its password typed on the device",
+            screen: WifiSetupScreen::Keyboard {
+                typing: Typing::Password {
+                    network: WifiNetworkId::new(0),
+                    ssid: picked_network.to_owned(),
+                },
+                state: &WIFI_SETUP_PASSWORD,
+            },
+        },
+        WifiSetupCard {
+            heading: "Other network",
+            caption: "Other… tapped: a network typed in by hand, Connect waiting on it",
+            screen: WifiSetupScreen::View(
+                DeviceInfoView::ManualWifi(ManualWifi::blank()),
+                &WIFI_SETUP_MANUAL,
+            ),
+        },
+        WifiSetupCard {
+            heading: "Network name",
+            caption: "the form's name tapped: typed on the device, Done back to the form",
+            screen: WifiSetupScreen::Keyboard {
+                typing: Typing::ManualName,
+                state: &WIFI_SETUP_MANUAL_NAME,
+            },
+        },
+        WifiSetupCard {
+            heading: "Ready to connect",
+            caption: "a name and a password: Connect joins",
+            screen: WifiSetupScreen::View(
+                DeviceInfoView::ManualWifi(ManualWifi {
+                    ssid: hidden_network.to_owned(),
+                    password_set: true,
+                    ..ManualWifi::blank()
+                }),
+                &WIFI_SETUP_MANUAL_READY,
+            ),
+        },
+        WifiSetupCard {
+            heading: "Open network",
+            caption: "security None: no password row, Connect joins on the name alone",
+            screen: WifiSetupScreen::View(
+                DeviceInfoView::ManualWifi(ManualWifi {
+                    ssid: hidden_network.to_owned(),
+                    security: WifiSecurity::None,
+                    ..ManualWifi::blank()
+                }),
+                &WIFI_SETUP_MANUAL_OPEN,
+            ),
+        },
+        WifiSetupCard {
+            heading: "Security",
+            caption: "the form's security tapped: a tap picks and returns",
+            screen: WifiSetupScreen::View(
+                DeviceInfoView::ManualWifi(ManualWifi {
+                    ssid: hidden_network.to_owned(),
+                    screen: ManualScreen::Security,
+                    ..ManualWifi::blank()
+                }),
+                &WIFI_SETUP_MANUAL_SECURITY,
+            ),
+        },
+        WifiSetupCard {
+            heading: "Connecting",
+            caption: "Connect tapped: the device joins the network",
+            screen: WifiSetupScreen::View(
+                DeviceInfoView::SetupConnecting {
+                    link: Link::Wifi {
+                        ssid: Some(picked_network.to_owned()),
+                    },
+                },
+                &WIFI_SETUP_CONNECTING,
+            ),
+        },
+        failure_card(
+            "Join failed",
+            "the join started and did not connect: back on the list until closed",
+            failed(JoinFailure::Failed),
+            &WIFI_SETUP_JOIN_FAILED,
+        ),
+        failure_card(
+            "Busy",
+            "the device refused: another join or a switch to the cable is under way",
+            declined(WifiConnectDeclineReason::Busy),
+            &WIFI_SETUP_BUSY,
+        ),
+        failure_card(
+            "Network gone",
+            "the device refused: the network left its last scan",
+            declined(WifiConnectDeclineReason::UnknownNetwork),
+            &WIFI_SETUP_GONE,
+        ),
+        failure_card(
+            "No password",
+            "the device refused: Connect with an empty password",
+            declined(WifiConnectDeclineReason::MissingPassword),
+            &WIFI_SETUP_NO_PASSWORD,
+        ),
+        failure_card(
+            "Setup ended",
+            "the device refused: its Wi-Fi setup ended meanwhile",
+            declined(WifiConnectDeclineReason::NotInSetup),
+            &WIFI_SETUP_ENDED,
+        ),
+    ];
+    // Only a board with a port sets up over a cable.
+    let over_cable = board.uplinks.ethernet.then(|| WifiSetupCard {
+        heading: "Over the cable",
+        caption: "the setup runs over the cable: the browser's way offers the address",
+        screen: list(
+            few_networks,
+            opening_page,
+            SetupWays::Both {
+                browser: BrowserSetup::OverCable {
+                    url: ap.setup_url.clone(),
+                },
+                shown: SetupMode::Browser,
+            },
+            None,
+            &WIFI_SETUP_OVER_CABLE,
+        ),
+    });
+    ctx.wrapping_flow_with(
+        ui,
+        cards
+            .into_iter()
+            .chain(over_cable)
+            .filter(|card| card.picked_by(picked)),
+        |_| px(board.size.0),
+        |ctx, ui, card| card.stage(ctx, ui, board, flow_kind),
+    );
+}
+
+/// One card: the heading the `Screen` knob picks it by, and what the screen shows.
+struct WifiSetupCard {
+    heading: &'static str,
+    caption: &'static str,
+    screen: WifiSetupScreen,
+}
+
+enum WifiSetupScreen {
+    View(DeviceInfoView, &'static LocalKey<RefCell<DeviceInfoStage>>),
+    Keyboard {
+        typing: Typing,
+        state: &'static LocalKey<RefCell<KeyboardStage>>,
+    },
+}
+
+impl WifiSetupCard {
+    /// Whether the `Screen` knob's `picked` heading stages this card.
+    fn picked_by(&self, picked: &str) -> bool {
+        // Not a `debug_assert`, for the same reason as the device-info catalogue's.
+        assert!(
+            WIFI_SETUP_SCREENS.contains(&self.heading),
+            "{} is not in WIFI_SETUP_SCREENS, so no capture can pick it",
+            self.heading
+        );
+        picked == "All" || picked == self.heading
+    }
+
+    fn stage(self, ctx: &mut SceneCtx, ui: &mut Ui, board: Board, flow_kind: FlowKind) {
+        match self.screen {
+            WifiSetupScreen::View(view, state) => device_info_stage(
+                ctx,
+                ui,
+                board,
+                self.heading,
+                self.caption,
+                view,
+                flow_kind,
+                state,
+                false,
+            ),
+            WifiSetupScreen::Keyboard { typing, state } => {
+                ui.heading(self.heading);
+                ui.label(self.caption);
+                let _ = ctx.custom_stage_input(ui, board.size, keyboard_cell(typing, state, false));
+            }
+        }
+    }
+}
+
+// The products with Wi-Fi to set up; the BMM100 has none.
+mod wifi_setup_bmc100 {
+    use bmc_gallery::prelude::{SceneCtx, Ui, scene, scene_meta};
+    use bmc_platform::Product;
+
+    use super::wifi_setup_screens;
+
+    scene_meta! { title: "Overlays / Wi-Fi Setup / BMC100" }
+
+    #[scene("Wi-Fi Setup", default)]
+    fn bmc100(ctx: &mut SceneCtx, ui: &mut Ui) {
+        wifi_setup_screens(ctx, ui, Product::Bmc100);
+    }
+}
+
+mod wifi_setup_bmm101 {
+    use bmc_gallery::prelude::{SceneCtx, Ui, scene, scene_meta};
+    use bmc_platform::Product;
+
+    use super::wifi_setup_screens;
+
+    scene_meta! { title: "Overlays / Wi-Fi Setup / BMM101" }
+
+    #[scene("Wi-Fi Setup", default)]
+    fn bmm101(ctx: &mut SceneCtx, ui: &mut Ui) {
+        wifi_setup_screens(ctx, ui, Product::Bmm101);
+    }
+}
+
 /// Every tray state on one stage: the tray at rest, each control group's variants,
 /// and the worst case with every group on at once.
 /// The capability knobs start at the stage's set and turn each bit on or off.
@@ -1046,24 +1565,20 @@ fn settings_tray_screens(ctx: &mut SceneCtx, ui: &mut Ui, stage: TrayStage) {
             variant(|view| view.wifi_signal = None),
             &TRAY_NO_SIGNAL,
         ),
+        (
+            "Ethernet cable",
+            variant(|view| view.cable.carries_uplink = true),
+            &TRAY_CABLE,
+        ),
+        (
+            "Ethernet cable during setup",
+            variant(|view| {
+                view.cable.carries_uplink = true;
+                view.setup_ssid = Some("Braiins-Deck-Setup-A1B2C3".to_owned());
+            }),
+            &TRAY_CABLE_SETUP,
+        ),
     ]);
-    if stage.has_ethernet {
-        cards.extend([
-            (
-                "Ethernet cable",
-                variant(|view| view.cable_uplink = true),
-                &TRAY_CABLE,
-            ),
-            (
-                "Ethernet cable during setup",
-                variant(|view| {
-                    view.cable_uplink = true;
-                    view.setup_ssid = Some("Braiins-Deck-Setup-A1B2C3".to_owned());
-                }),
-                &TRAY_CABLE_SETUP,
-            ),
-        ]);
-    }
 
     ui.heading("Settings tray");
     let sizes = matrix_sizes(size, cards.len());
@@ -1144,9 +1659,12 @@ fn alarm(ctx: &mut SceneCtx, ui: &mut Ui) {
     );
 }
 
-/// Every upgrade screen at one product's two surfaces: the firmware blocker over
-/// the whole display, and the package surface wherever that product puts it.
-/// Both come from the overlay crate, so a card size changed there shows up here.
+/// Every upgrade screen at one product's two surfaces:
+/// the firmware blocker over the whole display,
+/// and the package surface wherever that product puts it.
+///
+/// Both come from the overlay crate, so a card size
+/// changed there shows up here.
 #[expect(
     clippy::too_many_lines,
     reason = "the two phase tables are the scene's content; naming each entry \
@@ -1169,7 +1687,8 @@ fn upgrade_screens(ctx: &mut SceneCtx, ui: &mut Ui, product: Product) {
     };
 
     // A download the server sized, and one it did not:
-    // the second drives the indeterminate bar, which has no percentage to show.
+    // the second drives the indeterminate bar,
+    // which has no percentage to show.
     let known = Some(DownloadProgress {
         downloaded_bytes: 82_000_000,
         total_bytes: Some(151_000_000),
@@ -1247,8 +1766,9 @@ fn upgrade_screens(ctx: &mut SceneCtx, ui: &mut Ui, product: Product) {
     let firmware_sizes = matrix_sizes(firmware_surface.size, firmware_phases.len());
     ctx.matrix_with(ui, &firmware_sizes, |ctx, ui, at| {
         let (phase, view, state) = firmware_phases[at];
-        // A grid counts every widget as a column, so the caption rides with its card
-        // as one block — the same reason a stage wraps itself.
+        // A grid counts every widget as a column, so the caption
+        // rides with its card as one block — the same reason
+        // a stage wraps itself.
         ui.vertical(|ui| {
             upgrade_stage(ctx, ui, firmware_surface, phase, view, state, flat);
         });
@@ -1305,9 +1825,9 @@ fn upgrade_screens(ctx: &mut SceneCtx, ui: &mut Ui, product: Product) {
     });
 }
 
-// A directory per product, each staging every screen at that display. One module
-// each, because a scene's place in the sidebar tree comes from the `scene_meta`
-// title of the module it lives in.
+// A directory per product, each staging every screen at that display.
+// One module each, because a scene's place in the sidebar tree comes
+// from the `scene_meta` title of the module it lives in.
 mod upgrade_bmc100 {
     use bmc_gallery::prelude::{SceneCtx, Ui, scene, scene_meta};
     use bmc_platform::Product;

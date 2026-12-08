@@ -32,9 +32,10 @@ pub use crate::kit::DivHeight::Auto as AutoH;
 pub use crate::kit::{
     AUTO_HEIGHT_MAX, ActionEvent, CustomFrame, CustomInputRenderFn, CustomRenderFn, DEVICE_HEIGHT,
     DEVICE_VIEWPORTS, DEVICE_WIDTH, DeckSceneCtx, DeckSize, DeviceViewport, DivHeight, Fired,
-    LANGUAGE, RodioSink, WrappingFlow, intl, language, seed_image, stage_width, system_settings,
-    titled,
+    LANGUAGE, RodioSink, WrappingFlow, draw_backdrop, intl, language, matrix_sizes, overlay_touch,
+    seed_image, stage_width, system_settings, titled,
 };
+pub use crate::render_states;
 
 pub use bmc_render::assets::*;
 pub use bmc_render::ui::*;

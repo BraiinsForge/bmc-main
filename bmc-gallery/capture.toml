@@ -253,6 +253,350 @@ Screen = "SetupStart"
 [shot.globals]
 Language = "en-GB"
 
+# The Wi-Fi setup on the Deck, one shot per state.
+[[shot]]
+name = "wifi-setup-bmc100-networks"
+scene = "bmc_gallery::overlays::wifi_setup_bmc100::Wi-Fi Setup"
+size = "1400x640"
+frames = 2
+
+[shot.knobs]
+Screen = "Networks"
+
+[[shot]]
+name = "wifi-setup-bmc100-last-page"
+scene = "bmc_gallery::overlays::wifi_setup_bmc100::Wi-Fi Setup"
+size = "1400x640"
+frames = 2
+
+[shot.knobs]
+Screen = "Networks"
+Page = 3
+
+[[shot]]
+name = "wifi-setup-bmc100-one-page"
+scene = "bmc_gallery::overlays::wifi_setup_bmc100::Wi-Fi Setup"
+size = "1400x640"
+frames = 2
+
+[shot.knobs]
+Screen = "One page"
+
+[[shot]]
+name = "wifi-setup-bmc100-refreshing"
+scene = "bmc_gallery::overlays::wifi_setup_bmc100::Wi-Fi Setup"
+size = "1400x640"
+frames = 2
+
+[shot.knobs]
+Screen = "Refreshing"
+
+[[shot]]
+name = "wifi-setup-bmc100-nothing-found"
+scene = "bmc_gallery::overlays::wifi_setup_bmc100::Wi-Fi Setup"
+size = "1400x640"
+frames = 2
+
+[shot.knobs]
+Screen = "Nothing found"
+
+[[shot]]
+name = "wifi-setup-bmc100-browser"
+scene = "bmc_gallery::overlays::wifi_setup_bmc100::Wi-Fi Setup"
+size = "1400x640"
+frames = 2
+
+[shot.knobs]
+Screen = "Browser"
+
+[[shot]]
+name = "wifi-setup-bmc100-client-joined"
+scene = "bmc_gallery::overlays::wifi_setup_bmc100::Wi-Fi Setup"
+size = "1400x640"
+frames = 2
+
+[shot.knobs]
+Screen = "Client joined"
+
+[[shot]]
+name = "wifi-setup-bmc100-ap-pending"
+scene = "bmc_gallery::overlays::wifi_setup_bmc100::Wi-Fi Setup"
+size = "1400x640"
+frames = 2
+
+[shot.knobs]
+Screen = "AP pending"
+
+[[shot]]
+name = "wifi-setup-bmc100-languages"
+scene = "bmc_gallery::overlays::wifi_setup_bmc100::Wi-Fi Setup"
+size = "1400x640"
+frames = 2
+
+[shot.knobs]
+Screen = "Networks"
+
+[shot.globals]
+Language = "en-GB"
+
+[[shot]]
+name = "wifi-setup-bmc100-reconfigure"
+scene = "bmc_gallery::overlays::wifi_setup_bmc100::Wi-Fi Setup"
+size = "1400x640"
+frames = 2
+
+[shot.knobs]
+Screen = "Networks"
+"Wi-Fi reconfiguration" = true
+
+[[shot]]
+name = "wifi-setup-bmc100-reconfigure-browser"
+scene = "bmc_gallery::overlays::wifi_setup_bmc100::Wi-Fi Setup"
+size = "1400x640"
+frames = 2
+
+[shot.knobs]
+Screen = "Browser"
+"Wi-Fi reconfiguration" = true
+
+[[shot]]
+name = "wifi-setup-bmc100-password"
+scene = "bmc_gallery::overlays::wifi_setup_bmc100::Wi-Fi Setup"
+size = "1400x640"
+frames = 3
+
+[shot.knobs]
+Screen = "Password"
+
+[[shot]]
+name = "wifi-setup-bmc100-other-network"
+scene = "bmc_gallery::overlays::wifi_setup_bmc100::Wi-Fi Setup"
+size = "1400x640"
+frames = 2
+
+[shot.knobs]
+Screen = "Other network"
+
+[[shot]]
+name = "wifi-setup-bmc100-network-name"
+scene = "bmc_gallery::overlays::wifi_setup_bmc100::Wi-Fi Setup"
+size = "1400x640"
+frames = 3
+
+[shot.knobs]
+Screen = "Network name"
+
+[[shot]]
+name = "wifi-setup-bmc100-ready-to-connect"
+scene = "bmc_gallery::overlays::wifi_setup_bmc100::Wi-Fi Setup"
+size = "1400x640"
+frames = 2
+
+[shot.knobs]
+Screen = "Ready to connect"
+
+[[shot]]
+name = "wifi-setup-bmc100-open-network"
+scene = "bmc_gallery::overlays::wifi_setup_bmc100::Wi-Fi Setup"
+size = "1400x640"
+frames = 2
+
+[shot.knobs]
+Screen = "Open network"
+
+[[shot]]
+name = "wifi-setup-bmc100-security"
+scene = "bmc_gallery::overlays::wifi_setup_bmc100::Wi-Fi Setup"
+size = "1400x640"
+frames = 2
+
+[shot.knobs]
+Screen = "Security"
+
+[[shot]]
+name = "wifi-setup-bmc100-connecting"
+scene = "bmc_gallery::overlays::wifi_setup_bmc100::Wi-Fi Setup"
+size = "1400x640"
+frames = 2
+
+[shot.knobs]
+Screen = "Connecting"
+
+[[shot]]
+name = "wifi-setup-bmc100-join-failed"
+scene = "bmc_gallery::overlays::wifi_setup_bmc100::Wi-Fi Setup"
+size = "1400x640"
+frames = 2
+
+[shot.knobs]
+Screen = "Join failed"
+
+[[shot]]
+name = "wifi-setup-bmc100-busy"
+scene = "bmc_gallery::overlays::wifi_setup_bmc100::Wi-Fi Setup"
+size = "1400x640"
+frames = 2
+
+[shot.knobs]
+Screen = "Busy"
+
+[[shot]]
+name = "wifi-setup-bmc100-network-gone"
+scene = "bmc_gallery::overlays::wifi_setup_bmc100::Wi-Fi Setup"
+size = "1400x640"
+frames = 2
+
+[shot.knobs]
+Screen = "Network gone"
+
+[[shot]]
+name = "wifi-setup-bmc100-no-password"
+scene = "bmc_gallery::overlays::wifi_setup_bmc100::Wi-Fi Setup"
+size = "1400x640"
+frames = 2
+
+[shot.knobs]
+Screen = "No password"
+
+[[shot]]
+name = "wifi-setup-bmc100-setup-ended"
+scene = "bmc_gallery::overlays::wifi_setup_bmc100::Wi-Fi Setup"
+size = "1400x640"
+frames = 2
+
+[shot.knobs]
+Screen = "Setup ended"
+
+# The same on the BMM101, which adds the cable.
+[[shot]]
+name = "wifi-setup-bmm101-networks"
+scene = "bmc_gallery::overlays::wifi_setup_bmm101::Wi-Fi Setup"
+size = "640x480"
+frames = 2
+
+[shot.knobs]
+Screen = "Networks"
+
+[[shot]]
+name = "wifi-setup-bmm101-browser"
+scene = "bmc_gallery::overlays::wifi_setup_bmm101::Wi-Fi Setup"
+size = "640x480"
+frames = 2
+
+[shot.knobs]
+Screen = "Browser"
+
+[[shot]]
+name = "wifi-setup-bmm101-client-joined"
+scene = "bmc_gallery::overlays::wifi_setup_bmm101::Wi-Fi Setup"
+size = "640x480"
+frames = 2
+
+[shot.knobs]
+Screen = "Client joined"
+
+[[shot]]
+name = "wifi-setup-bmm101-ap-pending"
+scene = "bmc_gallery::overlays::wifi_setup_bmm101::Wi-Fi Setup"
+size = "640x480"
+frames = 2
+
+[shot.knobs]
+Screen = "AP pending"
+
+[[shot]]
+name = "wifi-setup-bmm101-over-the-cable"
+scene = "bmc_gallery::overlays::wifi_setup_bmm101::Wi-Fi Setup"
+size = "640x480"
+frames = 2
+
+[shot.knobs]
+Screen = "Over the cable"
+
+[[shot]]
+name = "wifi-setup-bmm101-languages"
+scene = "bmc_gallery::overlays::wifi_setup_bmm101::Wi-Fi Setup"
+size = "640x480"
+frames = 2
+
+[shot.knobs]
+Screen = "Networks"
+
+[shot.globals]
+Language = "en-GB"
+
+[[shot]]
+name = "wifi-setup-bmm101-password"
+scene = "bmc_gallery::overlays::wifi_setup_bmm101::Wi-Fi Setup"
+size = "640x480"
+frames = 3
+
+[shot.knobs]
+Screen = "Password"
+
+[[shot]]
+name = "wifi-setup-bmm101-other-network"
+scene = "bmc_gallery::overlays::wifi_setup_bmm101::Wi-Fi Setup"
+size = "640x480"
+frames = 2
+
+[shot.knobs]
+Screen = "Other network"
+
+[[shot]]
+name = "wifi-setup-bmm101-ready-to-connect"
+scene = "bmc_gallery::overlays::wifi_setup_bmm101::Wi-Fi Setup"
+size = "640x480"
+frames = 2
+
+[shot.knobs]
+Screen = "Ready to connect"
+
+[[shot]]
+name = "wifi-setup-bmm101-open-network"
+scene = "bmc_gallery::overlays::wifi_setup_bmm101::Wi-Fi Setup"
+size = "640x480"
+frames = 2
+
+[shot.knobs]
+Screen = "Open network"
+
+[[shot]]
+name = "wifi-setup-bmm101-security"
+scene = "bmc_gallery::overlays::wifi_setup_bmm101::Wi-Fi Setup"
+size = "640x480"
+frames = 2
+
+[shot.knobs]
+Screen = "Security"
+
+[[shot]]
+name = "wifi-setup-bmm101-connecting"
+scene = "bmc_gallery::overlays::wifi_setup_bmm101::Wi-Fi Setup"
+size = "640x480"
+frames = 2
+
+[shot.knobs]
+Screen = "Connecting"
+
+[[shot]]
+name = "wifi-setup-bmm101-join-failed"
+scene = "bmc_gallery::overlays::wifi_setup_bmm101::Wi-Fi Setup"
+size = "640x480"
+frames = 2
+
+[shot.knobs]
+Screen = "Join failed"
+
+[[shot]]
+name = "wifi-setup-bmm101-busy"
+scene = "bmc_gallery::overlays::wifi_setup_bmm101::Wi-Fi Setup"
+size = "640x480"
+frames = 2
+
+[shot.knobs]
+Screen = "Busy"
+
 [[shot]]
 name = "device-info-bmm101-setup-start-ap-languages"
 scene = "bmc_gallery::overlays::device_info_bmm101::Device Info"
