@@ -22,7 +22,7 @@ use bmc_gpu_render_lock::{
     GlSyncEntryPoints, GpuCompletionWaitStrategy, GpuRenderLock, GpuRenderLockGuard,
     detect_gpu_completion_wait_strategy,
 };
-use bmc_render::gpu::{FemtoVgRenderer, RenderTargetProbe};
+use bmc_render::gpu::{FemtoVgRenderer, LentStencil, RenderTargetProbe, StencilSource};
 use bmc_wasm_runtime::FetchAgent;
 use bmc_widget::egl::{EglContext, SharedRenderScratch};
 use glow::HasContext;
@@ -76,7 +76,7 @@ impl SharedHost {
         // and `get_proc_address` resolves against it.
         // The staging stencil is leased by `scratch`, which outlives the renderer,
         // so it outlives every static-layer capture.
-        let renderer = unsafe {
+        let mut renderer = unsafe {
             FemtoVgRenderer::new(
                 |sym: &str| EglContext::get_proc_address(sym),
                 display_max_w,
@@ -85,6 +85,9 @@ impl SharedHost {
                 0,
             )?
         };
+        // SAFETY: the pool holds only `STENCIL_INDEX8` renderbuffers of their key size
+        // on this context, and frees one only once no lease of it is left.
+        unsafe { renderer.set_stencil_source(stencil_source(&egl)) };
         // SAFETY: `EglContext::new` made this context current on the host thread.
         unsafe {
             egl.gl().finish();
@@ -120,7 +123,11 @@ impl SharedHost {
 
     /// Submit pending GL commands and wait for GPU completion before handing
     /// exported buffers to the compositor.
+    ///
+    /// Frees the pooled stencils nothing leases any more first,
+    /// so the fence covers their deletes too.
     pub fn flush_and_wait_gl(&self) {
+        self.egl.trim_stencil_pool();
         match self.gl_sync_support {
             GpuCompletionWaitStrategy::GlFenceSync => self.wait_for_gl_fence(),
             GpuCompletionWaitStrategy::EglFenceSync => self.wait_for_egl_fence(),
@@ -208,6 +215,7 @@ impl SharedHost {
     ) -> anyhow::Result<T> {
         let guard = self.acquire_gpu_render_lock(scope)?;
         let result = operation(self);
+        self.scratch.release_export(&self.egl);
         self.flush_and_wait_gl();
         drop(guard);
         result
@@ -217,4 +225,13 @@ impl SharedHost {
     pub fn is_context_lost(&self) -> bool {
         self.egl.is_context_lost()
     }
+}
+
+/// Lends static layers the stencil an export buffer of their size already pools.
+fn stencil_source(egl: &EglContext) -> StencilSource {
+    let lender = egl.stencil_lender();
+    Box::new(move |size| {
+        let lease = lender.lend(size.width(), size.height())?;
+        Some(LentStencil::new(lease.rbo(), lease))
+    })
 }

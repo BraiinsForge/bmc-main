@@ -1134,6 +1134,8 @@ impl<S: SlotSurface> WidgetSlot<S> {
         shared: &mut SharedHost,
         renderer: &mut FemtoVgRenderer,
     ) {
+        // The buffers destroyed below free their stencil only if the frame FBO lets go of it.
+        shared.scratch.release_export(&shared.egl);
         let asset_namespace = self.runtime.asset_namespace();
         release_runtime_and_module(self.runtime, &mut self.module_lease);
 
