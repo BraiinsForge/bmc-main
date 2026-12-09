@@ -42,8 +42,9 @@ pub(super) fn check(format: FileFormat, bytes: &[u8]) -> Result<(), UploadRefusa
     }
 }
 
-/// The web app re-encodes every picture into a JPEG without metadata.
-/// EXIF can still hold where a photo was taken, so a file carrying it is refused.
+/// Runs on the header as stored, after the metadata segments were dropped.
+/// EXIF, XMP and IPTC can each hold where a photo was taken,
+/// so a header the decoder still finds any of them in is refused.
 fn check_image(bytes: &[u8]) -> Result<(), UploadRefusal> {
     let mut decoder =
         JpegDecoder::new(Cursor::new(bytes)).map_err(|_| UploadRefusal::Unsupported)?;
@@ -51,8 +52,15 @@ fn check_image(bytes: &[u8]) -> Result<(), UploadRefusal> {
     if u64::from(width) * u64::from(height) > MAX_UPLOAD_PIXELS {
         return Err(UploadRefusal::TooManyPixels);
     }
-    match decoder.exif_metadata() {
-        Ok(None) => Ok(()),
-        Ok(Some(_)) | Err(_) => Err(UploadRefusal::Unsupported),
+    for metadata in [
+        decoder.exif_metadata(),
+        decoder.xmp_metadata(),
+        decoder.iptc_metadata(),
+    ] {
+        match metadata {
+            Ok(None) => {}
+            Ok(Some(_)) | Err(_) => return Err(UploadRefusal::Unsupported),
+        }
     }
+    Ok(())
 }

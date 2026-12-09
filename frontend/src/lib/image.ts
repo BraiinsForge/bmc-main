@@ -71,7 +71,7 @@ function readsBack(context: CanvasRenderingContext2D): boolean {
 
 /**
  * Hashes the original (`crypto.subtle` is missing over plain http), then re-encodes it scaled to cover the display.
- * Drawing an `<img>` applies its EXIF orientation.
+ * Drawing an `<img>` applies its EXIF orientation; the device drops whatever metadata the canvas encoder adds.
  */
 export async function prepareImage(file: File, display: DisplaySize): Promise<PreparedImage> {
     // A dropped video could be gigabytes; only a picture is read.

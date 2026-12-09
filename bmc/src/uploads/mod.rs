@@ -23,9 +23,10 @@
 
 mod format;
 mod gc;
+mod jpeg;
 
 use std::fs::{self, File};
-use std::io::{self, Read as _};
+use std::io::{self, Read as _, Seek as _, Write as _};
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -134,7 +135,9 @@ impl UploadStore {
         Ok(true)
     }
 
-    /// Moves the synced upload at `part` under `hash`, or refuses it and leaves `part` to the caller.
+    /// Stores the synced upload at `part` under `hash` without the metadata segments ahead of its first scan,
+    /// or refuses it.
+    /// `part` is moved when there was no metadata to drop, and otherwise left to the caller.
     /// Blocking: call it from `spawn_blocking`.
     pub(crate) fn store(
         &self,
@@ -148,25 +151,58 @@ impl UploadStore {
         if self.keep_locked(hash)? {
             return Ok(());
         }
-        let file = File::open(part)?;
+        let mut file = File::open(part)?;
         let size = file.metadata()?.len();
         if size > MAX_UPLOAD_BYTES as u64 {
             return Err(UploadRefusal::TooLarge.into());
         }
         let mut header = Vec::new();
-        file.take(FILE_HEADER_BYTES).read_to_end(&mut header)?;
-        format::check(format, &header)?;
-        if self.used_bytes()?.saturating_add(size) > self.budget_bytes {
+        (&mut file)
+            .take(FILE_HEADER_BYTES)
+            .read_to_end(&mut header)?;
+        let stripped = match format {
+            FileFormat::Image => jpeg::strip(&header).ok_or(UploadRefusal::Unsupported)?,
+        };
+        format::check(format, &[&stripped.head, &header[stripped.scan..]].concat())?;
+        let stored_size = size - stripped.removed_bytes() as u64;
+        if self.used_bytes()?.saturating_add(stored_size) > self.budget_bytes {
             return Err(UploadRefusal::NoSpace.into());
         }
-        // The part already takes its room, so what is free now is what storing it leaves.
-        if bmc_nix::store::statvfs_free_bytes(&self.dir)? < self.reserve_bytes {
+        // The part already takes its room, so what is free now is what renaming it leaves;
+        // a copy takes its own room on top.
+        let copy_bytes = if stripped.removed_bytes() == 0 {
+            0
+        } else {
+            stored_size
+        };
+        if bmc_nix::store::statvfs_free_bytes(&self.dir)?
+            < self.reserve_bytes.saturating_add(copy_bytes)
+        {
             return Err(UploadRefusal::NoSpace.into());
         }
-        fs::rename(part, self.path_of(hash))?;
+        if stripped.removed_bytes() == 0 {
+            fs::rename(part, self.path_of(hash))?;
+        } else {
+            self.store_stripped(hash, file, &stripped)?;
+        }
         // Commits the rename, so a saved widget never names a picture a power cut lost.
         self.commit_dir()?;
         Ok(())
+    }
+
+    fn store_stripped(
+        &self,
+        hash: &FileHash,
+        upload: File,
+        stripped: &jpeg::Stripped,
+    ) -> io::Result<()> {
+        let copy = self.new_part(hash);
+        let written = write_stripped(&copy, upload, stripped)
+            .and_then(|()| fs::rename(&copy, self.path_of(hash)));
+        if written.is_err() {
+            remove_partial(&copy);
+        }
+        written
     }
 
     /// Syncs `dir`, and once per process each directory above it on the same filesystem.
@@ -203,6 +239,14 @@ impl UploadStore {
         }
         Ok(used)
     }
+}
+
+fn write_stripped(path: &Path, mut upload: File, stripped: &jpeg::Stripped) -> io::Result<()> {
+    let mut out = File::create_new(path)?;
+    out.write_all(&stripped.head)?;
+    upload.seek(io::SeekFrom::Start(stripped.scan as u64))?;
+    io::copy(&mut upload, &mut out)?;
+    out.sync_all()
 }
 
 fn remove_partial(partial: &Path) {

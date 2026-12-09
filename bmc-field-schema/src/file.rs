@@ -62,7 +62,7 @@ pub struct InvalidFileHash;
 pub const MAX_FILE_BYTES: usize = 4 * 1024 * 1024;
 
 /// How far into a stored file its header is read; a header past it is refused.
-/// The web app's re-encode carries no EXIF or thumbnail, so its header ends well within this.
+/// The web app's re-encode keeps none of a camera's metadata, so its header ends well within this.
 pub const FILE_HEADER_BYTES: u64 = 64 * 1024;
 
 impl FileHash {

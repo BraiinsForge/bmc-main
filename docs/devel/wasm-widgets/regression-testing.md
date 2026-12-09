@@ -193,9 +193,9 @@ secret — recorded fetches are served by method + URL before substitution would
 
 For a widget with a file param, pick a local file in the Params panel. The fixture records the file's SHA-256, as the
 web app names the picture it uploads, but not the file. The widget opens that file itself, not the web app's re-encode,
-so pick one as the web app would upload it: a JPEG of at most 4 MiB, scaled to the display, upright, with no EXIF or
-other metadata. Commit that same file beside the capture, not the copy a device stores, and list it in the dataset's
-entry, so replay hands the widget a stored file under that hash:
+so pick one like those a device stores: a JPEG of at most 4 MiB, scaled to the display, upright, with no EXIF or other
+metadata. Commit that same file beside the capture, not the copy a device stores, and list it in the dataset's entry, so
+replay hands the widget a stored file under that hash:
 
 ```toml
 [fixtures.bmc100-full-shown]

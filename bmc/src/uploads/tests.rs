@@ -125,16 +125,30 @@ fn a_second_upload_of_a_hash_keeps_the_first_file_and_restarts_its_age() {
 }
 
 #[test]
-fn only_a_jpeg_without_exif_within_both_caps_is_stored() {
+fn an_upload_is_stored_without_its_exif_and_otherwise_byte_for_byte() {
+    let dir = TempDir::new().expect("BUG: temp dir");
+    let store = store_in(&dir, UPLOADS_BUDGET_BYTES);
+
+    // A real upload runs past the header read; the end marker leaves the padding inert.
+    let past_header = vec![0x5a; usize::try_from(FILE_HEADER_BYTES).expect("BUG: 64 KiB")];
+    let upload = [jpeg(8, 8, Some(MINIMAL_EXIF)), past_header.clone()].concat();
+
+    store_bytes(&store, &hash('a'), &upload).expect("the EXIF is dropped, not the picture");
+
+    assert_eq!(
+        std::fs::read(store.path_of(&hash('a'))).expect("stored file"),
+        [jpeg(8, 8, None), past_header].concat(),
+        "EXIF can carry where a photo was taken, and a widget reads the stored bytes"
+    );
+    assert_eq!(entries(&dir), 1, "the stored file and nothing beside it");
+}
+
+#[test]
+fn only_a_jpeg_within_both_caps_is_stored() {
     // The check reads only the header, so the padding past the end marker is inert.
     let mut at_size_cap = jpeg(8, 8, None);
     at_size_cap.resize(MAX_UPLOAD_BYTES, 0);
     let cases = [
-        (
-            "EXIF can carry where a photo was taken",
-            jpeg(8, 8, Some(MINIMAL_EXIF)),
-            Err(UploadRefusal::Unsupported),
-        ),
         ("at the widget decode cap", jpeg(2048, 2048, None), Ok(())),
         (
             "one row past the widget decode cap",
@@ -185,6 +199,23 @@ fn an_upload_past_the_budget_is_refused_and_keeps_the_stored_files() {
 }
 
 #[test]
+fn an_upload_is_held_to_the_budget_at_its_size_once_stripped() {
+    let dir = TempDir::new().expect("BUG: temp dir");
+    let stripped = jpeg(8, 8, None);
+    let store = store_in(
+        &dir,
+        u64::try_from(stripped.len()).expect("BUG: a small size"),
+    );
+
+    let outcome = store_bytes(&store, &hash('a'), &jpeg(8, 8, Some(MINIMAL_EXIF)));
+
+    assert!(
+        outcome.is_ok(),
+        "the dropped EXIF never takes room in the store: {outcome:?}"
+    );
+}
+
+#[test]
 fn an_upload_within_the_budget_that_would_eat_into_the_disk_reserve_is_refused() {
     let dir = TempDir::new().expect("BUG: temp dir");
     let store = store_in(&dir, UPLOADS_BUDGET_BYTES).with_reserve(u64::MAX);
@@ -196,4 +227,30 @@ fn an_upload_within_the_budget_that_would_eat_into_the_disk_reserve_is_refused()
         "{outcome:?}"
     );
     assert_eq!(entries(&dir), 0, "a refused upload is not stored");
+}
+
+#[test]
+fn a_header_the_strip_left_metadata_in_is_refused() {
+    let picture = jpeg(8, 8, None);
+    let cases: [(&str, u8, &[u8]); 2] = [
+        ("XMP", 0xe1, b"http://ns.adobe.com/xap/1.0/\0<x:xmpmeta/>"),
+        ("IPTC", 0xed, b"Photoshop 3.0\08BIM\x04\x04\0\0\0\0\0\0"),
+    ];
+    for (name, marker, body) in cases {
+        let length = u16::try_from(body.len() + 2).expect("BUG: a test segment fits a length");
+        let carrying = [
+            &picture[..2],
+            &[0xff, marker],
+            &length.to_be_bytes(),
+            body,
+            &picture[2..],
+        ]
+        .concat();
+
+        assert_eq!(
+            format::check(FileFormat::Image, &carrying),
+            Err(UploadRefusal::Unsupported),
+            "{name} can hold where a photo was taken; the decoder's own reading is the last guard"
+        );
+    }
 }
