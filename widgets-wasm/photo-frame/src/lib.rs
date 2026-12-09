@@ -22,9 +22,15 @@
 //! each fitted whole into the widget or filling it.
 
 pub mod cycle;
+pub mod fit;
+pub mod indicator;
 pub mod landing;
 pub mod loader;
 mod manifest_params;
+pub mod no_photos;
 pub mod slideshow;
+#[cfg(test)]
+mod testing;
+pub mod view;
 
 pub use manifest_params::{Params, Sizing};
