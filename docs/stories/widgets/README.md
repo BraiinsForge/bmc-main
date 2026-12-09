@@ -110,6 +110,14 @@ as a large headline, and an optional date readout. Reads the day's names from th
 follows the device timezone to pick the correct local day, refreshes at local midnight, and truncates long name lists
 with an ellipsis. Renders at all four widget sizes on rectangular viewports.
 
+### [Photo Frame Widget](photo-frame.md)
+
+A slideshow of the user's own photos, uploaded from the web app and stored on the device. Each photo is shown whole or
+fills the widget, as the user chooses, and stays up for a chosen interval; a tap shows an overlay with the slideshow's
+position and arrows, and taps on its halves step back and forward. The slideshow keeps its place when the photos are
+edited, skips a photo it cannot open, and needs no network. Renders at all four widget sizes on BMC100 and in BMM101's
+own frame.
+
 ### [Picture of the Day Widget](picture-of-the-day.md)
 
 A widget that shows the current NASA Astronomy Picture of the Day, captioned with its title and the photographer's
