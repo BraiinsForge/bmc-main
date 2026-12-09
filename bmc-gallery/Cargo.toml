@@ -127,6 +127,7 @@ halving-countdown = { path = "../widgets-wasm/halving-countdown" }
 home-assistant = { path = "../widgets-wasm/lib/home-assistant", features = ["testing"] }
 home-assistant-tile = { path = "../widgets-wasm/home-assistant-tile" }
 miner-info = { path = "../widgets-wasm/lib/miner-info" }
+photo-frame = { path = "../widgets-wasm/photo-frame", features = ["scene"] }
 prices = { path = "../widgets-wasm/lib/prices" }
 spacex-launch = { path = "../widgets-wasm/spacex-launch" }
 ticker-list = { path = "../widgets-wasm/ticker-list", features = ["scene"] }
@@ -173,6 +174,7 @@ ignored = [
     "home-assistant",
     "home-assistant-tile",
     "miner-info",
+    "photo-frame",
     "prices",
     "spacex-launch",
     "ticker-single",

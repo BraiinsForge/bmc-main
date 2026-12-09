@@ -1,0 +1,560 @@
+# The photo at rest and with the overlay a tap shows, at every size,
+# over the light panorama and the dark landscape.
+# The overlay shows at the three capture photos, at 15 and 16 either side
+# of the switch to the counter, and at the 300 a widget holds at most.
+# At rest nothing shows the count, so three alone stand for it.
+
+size = "1280x560"
+sheet = "sheet.png"
+report = "capture.json"
+settle = true
+
+[[shot]]
+name = "hidden-fullscreen-photo1-of3"
+scene = "bmc_gallery::photo_frame::Slideshow"
+frames = 8
+
+[shot.knobs]
+Overlay = "Hidden"
+Size = "Fullscreen"
+"Photo count" = "3"
+"Current photo" = "1"
+
+[[shot]]
+name = "hidden-fullscreen-photo2-of3"
+scene = "bmc_gallery::photo_frame::Slideshow"
+frames = 8
+
+[shot.knobs]
+Overlay = "Hidden"
+Size = "Fullscreen"
+"Photo count" = "3"
+"Current photo" = "2"
+
+[[shot]]
+name = "hidden-large-photo1-of3"
+scene = "bmc_gallery::photo_frame::Slideshow"
+frames = 8
+
+[shot.knobs]
+Overlay = "Hidden"
+Size = "Large"
+"Photo count" = "3"
+"Current photo" = "1"
+
+[[shot]]
+name = "hidden-large-photo2-of3"
+scene = "bmc_gallery::photo_frame::Slideshow"
+frames = 8
+
+[shot.knobs]
+Overlay = "Hidden"
+Size = "Large"
+"Photo count" = "3"
+"Current photo" = "2"
+
+[[shot]]
+name = "hidden-medium-photo1-of3"
+scene = "bmc_gallery::photo_frame::Slideshow"
+frames = 8
+
+[shot.knobs]
+Overlay = "Hidden"
+Size = "Medium"
+"Photo count" = "3"
+"Current photo" = "1"
+
+[[shot]]
+name = "hidden-medium-photo2-of3"
+scene = "bmc_gallery::photo_frame::Slideshow"
+frames = 8
+
+[shot.knobs]
+Overlay = "Hidden"
+Size = "Medium"
+"Photo count" = "3"
+"Current photo" = "2"
+
+[[shot]]
+name = "hidden-small-photo1-of3"
+scene = "bmc_gallery::photo_frame::Slideshow"
+frames = 8
+
+[shot.knobs]
+Overlay = "Hidden"
+Size = "Small"
+"Photo count" = "3"
+"Current photo" = "1"
+
+[[shot]]
+name = "hidden-small-photo2-of3"
+scene = "bmc_gallery::photo_frame::Slideshow"
+frames = 8
+
+[shot.knobs]
+Overlay = "Hidden"
+Size = "Small"
+"Photo count" = "3"
+"Current photo" = "2"
+
+[[shot]]
+name = "hidden-bmm101-photo1-of3"
+scene = "bmc_gallery::photo_frame::Slideshow"
+frames = 8
+
+[shot.knobs]
+Overlay = "Hidden"
+Size = "BMM101"
+"Photo count" = "3"
+"Current photo" = "1"
+
+[[shot]]
+name = "hidden-bmm101-photo2-of3"
+scene = "bmc_gallery::photo_frame::Slideshow"
+frames = 8
+
+[shot.knobs]
+Overlay = "Hidden"
+Size = "BMM101"
+"Photo count" = "3"
+"Current photo" = "2"
+
+[[shot]]
+name = "shown-fullscreen-photo1-of3"
+scene = "bmc_gallery::photo_frame::Slideshow"
+frames = 8
+
+[shot.knobs]
+Overlay = "Shown"
+Size = "Fullscreen"
+"Photo count" = "3"
+"Current photo" = "1"
+
+[[shot]]
+name = "shown-fullscreen-photo1-of15"
+scene = "bmc_gallery::photo_frame::Slideshow"
+frames = 8
+
+[shot.knobs]
+Overlay = "Shown"
+Size = "Fullscreen"
+"Photo count" = "15"
+"Current photo" = "1"
+
+[[shot]]
+name = "shown-fullscreen-photo1-of16"
+scene = "bmc_gallery::photo_frame::Slideshow"
+frames = 8
+
+[shot.knobs]
+Overlay = "Shown"
+Size = "Fullscreen"
+"Photo count" = "16"
+"Current photo" = "1"
+
+[[shot]]
+name = "shown-fullscreen-photo1-of300"
+scene = "bmc_gallery::photo_frame::Slideshow"
+frames = 8
+
+[shot.knobs]
+Overlay = "Shown"
+Size = "Fullscreen"
+"Photo count" = "300"
+"Current photo" = "1"
+
+[[shot]]
+name = "shown-fullscreen-photo2-of3"
+scene = "bmc_gallery::photo_frame::Slideshow"
+frames = 8
+
+[shot.knobs]
+Overlay = "Shown"
+Size = "Fullscreen"
+"Photo count" = "3"
+"Current photo" = "2"
+
+[[shot]]
+name = "shown-fullscreen-photo2-of15"
+scene = "bmc_gallery::photo_frame::Slideshow"
+frames = 8
+
+[shot.knobs]
+Overlay = "Shown"
+Size = "Fullscreen"
+"Photo count" = "15"
+"Current photo" = "2"
+
+[[shot]]
+name = "shown-fullscreen-photo2-of16"
+scene = "bmc_gallery::photo_frame::Slideshow"
+frames = 8
+
+[shot.knobs]
+Overlay = "Shown"
+Size = "Fullscreen"
+"Photo count" = "16"
+"Current photo" = "2"
+
+[[shot]]
+name = "shown-fullscreen-photo2-of300"
+scene = "bmc_gallery::photo_frame::Slideshow"
+frames = 8
+
+[shot.knobs]
+Overlay = "Shown"
+Size = "Fullscreen"
+"Photo count" = "300"
+"Current photo" = "2"
+
+[[shot]]
+name = "shown-large-photo1-of3"
+scene = "bmc_gallery::photo_frame::Slideshow"
+frames = 8
+
+[shot.knobs]
+Overlay = "Shown"
+Size = "Large"
+"Photo count" = "3"
+"Current photo" = "1"
+
+[[shot]]
+name = "shown-large-photo1-of15"
+scene = "bmc_gallery::photo_frame::Slideshow"
+frames = 8
+
+[shot.knobs]
+Overlay = "Shown"
+Size = "Large"
+"Photo count" = "15"
+"Current photo" = "1"
+
+[[shot]]
+name = "shown-large-photo1-of16"
+scene = "bmc_gallery::photo_frame::Slideshow"
+frames = 8
+
+[shot.knobs]
+Overlay = "Shown"
+Size = "Large"
+"Photo count" = "16"
+"Current photo" = "1"
+
+[[shot]]
+name = "shown-large-photo1-of300"
+scene = "bmc_gallery::photo_frame::Slideshow"
+frames = 8
+
+[shot.knobs]
+Overlay = "Shown"
+Size = "Large"
+"Photo count" = "300"
+"Current photo" = "1"
+
+[[shot]]
+name = "shown-large-photo2-of3"
+scene = "bmc_gallery::photo_frame::Slideshow"
+frames = 8
+
+[shot.knobs]
+Overlay = "Shown"
+Size = "Large"
+"Photo count" = "3"
+"Current photo" = "2"
+
+[[shot]]
+name = "shown-large-photo2-of15"
+scene = "bmc_gallery::photo_frame::Slideshow"
+frames = 8
+
+[shot.knobs]
+Overlay = "Shown"
+Size = "Large"
+"Photo count" = "15"
+"Current photo" = "2"
+
+[[shot]]
+name = "shown-large-photo2-of16"
+scene = "bmc_gallery::photo_frame::Slideshow"
+frames = 8
+
+[shot.knobs]
+Overlay = "Shown"
+Size = "Large"
+"Photo count" = "16"
+"Current photo" = "2"
+
+[[shot]]
+name = "shown-large-photo2-of300"
+scene = "bmc_gallery::photo_frame::Slideshow"
+frames = 8
+
+[shot.knobs]
+Overlay = "Shown"
+Size = "Large"
+"Photo count" = "300"
+"Current photo" = "2"
+
+[[shot]]
+name = "shown-medium-photo1-of3"
+scene = "bmc_gallery::photo_frame::Slideshow"
+frames = 8
+
+[shot.knobs]
+Overlay = "Shown"
+Size = "Medium"
+"Photo count" = "3"
+"Current photo" = "1"
+
+[[shot]]
+name = "shown-medium-photo1-of15"
+scene = "bmc_gallery::photo_frame::Slideshow"
+frames = 8
+
+[shot.knobs]
+Overlay = "Shown"
+Size = "Medium"
+"Photo count" = "15"
+"Current photo" = "1"
+
+[[shot]]
+name = "shown-medium-photo1-of16"
+scene = "bmc_gallery::photo_frame::Slideshow"
+frames = 8
+
+[shot.knobs]
+Overlay = "Shown"
+Size = "Medium"
+"Photo count" = "16"
+"Current photo" = "1"
+
+[[shot]]
+name = "shown-medium-photo1-of300"
+scene = "bmc_gallery::photo_frame::Slideshow"
+frames = 8
+
+[shot.knobs]
+Overlay = "Shown"
+Size = "Medium"
+"Photo count" = "300"
+"Current photo" = "1"
+
+[[shot]]
+name = "shown-medium-photo2-of3"
+scene = "bmc_gallery::photo_frame::Slideshow"
+frames = 8
+
+[shot.knobs]
+Overlay = "Shown"
+Size = "Medium"
+"Photo count" = "3"
+"Current photo" = "2"
+
+[[shot]]
+name = "shown-medium-photo2-of15"
+scene = "bmc_gallery::photo_frame::Slideshow"
+frames = 8
+
+[shot.knobs]
+Overlay = "Shown"
+Size = "Medium"
+"Photo count" = "15"
+"Current photo" = "2"
+
+[[shot]]
+name = "shown-medium-photo2-of16"
+scene = "bmc_gallery::photo_frame::Slideshow"
+frames = 8
+
+[shot.knobs]
+Overlay = "Shown"
+Size = "Medium"
+"Photo count" = "16"
+"Current photo" = "2"
+
+[[shot]]
+name = "shown-medium-photo2-of300"
+scene = "bmc_gallery::photo_frame::Slideshow"
+frames = 8
+
+[shot.knobs]
+Overlay = "Shown"
+Size = "Medium"
+"Photo count" = "300"
+"Current photo" = "2"
+
+[[shot]]
+name = "shown-small-photo1-of3"
+scene = "bmc_gallery::photo_frame::Slideshow"
+frames = 8
+
+[shot.knobs]
+Overlay = "Shown"
+Size = "Small"
+"Photo count" = "3"
+"Current photo" = "1"
+
+[[shot]]
+name = "shown-small-photo1-of15"
+scene = "bmc_gallery::photo_frame::Slideshow"
+frames = 8
+
+[shot.knobs]
+Overlay = "Shown"
+Size = "Small"
+"Photo count" = "15"
+"Current photo" = "1"
+
+[[shot]]
+name = "shown-small-photo1-of16"
+scene = "bmc_gallery::photo_frame::Slideshow"
+frames = 8
+
+[shot.knobs]
+Overlay = "Shown"
+Size = "Small"
+"Photo count" = "16"
+"Current photo" = "1"
+
+[[shot]]
+name = "shown-small-photo1-of300"
+scene = "bmc_gallery::photo_frame::Slideshow"
+frames = 8
+
+[shot.knobs]
+Overlay = "Shown"
+Size = "Small"
+"Photo count" = "300"
+"Current photo" = "1"
+
+[[shot]]
+name = "shown-small-photo2-of3"
+scene = "bmc_gallery::photo_frame::Slideshow"
+frames = 8
+
+[shot.knobs]
+Overlay = "Shown"
+Size = "Small"
+"Photo count" = "3"
+"Current photo" = "2"
+
+[[shot]]
+name = "shown-small-photo2-of15"
+scene = "bmc_gallery::photo_frame::Slideshow"
+frames = 8
+
+[shot.knobs]
+Overlay = "Shown"
+Size = "Small"
+"Photo count" = "15"
+"Current photo" = "2"
+
+[[shot]]
+name = "shown-small-photo2-of16"
+scene = "bmc_gallery::photo_frame::Slideshow"
+frames = 8
+
+[shot.knobs]
+Overlay = "Shown"
+Size = "Small"
+"Photo count" = "16"
+"Current photo" = "2"
+
+[[shot]]
+name = "shown-small-photo2-of300"
+scene = "bmc_gallery::photo_frame::Slideshow"
+frames = 8
+
+[shot.knobs]
+Overlay = "Shown"
+Size = "Small"
+"Photo count" = "300"
+"Current photo" = "2"
+
+[[shot]]
+name = "shown-bmm101-photo1-of3"
+scene = "bmc_gallery::photo_frame::Slideshow"
+frames = 8
+
+[shot.knobs]
+Overlay = "Shown"
+Size = "BMM101"
+"Photo count" = "3"
+"Current photo" = "1"
+
+[[shot]]
+name = "shown-bmm101-photo1-of15"
+scene = "bmc_gallery::photo_frame::Slideshow"
+frames = 8
+
+[shot.knobs]
+Overlay = "Shown"
+Size = "BMM101"
+"Photo count" = "15"
+"Current photo" = "1"
+
+[[shot]]
+name = "shown-bmm101-photo1-of16"
+scene = "bmc_gallery::photo_frame::Slideshow"
+frames = 8
+
+[shot.knobs]
+Overlay = "Shown"
+Size = "BMM101"
+"Photo count" = "16"
+"Current photo" = "1"
+
+[[shot]]
+name = "shown-bmm101-photo1-of300"
+scene = "bmc_gallery::photo_frame::Slideshow"
+frames = 8
+
+[shot.knobs]
+Overlay = "Shown"
+Size = "BMM101"
+"Photo count" = "300"
+"Current photo" = "1"
+
+[[shot]]
+name = "shown-bmm101-photo2-of3"
+scene = "bmc_gallery::photo_frame::Slideshow"
+frames = 8
+
+[shot.knobs]
+Overlay = "Shown"
+Size = "BMM101"
+"Photo count" = "3"
+"Current photo" = "2"
+
+[[shot]]
+name = "shown-bmm101-photo2-of15"
+scene = "bmc_gallery::photo_frame::Slideshow"
+frames = 8
+
+[shot.knobs]
+Overlay = "Shown"
+Size = "BMM101"
+"Photo count" = "15"
+"Current photo" = "2"
+
+[[shot]]
+name = "shown-bmm101-photo2-of16"
+scene = "bmc_gallery::photo_frame::Slideshow"
+frames = 8
+
+[shot.knobs]
+Overlay = "Shown"
+Size = "BMM101"
+"Photo count" = "16"
+"Current photo" = "2"
+
+[[shot]]
+name = "shown-bmm101-photo2-of300"
+scene = "bmc_gallery::photo_frame::Slideshow"
+frames = 8
+
+[shot.knobs]
+Overlay = "Shown"
+Size = "BMM101"
+"Photo count" = "300"
+"Current photo" = "2"

@@ -17,6 +17,8 @@ mod miner-info 'lib/miner-info'
 mod miner-info-geek 'miner-info-geek'
 mod miner-info-mining 'miner-info-mining'
 mod miner-info-overload 'miner-info-overload'
+# Photo Frame widget: gallery captures.
+mod photo-frame 'photo-frame'
 # SpaceX Launch widget: sim-backed dev, gallery captures and fixture recording.
 mod spacex-launch 'spacex-launch'
 # Ticker List widget: sim-backed dev, gallery captures and fixture recording.

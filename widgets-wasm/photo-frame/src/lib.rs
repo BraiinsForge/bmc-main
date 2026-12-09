@@ -30,6 +30,8 @@ mod live;
 pub mod loader;
 mod manifest_params;
 pub mod no_photos;
+#[cfg(any(feature = "scene", test))]
+pub mod samples;
 pub mod slideshow;
 #[cfg(test)]
 mod testing;
