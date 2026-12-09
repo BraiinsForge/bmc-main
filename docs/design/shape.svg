@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1170" viewBox="0 0 1600 1170">
+<title>Forge Material shape: the radii, the concentric QR corner, and what is not used</title>
+<rect x="0" y="0" width="1600" height="1170" rx="0" fill="#181818"/>
+<text x="40" y="56" font-family="Braiins Deck Sans" font-size="36" font-weight="700" fill="#F8F4F2" text-anchor="start">Shape</text>
+<text x="40" y="92" font-family="Braiins Deck Sans" font-size="22" font-weight="400" fill="#C8C8C8" text-anchor="start">Rounded corners from three radii and the pill, at the Deck's size unless marked.</text>
+<g id="radii">
+<rect x="40" y="124" width="1520" height="470" rx="20" fill="#0D0D0D"/>
+<rect x="72" y="164" width="400" height="104" rx="20" fill="#D3B997"/>
+<path transform="translate(106.0 200.0) scale(1.3333333333333333)" d="M12,2A7,7 0 0,0 5,9C5,11.38 6.19,13.47 8,14.74V17A1,1 0 0,0 9,18H15A1,1 0 0,0 16,17V14.74C17.81,13.47 19,11.38 19,9A7,7 0 0,0 12,2M9,21A1,1 0 0,0 10,22H14A1,1 0 0,0 15,21V20H9V21Z" fill="#1B1511"/>
+<text x="162" y="208" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#1B1511" text-anchor="start">LED</text>
+<text x="162" y="244" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#1B1511" text-anchor="start">On</text>
+<text x="72" y="304" font-family="Braiins Deck Sans" font-size="22" font-weight="700" fill="#F8F4F2" text-anchor="start">20 px</text>
+<text x="72" y="330" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#C8C8C8" text-anchor="start">tiles, a list group's ends, the time wheel's band</text>
+<path d="M520 184 a20 20 0 0 1 20 -20 h360 a20 20 0 0 1 20 20 v38 a6 6 0 0 1 -6 6 h-388 a6 6 0 0 1 -6 -6 z" fill="#1E1E1E"/>
+<text x="544" y="205" font-family="Braiins Deck Sans" font-size="24" font-weight="400" fill="#F8F4F2" text-anchor="start">Language</text>
+<path d="M520 238 a6 6 0 0 1 6 -6 h388 a6 6 0 0 1 6 6 v38 a20 20 0 0 1 -20 20 h-360 a20 20 0 0 1 -20 -20 z" fill="#1E1E1E"/>
+<text x="544" y="273" font-family="Braiins Deck Sans" font-size="24" font-weight="400" fill="#F8F4F2" text-anchor="start">Time zone</text>
+<text x="520" y="340" font-family="Braiins Deck Sans" font-size="22" font-weight="700" fill="#F8F4F2" text-anchor="start">6 px</text>
+<text x="520" y="366" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#C8C8C8" text-anchor="start">where a list group's rows meet</text>
+<rect x="968" y="164" width="560" height="172" rx="28" fill="#262626"/>
+<text x="1008" y="216" font-family="Braiins Deck Sans" font-size="28" font-weight="700" fill="#F8F4F2" text-anchor="start">Delete alarm?</text>
+<text x="1008" y="252" font-family="Braiins Deck Sans" font-size="22" font-weight="400" fill="#C8C8C8" text-anchor="start">The 06:30 alarm will be removed.</text>
+<rect x="1288" y="272" width="104" height="48" rx="24" fill="#3D3D3D"/>
+<text x="1340" y="304" font-family="Braiins Deck Sans" font-size="22" font-weight="600" fill="#F8F4F2" text-anchor="middle">Cancel</text>
+<rect x="1404" y="272" width="104" height="48" rx="24" fill="#D3B997"/>
+<text x="1456" y="304" font-family="Braiins Deck Sans" font-size="22" font-weight="600" fill="#1B1511" text-anchor="middle">Delete</text>
+<text x="968" y="372" font-family="Braiins Deck Sans" font-size="22" font-weight="700" fill="#F8F4F2" text-anchor="start">28 px</text>
+<text x="968" y="398" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#C8C8C8" text-anchor="start">a dialog at its regular size; 20 when small, none when it fills the screen</text>
+<rect x="72" y="440" width="176" height="48" rx="24" fill="#3D3D3D"/>
+<path transform="translate(96.0 452.0) scale(1.0)" d="M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z" fill="#F8F4F2"/>
+<text x="126" y="472" font-family="Braiins Deck Sans" font-size="22" font-weight="600" fill="#F8F4F2" text-anchor="start">Add alarm</text>
+<clipPath id="slider"><rect x="272" y="440" width="300" height="48" rx="24"/></clipPath>
+<rect x="272" y="440" width="300" height="48" rx="24" fill="#3D3D3D"/>
+<rect x="272" y="440" width="180" height="48" fill="#D3B997" clip-path="url(#slider)"/>
+<path transform="translate(290.0 452.0) scale(1.0)" d="M14,3.23V5.29C16.89,6.15 19,8.83 19,12C19,15.17 16.89,17.84 14,18.7V20.77C18,19.86 21,16.28 21,12C21,7.72 18,4.14 14,3.23M16.5,12C16.5,10.23 15.5,8.71 14,7.97V16C15.5,15.29 16.5,13.76 16.5,12M3,9V15H7L12,20V4L7,9H3Z" fill="#1B1511"/>
+<rect x="596" y="446" width="64" height="36" rx="18" fill="#D3B997"/>
+<circle cx="642" cy="464" r="14" fill="#1B1511"/>
+<circle cx="708" cy="464" r="24" fill="#3D3D3D"/>
+<path transform="translate(696.0 452.0) scale(1.0)" d="M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z" fill="#F8F4F2"/>
+<circle cx="780" cy="464" r="28" fill="#D3B997"/>
+<text x="780" y="471" font-family="Braiins Deck Sans" font-size="20" font-weight="700" fill="#1B1511" text-anchor="middle">Mo</text>
+<rect x="832" y="430" width="288" height="68" rx="34" fill="#484136"/>
+<path transform="translate(861.0 449.0) scale(1.25)" d="M12,20A7,7 0 0,1 5,13A7,7 0 0,1 12,6A7,7 0 0,1 19,13A7,7 0 0,1 12,20M12,4A9,9 0 0,0 3,13A9,9 0 0,0 12,22A9,9 0 0,0 21,13A9,9 0 0,0 12,4M12.5,8H11V14L15.75,16.85L16.5,15.62L12.5,13.25V8M7.88,3.39L6.6,1.86L2,5.71L3.29,7.24L7.88,3.39M22,5.72L17.4,1.86L16.11,3.39L20.71,7.25L22,5.72Z" fill="#D3B997"/>
+<text x="912" y="472" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#F8F4F2" text-anchor="start">Alarms</text>
+<text x="72" y="532" font-family="Braiins Deck Sans" font-size="22" font-weight="700" fill="#F8F4F2" text-anchor="start">Full: half the height</text>
+<text x="72" y="558" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#C8C8C8" text-anchor="start">buttons, the slider, switches, round buttons, day chips, the selected category</text>
+</g>
+<g id="qr-corner">
+<rect x="40" y="618" width="740" height="520" rx="20" fill="#0D0D0D"/>
+<text x="72" y="662" font-family="Braiins Deck Sans" font-size="22" font-weight="600" fill="#F8F4F2" text-anchor="start">The QR card's corners nest</text>
+<text x="72" y="690" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#C8C8C8" text-anchor="start">the top-left corner, 4× zoom</text>
+<rect x="232" y="818" width="140" height="140" rx="16" fill="#F8F4F2"/>
+<rect x="252" y="838" width="100" height="100" rx="0" fill="#0D0D0D"/>
+<rect x="272" y="858" width="60" height="60" rx="0" fill="#F8F4F2"/>
+<rect x="392" y="818" width="20" height="20" rx="0" fill="#F8F4F2"/>
+<rect x="412" y="838" width="20" height="20" rx="0" fill="#F8F4F2"/>
+<rect x="392" y="878" width="20" height="20" rx="0" fill="#F8F4F2"/>
+<rect x="432" y="858" width="20" height="20" rx="0" fill="#F8F4F2"/>
+<rect x="232" y="978" width="20" height="20" rx="0" fill="#F8F4F2"/>
+<rect x="272" y="998" width="20" height="20" rx="0" fill="#F8F4F2"/>
+<rect x="252" y="1018" width="20" height="20" rx="0" fill="#F8F4F2"/>
+<rect x="392" y="978" width="20" height="20" rx="0" fill="#F8F4F2"/>
+<rect x="412" y="998" width="20" height="20" rx="0" fill="#F8F4F2"/>
+<path d="M168 874 V834 A80 80 0 0 1 248 754 H288" fill="none" stroke="#D3B997" stroke-width="16" stroke-linecap="round"/>
+<circle cx="248" cy="834" r="5" fill="#D3B997"/>
+<path d="M248 834 L191.4424606016105 777.4204565483282" stroke="#D3B997" stroke-width="2"/>
+<path d="M248 834 L236.6884921203221 822.6840913096656" stroke="#D3B997" stroke-width="2"/>
+<text x="458" y="794" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#C8C8C8" text-anchor="start">bracket radius 20, the tile radius</text>
+<text x="458" y="820" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#C8C8C8" text-anchor="start">gap 16 from the code</text>
+<text x="458" y="846" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#C8C8C8" text-anchor="start">eye radius 4 = 20 − 16</text>
+<text x="458" y="872" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#C8C8C8" text-anchor="start">one centre for both curves</text>
+<path d="M292 754 V818" stroke="#8A8A8A" stroke-width="2" stroke-dasharray="4 4"/>
+<text x="72" y="1104" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#8A8A8A" text-anchor="start">Bracket 4 px wide, arms 30 px; all four corners carry one.</text>
+</g>
+<g id="not-used">
+<rect x="800" y="618" width="760" height="520" rx="20" fill="#0D0D0D"/>
+<text x="832" y="662" font-family="Braiins Deck Sans" font-size="22" font-weight="600" fill="#F8F4F2" text-anchor="start">Not used</text>
+<text x="832" y="690" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#C8C8C8" text-anchor="start">the Forge brand manual's print style, outdated for the screens</text>
+<rect x="832" y="730" width="200" height="56" rx="0" fill="#D3B997"/>
+<text x="932" y="766" font-family="Braiins Deck Sans" font-size="22" font-weight="700" fill="#1B1511" text-anchor="middle">SAVE</text>
+<text x="832" y="830" font-family="Braiins Deck Sans" font-size="22" font-weight="700" fill="#F8F4F2" text-anchor="start">Square corners</text>
+<text x="832" y="856" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#C8C8C8" text-anchor="start">and all-caps buttons</text>
+<rect x="1100" y="730" width="200" height="56" rx="0" fill="none" stroke="#8A8A8A" stroke-width="1"/>
+<text x="1200" y="766" font-family="Braiins Deck Sans" font-size="22" font-weight="400" fill="#F8F4F2" text-anchor="middle">Settings</text>
+<text x="1100" y="830" font-family="Braiins Deck Sans" font-size="22" font-weight="700" fill="#F8F4F2" text-anchor="start">1 px borders</text>
+<text x="1100" y="856" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#C8C8C8" text-anchor="start">zones split by space instead</text>
+<path d="M832 940 h170 l30 30 v56 h-200 z" fill="#3D3D3D"/>
+<text x="932" y="1006" font-family="Braiins Deck Sans" font-size="22" font-weight="700" fill="#F8F4F2" text-anchor="middle">Night mode</text>
+<text x="832" y="1066" font-family="Braiins Deck Sans" font-size="22" font-weight="700" fill="#F8F4F2" text-anchor="start">Chamfered corners</text>
+<text x="832" y="1092" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#C8C8C8" text-anchor="start">the Forge mark's 30° cut</text>
+<path d="M1120 940 h200 l-20 86 h-200 z" fill="#3D3D3D"/>
+<text x="1210" y="992" font-family="Braiins Deck Sans" font-size="22" font-weight="700" fill="#F8F4F2" text-anchor="middle">LED</text>
+<text x="1100" y="1066" font-family="Braiins Deck Sans" font-size="22" font-weight="700" fill="#F8F4F2" text-anchor="start">Slanted shapes</text>
+<text x="1100" y="1092" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#C8C8C8" text-anchor="start">diagonals of any kind</text>
+</g>
+</svg>

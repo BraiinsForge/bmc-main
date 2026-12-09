@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1110" viewBox="0 0 1600 1110">
+<title>Forge Material states and motion: a tile in every state, and the timings</title>
+<rect x="0" y="0" width="1600" height="1110" rx="0" fill="#181818"/>
+<text x="40" y="56" font-family="Braiins Deck Sans" font-size="36" font-weight="700" fill="#F8F4F2" text-anchor="start">States and motion</text>
+<text x="40" y="92" font-family="Braiins Deck Sans" font-size="22" font-weight="400" fill="#C8C8C8" text-anchor="start">A press never changes how the state looks: it adds a ripple. A hold adds a ring. At the Deck's size.</text>
+<g id="states">
+<rect x="40" y="124" width="1520" height="520" rx="20" fill="#0D0D0D"/>
+<clipPath id="clip-pressed"><rect x="72" y="160" width="340" height="104" rx="20"/></clipPath>
+<rect x="72" y="160" width="340" height="104" rx="20" fill="#3D3D3D"/>
+<circle cx="322" cy="220" r="140" fill="#F8F4F2" fill-opacity="0.16" clip-path="url(#clip-pressed)"/>
+<path transform="translate(106.0 196.0) scale(1.3333333333333333)" d="M12,2A7,7 0 0,1 19,9C19,11.38 17.81,13.47 16,14.74V17A1,1 0 0,1 15,18H9A1,1 0 0,1 8,17V14.74C6.19,13.47 5,11.38 5,9A7,7 0 0,1 12,2M9,21V20H15V21A1,1 0 0,1 14,22H10A1,1 0 0,1 9,21M12,4A5,5 0 0,0 7,9C7,11.05 8.23,12.81 10,13.58V16H14V13.58C15.77,12.81 17,11.05 17,9A5,5 0 0,0 12,4Z" fill="#F8F4F2"/>
+<text x="162" y="204" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#F8F4F2" text-anchor="start">LED</text>
+<text x="162" y="240" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#F8F4F2" text-anchor="start">Off</text>
+<text x="72" y="300" font-family="Braiins Deck Sans" font-size="20" font-weight="700" fill="#F8F4F2" text-anchor="start">Pressed</text>
+<text x="72" y="326" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#C8C8C8" text-anchor="start">a 16 % warm-white ripple spreads from the finger</text>
+<clipPath id="clip-pending"><rect x="572" y="160" width="340" height="104" rx="20"/></clipPath>
+<rect x="572" y="160" width="340" height="104" rx="20" fill="#D3B997"/>
+<path transform="translate(606.0 196.0) scale(1.3333333333333333)" d="M12,2A7,7 0 0,0 5,9C5,11.38 6.19,13.47 8,14.74V17A1,1 0 0,0 9,18H15A1,1 0 0,0 16,17V14.74C17.81,13.47 19,11.38 19,9A7,7 0 0,0 12,2M9,21A1,1 0 0,0 10,22H14A1,1 0 0,0 15,21V20H9V21Z" fill="#1B1511"/>
+<text x="662" y="204" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#1B1511" text-anchor="start">LED</text>
+<text x="662" y="240" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#1B1511" text-anchor="start">Turning on…</text>
+<text x="572" y="300" font-family="Braiins Deck Sans" font-size="20" font-weight="700" fill="#F8F4F2" text-anchor="start">Pending</text>
+<text x="572" y="326" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#C8C8C8" text-anchor="start">the state asked for at once; the words after 300 ms</text>
+<clipPath id="clip-disabled-pressed"><rect x="1078" y="160" width="340" height="104" rx="20"/></clipPath>
+<rect x="1078" y="160" width="340" height="104" rx="20" fill="#202020"/>
+<path transform="translate(1112.0 196.0) scale(1.3333333333333333)" d="M12,2A7,7 0 0,1 19,9C19,11.38 17.81,13.47 16,14.74V17A1,1 0 0,1 15,18H9A1,1 0 0,1 8,17V14.74C6.19,13.47 5,11.38 5,9A7,7 0 0,1 12,2M9,21V20H15V21A1,1 0 0,1 14,22H10A1,1 0 0,1 9,21M12,4A5,5 0 0,0 7,9C7,11.05 8.23,12.81 10,13.58V16H14V13.58C15.77,12.81 17,11.05 17,9A5,5 0 0,0 12,4Z" fill="#6B6969"/>
+<text x="1168" y="204" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#6B6969" text-anchor="start">LED</text>
+<text x="1168" y="240" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#F8F4F2" text-anchor="start">Needs Wi-Fi</text>
+<path d="M1062 212 h-14 M1434 212 h14" stroke="#D3B997" stroke-width="3" stroke-linecap="round"/>
+<text x="1072" y="300" font-family="Braiins Deck Sans" font-size="20" font-weight="700" fill="#F8F4F2" text-anchor="start">Disabled, pressed</text>
+<text x="1072" y="326" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#C8C8C8" text-anchor="start">shakes 6 px and lights its reason; no ripple</text>
+<clipPath id="clip-holding-off"><rect x="72" y="400" width="340" height="104" rx="20"/></clipPath>
+<rect x="72" y="400" width="340" height="104" rx="20" fill="#3D3D3D"/>
+<path transform="translate(106.0 436.0) scale(1.3333333333333333)" d="M12,4C14.1,4 16.1,4.8 17.6,6.3C20.7,9.4 20.7,14.5 17.6,17.6C15.8,19.5 13.3,20.2 10.9,19.9L11.4,17.9C13.1,18.1 14.9,17.5 16.2,16.2C18.5,13.9 18.5,10.1 16.2,7.7C15.1,6.6 13.5,6 12,6V10.6L7,5.6L12,0.6V4M6.3,17.6C3.7,15 3.3,11 5.1,7.9L6.6,9.4C5.5,11.6 5.9,14.4 7.8,16.2C8.3,16.7 8.9,17.1 9.6,17.4L9,19.4C8,19 7.1,18.4 6.3,17.6Z" fill="#F8F4F2"/>
+<path d="M122 427 A25 25 0 1 1 107.30536869268818 472.2254248593737" fill="none" stroke="#D3B997" stroke-width="6" stroke-linecap="round"/>
+<text x="162" y="444" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#F8F4F2" text-anchor="start">Restart</text>
+<text x="162" y="480" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#F8F4F2" text-anchor="start">Restarting in 3 s</text>
+<text x="72" y="540" font-family="Braiins Deck Sans" font-size="20" font-weight="700" fill="#F8F4F2" text-anchor="start">Holding, off</text>
+<text x="72" y="566" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#C8C8C8" text-anchor="start">a ring fills round the icon in the accent's fill</text>
+<clipPath id="clip-holding-on"><rect x="572" y="400" width="340" height="104" rx="20"/></clipPath>
+<rect x="572" y="400" width="340" height="104" rx="20" fill="#D3B997"/>
+<path transform="translate(606.0 436.0) scale(1.3333333333333333)" d="M12,2A7,7 0 0,0 5,9C5,11.38 6.19,13.47 8,14.74V17A1,1 0 0,0 9,18H15A1,1 0 0,0 16,17V14.74C17.81,13.47 19,11.38 19,9A7,7 0 0,0 12,2M9,21A1,1 0 0,0 10,22H14A1,1 0 0,0 15,21V20H9V21Z" fill="#1B1511"/>
+<path d="M622 427 A25 25 0 0 1 642.2254248593737 466.69463130731185" fill="none" stroke="#1B1511" stroke-width="6" stroke-linecap="round"/>
+<text x="662" y="444" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#1B1511" text-anchor="start">Night mode</text>
+<text x="662" y="480" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#1B1511" text-anchor="start">On</text>
+<text x="572" y="540" font-family="Braiins Deck Sans" font-size="20" font-weight="700" fill="#F8F4F2" text-anchor="start">Holding, on</text>
+<text x="572" y="566" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#C8C8C8" text-anchor="start">on the accent the ring turns warm black</text>
+<clipPath id="clip-let-go-early"><rect x="1066" y="400" width="340" height="104" rx="20"/></clipPath>
+<rect x="1066" y="400" width="340" height="104" rx="20" fill="#3D3D3D"/>
+<path transform="translate(1100.0 436.0) scale(1.3333333333333333)" d="M12,4C14.1,4 16.1,4.8 17.6,6.3C20.7,9.4 20.7,14.5 17.6,17.6C15.8,19.5 13.3,20.2 10.9,19.9L11.4,17.9C13.1,18.1 14.9,17.5 16.2,16.2C18.5,13.9 18.5,10.1 16.2,7.7C15.1,6.6 13.5,6 12,6V10.6L7,5.6L12,0.6V4M6.3,17.6C3.7,15 3.3,11 5.1,7.9L6.6,9.4C5.5,11.6 5.9,14.4 7.8,16.2C8.3,16.7 8.9,17.1 9.6,17.4L9,19.4C8,19 7.1,18.4 6.3,17.6Z" fill="#F8F4F2"/>
+<path d="M1116 427 A25 25 0 0 1 1139.776412907379 444.2745751406263" fill="none" stroke="#D3B997" stroke-width="6" stroke-linecap="round"/>
+<text x="1156" y="444" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#F8F4F2" text-anchor="start">Restart</text>
+<text x="1156" y="480" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#F8F4F2" text-anchor="start">Hold 5 s to restart</text>
+<path d="M1062 452 h-14 M1434 452 h14" stroke="#D3B997" stroke-width="3" stroke-linecap="round"/>
+<text x="1072" y="540" font-family="Braiins Deck Sans" font-size="20" font-weight="700" fill="#F8F4F2" text-anchor="start">Let go early</text>
+<text x="1072" y="566" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#C8C8C8" text-anchor="start">the ring drains, the tile shakes, the hint lights</text>
+<text x="72" y="616" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#8A8A8A" text-anchor="start">Every state keeps its own look under the finger: no inversion, no fill swap, no glow, no colour sweep.</text>
+</g>
+<g id="timings">
+<rect x="40" y="668" width="1520" height="412" rx="20" fill="#0D0D0D"/>
+<text x="72" y="712" font-family="Braiins Deck Sans" font-size="22" font-weight="600" fill="#F8F4F2" text-anchor="start">Timings</text>
+<path d="M320.0 736 V1036" stroke="#262626" stroke-width="1"/>
+<text x="320.0" y="1060" font-family="Braiins Deck Sans" font-size="16" font-weight="400" fill="#8A8A8A" text-anchor="middle">0 ms</text>
+<path d="M470.0 736 V1036" stroke="#262626" stroke-width="1"/>
+<text x="470.0" y="1060" font-family="Braiins Deck Sans" font-size="16" font-weight="400" fill="#8A8A8A" text-anchor="middle">250 ms</text>
+<path d="M620.0 736 V1036" stroke="#262626" stroke-width="1"/>
+<text x="620.0" y="1060" font-family="Braiins Deck Sans" font-size="16" font-weight="400" fill="#8A8A8A" text-anchor="middle">500 ms</text>
+<path d="M770.0 736 V1036" stroke="#262626" stroke-width="1"/>
+<text x="770.0" y="1060" font-family="Braiins Deck Sans" font-size="16" font-weight="400" fill="#8A8A8A" text-anchor="middle">750 ms</text>
+<path d="M920.0 736 V1036" stroke="#262626" stroke-width="1"/>
+<text x="920.0" y="1060" font-family="Braiins Deck Sans" font-size="16" font-weight="400" fill="#8A8A8A" text-anchor="middle">1000 ms</text>
+<path d="M1070.0 736 V1036" stroke="#262626" stroke-width="1"/>
+<text x="1070.0" y="1060" font-family="Braiins Deck Sans" font-size="16" font-weight="400" fill="#8A8A8A" text-anchor="middle">1250 ms</text>
+<path d="M1220.0 736 V1036" stroke="#262626" stroke-width="1"/>
+<text x="1220.0" y="1060" font-family="Braiins Deck Sans" font-size="16" font-weight="400" fill="#8A8A8A" text-anchor="middle">1500 ms</text>
+<path d="M1370.0 736 V1036" stroke="#262626" stroke-width="1"/>
+<text x="1370.0" y="1060" font-family="Braiins Deck Sans" font-size="16" font-weight="400" fill="#8A8A8A" text-anchor="middle">1750 ms</text>
+<path d="M1520.0 736 V1036" stroke="#262626" stroke-width="1"/>
+<text x="1520.0" y="1060" font-family="Braiins Deck Sans" font-size="16" font-weight="400" fill="#8A8A8A" text-anchor="middle">2000 ms</text>
+<text x="72" y="761" font-family="Braiins Deck Sans" font-size="18" font-weight="600" fill="#F8F4F2" text-anchor="start">Press</text>
+<rect x="320.0" y="744" width="420.0" height="22" rx="11" fill="#3D3D3D"/>
+<text x="752.0" y="761" font-family="Braiins Deck Sans" font-size="16" font-weight="400" fill="#C8C8C8" text-anchor="start">spreads 700 ms while the finger stays down</text>
+<text x="72" y="797" font-family="Braiins Deck Sans" font-size="18" font-weight="600" fill="#F8F4F2" text-anchor="start">Lift</text>
+<rect x="320.0" y="780" width="210.0" height="22" rx="11" fill="#3D3D3D"/>
+<text x="542.0" y="797" font-family="Braiins Deck Sans" font-size="16" font-weight="400" fill="#C8C8C8" text-anchor="start">finishes spreading and fades over 350 ms</text>
+<text x="72" y="833" font-family="Braiins Deck Sans" font-size="18" font-weight="600" fill="#F8F4F2" text-anchor="start">Slide off</text>
+<rect x="320.0" y="816" width="90.0" height="22" rx="11" fill="#3D3D3D"/>
+<text x="422.0" y="833" font-family="Braiins Deck Sans" font-size="16" font-weight="400" fill="#C8C8C8" text-anchor="start">stops and fades over 150 ms; no toggle</text>
+<text x="72" y="869" font-family="Braiins Deck Sans" font-size="18" font-weight="600" fill="#F8F4F2" text-anchor="start">Pending</text>
+<rect x="320.0" y="852" width="180.0" height="22" rx="11" fill="#262626"/>
+<text x="512.0" y="869" font-family="Braiins Deck Sans" font-size="16" font-weight="400" fill="#C8C8C8" text-anchor="start">no words for 300 ms, then "Turning on…"</text>
+<text x="72" y="905" font-family="Braiins Deck Sans" font-size="18" font-weight="600" fill="#F8F4F2" text-anchor="start">Hold</text>
+<rect x="320.0" y="888" width="120.0" height="22" rx="11" fill="#262626"/>
+<rect x="440.0" y="888" width="600.0" height="22" rx="11" fill="#D3B997"/>
+<text x="1052.0" y="905" font-family="Braiins Deck Sans" font-size="16" font-weight="400" fill="#C8C8C8" text-anchor="start">no ring for 200 ms, then it fills for as long as the hold lasts</text>
+<text x="72" y="941" font-family="Braiins Deck Sans" font-size="18" font-weight="600" fill="#F8F4F2" text-anchor="start">Let go early</text>
+<rect x="320.0" y="924" width="180.0" height="22" rx="11" fill="#D3B997"/>
+<text x="512.0" y="941" font-family="Braiins Deck Sans" font-size="16" font-weight="400" fill="#C8C8C8" text-anchor="start">the ring drains over 300 ms, with the shake</text>
+<text x="72" y="977" font-family="Braiins Deck Sans" font-size="18" font-weight="600" fill="#F8F4F2" text-anchor="start">Disabled press</text>
+<rect x="320.0" y="960" width="192.0" height="22" rx="11" fill="#3D3D3D"/>
+<text x="524.0" y="977" font-family="Braiins Deck Sans" font-size="16" font-weight="400" fill="#C8C8C8" text-anchor="start">shakes 6 px, 4 swings over 320 ms</text>
+<text x="72" y="1013" font-family="Braiins Deck Sans" font-size="18" font-weight="600" fill="#F8F4F2" text-anchor="start">Its reason</text>
+<rect x="320.0" y="996" width="360.0" height="22" rx="11" fill="#D3B997"/>
+<rect x="680.0" y="996" width="240.0" height="22" rx="11" fill="#5A5A5A"/>
+<text x="932.0" y="1013" font-family="Braiins Deck Sans" font-size="16" font-weight="400" fill="#C8C8C8" text-anchor="start">lit for 600 ms, then dims over 400 ms</text>
+</g>
+</svg>

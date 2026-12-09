@@ -1,0 +1,133 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1880" height="980" viewBox="0 0 1880 980">
+<title>Forge Material colour roles on the library's controls</title>
+<rect id="canvas" x="0" y="0" width="1880" height="980" rx="0" fill="#181818"/>
+<text x="40" y="56" font-family="Braiins Deck Sans" font-size="36" font-weight="700" fill="#F8F4F2" text-anchor="start">Colour roles</text>
+<text x="40" y="92" font-family="Braiins Deck Sans" font-size="22" font-weight="400" fill="#C8C8C8" text-anchor="start">The library's controls at the Deck's size (1280 × 480), Delicate White, dark scheme.</text>
+<g id="screen">
+<rect id="screen-surface" x="300" y="250" width="1280" height="480" rx="0" fill="#0D0D0D"/>
+<rect id="category-selected" x="324" y="274" width="288" height="68" rx="34" fill="#484136"/>
+<path data-icon="alarm" transform="translate(353.0 293.0) scale(1.25)" d="M12,20A7,7 0 0,1 5,13A7,7 0 0,1 12,6A7,7 0 0,1 19,13A7,7 0 0,1 12,20M12,4A9,9 0 0,0 3,13A9,9 0 0,0 12,22A9,9 0 0,0 21,13A9,9 0 0,0 12,4M12.5,8H11V14L15.75,16.85L16.5,15.62L12.5,13.25V8M7.88,3.39L6.6,1.86L2,5.71L3.29,7.24L7.88,3.39M22,5.72L17.4,1.86L16.11,3.39L20.71,7.25L22,5.72Z" fill="#D3B997"/>
+<text x="400" y="304" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#F8F4F2" text-anchor="start">Alarms</text>
+<text x="400" y="330" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#C8C8C8" text-anchor="start">2 set · next at 06:30</text>
+<path data-icon="brightness-6" transform="translate(353.0 373.0) scale(1.25)" d="M12,18V6A6,6 0 0,1 18,12A6,6 0 0,1 12,18M20,15.31L23.31,12L20,8.69V4H15.31L12,0.69L8.69,4H4V8.69L0.69,12L4,15.31V20H8.69L12,23.31L15.31,20H20V15.31Z" fill="#C8C8C8"/>
+<text id="category-title" x="400" y="384" font-family="Braiins Deck Sans" font-size="24" font-weight="400" fill="#C8C8C8" text-anchor="start">Display</text>
+<text id="category-supporting-line" x="400" y="410" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#8A8A8A" text-anchor="start">Brightness 70 %</text>
+<rect id="tile-on" x="644" y="274" width="440" height="104" rx="20" fill="#D3B997"/>
+<path data-icon="lightbulb" transform="translate(678.0 310.0) scale(1.3333333333333333)" d="M12,2A7,7 0 0,0 5,9C5,11.38 6.19,13.47 8,14.74V17A1,1 0 0,0 9,18H15A1,1 0 0,0 16,17V14.74C17.81,13.47 19,11.38 19,9A7,7 0 0,0 12,2M9,21A1,1 0 0,0 10,22H14A1,1 0 0,0 15,21V20H9V21Z" fill="#1B1511"/>
+<text id="tile-on-title" x="734" y="318" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#1B1511" text-anchor="start">LED</text>
+<text x="734" y="354" font-family="Braiins Deck Sans" fill="#1B1511"><tspan font-size="24" font-weight="700">On</tspan><tspan font-size="20">&#160;· Rainbow</tspan></text>
+<clipPath id="tile-off-clip"><rect x="1100" y="274" width="440" height="104" rx="20"/></clipPath>
+<rect id="tile-off" x="1100" y="274" width="440" height="104" rx="20" fill="#3D3D3D"/>
+<circle id="tile-off-ripple" cx="1430" cy="344" r="120" fill="#F8F4F2" fill-opacity="0.16" clip-path="url(#tile-off-clip)"/>
+<path data-icon="weather-night" transform="translate(1134.0 310.0) scale(1.3333333333333333)" d="M17.75,4.09L15.22,6.03L16.13,9.09L13.5,7.28L10.87,9.09L11.78,6.03L9.25,4.09L12.44,4L13.5,1L14.56,4L17.75,4.09M21.25,11L19.61,12.25L20.2,14.23L18.5,13.06L16.8,14.23L17.39,12.25L15.75,11L17.81,10.95L18.5,9L19.19,10.95L21.25,11M18.97,15.95C19.8,15.87 20.69,17.05 20.16,17.8C19.84,18.25 19.5,18.67 19.08,19.07C15.17,23 8.84,23 4.94,19.07C1.03,15.17 1.03,8.83 4.94,4.93C5.34,4.53 5.76,4.17 6.21,3.85C6.96,3.32 8.14,4.21 8.06,5.04C7.79,7.9 8.75,10.87 10.95,13.06C13.14,15.26 16.1,16.22 18.97,15.95M17.33,17.97C14.5,17.81 11.7,16.64 9.53,14.5C7.36,12.31 6.2,9.5 6.04,6.68C3.23,9.82 3.34,14.64 6.35,17.66C9.37,20.67 14.19,20.78 17.33,17.97Z" fill="#F8F4F2"/>
+<text id="tile-off-title" x="1190" y="318" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#F8F4F2" text-anchor="start">Night mode</text>
+<text x="1190" y="354" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#F8F4F2" text-anchor="start">Off</text>
+<clipPath id="slider-clip"><rect x="644" y="402" width="440" height="48" rx="24"/></clipPath>
+<rect id="slider-track" x="644" y="402" width="440" height="48" rx="24" fill="#3D3D3D"/>
+<rect id="slider-fill" x="644" y="402" width="264" height="48" fill="#D3B997" clip-path="url(#slider-clip)"/>
+<path data-icon="volume-high" transform="translate(662.0 414.0) scale(1.0)" d="M14,3.23V5.29C16.89,6.15 19,8.83 19,12C19,15.17 16.89,17.84 14,18.7V20.77C18,19.86 21,16.28 21,12C21,7.72 18,4.14 14,3.23M16.5,12C16.5,10.23 15.5,8.71 14,7.97V16C15.5,15.29 16.5,13.76 16.5,12M3,9V15H7L12,20V4L7,9H3Z" fill="#1B1511"/>
+<text x="1060" y="434" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#F8F4F2" text-anchor="end">60</text>
+<rect id="switch-on" x="1100" y="408" width="64" height="36" rx="18" fill="#D3B997"/>
+<circle cx="1146" cy="426" r="14" fill="#1B1511"/>
+<rect id="switch-off" x="1188" y="408" width="64" height="36" rx="18" fill="#8A8A8A"/>
+<rect x="1190" y="410" width="60" height="32" rx="16" fill="#262626"/>
+<circle id="switch-off-thumb" cx="1206" cy="426" r="10" fill="#8A8A8A"/>
+<path id="list-row" d="M644 494 a20 20 0 0 1 20 -20 h400 a20 20 0 0 1 20 20 v38 a6 6 0 0 1 -6 6 h-428 a6 6 0 0 1 -6 -6 z" fill="#1E1E1E"/>
+<text x="668" y="515" font-family="Braiins Deck Sans" font-size="24" font-weight="400" fill="#F8F4F2" text-anchor="start">Language</text>
+<text id="list-value" x="1036" y="514" font-family="Braiins Deck Sans" font-size="22" font-weight="400" fill="#C8C8C8" text-anchor="end">English</text>
+<path data-icon="chevron-right" transform="translate(1044.0 494.0) scale(1.0)" d="M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z" fill="#C8C8C8"/>
+<path d="M644 548 a6 6 0 0 1 6 -6 h428 a6 6 0 0 1 6 6 v38 a20 20 0 0 1 -20 20 h-400 a20 20 0 0 1 -20 -20 z" fill="#1E1E1E"/>
+<text x="668" y="583" font-family="Braiins Deck Sans" font-size="24" font-weight="400" fill="#F8F4F2" text-anchor="start">Time zone</text>
+<text x="1036" y="582" font-family="Braiins Deck Sans" font-size="22" font-weight="400" fill="#C8C8C8" text-anchor="end">Prague</text>
+<path data-icon="chevron-right" transform="translate(1044.0 562.0) scale(1.0)" d="M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z" fill="#C8C8C8"/>
+<rect id="nav-tile" x="1101.5" y="475.5" width="437" height="129" rx="18.5" fill="none" stroke="#5A5A5A" stroke-width="3"/>
+<path data-icon="alarm" transform="translate(1134.0 524.0) scale(1.3333333333333333)" d="M12,20A7,7 0 0,1 5,13A7,7 0 0,1 12,6A7,7 0 0,1 19,13A7,7 0 0,1 12,20M12,4A9,9 0 0,0 3,13A9,9 0 0,0 12,22A9,9 0 0,0 21,13A9,9 0 0,0 12,4M12.5,8H11V14L15.75,16.85L16.5,15.62L12.5,13.25V8M7.88,3.39L6.6,1.86L2,5.71L3.29,7.24L7.88,3.39M22,5.72L17.4,1.86L16.11,3.39L20.71,7.25L22,5.72Z" fill="#F8F4F2"/>
+<text x="1190" y="532" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#F8F4F2" text-anchor="start">Alarms</text>
+<text id="nav-tile-supporting-line" x="1190" y="564" font-family="Braiins Deck Sans" font-size="20" font-weight="400" fill="#C8C8C8" text-anchor="start">2 set · next at 06:30</text>
+<path data-icon="chevron-right" transform="translate(1496.0 528.0) scale(1.0)" d="M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z" fill="#F8F4F2"/>
+<rect id="button-tonal" x="644" y="634" width="176" height="48" rx="24" fill="#3D3D3D"/>
+<path data-icon="plus" transform="translate(668.0 646.0) scale(1.0)" d="M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z" fill="#F8F4F2"/>
+<text x="698" y="666" font-family="Braiins Deck Sans" font-size="22" font-weight="600" fill="#F8F4F2" text-anchor="start">Add alarm</text>
+<rect id="button-filled" x="836" y="634" width="104" height="48" rx="24" fill="#D3B997"/>
+<text x="888" y="666" font-family="Braiins Deck Sans" font-size="22" font-weight="600" fill="#1B1511" text-anchor="middle">Save</text>
+<rect id="button-disabled" x="956" y="634" width="104" height="48" rx="24" fill="#292928"/>
+<text id="button-disabled-label" x="1008" y="666" font-family="Braiins Deck Sans" font-size="22" font-weight="600" fill="#666564" text-anchor="middle">Save</text>
+<circle id="day-chip-mo" cx="1128" cy="658" r="28" fill="#D3B997"/>
+<text x="1128" y="665" font-family="Braiins Deck Sans" font-size="20" font-weight="700" fill="#1B1511" text-anchor="middle">Mo</text>
+<circle id="day-chip-tu" cx="1196" cy="658" r="28" fill="#D3B997"/>
+<text x="1196" y="665" font-family="Braiins Deck Sans" font-size="20" font-weight="700" fill="#1B1511" text-anchor="middle">Tu</text>
+<circle id="day-chip-sa" cx="1264" cy="658" r="28" fill="#3D3D3D"/>
+<text x="1264" y="665" font-family="Braiins Deck Sans" font-size="20" font-weight="400" fill="#C8C8C8" text-anchor="middle">Sa</text>
+<rect id="wheel-band" x="1332" y="618" width="208" height="80" rx="20" fill="#484136"/>
+<text x="1394" y="676" font-family="Braiins Deck Sans" font-size="48" font-weight="600" fill="#F8F4F2" text-anchor="middle">06</text>
+<text id="wheel-colon" x="1436" y="672" font-family="Braiins Deck Sans" font-size="48" font-weight="600" fill="#D3B997" text-anchor="middle">:</text>
+<text x="1478" y="676" font-family="Braiins Deck Sans" font-size="48" font-weight="600" fill="#F8F4F2" text-anchor="middle">30</text>
+</g>
+<g id="labels">
+<text x="252" y="270" font-family="Braiins Deck Sans" font-size="20" font-weight="600" fill="#F8F4F2" text-anchor="end">selection tint</text>
+<text x="252" y="294" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#8A8A8A" text-anchor="end">#484136 (derived)</text>
+<rect x="264" y="254" width="20" height="20" rx="4" fill="#484136" stroke="#8A8A8A" stroke-width="1"/>
+<path d="M292 264 H314 L338 290" fill="none" stroke="#8A8A8A" stroke-width="1.5"/>
+<text x="252" y="330" font-family="Braiins Deck Sans" font-size="20" font-weight="600" fill="#F8F4F2" text-anchor="end">primary</text>
+<text x="252" y="354" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#8A8A8A" text-anchor="end">#D3B997</text>
+<rect x="264" y="314" width="20" height="20" rx="4" fill="#D3B997" stroke="#8A8A8A" stroke-width="1"/>
+<path d="M292 324 H340 L364 308" fill="none" stroke="#8A8A8A" stroke-width="1.5"/>
+<text x="252" y="400" font-family="Braiins Deck Sans" font-size="20" font-weight="600" fill="#F8F4F2" text-anchor="end">on_surface_variant</text>
+<text x="252" y="424" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#8A8A8A" text-anchor="end">#C8C8C8</text>
+<rect x="264" y="384" width="20" height="20" rx="4" fill="#C8C8C8" stroke="#8A8A8A" stroke-width="1"/>
+<path d="M292 394 H340 L364 388" fill="none" stroke="#8A8A8A" stroke-width="1.5"/>
+<text x="252" y="470" font-family="Braiins Deck Sans" font-size="20" font-weight="600" fill="#F8F4F2" text-anchor="end">outline</text>
+<text x="252" y="494" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#8A8A8A" text-anchor="end">#8A8A8A</text>
+<rect x="264" y="454" width="20" height="20" rx="4" fill="#8A8A8A" stroke="#8A8A8A" stroke-width="1"/>
+<path d="M292 464 H396 L420 412" fill="none" stroke="#8A8A8A" stroke-width="1.5"/>
+<text x="252" y="590" font-family="Braiins Deck Sans" font-size="20" font-weight="600" fill="#F8F4F2" text-anchor="end">surface_container_low</text>
+<text x="252" y="614" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#8A8A8A" text-anchor="end">#1E1E1E</text>
+<rect x="264" y="574" width="20" height="20" rx="4" fill="#1E1E1E" stroke="#8A8A8A" stroke-width="1"/>
+<path d="M292 584 H630 L654 590" fill="none" stroke="#8A8A8A" stroke-width="1.5"/>
+<text x="252" y="680" font-family="Braiins Deck Sans" font-size="20" font-weight="600" fill="#F8F4F2" text-anchor="end">surface</text>
+<text x="252" y="704" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#8A8A8A" text-anchor="end">#0D0D0D</text>
+<rect x="264" y="664" width="20" height="20" rx="4" fill="#0D0D0D" stroke="#8A8A8A" stroke-width="1"/>
+<path d="M292 674 H420" fill="none" stroke="#8A8A8A" stroke-width="1.5"/>
+<text x="712" y="150" font-family="Braiins Deck Sans" font-size="20" font-weight="600" fill="#F8F4F2" text-anchor="start">on_primary_container</text>
+<text x="712" y="174" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#8A8A8A" text-anchor="start">#1B1511</text>
+<rect x="684" y="134" width="20" height="20" rx="4" fill="#1B1511" stroke="#8A8A8A" stroke-width="1"/>
+<path d="M694 186 V324" fill="none" stroke="#8A8A8A" stroke-width="1.5"/>
+<text x="1028" y="150" font-family="Braiins Deck Sans" font-size="20" font-weight="600" fill="#F8F4F2" text-anchor="start">primary_container</text>
+<text x="1028" y="174" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#8A8A8A" text-anchor="start">#D3B997</text>
+<rect x="1000" y="134" width="20" height="20" rx="4" fill="#D3B997" stroke="#8A8A8A" stroke-width="1"/>
+<path d="M1010 186 V300" fill="none" stroke="#8A8A8A" stroke-width="1.5"/>
+<text x="1308" y="150" font-family="Braiins Deck Sans" font-size="20" font-weight="600" fill="#F8F4F2" text-anchor="start">surface_container_highest</text>
+<text x="1308" y="174" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#8A8A8A" text-anchor="start">#3D3D3D</text>
+<rect x="1280" y="134" width="20" height="20" rx="4" fill="#3D3D3D" stroke="#8A8A8A" stroke-width="1"/>
+<path d="M1290 186 V284" fill="none" stroke="#8A8A8A" stroke-width="1.5"/>
+<text x="1620" y="350" font-family="Braiins Deck Sans" font-size="20" font-weight="600" fill="#F8F4F2" text-anchor="start">state layer</text>
+<text x="1620" y="374" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#8A8A8A" text-anchor="start">on_surface 16 % (derived)</text>
+<rect x="1588" y="334" width="20" height="20" rx="4" fill="#3A3938" stroke="#8A8A8A" stroke-width="1"/>
+<path d="M1580 344 H1500" fill="none" stroke="#8A8A8A" stroke-width="1.5"/>
+<text x="1620" y="432" font-family="Braiins Deck Sans" font-size="20" font-weight="600" fill="#F8F4F2" text-anchor="start">outline</text>
+<text x="1620" y="456" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#8A8A8A" text-anchor="start">#8A8A8A</text>
+<rect x="1588" y="416" width="20" height="20" rx="4" fill="#8A8A8A" stroke="#8A8A8A" stroke-width="1"/>
+<path d="M1580 426 H1252" fill="none" stroke="#8A8A8A" stroke-width="1.5"/>
+<text x="1620" y="566" font-family="Braiins Deck Sans" font-size="20" font-weight="600" fill="#F8F4F2" text-anchor="start">outline_variant</text>
+<text x="1620" y="590" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#8A8A8A" text-anchor="start">#5A5A5A</text>
+<rect x="1588" y="550" width="20" height="20" rx="4" fill="#5A5A5A" stroke="#8A8A8A" stroke-width="1"/>
+<path d="M1580 560 H1539" fill="none" stroke="#8A8A8A" stroke-width="1.5"/>
+<text x="1620" y="666" font-family="Braiins Deck Sans" font-size="20" font-weight="600" fill="#F8F4F2" text-anchor="start">selection tint</text>
+<text x="1620" y="690" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#8A8A8A" text-anchor="start">#484136 (derived)</text>
+<rect x="1588" y="650" width="20" height="20" rx="4" fill="#484136" stroke="#8A8A8A" stroke-width="1"/>
+<path d="M1580 660 H1540" fill="none" stroke="#8A8A8A" stroke-width="1.5"/>
+<text x="698" y="810" font-family="Braiins Deck Sans" font-size="20" font-weight="600" fill="#F8F4F2" text-anchor="start">on_surface</text>
+<text x="698" y="834" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#8A8A8A" text-anchor="start">#F8F4F2</text>
+<rect x="670" y="794" width="20" height="20" rx="4" fill="#F8F4F2" stroke="#8A8A8A" stroke-width="1"/>
+<path d="M680 786 V658" fill="none" stroke="#8A8A8A" stroke-width="1.5"/>
+<text x="1026" y="810" font-family="Braiins Deck Sans" font-size="20" font-weight="600" fill="#F8F4F2" text-anchor="start">on_surface 12 %</text>
+<text x="1026" y="834" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#8A8A8A" text-anchor="start">#292928 (a disabled button)</text>
+<rect x="998" y="794" width="20" height="20" rx="4" fill="#292928" stroke="#8A8A8A" stroke-width="1"/>
+<path d="M1008 786 V676" fill="none" stroke="#8A8A8A" stroke-width="1.5"/>
+<text x="1454" y="810" font-family="Braiins Deck Sans" font-size="20" font-weight="600" fill="#F8F4F2" text-anchor="start">primary</text>
+<text x="1454" y="834" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#8A8A8A" text-anchor="start">#D3B997 (the wheel's colon)</text>
+<rect x="1426" y="794" width="20" height="20" rx="4" fill="#D3B997" stroke="#8A8A8A" stroke-width="1"/>
+<path d="M1436 786 V684" fill="none" stroke="#8A8A8A" stroke-width="1.5"/>
+</g>
+<text x="40" y="944" font-family="Braiins Deck Sans" font-size="20" font-weight="400" fill="#8A8A8A" text-anchor="start">alarm is a role no library control draws yet.</text>
+</svg>

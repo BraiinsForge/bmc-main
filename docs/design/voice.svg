@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="920" viewBox="0 0 1600 920">
+<title>Forge Material voice: the wording patterns the device uses, on their controls</title>
+<rect x="0" y="0" width="1600" height="920" rx="0" fill="#181818"/>
+<text x="40" y="56" font-family="Braiins Deck Sans" font-size="36" font-weight="700" fill="#F8F4F2" text-anchor="start">Voice</text>
+<text x="40" y="92" font-family="Braiins Deck Sans" font-size="22" font-weight="400" fill="#C8C8C8" text-anchor="start">How the screens word a state, a wait, a failure and a question. Sentence case, plain words, at the Deck's size.</text>
+<rect x="40" y="124" width="1520" height="756" rx="20" fill="#0D0D0D"/>
+<g id="state-word">
+<rect x="72" y="164" width="400" height="104" rx="20" fill="#D3B997"/>
+<path transform="translate(106.0 200.0) scale(1.3333333333333333)" d="M12,2A7,7 0 0,0 5,9C5,11.38 6.19,13.47 8,14.74V17A1,1 0 0,0 9,18H15A1,1 0 0,0 16,17V14.74C17.81,13.47 19,11.38 19,9A7,7 0 0,0 12,2M9,21A1,1 0 0,0 10,22H14A1,1 0 0,0 15,21V20H9V21Z" fill="#1B1511"/>
+<text x="162" y="208" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#1B1511" text-anchor="start">LED</text>
+<text x="162" y="244" font-family="Braiins Deck Sans" fill="#1B1511"><tspan font-size="24" font-weight="700">On</tspan><tspan font-size="20" font-weight="400">&#160;· Rainbow</tspan></text>
+<text x="72" y="304" font-family="Braiins Deck Sans" font-size="20" font-weight="700" fill="#F8F4F2" text-anchor="start">The state, in a word</text>
+<text x="72" y="330" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#C8C8C8" text-anchor="start">bold On or Off; a detail follows a middle dot</text>
+</g>
+<g id="wait">
+<rect x="584" y="164" width="400" height="104" rx="20" fill="#D3B997"/>
+<path transform="translate(618.0 200.0) scale(1.3333333333333333)" d="M12,2A7,7 0 0,0 5,9C5,11.38 6.19,13.47 8,14.74V17A1,1 0 0,0 9,18H15A1,1 0 0,0 16,17V14.74C17.81,13.47 19,11.38 19,9A7,7 0 0,0 12,2M9,21A1,1 0 0,0 10,22H14A1,1 0 0,0 15,21V20H9V21Z" fill="#1B1511"/>
+<text x="674" y="208" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#1B1511" text-anchor="start">LED</text>
+<text x="674" y="244" font-family="Braiins Deck Sans" fill="#1B1511"><tspan font-size="24" font-weight="700">Turning on…</tspan></text>
+<text x="584" y="304" font-family="Braiins Deck Sans" font-size="20" font-weight="700" fill="#F8F4F2" text-anchor="start">A wait: the verb and …</text>
+<text x="584" y="330" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#C8C8C8" text-anchor="start">only once 300 ms pass without an answer</text>
+</g>
+<g id="failure">
+<rect x="1096" y="164" width="400" height="104" rx="20" fill="#3D3D3D"/>
+<path transform="translate(1130.0 200.0) scale(1.3333333333333333)" d="M12,2A7,7 0 0,1 19,9C19,11.38 17.81,13.47 16,14.74V17A1,1 0 0,1 15,18H9A1,1 0 0,1 8,17V14.74C6.19,13.47 5,11.38 5,9A7,7 0 0,1 12,2M9,21V20H15V21A1,1 0 0,1 14,22H10A1,1 0 0,1 9,21M12,4A5,5 0 0,0 7,9C7,11.05 8.23,12.81 10,13.58V16H14V13.58C15.77,12.81 17,11.05 17,9A5,5 0 0,0 12,4Z" fill="#F8F4F2"/>
+<text x="1186" y="208" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#F8F4F2" text-anchor="start">LED</text>
+<text x="1186" y="244" font-family="Braiins Deck Sans" fill="#F8F4F2"><tspan font-size="24" font-weight="700">Couldn't turn on</tspan></text>
+<text x="1096" y="304" font-family="Braiins Deck Sans" font-size="20" font-weight="700" fill="#F8F4F2" text-anchor="start">A failure: Couldn't and the action</text>
+<text x="1096" y="330" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#C8C8C8" text-anchor="start">for a few seconds, then the state again</text>
+</g>
+<g id="why-not">
+<rect x="72" y="404" width="400" height="104" rx="20" fill="#202020"/>
+<path transform="translate(106.0 440.0) scale(1.3333333333333333)" d="M12,2A7,7 0 0,1 19,9C19,11.38 17.81,13.47 16,14.74V17A1,1 0 0,1 15,18H9A1,1 0 0,1 8,17V14.74C6.19,13.47 5,11.38 5,9A7,7 0 0,1 12,2M9,21V20H15V21A1,1 0 0,1 14,22H10A1,1 0 0,1 9,21M12,4A5,5 0 0,0 7,9C7,11.05 8.23,12.81 10,13.58V16H14V13.58C15.77,12.81 17,11.05 17,9A5,5 0 0,0 12,4Z" fill="#6B6969"/>
+<text x="162" y="448" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#6B6969" text-anchor="start">LED</text>
+<text x="162" y="484" font-family="Braiins Deck Sans" fill="#6B6969"><tspan font-size="24" font-weight="700">Needs Wi-Fi</tspan></text>
+<text x="72" y="544" font-family="Braiins Deck Sans" font-size="20" font-weight="700" fill="#F8F4F2" text-anchor="start">Why not: Needs and what is missing</text>
+<text x="72" y="570" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#C8C8C8" text-anchor="start">the reason stands where the state would</text>
+</g>
+<g id="hold">
+<rect x="584" y="404" width="400" height="104" rx="20" fill="#3D3D3D"/>
+<path transform="translate(618.0 440.0) scale(1.3333333333333333)" d="M12,4C14.1,4 16.1,4.8 17.6,6.3C20.7,9.4 20.7,14.5 17.6,17.6C15.8,19.5 13.3,20.2 10.9,19.9L11.4,17.9C13.1,18.1 14.9,17.5 16.2,16.2C18.5,13.9 18.5,10.1 16.2,7.7C15.1,6.6 13.5,6 12,6V10.6L7,5.6L12,0.6V4M6.3,17.6C3.7,15 3.3,11 5.1,7.9L6.6,9.4C5.5,11.6 5.9,14.4 7.8,16.2C8.3,16.7 8.9,17.1 9.6,17.4L9,19.4C8,19 7.1,18.4 6.3,17.6Z" fill="#F8F4F2"/>
+<path d="M634 431 A25 25 0 1 1 619.3053686926881 476.2254248593737" fill="none" stroke="#D3B997" stroke-width="6" stroke-linecap="round"/>
+<text x="674" y="448" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#F8F4F2" text-anchor="start">Restart</text>
+<text x="674" y="484" font-family="Braiins Deck Sans" fill="#F8F4F2"><tspan font-size="24" font-weight="700">Restarting in 3 s</tspan></text>
+<text x="584" y="544" font-family="Braiins Deck Sans" font-size="20" font-weight="700" fill="#F8F4F2" text-anchor="start">A hold counts down</text>
+<text x="584" y="570" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#C8C8C8" text-anchor="start">at rest: Hold 5 s to restart the Deck;</text>
+<text x="584" y="594" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#C8C8C8" text-anchor="start">held: Restarting in 3 s · release to cancel</text>
+</g>
+<g id="facts">
+<path d="M1096 424 a20 20 0 0 1 20 -20 h360 a20 20 0 0 1 20 20 v62 a20 20 0 0 1 -20 20 h-360 a20 20 0 0 1 -20 -20 z" fill="#1E1E1E"/>
+<text x="1120" y="448" font-family="Braiins Deck Sans" font-size="36" font-weight="700" fill="#F8F4F2" text-anchor="start">06:30</text>
+<text x="1120" y="484" font-family="Braiins Deck Sans" font-size="22" font-weight="400" fill="#C8C8C8" text-anchor="start">Weekdays · in 9h 12m</text>
+<text x="1096" y="544" font-family="Braiins Deck Sans" font-size="20" font-weight="700" fill="#F8F4F2" text-anchor="start">Facts joined by a middle dot</text>
+<text x="1096" y="570" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#C8C8C8" text-anchor="start">durations in the locale's short units: 9h 30m, 1d 8h</text>
+</g>
+<g id="question">
+<rect x="72" y="644" width="560" height="196" rx="28" fill="#262626"/>
+<text x="112" y="700" font-family="Braiins Deck Sans" font-size="28" font-weight="700" fill="#F8F4F2" text-anchor="start">Delete alarm?</text>
+<text x="112" y="738" font-family="Braiins Deck Sans" font-size="22" font-weight="400" fill="#C8C8C8" text-anchor="start">The 06:30 alarm will be removed. This can't be</text>
+<text x="112" y="766" font-family="Braiins Deck Sans" font-size="22" font-weight="400" fill="#C8C8C8" text-anchor="start">undone.</text>
+<rect x="376" y="776" width="104" height="48" rx="24" fill="#3D3D3D"/>
+<text x="428" y="808" font-family="Braiins Deck Sans" font-size="22" font-weight="600" fill="#F8F4F2" text-anchor="middle">Cancel</text>
+<rect x="492" y="776" width="104" height="48" rx="24" fill="#D3B997"/>
+<text x="544" y="808" font-family="Braiins Deck Sans" font-size="22" font-weight="600" fill="#1B1511" text-anchor="middle">Delete</text>
+<text x="672" y="684" font-family="Braiins Deck Sans" font-size="20" font-weight="700" fill="#F8F4F2" text-anchor="start">A question asks about one action</text>
+<text x="672" y="710" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#C8C8C8" text-anchor="start">the title asks; the text says what happens;</text>
+<text x="672" y="736" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#C8C8C8" text-anchor="start">the confirming button repeats the title's verb,</text>
+<text x="672" y="762" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#C8C8C8" text-anchor="start">and the other one keeps things as they are:</text>
+<text x="672" y="788" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#C8C8C8" text-anchor="start">Discard changes? · Keep editing / Discard</text>
+</g>
+</svg>

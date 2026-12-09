@@ -1,0 +1,105 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1490" viewBox="0 0 1600 1490">
+<title>Forge Material type: the scale and the centring rules</title>
+<rect width="1600" height="1490" fill="#181818"/>
+<text x="40" y="56" font-family="Braiins Deck Sans" font-size="36" font-weight="700" fill="#F8F4F2" text-anchor="start">Type</text>
+<text x="40" y="92" font-family="Braiins Deck Sans" font-size="22" font-weight="400" fill="#C8C8C8" text-anchor="start">Braiins Deck Sans, at the Deck's size: 1 px in this picture is 1 px on the panel unless marked.</text>
+<g id="scale">
+<rect x="40" y="124" width="1520" height="560" rx="20" fill="#0D0D0D"/>
+<text x="72" y="176" font-family="Braiins Deck Sans" font-size="36" font-weight="700" fill="#F8F4F2" text-anchor="start">Alarm 06:30</text>
+<text x="440" y="176" font-family="Braiins Deck Sans" font-size="20" font-weight="600" fill="#F8F4F2" text-anchor="start">display</text>
+<text x="620" y="176" font-family="Braiins Deck Sans" font-size="20" font-weight="400" fill="#C8C8C8" text-anchor="start">36 px · Bold</text>
+<text x="820" y="176" font-family="Braiins Deck Sans" font-size="20" font-weight="400" fill="#8A8A8A" text-anchor="start">an alarm's time in its row</text>
+<text x="72" y="242" font-family="Braiins Deck Sans" font-size="28" font-weight="700" fill="#F8F4F2" text-anchor="start">Alarm 06:30</text>
+<text x="440" y="242" font-family="Braiins Deck Sans" font-size="20" font-weight="600" fill="#F8F4F2" text-anchor="start">headline</text>
+<text x="620" y="242" font-family="Braiins Deck Sans" font-size="20" font-weight="400" fill="#C8C8C8" text-anchor="start">28 px · Bold</text>
+<text x="820" y="242" font-family="Braiins Deck Sans" font-size="20" font-weight="400" fill="#8A8A8A" text-anchor="start">a header's title, a dialog's title</text>
+<text x="72" y="300" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#F8F4F2" text-anchor="start">Alarm 06:30</text>
+<text x="440" y="300" font-family="Braiins Deck Sans" font-size="20" font-weight="600" fill="#F8F4F2" text-anchor="start">title</text>
+<text x="620" y="300" font-family="Braiins Deck Sans" font-size="20" font-weight="400" fill="#C8C8C8" text-anchor="start">24 px · Bold</text>
+<text x="820" y="300" font-family="Braiins Deck Sans" font-size="20" font-weight="400" fill="#8A8A8A" text-anchor="start">a tile's title and state word, the selected category, a small dialog's title</text>
+<text x="72" y="354" font-family="Braiins Deck Sans" font-size="24" font-weight="400" fill="#F8F4F2" text-anchor="start">Alarm 06:30</text>
+<text x="440" y="354" font-family="Braiins Deck Sans" font-size="20" font-weight="600" fill="#F8F4F2" text-anchor="start">body</text>
+<text x="620" y="354" font-family="Braiins Deck Sans" font-size="20" font-weight="400" fill="#C8C8C8" text-anchor="start">24 px · Regular</text>
+<text x="820" y="354" font-family="Braiins Deck Sans" font-size="20" font-weight="400" fill="#8A8A8A" text-anchor="start">a category, an info line</text>
+<text x="72" y="408" font-family="Braiins Deck Sans" font-size="22" font-weight="600" fill="#F8F4F2" text-anchor="start">Alarm 06:30</text>
+<text x="440" y="408" font-family="Braiins Deck Sans" font-size="20" font-weight="600" fill="#F8F4F2" text-anchor="start">label</text>
+<text x="620" y="408" font-family="Braiins Deck Sans" font-size="20" font-weight="400" fill="#C8C8C8" text-anchor="start">22 px · SemiBold</text>
+<text x="820" y="408" font-family="Braiins Deck Sans" font-size="20" font-weight="400" fill="#8A8A8A" text-anchor="start">a pill button's label</text>
+<text x="72" y="460" font-family="Braiins Deck Sans" font-size="22" font-weight="400" fill="#F8F4F2" text-anchor="start">Alarm 06:30</text>
+<text x="440" y="460" font-family="Braiins Deck Sans" font-size="20" font-weight="600" fill="#F8F4F2" text-anchor="start">body_small</text>
+<text x="620" y="460" font-family="Braiins Deck Sans" font-size="20" font-weight="400" fill="#C8C8C8" text-anchor="start">22 px · Regular</text>
+<text x="820" y="460" font-family="Braiins Deck Sans" font-size="20" font-weight="400" fill="#8A8A8A" text-anchor="start">a row's secondary text, the pager's number, a dialog's text</text>
+<text x="72" y="512" font-family="Braiins Deck Sans" font-size="20" font-weight="400" fill="#F8F4F2" text-anchor="start">Alarm 06:30</text>
+<text x="440" y="512" font-family="Braiins Deck Sans" font-size="20" font-weight="600" fill="#F8F4F2" text-anchor="start">caption</text>
+<text x="620" y="512" font-family="Braiins Deck Sans" font-size="20" font-weight="400" fill="#C8C8C8" text-anchor="start">20 px · Regular</text>
+<text x="820" y="512" font-family="Braiins Deck Sans" font-size="20" font-weight="400" fill="#8A8A8A" text-anchor="start">a tile's detail after the state word, a day chip, a small dialog's text</text>
+<text x="72" y="562" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#F8F4F2" text-anchor="start">Alarm 06:30</text>
+<text x="440" y="562" font-family="Braiins Deck Sans" font-size="20" font-weight="600" fill="#F8F4F2" text-anchor="start">caption_small</text>
+<text x="620" y="562" font-family="Braiins Deck Sans" font-size="20" font-weight="400" fill="#C8C8C8" text-anchor="start">18 px · Regular</text>
+<text x="820" y="562" font-family="Braiins Deck Sans" font-size="20" font-weight="400" fill="#8A8A8A" text-anchor="start">a category's supporting line</text>
+<text x="72" y="660" font-family="Braiins Deck Sans" font-size="64" font-weight="600" fill="#F8F4F2" text-anchor="start">06:30</text>
+<text x="440" y="640" font-family="Braiins Deck Sans" font-size="20" font-weight="600" fill="#F8F4F2" text-anchor="start">time wheel digits</text>
+<text x="620" y="640" font-family="Braiins Deck Sans" font-size="20" font-weight="400" fill="#C8C8C8" text-anchor="start">64 px · SemiBold</text>
+<text x="820" y="640" font-family="Braiins Deck Sans" font-size="20" font-weight="400" fill="#8A8A8A" text-anchor="start">the one size outside the scale</text>
+</g>
+<g id="numerals">
+<rect x="40" y="708" width="740" height="210" rx="20" fill="#0D0D0D"/>
+<text x="72" y="752" font-family="Braiins Deck Sans" font-size="22" font-weight="600" fill="#F8F4F2" text-anchor="start">Tabular figures and a dotted zero</text>
+<text x="72" y="828" font-family="Braiins Deck Sans" font-size="64" font-weight="600" fill="#F8F4F2" text-anchor="start">11:11</text>
+<text x="72" y="896" font-family="Braiins Deck Sans" font-size="64" font-weight="600" fill="#F8F4F2" text-anchor="start">08:00</text>
+<text x="320" y="828" font-family="Braiins Deck Sans" font-size="20" font-weight="400" fill="#C8C8C8" text-anchor="start">every digit is as wide as the others,</text>
+<text x="320" y="856" font-family="Braiins Deck Sans" font-size="20" font-weight="400" fill="#C8C8C8" text-anchor="start">so a time keeps its place as it changes;</text>
+<text x="320" y="884" font-family="Braiins Deck Sans" font-size="20" font-weight="400" fill="#C8C8C8" text-anchor="start">the dot tells zero from the letter O</text>
+</g>
+<g id="weight">
+<rect x="800" y="708" width="760" height="210" rx="20" fill="#0D0D0D"/>
+<text x="832" y="752" font-family="Braiins Deck Sans" font-size="22" font-weight="600" fill="#F8F4F2" text-anchor="start">Weight follows selection</text>
+<rect x="832" y="776" width="288" height="68" rx="34" fill="#484136"/>
+<path data-icon="alarm" transform="translate(856.0 794.0) scale(1.3333333333333333)" d="M12,20A7,7 0 0,1 5,13A7,7 0 0,1 12,6A7,7 0 0,1 19,13A7,7 0 0,1 12,20M12,4A9,9 0 0,0 3,13A9,9 0 0,0 12,22A9,9 0 0,0 21,13A9,9 0 0,0 12,4M12.5,8H11V14L15.75,16.85L16.5,15.62L12.5,13.25V8M7.88,3.39L6.6,1.86L2,5.71L3.29,7.24L7.88,3.39M22,5.72L17.4,1.86L16.11,3.39L20.71,7.25L22,5.72Z" fill="#D3B997"/>
+<text x="908" y="806" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#F8F4F2" text-anchor="start">Alarms</text>
+<text x="908" y="832" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#C8C8C8" text-anchor="start">2 set</text>
+<path data-icon="brightness-6" transform="translate(1160.0 794.0) scale(1.3333333333333333)" d="M12,18V6A6,6 0 0,1 18,12A6,6 0 0,1 12,18M20,15.31L23.31,12L20,8.69V4H15.31L12,0.69L8.69,4H4V8.69L0.69,12L4,15.31V20H8.69L12,23.31L15.31,20H20V15.31Z" fill="#C8C8C8"/>
+<text x="1212" y="806" font-family="Braiins Deck Sans" font-size="24" font-weight="400" fill="#C8C8C8" text-anchor="start">Display</text>
+<text x="1212" y="832" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#8A8A8A" text-anchor="start">70%</text>
+<circle cx="1400" cy="810" r="28" fill="#D3B997"/>
+<text x="1400" y="817" font-family="Braiins Deck Sans" font-size="20" font-weight="700" fill="#1B1511" text-anchor="middle">Mo</text>
+<circle cx="1468" cy="810" r="28" fill="#3D3D3D"/>
+<text x="1468" y="817" font-family="Braiins Deck Sans" font-size="20" font-weight="400" fill="#C8C8C8" text-anchor="middle">Tu</text>
+<text x="832" y="892" font-family="Braiins Deck Sans" font-size="20" font-weight="400" fill="#C8C8C8" text-anchor="start">selected or lit: bold; otherwise regular</text>
+</g>
+<g id="cap-centring">
+<rect x="40" y="942" width="740" height="510" rx="20" fill="#0D0D0D"/>
+<text x="72" y="986" font-family="Braiins Deck Sans" font-size="22" font-weight="600" fill="#F8F4F2" text-anchor="start">A line is centred on its capitals</text>
+<text x="72" y="1014" font-family="Braiins Deck Sans" font-size="20" font-weight="400" fill="#C8C8C8" text-anchor="start">header bar, 4× zoom; the dashed line is the row's centre</text>
+<rect x="72" y="1050" width="320" height="192" fill="#121212"/>
+<path d="M72 1146 H392" stroke="#D3B997" stroke-width="1" stroke-dasharray="6 4" fill="none"/>
+<path data-icon="arrow-left" transform="translate(92.0 1110.0) scale(3.0)" d="M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z" fill="#F8F4F2"/>
+<svg x="72" y="1050" width="320" height="192" overflow="hidden"><text x="112" y="127.3599999999999" font-family="Braiins Deck Sans" font-size="112" font-weight="700" fill="#F8F4F2">Se</text></svg>
+<path d="M172 1138.1599999999999 H392" stroke="#C8C8C8" stroke-width="1" stroke-dasharray="2 3" fill="none"/>
+<text x="72" y="1276" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#C8C8C8" text-anchor="start">line box centred: capitals 2 px high</text>
+<rect x="424" y="1050" width="320" height="192" fill="#121212"/>
+<path d="M424 1146 H744" stroke="#D3B997" stroke-width="1" stroke-dasharray="6 4" fill="none"/>
+<path data-icon="arrow-left" transform="translate(444.0 1110.0) scale(3.0)" d="M20,11V13H8L13.5,18.5L12.08,19.92L4.16,12L12.08,4.08L13.5,5.5L8,11H20Z" fill="#F8F4F2"/>
+<svg x="424" y="1050" width="320" height="192" overflow="hidden"><text x="112" y="135.08799999999997" font-family="Braiins Deck Sans" font-size="112" font-weight="700" fill="#F8F4F2">Se</text></svg>
+<path d="M524 1145.888 H744" stroke="#C8C8C8" stroke-width="1" stroke-dasharray="2 3" fill="none"/>
+<text x="424" y="1276" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#C8C8C8" text-anchor="start">cap_centred: lowered 0.069 em</text>
+<text x="72" y="1436" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#8A8A8A" text-anchor="start">dashed: the row's centre; dotted: the capitals' middle</text>
+</g>
+<g id="digit-centring">
+<rect x="800" y="942" width="760" height="510" rx="20" fill="#0D0D0D"/>
+<text x="832" y="986" font-family="Braiins Deck Sans" font-size="22" font-weight="600" fill="#F8F4F2" text-anchor="start">Digits and colon sit by their own middle</text>
+<text x="832" y="1014" font-family="Braiins Deck Sans" font-size="20" font-weight="400" fill="#C8C8C8" text-anchor="start">time wheel band, 2× zoom; the dashed line is the band's centre</text>
+<rect x="832" y="1040" width="480" height="160" rx="40" fill="#484136"/>
+<path d="M820 1120 H1324" stroke="#D3B997" stroke-width="1" stroke-dasharray="6 4" fill="none"/>
+<text x="968" y="1155.84" font-family="Braiins Deck Sans" font-size="128" font-weight="600" fill="#F8F4F2" text-anchor="middle">06</text>
+<text x="1072" y="1155.84" font-family="Braiins Deck Sans" font-size="128" font-weight="600" fill="#D3B997" text-anchor="middle">:</text>
+<text x="1176" y="1155.84" font-family="Braiins Deck Sans" font-size="128" font-weight="600" fill="#F8F4F2" text-anchor="middle">30</text>
+<text x="832" y="1226" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#C8C8C8" text-anchor="start">line box centred: digits 4.4 px high, the colon 5.6 px below them</text>
+<rect x="832" y="1244" width="480" height="160" rx="40" fill="#484136"/>
+<path d="M820 1324 H1324" stroke="#D3B997" stroke-width="1" stroke-dasharray="6 4" fill="none"/>
+<text x="968" y="1368.672" font-family="Braiins Deck Sans" font-size="128" font-weight="600" fill="#F8F4F2" text-anchor="middle">06</text>
+<text x="1072" y="1357.408" font-family="Braiins Deck Sans" font-size="128" font-weight="600" fill="#D3B997" text-anchor="middle">:</text>
+<text x="1176" y="1368.672" font-family="Braiins Deck Sans" font-size="128" font-weight="600" fill="#F8F4F2" text-anchor="middle">30</text>
+<text x="832" y="1430" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#C8C8C8" text-anchor="start">by their own middle: figures at 0.349 em, the colon at 0.261 em</text>
+</g>
+</svg>

@@ -49,6 +49,8 @@ The backend is organized as a Cargo workspace with the following main components
   `SupportArchive`, the `SupportFilter` and `SupportExtension` traits and the archive formats.
 - **`bmc-support-openwrt`**: The OpenWrt board's shared support-archive pieces — credential filters for its config
   layout, the Nix profile and `logread` extensions. Each binary assembles them into its own `SupportConfig`.
+- **`bmc-render/forge-ui`** (`bmc-forge-ui`): Forge Material, the component library overlays and wasm widgets draw from.
+  Its design language is defined in [`docs/design/`](docs/design/forge-design-language.md).
 
 ### Frontend Structure (TypeScript/React)
 
