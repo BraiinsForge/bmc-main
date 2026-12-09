@@ -1,0 +1,89 @@
+# The frame with no photos, with photos it cannot open,
+# skipping one it cannot open,
+# and with three drawn pictures (see the widget's PROVENANCE.md).
+# `changed` steps through the three on bmc100:full,
+# so its first frame is that viewport's `shown`;
+# `filled` steps through them again, filling the widget instead of fitting each whole.
+# `resized` fills the widget with the first photo, then switches Sizing to fit it whole.
+# `tapped` lists the three five times over: fifteen, the most the overlay draws as segments.
+# A tap shows the overlay, the right and left halves step,
+# and a drag steps by the half it went down on.
+# A fixture carries no geometry, so one recording serves every viewport.
+
+[fixtures.bmc100-full-unset]
+path = "fixtures/unset.jsonl.gz"
+target = "bmc100:full"
+
+[fixtures.bmc100-large-unset]
+path = "fixtures/unset.jsonl.gz"
+target = "bmc100:large"
+
+[fixtures.bmc100-medium-unset]
+path = "fixtures/unset.jsonl.gz"
+target = "bmc100:medium"
+
+[fixtures.bmc100-small-unset]
+path = "fixtures/unset.jsonl.gz"
+target = "bmc100:small"
+
+[fixtures.bmm101-full-unset]
+path = "fixtures/unset.jsonl.gz"
+target = "bmm101:full"
+
+[fixtures.bmc100-full-failed]
+path = "fixtures/failed.jsonl.gz"
+target = "bmc100:full"
+
+[fixtures.bmc100-small-failed]
+path = "fixtures/failed.jsonl.gz"
+target = "bmc100:small"
+
+[fixtures.bmc100-large-shown]
+path = "fixtures/shown.jsonl.gz"
+target = "bmc100:large"
+files = ["files/01-panorama.jpg", "files/02-landscape.jpg", "files/03-portrait.jpg"]
+
+[fixtures.bmc100-medium-shown]
+path = "fixtures/shown.jsonl.gz"
+target = "bmc100:medium"
+files = ["files/01-panorama.jpg", "files/02-landscape.jpg", "files/03-portrait.jpg"]
+
+[fixtures.bmc100-small-shown]
+path = "fixtures/shown.jsonl.gz"
+target = "bmc100:small"
+files = ["files/01-panorama.jpg", "files/02-landscape.jpg", "files/03-portrait.jpg"]
+
+[fixtures.bmm101-full-shown]
+path = "fixtures/shown.jsonl.gz"
+target = "bmm101:full"
+files = ["files/01-panorama.jpg", "files/02-landscape.jpg", "files/03-portrait.jpg"]
+
+[fixtures.bmc100-full-changed]
+path = "fixtures/changed.jsonl.gz"
+target = "bmc100:full"
+files = ["files/01-panorama.jpg", "files/02-landscape.jpg", "files/03-portrait.jpg"]
+
+[fixtures.bmc100-medium-skipped]
+path = "fixtures/skipped.jsonl.gz"
+target = "bmc100:medium"
+files = ["files/03-portrait.jpg"]
+
+[fixtures.bmc100-full-filled]
+path = "fixtures/filled.jsonl.gz"
+target = "bmc100:full"
+files = ["files/01-panorama.jpg", "files/02-landscape.jpg", "files/03-portrait.jpg"]
+
+[fixtures.bmc100-full-resized]
+path = "fixtures/resized.jsonl.gz"
+target = "bmc100:full"
+files = ["files/01-panorama.jpg", "files/02-landscape.jpg", "files/03-portrait.jpg"]
+
+[fixtures.bmc100-full-tapped]
+path = "fixtures/tapped.jsonl.gz"
+target = "bmc100:full"
+files = ["files/01-panorama.jpg", "files/02-landscape.jpg", "files/03-portrait.jpg"]
+
+[fixtures.bmc100-small-tapped]
+path = "fixtures/tapped.jsonl.gz"
+target = "bmc100:small"
+files = ["files/01-panorama.jpg", "files/02-landscape.jpg", "files/03-portrait.jpg"]

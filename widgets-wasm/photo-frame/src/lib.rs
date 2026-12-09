@@ -25,6 +25,8 @@ pub mod cycle;
 pub mod fit;
 pub mod indicator;
 pub mod landing;
+#[cfg(target_arch = "wasm32")]
+mod live;
 pub mod loader;
 mod manifest_params;
 pub mod no_photos;
