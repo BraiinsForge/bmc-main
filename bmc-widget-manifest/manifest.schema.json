@@ -867,14 +867,14 @@
               "description": "Most items the list may hold, capped at [`MAX_ARRAY_ITEMS`].",
               "type": "integer",
               "format": "uint",
-              "maximum": 100,
+              "maximum": 1000,
               "minimum": 1
             },
             "min_items": {
               "description": "Fewest items the list may hold.",
               "type": "integer",
               "format": "uint",
-              "maximum": 100,
+              "maximum": 1000,
               "minimum": 0
             },
             "type": {

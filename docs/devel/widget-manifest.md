@@ -79,7 +79,7 @@ attributes and enforced by any JSON Schema validator. Examples:
 - `default_value` literal types match the declared `ParamKind` — `default_value: 3.14` on a `boolean` is a typo, not a
   value the runtime should defend against. This holds for scalar kinds; a list's items are checked against `items` in
   Layer 2.
-- An `array` param's `max_items` is within `1..=100` (`MAX_ARRAY_ITEMS`), and its `items` is a scalar kind or an
+- An `array` param's `max_items` is within `1..=1000` (`MAX_ARRAY_ITEMS`), and its `items` is a scalar kind or an
   `object` whose `fields` are all scalars — so a list never nests another list or object.
 
 **Layer 2 — cross-field invariants the schema cannot express.** Enforced by `ParamDefinition::validate` in

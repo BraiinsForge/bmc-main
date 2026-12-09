@@ -109,7 +109,7 @@ is: any scalar kind, with the same options a scalar param takes, or an `object` 
 }
 ```
 
-`max_items` is required and at most 100; `min_items` defaults to 0. The list's `default_value` seeds a new widget;
+`max_items` is required and at most 1000; `min_items` defaults to 0. The list's `default_value` seeds a new widget;
 omitting it starts the list empty, so a list with `min_items` above 0 needs a `default_value` that fills it. An item's
 own `default_value`, or each field's for an object, seeds the items the operator adds. In a list's `default_value`, an
 omitted optional field is stored unset (`null`); a field's own `default_value` only seeds the rows the operator adds.

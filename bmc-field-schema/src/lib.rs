@@ -60,8 +60,8 @@ pub const MAX_PARAM_KEY_LENGTH: usize = 64;
 pub const MAX_PARAM_STRING_LENGTH: usize = 1024;
 
 /// The most `max_items` an array field may declare:
-/// a limit for the operator form, which edits every item as a row.
-pub const MAX_ARRAY_ITEMS: usize = 100;
+/// a bound on how much one param can hold.
+pub const MAX_ARRAY_ITEMS: usize = 1_000;
 
 /// Errors from the field-schema validators; wrapped by the manifest / credential-type error types.
 #[derive(Debug, Error)]
