@@ -1,0 +1,61 @@
+{
+  "$schema": "../../bmc-widget-manifest/manifest.schema.json",
+  "uid": "df1668c1-4e80-427b-b446-cd9bbaa238de",
+  "version": "0.1.0",
+  "name": "Photo Frame",
+  "description": "A slideshow of your photos",
+  "author": {
+    "name": "Braiins Forge",
+    "url": "https://braiinsforge.com"
+  },
+  "binary": "bin/photo-frame",
+  "icon": "assets/icon.svg",
+  "category": "media",
+  "settings": [],
+  "supported_viewports": [
+    {
+      "type": "rectangular",
+      "min_width": 317,
+      "max_width": 1280,
+      "min_height": 238,
+      "max_height": 480
+    }
+  ],
+  "params": {
+    "interval_seconds": {
+      "name": "Interval (seconds)",
+      "description": "How long each photo stays up",
+      "type": "integer",
+      "min": 5,
+      "max": 86400,
+      "default_value": 30
+    },
+    "sizing": {
+      "name": "Sizing",
+      "description": "Fit each whole photo (letterboxed), or fill the widget and crop the overflow",
+      "type": "string",
+      "default_value": "contain",
+      "enum_values": [
+        {
+          "value": "contain",
+          "label": "Fit — whole image"
+        },
+        {
+          "value": "cover",
+          "label": "Fill — crop to edges"
+        }
+      ],
+      "enum_control": "radio"
+    },
+    "photos": {
+      "name": "Photos",
+      "description": "The photos the frame shows, in order",
+      "type": "array",
+      "items": {
+        "type": "file",
+        "format": "image"
+      },
+      "max_items": 300
+    }
+  }
+}

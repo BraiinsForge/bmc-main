@@ -34,6 +34,7 @@ members = [
     "miner-info-overload",
     "mining-clock",
     "nameday",
+    "photo-frame",
     "picture-of-the-day",
     "random-facts",
     "spacex-launch",
