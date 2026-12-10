@@ -1,6 +1,6 @@
 ---
 name: code-style
-description: Use when writing or modifying code in this repository — picking quantitative defaults (fps, fuel budgets, timeouts) without inventing them, choosing idioms and libraries over ad-hoc code, Rust `use`-block consistency, and small cross-language form rules (number separators, redundant block-condition parens, `node:` prefixes). For comment hygiene — whether to comment and how — use the `comment-discipline` skill instead. Triggers when picking a default/knob value, adding a `use` block, adding a `bool` field or parameter, reaching for an ad-hoc implementation, or writing a numeric literal.
+description: Use when writing or modifying code in this repository — picking quantitative defaults (fps, fuel budgets, timeouts) without inventing them, choosing idioms and libraries over ad-hoc code, Rust `use`-block consistency, and small cross-language form rules (number separators, redundant block-condition parens, `node:` prefixes). For comment hygiene — whether to comment and how — use the `comment-discipline` skill instead. Triggers when picking a default/knob value, adding a `use` block, adding a `bool` field or parameter, naming a constructor, reaching for an ad-hoc implementation, or writing a numeric literal.
 ---
 
 # Code style in this repository
@@ -58,6 +58,19 @@ Choices that shape the code beyond its form, collected from review feedback:
   workaround-comment rule in `comment-discipline`.
 - **Use the standard conversion traits.** Reach for `From` / `Into` rather than ad-hoc `from_*` / `to_*` inherent
   methods, so conversions compose and read the same way across types. Prefer traits generally when one fits.
+- **Name constructors by convention.** Rust marks a constructor only by its name: it is any associated function
+  returning `Self`. Use `new` for the default, `with_…` for one that takes a specific setting, and `from_…` when the
+  input could mean several things (`Duration::from_secs` / `from_millis`), which a `From` impl can't tell apart. A
+  fallible constructor keeps one of these names and returns `Option`/`Result`. Don't use verbs or events (`start`,
+  `lasting`): they don't read as constructors. See
+  [C-CTOR](https://rust-lang.github.io/api-guidelines/predictability.html#c-ctor) in the Rust API Guidelines. Open its
+  doc with what it creates ("Creates a `Hold` that…"), the summary sentence
+  [RFC 1574](https://rust-lang.github.io/rfcs/1574-more-api-documentation-conventions.html#summary-sentence) asks of
+  every item.
+- **Document a constant as its value.** A constant does nothing, so its doc is a noun phrase naming what the value is
+  ("How long the ripple spreads…", "The share of the words' room…"), not a sentence with "this long" standing in for it,
+  nor a verb such as "Sets" or "Defines". Give each constant its own doc: one comment above two constants documents only
+  the first.
 - **`Option`, not sentinels.** Model absence with `Option<T>`; never encode "none" as `0`, `-1`, or an empty string. The
   type should make the absent case impossible to read past by accident.
 - **An enum, not a `bool`, for state.** For every `bool` field, parameter or return value you add, ask whether a
