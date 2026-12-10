@@ -379,6 +379,11 @@ pub(super) fn shows(node: &Node, text: &str) -> bool {
     texts(node).iter().any(|shown| shown == text)
 }
 
+/// Whether a touch region carries `key`.
+pub(super) fn answers(node: &Node, key: &str) -> bool {
+    interaction_keys(node).iter().any(|found| found == key)
+}
+
 /// The style of the paragraph holding `needle`.
 pub(super) fn style_of(node: &Node, needle: &str) -> Option<TextStyle> {
     if let Node::Paragraph {
@@ -518,9 +523,4 @@ pub(super) fn min_content_width(node: &Node) -> f32 {
         return intrinsic.max(props.width);
     }
     intrinsic
-}
-
-/// Whether a touch region carries `key`.
-pub(super) fn answers(node: &Node, key: &str) -> bool {
-    interaction_keys(node).iter().any(|found| found == key)
 }

@@ -28,6 +28,7 @@ use bmc_system_overlay::gl_check::{
 };
 
 use super::*;
+use crate::tree::tray_tree;
 
 const BMM101: (u32, u32) = (480, 320);
 const HOLD: Duration = Duration::from_secs(5);
