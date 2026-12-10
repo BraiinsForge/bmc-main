@@ -1510,6 +1510,17 @@ impl SystemOverlay for SettingsTrayOverlay {
         }
     }
 
+    fn on_first_day_of_week(&mut self, day: bmc_system_overlay::Weekday) {
+        let Some(day) = crate::ui::settings::clock::Weekday::from_wire(day) else {
+            tracing::warn!(?day, "ignoring a first day of the week the tray does not know");
+            return;
+        };
+        if self.alarm_data.first_day != day {
+            self.alarm_data.first_day = day;
+            self.content_dirty = true;
+        }
+    }
+
     fn on_wifi_ap(&mut self, ssid: Option<&str>) {
         // An empty SSID means setup is inactive; treat it as `None` so the setup
         // view shows only for a real AP, independent of upstream filtering.
@@ -3922,6 +3933,26 @@ mod settings_tests {
         let _ = overlay.tick(late);
         let view = overlay.view(late, &english());
         assert!(view.night_mode.is_some_and(|night| !night.active));
+    }
+
+    #[test]
+    fn the_first_day_of_the_week_reaches_the_view() {
+        let t0 = Instant::now();
+        let mut overlay = overlay(t0);
+        overlay.on_first_day_of_week(bmc_system_overlay::Weekday::Sunday);
+        assert_eq!(
+            overlay.view(t0, &english()).alarm_data.first_day,
+            crate::ui::settings::clock::Weekday::Sunday
+        );
+    }
+
+    #[test]
+    fn the_same_first_day_of_the_week_again_asks_for_no_repaint() {
+        let mut overlay = overlay(Instant::now());
+        overlay.on_first_day_of_week(bmc_system_overlay::Weekday::Sunday);
+        overlay.content_dirty = false;
+        overlay.on_first_day_of_week(bmc_system_overlay::Weekday::Sunday);
+        assert!(!overlay.content_dirty);
     }
 
     #[test]
