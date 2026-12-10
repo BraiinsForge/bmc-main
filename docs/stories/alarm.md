@@ -1,8 +1,9 @@
 # Clock Alarm
 
-Users set up alarms from the Deck's web app; when one goes off, the Deck takes over the whole screen to show it is
-ringing and offers the two actions that matter in the moment — stop it, or snooze it. The screen is the visual half of a
-firing alarm; the LED and sound feedback are covered in [LED Notifications](led-notifications.md).
+Users set up alarms from the Deck's web app, or on the Deck itself from the settings tray; when one goes off, the Deck
+takes over the whole screen to show it is ringing and offers the two actions that matter in the moment — stop it, or
+snooze it. The screen is the visual half of a firing alarm; the LED and sound feedback are covered in
+[LED Notifications](led-notifications.md).
 
 ## User stories
 
@@ -56,6 +57,9 @@ firing alarm; the LED and sound feedback are covered in [LED Notifications](led-
 - The web app lists every configured alarm with its time, label, repeat days, sound, and snooze setting, each with an
   on/off toggle.
 - I can add a new alarm, edit an existing one, toggle one on or off without deleting it, or delete it.
+- The Deck's settings tray does the same for the time and days, without the label, sound and snooze (see
+  [Manage alarms from the Deck](settings-tray.md#manage-alarms-from-the-deck)). A change made in the web app shows in
+  the tray at once, and one made in the tray shows in the web app after a reload.
 
 ### Choose when an alarm rings
 
