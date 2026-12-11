@@ -33,7 +33,8 @@ let
     binName = "capture";
   };
 
-  unwrapped = profiles.ci.buildCrate crate {
+  # Optimised: a capture interprets the widget and renders every frame in software.
+  unwrapped = profiles.wasm-test-runner.buildCrate crate {
     features = [ "capture" ];
     # The checkout is gone by the time a capture runs.
     env.BMC_FONTS_DIR = "${fonts}";
@@ -102,5 +103,5 @@ let
 in
 {
   package = wrapped;
-  inherit unwrapped wasmExamples wasmWidgetsBundle stackUsageReport;
+  inherit wasmExamples wasmWidgetsBundle stackUsageReport;
 }
