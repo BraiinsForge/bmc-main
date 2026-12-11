@@ -802,7 +802,7 @@ the corner's rounding begins, so a long title ellipsises before it. The nav tile
 
 A tile that opens a page rather than switching something: Alarms. Laid out as a toggle tile, but with no fill: a 3 px
 `outline_variant` outline, a supporting line under the title, and a 24 px chevron 24 px from the right edge, the words
-ending 16 px before it. Pressed: the ripple.
+ending 16 px before it. With no supporting line, the title alone centres on the tile. Pressed: the ripple.
 
 ### Slider
 
@@ -845,7 +845,7 @@ One entry of the Settings app's category list: Alarms, Display, Sound. 288 × 68
 supporting line under it ("2 set · next at 06:30"). The icon is centred 44 px from the left edge and the words start at
 88 px, ending 20 px short of the right edge. Selected: the selection tint as a pill behind it, the icon in the light
 accent (`primary`) and the title bold. Unselected: the icon and title in `on_surface_variant`, the supporting line in
-`outline`. Pressed: the ripple.
+`outline`. With no supporting line, the title alone centres on the item. Pressed: the ripple.
 
 ### Header bar
 

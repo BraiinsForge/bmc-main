@@ -49,7 +49,8 @@ pub enum Selection {
 pub struct CategoryItem<'a> {
     pub icon: Option<SvgId>,
     pub title: &'a str,
-    pub supporting: &'a str,
+    /// `None` leaves the title alone, centred on the item.
+    pub supporting: Option<&'a str>,
     pub selection: Selection,
     /// The press under the finger.
     pub ripple: Option<RippleSample>,
@@ -84,13 +85,14 @@ impl CategoryItem<'_> {
                 space(TEXT_X - ICON_CENTRE_X - ICON_SIZE / 2.0),
                 col(
                     props!(width: WIDTH - TEXT_X - END_PADDING),
-                    [
-                        line(title_style, vec![Span::plain(self.title)]),
-                        line(
-                            TypeRole::CAPTION_SMALL.style(summary_color),
-                            vec![Span::plain(self.supporting)],
-                        ),
-                    ],
+                    std::iter::once(line(title_style, vec![Span::plain(self.title)])).chain(
+                        self.supporting.map(|supporting| {
+                            line(
+                                TypeRole::CAPTION_SMALL.style(summary_color),
+                                vec![Span::plain(supporting)],
+                            )
+                        }),
+                    ),
                 ),
                 hit_area(self.key),
             ],
@@ -123,7 +125,7 @@ mod tests {
         CategoryItem {
             icon: None,
             title: "Alarms",
-            supporting: "2 set",
+            supporting: Some("2 set"),
             selection,
             ripple: None,
             key: "alarms",
@@ -183,6 +185,20 @@ mod tests {
     fn only_the_selected_title_is_bold() {
         assert_eq!(title_weight(Selection::Selected), FontWeight::BOLD);
         assert_eq!(title_weight(Selection::Unselected), FontWeight::REGULAR);
+    }
+
+    #[test]
+    fn an_item_with_nothing_to_say_draws_its_title_alone() {
+        let node = CategoryItem {
+            supporting: None,
+            ..item(Selection::Unselected)
+        }
+        .view(&Theme::default());
+        let lines: Vec<String> = paragraphs(&node)
+            .into_iter()
+            .map(|(_, spans)| spans.iter().map(|span| span.text.as_str()).collect())
+            .collect();
+        assert_eq!(lines, ["Alarms"], "no empty line to push the title up");
     }
 
     #[test]

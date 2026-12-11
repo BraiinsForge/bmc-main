@@ -55,7 +55,7 @@ fn category_item(ctx: &mut SceneCtx, ui: &mut Ui) {
         let item = |icon, title, supporting, selection, key| CategoryItem {
             icon: ensure_registered(icon),
             title,
-            supporting,
+            supporting: Some(supporting),
             selection,
             ripple: None,
             key,

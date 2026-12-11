@@ -62,7 +62,7 @@ fn nav_tile(ctx: &mut SceneCtx, ui: &mut Ui) {
             icon: restart,
             chevron,
             title: "Alarms",
-            supporting: "2 set · next at 06:30",
+            supporting: Some("2 set · next at 06:30"),
             ripple: None,
             key: "alarms",
             width: WIDTH,
@@ -100,7 +100,7 @@ fn nav_tile(ctx: &mut SceneCtx, ui: &mut Ui) {
                 row(
                     props!(gap: BLOCK_GAP),
                     [NavTile {
-                        supporting: "A supporting line long enough to run out of room",
+                        supporting: Some("A supporting line long enough to run out of room"),
                         key: "long",
                         ..nav
                     }

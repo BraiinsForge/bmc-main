@@ -43,7 +43,8 @@ pub struct NavTile<'a> {
     pub icon: Option<SvgId>,
     pub chevron: Option<SvgId>,
     pub title: &'a str,
-    pub supporting: &'a str,
+    /// `None` leaves the title alone, centred on the tile.
+    pub supporting: Option<&'a str>,
     /// The press under the finger.
     pub ripple: Option<RippleSample>,
     pub key: &'a str,
@@ -64,16 +65,16 @@ impl NavTile<'_> {
                 space(TEXT_X - ICON_CENTRE_X - ICON_SIZE / 2.0),
                 col(
                     props!(width: text_width, gap: LINE_GAP),
-                    [
-                        line(
-                            TypeRole::TITLE.style(scheme.on_surface),
-                            vec![Span::plain(self.title)],
-                        ),
+                    std::iter::once(line(
+                        TypeRole::TITLE.style(scheme.on_surface),
+                        vec![Span::plain(self.title)],
+                    ))
+                    .chain(self.supporting.map(|supporting| {
                         line(
                             TypeRole::CAPTION.style(scheme.on_surface_variant),
-                            vec![Span::plain(self.supporting)],
-                        ),
-                    ],
+                            vec![Span::plain(supporting)],
+                        )
+                    })),
                 ),
                 space(CHEVRON_GAP),
                 icon_slot(self.chevron, CHEVRON_SIZE, scheme.on_surface),
@@ -121,14 +122,14 @@ mod tests {
     use super::NavTile;
     use crate::Theme;
     use crate::motion::RippleSample;
-    use crate::test_support::ripples;
+    use crate::test_support::{paragraphs, ripples};
 
     fn tile(ripple: Option<RippleSample>) -> NavTile<'static> {
         NavTile {
             icon: None,
             chevron: None,
             title: "Alarms",
-            supporting: "2 set",
+            supporting: Some("2 set"),
             ripple,
             key: "alarms",
             width: 400.0,
@@ -179,5 +180,19 @@ mod tests {
     fn the_whole_nav_tile_answers_to_its_key() {
         let node = tile(None).view(&Theme::default());
         assert_eq!(interaction_keys(&node), ["alarms"]);
+    }
+
+    #[test]
+    fn a_nav_tile_with_nothing_to_say_draws_its_title_alone() {
+        let node = NavTile {
+            supporting: None,
+            ..tile(None)
+        }
+        .view(&Theme::default());
+        let lines: Vec<String> = paragraphs(&node)
+            .into_iter()
+            .map(|(_, spans)| spans.iter().map(|span| span.text.as_str()).collect())
+            .collect();
+        assert_eq!(lines, ["Alarms"], "no empty line to push the title up");
     }
 }
