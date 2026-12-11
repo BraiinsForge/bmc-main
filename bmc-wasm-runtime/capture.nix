@@ -33,8 +33,7 @@ let
     binName = "capture";
   };
 
-  # Optimised: a capture interprets the widget and renders every frame in software.
-  unwrapped = profiles.wasm-test-runner.buildCrate crate {
+  unwrapped = profiles.ci-optimised.buildCrate crate {
     features = [ "capture" ];
     # The checkout is gone by the time a capture runs.
     env.BMC_FONTS_DIR = "${fonts}";

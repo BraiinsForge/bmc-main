@@ -72,9 +72,9 @@ in
       util-linux
     ];
   };
-  # Upstream `pkgs`, so the runner's closure holds no Mesa build of ours;
-  # Cargo's optimising `dev`, since the runner interprets every test.
-  wasm-test-runner = workspaces.full.mkBuildProfile {
+  # Upstream `pkgs`, so a closure built here holds no Mesa build of ours;
+  # Cargo's optimising `dev`, for tools that mostly interpret wasm and render.
+  ci-optimised = workspaces.full.mkBuildProfile {
     inherit pkgs;
     targetDeps = x86NativeTargetDeps;
     minimalDeps = false;
