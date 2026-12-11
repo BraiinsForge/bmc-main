@@ -74,6 +74,8 @@ pub const CLOSE: Icon = include_svg!(bmc_ui, "assets/mdi/close.svg");
 /// Settings.
 pub const COG: Icon = include_svg!(bmc_ui, "assets/mdi/cog.svg");
 pub const DELETE: Icon = include_svg!(bmc_ui, "assets/mdi/delete-outline.svg");
+/// A cable to the network.
+pub const ETHERNET: Icon = include_svg!(bmc_ui, "assets/mdi/ethernet.svg");
 pub const LIGHTBULB: Icon = include_svg!(bmc_ui, "assets/mdi/lightbulb.svg");
 pub const LIGHTBULB_OUTLINE: Icon = include_svg!(bmc_ui, "assets/mdi/lightbulb-outline.svg");
 pub const PLUS: Icon = include_svg!(bmc_ui, "assets/mdi/plus.svg");

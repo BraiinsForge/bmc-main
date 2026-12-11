@@ -317,6 +317,7 @@ licence.
 | `CLOSE`         | `close`          | `WEATHER_NIGHT`     | `weather-night`     |
 | `COG`           | `cog`            | `WEB`               | `web`               |
 | `DELETE`        | `delete-outline` | `WIFI`              | `wifi`              |
+| `ETHERNET`      | `ethernet`       |                     |                     |
 
 ### Sizes
 

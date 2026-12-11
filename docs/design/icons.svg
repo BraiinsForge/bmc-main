@@ -1,10 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1130" viewBox="0 0 1600 1130">
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1270" viewBox="0 0 1600 1270">
 <title>Forge Material icons: the set, the sizes and the on/off pair</title>
-<rect width="1600" height="1130" fill="#181818"/>
+<rect width="1600" height="1270" fill="#181818"/>
 <text x="40" y="56" font-family="Braiins Deck Sans" font-size="36" font-weight="700" fill="#F8F4F2" text-anchor="start">Icons</text>
 <text x="40" y="92" font-family="Braiins Deck Sans" font-size="22" font-weight="400" fill="#C8C8C8" text-anchor="start">Material Design Icons, monochrome, at the Deck's size. Each is named as in the library's icons module.</text>
 <g id="set">
-<rect x="40" y="124" width="1520" height="520" rx="20" fill="#0D0D0D"/>
+<rect x="40" y="124" width="1520" height="660" rx="20" fill="#0D0D0D"/>
 <text x="72" y="168" font-family="Braiins Deck Sans" font-size="22" font-weight="600" fill="#F8F4F2" text-anchor="start">The set</text>
 <rect x="76" y="196" width="72" height="72" rx="16" fill="#1E1E1E"/>
 <path data-icon="alarm" transform="translate(96.0 216.0) scale(1.3333333333333333)" d="M12,20A7,7 0 0,1 5,13A7,7 0 0,1 12,6A7,7 0 0,1 19,13A7,7 0 0,1 12,20M12,4A9,9 0 0,0 3,13A9,9 0 0,0 12,22A9,9 0 0,0 21,13A9,9 0 0,0 12,4M12.5,8H11V14L15.75,16.85L16.5,15.62L12.5,13.25V8M7.88,3.39L6.6,1.86L2,5.71L3.29,7.24L7.88,3.39M22,5.72L17.4,1.86L16.11,3.39L20.71,7.25L22,5.72Z" fill="#F8F4F2"/>
@@ -43,77 +43,81 @@
 <text x="572" y="436" font-family="Braiins Deck Sans" font-size="18" font-weight="600" fill="#F8F4F2" text-anchor="start">DELETE</text>
 <text x="572" y="460" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#8A8A8A" text-anchor="start">delete-outline</text>
 <rect x="820" y="336" width="72" height="72" rx="16" fill="#1E1E1E"/>
-<path data-icon="lightbulb" transform="translate(840.0 356.0) scale(1.3333333333333333)" d="M12,2A7,7 0 0,0 5,9C5,11.38 6.19,13.47 8,14.74V17A1,1 0 0,0 9,18H15A1,1 0 0,0 16,17V14.74C17.81,13.47 19,11.38 19,9A7,7 0 0,0 12,2M9,21A1,1 0 0,0 10,22H14A1,1 0 0,0 15,21V20H9V21Z" fill="#F8F4F2"/>
-<text x="820" y="436" font-family="Braiins Deck Sans" font-size="18" font-weight="600" fill="#F8F4F2" text-anchor="start">LIGHTBULB</text>
-<text x="820" y="460" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#8A8A8A" text-anchor="start">lightbulb</text>
+<path data-icon="ethernet" transform="translate(840.0 356.0) scale(1.3333333333333333)" d="M7 15v3H5V9h4V6h6v3h4v9h-2v-3h-2v3h-2v-3h-2v3H9v-3ZM4.38 3C3.06 3 2 4.06 2 5.38v14.25A2.37 2.37 0 0 0 4.38 22h15.25A2.37 2.37 0 0 0 22 19.63V5.38A2.37 2.37 0 0 0 19.63 3z" fill="#F8F4F2"/>
+<text x="820" y="436" font-family="Braiins Deck Sans" font-size="18" font-weight="600" fill="#F8F4F2" text-anchor="start">ETHERNET</text>
+<text x="820" y="460" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#8A8A8A" text-anchor="start">ethernet</text>
 <rect x="1068" y="336" width="72" height="72" rx="16" fill="#1E1E1E"/>
-<path data-icon="lightbulb-outline" transform="translate(1088.0 356.0) scale(1.3333333333333333)" d="M12,2A7,7 0 0,1 19,9C19,11.38 17.81,13.47 16,14.74V17A1,1 0 0,1 15,18H9A1,1 0 0,1 8,17V14.74C6.19,13.47 5,11.38 5,9A7,7 0 0,1 12,2M9,21V20H15V21A1,1 0 0,1 14,22H10A1,1 0 0,1 9,21M12,4A5,5 0 0,0 7,9C7,11.05 8.23,12.81 10,13.58V16H14V13.58C15.77,12.81 17,11.05 17,9A5,5 0 0,0 12,4Z" fill="#F8F4F2"/>
-<text x="1068" y="436" font-family="Braiins Deck Sans" font-size="18" font-weight="600" fill="#F8F4F2" text-anchor="start">LIGHTBULB_OUTLINE</text>
-<text x="1068" y="460" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#8A8A8A" text-anchor="start">lightbulb-outline</text>
+<path data-icon="lightbulb" transform="translate(1088.0 356.0) scale(1.3333333333333333)" d="M12,2A7,7 0 0,0 5,9C5,11.38 6.19,13.47 8,14.74V17A1,1 0 0,0 9,18H15A1,1 0 0,0 16,17V14.74C17.81,13.47 19,11.38 19,9A7,7 0 0,0 12,2M9,21A1,1 0 0,0 10,22H14A1,1 0 0,0 15,21V20H9V21Z" fill="#F8F4F2"/>
+<text x="1068" y="436" font-family="Braiins Deck Sans" font-size="18" font-weight="600" fill="#F8F4F2" text-anchor="start">LIGHTBULB</text>
+<text x="1068" y="460" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#8A8A8A" text-anchor="start">lightbulb</text>
 <rect x="1316" y="336" width="72" height="72" rx="16" fill="#1E1E1E"/>
-<path data-icon="plus" transform="translate(1336.0 356.0) scale(1.3333333333333333)" d="M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z" fill="#F8F4F2"/>
-<text x="1316" y="436" font-family="Braiins Deck Sans" font-size="18" font-weight="600" fill="#F8F4F2" text-anchor="start">PLUS</text>
-<text x="1316" y="460" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#8A8A8A" text-anchor="start">plus</text>
+<path data-icon="lightbulb-outline" transform="translate(1336.0 356.0) scale(1.3333333333333333)" d="M12,2A7,7 0 0,1 19,9C19,11.38 17.81,13.47 16,14.74V17A1,1 0 0,1 15,18H9A1,1 0 0,1 8,17V14.74C6.19,13.47 5,11.38 5,9A7,7 0 0,1 12,2M9,21V20H15V21A1,1 0 0,1 14,22H10A1,1 0 0,1 9,21M12,4A5,5 0 0,0 7,9C7,11.05 8.23,12.81 10,13.58V16H14V13.58C15.77,12.81 17,11.05 17,9A5,5 0 0,0 12,4Z" fill="#F8F4F2"/>
+<text x="1316" y="436" font-family="Braiins Deck Sans" font-size="18" font-weight="600" fill="#F8F4F2" text-anchor="start">LIGHTBULB_OUTLINE</text>
+<text x="1316" y="460" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#8A8A8A" text-anchor="start">lightbulb-outline</text>
 <rect x="76" y="476" width="72" height="72" rx="16" fill="#1E1E1E"/>
-<path data-icon="restart" transform="translate(96.0 496.0) scale(1.3333333333333333)" d="M12,4C14.1,4 16.1,4.8 17.6,6.3C20.7,9.4 20.7,14.5 17.6,17.6C15.8,19.5 13.3,20.2 10.9,19.9L11.4,17.9C13.1,18.1 14.9,17.5 16.2,16.2C18.5,13.9 18.5,10.1 16.2,7.7C15.1,6.6 13.5,6 12,6V10.6L7,5.6L12,0.6V4M6.3,17.6C3.7,15 3.3,11 5.1,7.9L6.6,9.4C5.5,11.6 5.9,14.4 7.8,16.2C8.3,16.7 8.9,17.1 9.6,17.4L9,19.4C8,19 7.1,18.4 6.3,17.6Z" fill="#F8F4F2"/>
-<text x="76" y="576" font-family="Braiins Deck Sans" font-size="18" font-weight="600" fill="#F8F4F2" text-anchor="start">RESTART</text>
-<text x="76" y="600" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#8A8A8A" text-anchor="start">restart</text>
+<path data-icon="plus" transform="translate(96.0 496.0) scale(1.3333333333333333)" d="M19,13H13V19H11V13H5V11H11V5H13V11H19V13Z" fill="#F8F4F2"/>
+<text x="76" y="576" font-family="Braiins Deck Sans" font-size="18" font-weight="600" fill="#F8F4F2" text-anchor="start">PLUS</text>
+<text x="76" y="600" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#8A8A8A" text-anchor="start">plus</text>
 <rect x="324" y="476" width="72" height="72" rx="16" fill="#1E1E1E"/>
-<path data-icon="tag-outline" transform="translate(344.0 496.0) scale(1.3333333333333333)" d="M21.41 11.58L12.41 2.58A2 2 0 0 0 11 2H4A2 2 0 0 0 2 4V11A2 2 0 0 0 2.59 12.42L11.59 21.42A2 2 0 0 0 13 22A2 2 0 0 0 14.41 21.41L21.41 14.41A2 2 0 0 0 22 13A2 2 0 0 0 21.41 11.58M13 20L4 11V4H11L20 13M6.5 5A1.5 1.5 0 1 1 5 6.5A1.5 1.5 0 0 1 6.5 5Z" fill="#F8F4F2"/>
-<text x="324" y="576" font-family="Braiins Deck Sans" font-size="18" font-weight="600" fill="#F8F4F2" text-anchor="start">TAG_OUTLINE</text>
-<text x="324" y="600" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#8A8A8A" text-anchor="start">tag-outline</text>
+<path data-icon="restart" transform="translate(344.0 496.0) scale(1.3333333333333333)" d="M12,4C14.1,4 16.1,4.8 17.6,6.3C20.7,9.4 20.7,14.5 17.6,17.6C15.8,19.5 13.3,20.2 10.9,19.9L11.4,17.9C13.1,18.1 14.9,17.5 16.2,16.2C18.5,13.9 18.5,10.1 16.2,7.7C15.1,6.6 13.5,6 12,6V10.6L7,5.6L12,0.6V4M6.3,17.6C3.7,15 3.3,11 5.1,7.9L6.6,9.4C5.5,11.6 5.9,14.4 7.8,16.2C8.3,16.7 8.9,17.1 9.6,17.4L9,19.4C8,19 7.1,18.4 6.3,17.6Z" fill="#F8F4F2"/>
+<text x="324" y="576" font-family="Braiins Deck Sans" font-size="18" font-weight="600" fill="#F8F4F2" text-anchor="start">RESTART</text>
+<text x="324" y="600" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#8A8A8A" text-anchor="start">restart</text>
 <rect x="572" y="476" width="72" height="72" rx="16" fill="#1E1E1E"/>
-<path data-icon="volume-high" transform="translate(592.0 496.0) scale(1.3333333333333333)" d="M14,3.23V5.29C16.89,6.15 19,8.83 19,12C19,15.17 16.89,17.84 14,18.7V20.77C18,19.86 21,16.28 21,12C21,7.72 18,4.14 14,3.23M16.5,12C16.5,10.23 15.5,8.71 14,7.97V16C15.5,15.29 16.5,13.76 16.5,12M3,9V15H7L12,20V4L7,9H3Z" fill="#F8F4F2"/>
-<text x="572" y="576" font-family="Braiins Deck Sans" font-size="18" font-weight="600" fill="#F8F4F2" text-anchor="start">VOLUME</text>
-<text x="572" y="600" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#8A8A8A" text-anchor="start">volume-high</text>
+<path data-icon="tag-outline" transform="translate(592.0 496.0) scale(1.3333333333333333)" d="M21.41 11.58L12.41 2.58A2 2 0 0 0 11 2H4A2 2 0 0 0 2 4V11A2 2 0 0 0 2.59 12.42L11.59 21.42A2 2 0 0 0 13 22A2 2 0 0 0 14.41 21.41L21.41 14.41A2 2 0 0 0 22 13A2 2 0 0 0 21.41 11.58M13 20L4 11V4H11L20 13M6.5 5A1.5 1.5 0 1 1 5 6.5A1.5 1.5 0 0 1 6.5 5Z" fill="#F8F4F2"/>
+<text x="572" y="576" font-family="Braiins Deck Sans" font-size="18" font-weight="600" fill="#F8F4F2" text-anchor="start">TAG_OUTLINE</text>
+<text x="572" y="600" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#8A8A8A" text-anchor="start">tag-outline</text>
 <rect x="820" y="476" width="72" height="72" rx="16" fill="#1E1E1E"/>
-<path data-icon="weather-night" transform="translate(840.0 496.0) scale(1.3333333333333333)" d="M17.75,4.09L15.22,6.03L16.13,9.09L13.5,7.28L10.87,9.09L11.78,6.03L9.25,4.09L12.44,4L13.5,1L14.56,4L17.75,4.09M21.25,11L19.61,12.25L20.2,14.23L18.5,13.06L16.8,14.23L17.39,12.25L15.75,11L17.81,10.95L18.5,9L19.19,10.95L21.25,11M18.97,15.95C19.8,15.87 20.69,17.05 20.16,17.8C19.84,18.25 19.5,18.67 19.08,19.07C15.17,23 8.84,23 4.94,19.07C1.03,15.17 1.03,8.83 4.94,4.93C5.34,4.53 5.76,4.17 6.21,3.85C6.96,3.32 8.14,4.21 8.06,5.04C7.79,7.9 8.75,10.87 10.95,13.06C13.14,15.26 16.1,16.22 18.97,15.95M17.33,17.97C14.5,17.81 11.7,16.64 9.53,14.5C7.36,12.31 6.2,9.5 6.04,6.68C3.23,9.82 3.34,14.64 6.35,17.66C9.37,20.67 14.19,20.78 17.33,17.97Z" fill="#F8F4F2"/>
-<text x="820" y="576" font-family="Braiins Deck Sans" font-size="18" font-weight="600" fill="#F8F4F2" text-anchor="start">WEATHER_NIGHT</text>
-<text x="820" y="600" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#8A8A8A" text-anchor="start">weather-night</text>
+<path data-icon="volume-high" transform="translate(840.0 496.0) scale(1.3333333333333333)" d="M14,3.23V5.29C16.89,6.15 19,8.83 19,12C19,15.17 16.89,17.84 14,18.7V20.77C18,19.86 21,16.28 21,12C21,7.72 18,4.14 14,3.23M16.5,12C16.5,10.23 15.5,8.71 14,7.97V16C15.5,15.29 16.5,13.76 16.5,12M3,9V15H7L12,20V4L7,9H3Z" fill="#F8F4F2"/>
+<text x="820" y="576" font-family="Braiins Deck Sans" font-size="18" font-weight="600" fill="#F8F4F2" text-anchor="start">VOLUME</text>
+<text x="820" y="600" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#8A8A8A" text-anchor="start">volume-high</text>
 <rect x="1068" y="476" width="72" height="72" rx="16" fill="#1E1E1E"/>
-<path data-icon="web" transform="translate(1088.0 496.0) scale(1.3333333333333333)" d="M16.36,14C16.44,13.34 16.5,12.68 16.5,12C16.5,11.32 16.44,10.66 16.36,10H19.74C19.9,10.64 20,11.31 20,12C20,12.69 19.9,13.36 19.74,14M14.59,19.56C15.19,18.45 15.65,17.25 15.97,16H18.92C17.96,17.65 16.43,18.93 14.59,19.56M14.34,14H9.66C9.56,13.34 9.5,12.68 9.5,12C9.5,11.32 9.56,10.65 9.66,10H14.34C14.43,10.65 14.5,11.32 14.5,12C14.5,12.68 14.43,13.34 14.34,14M12,19.96C11.17,18.76 10.5,17.43 10.09,16H13.91C13.5,17.43 12.83,18.76 12,19.96M8,8H5.08C6.03,6.34 7.57,5.06 9.4,4.44C8.8,5.55 8.35,6.75 8,8M5.08,16H8C8.35,17.25 8.8,18.45 9.4,19.56C7.57,18.93 6.03,17.65 5.08,16M4.26,14C4.1,13.36 4,12.69 4,12C4,11.31 4.1,10.64 4.26,10H7.64C7.56,10.66 7.5,11.32 7.5,12C7.5,12.68 7.56,13.34 7.64,14M12,4.03C12.83,5.23 13.5,6.57 13.91,8H10.09C10.5,6.57 11.17,5.23 12,4.03M18.92,8H15.97C15.65,6.75 15.19,5.55 14.59,4.44C16.43,5.07 17.96,6.34 18.92,8M12,2C6.47,2 2,6.5 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2Z" fill="#F8F4F2"/>
-<text x="1068" y="576" font-family="Braiins Deck Sans" font-size="18" font-weight="600" fill="#F8F4F2" text-anchor="start">WEB</text>
-<text x="1068" y="600" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#8A8A8A" text-anchor="start">web</text>
+<path data-icon="weather-night" transform="translate(1088.0 496.0) scale(1.3333333333333333)" d="M17.75,4.09L15.22,6.03L16.13,9.09L13.5,7.28L10.87,9.09L11.78,6.03L9.25,4.09L12.44,4L13.5,1L14.56,4L17.75,4.09M21.25,11L19.61,12.25L20.2,14.23L18.5,13.06L16.8,14.23L17.39,12.25L15.75,11L17.81,10.95L18.5,9L19.19,10.95L21.25,11M18.97,15.95C19.8,15.87 20.69,17.05 20.16,17.8C19.84,18.25 19.5,18.67 19.08,19.07C15.17,23 8.84,23 4.94,19.07C1.03,15.17 1.03,8.83 4.94,4.93C5.34,4.53 5.76,4.17 6.21,3.85C6.96,3.32 8.14,4.21 8.06,5.04C7.79,7.9 8.75,10.87 10.95,13.06C13.14,15.26 16.1,16.22 18.97,15.95M17.33,17.97C14.5,17.81 11.7,16.64 9.53,14.5C7.36,12.31 6.2,9.5 6.04,6.68C3.23,9.82 3.34,14.64 6.35,17.66C9.37,20.67 14.19,20.78 17.33,17.97Z" fill="#F8F4F2"/>
+<text x="1068" y="576" font-family="Braiins Deck Sans" font-size="18" font-weight="600" fill="#F8F4F2" text-anchor="start">WEATHER_NIGHT</text>
+<text x="1068" y="600" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#8A8A8A" text-anchor="start">weather-night</text>
 <rect x="1316" y="476" width="72" height="72" rx="16" fill="#1E1E1E"/>
-<path data-icon="wifi" transform="translate(1336.0 496.0) scale(1.3333333333333333)" d="M12,21L15.6,16.2C14.6,15.45 13.35,15 12,15C10.65,15 9.4,15.45 8.4,16.2L12,21M12,3C7.95,3 4.21,4.34 1.2,6.6L3,9C5.5,7.12 8.62,6 12,6C15.38,6 18.5,7.12 21,9L22.8,6.6C19.79,4.34 16.05,3 12,3M12,9C9.3,9 6.81,9.89 4.8,11.4L6.6,13.8C8.1,12.67 9.97,12 12,12C14.03,12 15.9,12.67 17.4,13.8L19.2,11.4C17.19,9.89 14.7,9 12,9Z" fill="#F8F4F2"/>
-<text x="1316" y="576" font-family="Braiins Deck Sans" font-size="18" font-weight="600" fill="#F8F4F2" text-anchor="start">WIFI</text>
-<text x="1316" y="600" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#8A8A8A" text-anchor="start">wifi</text>
+<path data-icon="web" transform="translate(1336.0 496.0) scale(1.3333333333333333)" d="M16.36,14C16.44,13.34 16.5,12.68 16.5,12C16.5,11.32 16.44,10.66 16.36,10H19.74C19.9,10.64 20,11.31 20,12C20,12.69 19.9,13.36 19.74,14M14.59,19.56C15.19,18.45 15.65,17.25 15.97,16H18.92C17.96,17.65 16.43,18.93 14.59,19.56M14.34,14H9.66C9.56,13.34 9.5,12.68 9.5,12C9.5,11.32 9.56,10.65 9.66,10H14.34C14.43,10.65 14.5,11.32 14.5,12C14.5,12.68 14.43,13.34 14.34,14M12,19.96C11.17,18.76 10.5,17.43 10.09,16H13.91C13.5,17.43 12.83,18.76 12,19.96M8,8H5.08C6.03,6.34 7.57,5.06 9.4,4.44C8.8,5.55 8.35,6.75 8,8M5.08,16H8C8.35,17.25 8.8,18.45 9.4,19.56C7.57,18.93 6.03,17.65 5.08,16M4.26,14C4.1,13.36 4,12.69 4,12C4,11.31 4.1,10.64 4.26,10H7.64C7.56,10.66 7.5,11.32 7.5,12C7.5,12.68 7.56,13.34 7.64,14M12,4.03C12.83,5.23 13.5,6.57 13.91,8H10.09C10.5,6.57 11.17,5.23 12,4.03M18.92,8H15.97C15.65,6.75 15.19,5.55 14.59,4.44C16.43,5.07 17.96,6.34 18.92,8M12,2C6.47,2 2,6.5 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2Z" fill="#F8F4F2"/>
+<text x="1316" y="576" font-family="Braiins Deck Sans" font-size="18" font-weight="600" fill="#F8F4F2" text-anchor="start">WEB</text>
+<text x="1316" y="600" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#8A8A8A" text-anchor="start">web</text>
+<rect x="76" y="616" width="72" height="72" rx="16" fill="#1E1E1E"/>
+<path data-icon="wifi" transform="translate(96.0 636.0) scale(1.3333333333333333)" d="M12,21L15.6,16.2C14.6,15.45 13.35,15 12,15C10.65,15 9.4,15.45 8.4,16.2L12,21M12,3C7.95,3 4.21,4.34 1.2,6.6L3,9C5.5,7.12 8.62,6 12,6C15.38,6 18.5,7.12 21,9L22.8,6.6C19.79,4.34 16.05,3 12,3M12,9C9.3,9 6.81,9.89 4.8,11.4L6.6,13.8C8.1,12.67 9.97,12 12,12C14.03,12 15.9,12.67 17.4,13.8L19.2,11.4C17.19,9.89 14.7,9 12,9Z" fill="#F8F4F2"/>
+<text x="76" y="716" font-family="Braiins Deck Sans" font-size="18" font-weight="600" fill="#F8F4F2" text-anchor="start">WIFI</text>
+<text x="76" y="740" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#8A8A8A" text-anchor="start">wifi</text>
 </g>
 <g id="sizes">
-<rect x="40" y="668" width="740" height="430" rx="20" fill="#0D0D0D"/>
-<text x="72" y="712" font-family="Braiins Deck Sans" font-size="22" font-weight="600" fill="#F8F4F2" text-anchor="start">Sizes</text>
-<path data-icon="lightbulb" transform="translate(96.0 754.0) scale(1.3333333333333333)" d="M12,2A7,7 0 0,0 5,9C5,11.38 6.19,13.47 8,14.74V17A1,1 0 0,0 9,18H15A1,1 0 0,0 16,17V14.74C17.81,13.47 19,11.38 19,9A7,7 0 0,0 12,2M9,21A1,1 0 0,0 10,22H14A1,1 0 0,0 15,21V20H9V21Z" fill="#F8F4F2"/>
-<text x="160" y="778" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#F8F4F2" text-anchor="start">32 px</text>
-<text x="250" y="778" font-family="Braiins Deck Sans" font-size="20" font-weight="400" fill="#C8C8C8" text-anchor="start">tiles and nav tiles; the time wheel's arrows</text>
-<path data-icon="alarm" transform="translate(97.0 833.0) scale(1.25)" d="M12,20A7,7 0 0,1 5,13A7,7 0 0,1 12,6A7,7 0 0,1 19,13A7,7 0 0,1 12,20M12,4A9,9 0 0,0 3,13A9,9 0 0,0 12,22A9,9 0 0,0 21,13A9,9 0 0,0 12,4M12.5,8H11V14L15.75,16.85L16.5,15.62L12.5,13.25V8M7.88,3.39L6.6,1.86L2,5.71L3.29,7.24L7.88,3.39M22,5.72L17.4,1.86L16.11,3.39L20.71,7.25L22,5.72Z" fill="#F8F4F2"/>
-<text x="160" y="856" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#F8F4F2" text-anchor="start">30 px</text>
-<text x="250" y="856" font-family="Braiins Deck Sans" font-size="20" font-weight="400" fill="#C8C8C8" text-anchor="start">categories</text>
-<path data-icon="chevron-right" transform="translate(100.0 914.0) scale(1.0)" d="M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z" fill="#F8F4F2"/>
-<text x="160" y="934" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#F8F4F2" text-anchor="start">24 px</text>
-<text x="250" y="934" font-family="Braiins Deck Sans" font-size="20" font-weight="400" fill="#C8C8C8" text-anchor="start">list rows, chevrons, buttons, the slider</text>
-<rect x="72" y="1002" width="320" height="72" rx="20" fill="#3D3D3D"/>
-<path data-icon="weather-night" transform="translate(96.0 1022.0) scale(1.3333333333333333)" d="M17.75,4.09L15.22,6.03L16.13,9.09L13.5,7.28L10.87,9.09L11.78,6.03L9.25,4.09L12.44,4L13.5,1L14.56,4L17.75,4.09M21.25,11L19.61,12.25L20.2,14.23L18.5,13.06L16.8,14.23L17.39,12.25L15.75,11L17.81,10.95L18.5,9L19.19,10.95L21.25,11M18.97,15.95C19.8,15.87 20.69,17.05 20.16,17.8C19.84,18.25 19.5,18.67 19.08,19.07C15.17,23 8.84,23 4.94,19.07C1.03,15.17 1.03,8.83 4.94,4.93C5.34,4.53 5.76,4.17 6.21,3.85C6.96,3.32 8.14,4.21 8.06,5.04C7.79,7.9 8.75,10.87 10.95,13.06C13.14,15.26 16.1,16.22 18.97,15.95M17.33,17.97C14.5,17.81 11.7,16.64 9.53,14.5C7.36,12.31 6.2,9.5 6.04,6.68C3.23,9.82 3.34,14.64 6.35,17.66C9.37,20.67 14.19,20.78 17.33,17.97Z" fill="#F8F4F2"/>
-<text x="148" y="1046" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#F8F4F2" text-anchor="start">Night mode</text>
-<rect x="420" y="1010" width="328" height="56" rx="20" fill="#1E1E1E"/>
-<text x="444" y="1046" font-family="Braiins Deck Sans" font-size="24" font-weight="400" fill="#F8F4F2" text-anchor="start">Language</text>
-<text x="692" y="1046" font-family="Braiins Deck Sans" font-size="22" font-weight="400" fill="#C8C8C8" text-anchor="end">English</text>
-<path data-icon="chevron-right" transform="translate(706.0 1026.0) scale(1.0)" d="M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z" fill="#C8C8C8"/>
+<rect x="40" y="808" width="740" height="430" rx="20" fill="#0D0D0D"/>
+<text x="72" y="852" font-family="Braiins Deck Sans" font-size="22" font-weight="600" fill="#F8F4F2" text-anchor="start">Sizes</text>
+<path data-icon="lightbulb" transform="translate(96.0 894.0) scale(1.3333333333333333)" d="M12,2A7,7 0 0,0 5,9C5,11.38 6.19,13.47 8,14.74V17A1,1 0 0,0 9,18H15A1,1 0 0,0 16,17V14.74C17.81,13.47 19,11.38 19,9A7,7 0 0,0 12,2M9,21A1,1 0 0,0 10,22H14A1,1 0 0,0 15,21V20H9V21Z" fill="#F8F4F2"/>
+<text x="160" y="918" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#F8F4F2" text-anchor="start">32 px</text>
+<text x="250" y="918" font-family="Braiins Deck Sans" font-size="20" font-weight="400" fill="#C8C8C8" text-anchor="start">tiles and nav tiles; the time wheel's arrows</text>
+<path data-icon="alarm" transform="translate(97.0 973.0) scale(1.25)" d="M12,20A7,7 0 0,1 5,13A7,7 0 0,1 12,6A7,7 0 0,1 19,13A7,7 0 0,1 12,20M12,4A9,9 0 0,0 3,13A9,9 0 0,0 12,22A9,9 0 0,0 21,13A9,9 0 0,0 12,4M12.5,8H11V14L15.75,16.85L16.5,15.62L12.5,13.25V8M7.88,3.39L6.6,1.86L2,5.71L3.29,7.24L7.88,3.39M22,5.72L17.4,1.86L16.11,3.39L20.71,7.25L22,5.72Z" fill="#F8F4F2"/>
+<text x="160" y="996" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#F8F4F2" text-anchor="start">30 px</text>
+<text x="250" y="996" font-family="Braiins Deck Sans" font-size="20" font-weight="400" fill="#C8C8C8" text-anchor="start">categories</text>
+<path data-icon="chevron-right" transform="translate(100.0 1054.0) scale(1.0)" d="M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z" fill="#F8F4F2"/>
+<text x="160" y="1074" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#F8F4F2" text-anchor="start">24 px</text>
+<text x="250" y="1074" font-family="Braiins Deck Sans" font-size="20" font-weight="400" fill="#C8C8C8" text-anchor="start">list rows, chevrons, buttons, the slider</text>
+<rect x="72" y="1142" width="320" height="72" rx="20" fill="#3D3D3D"/>
+<path data-icon="weather-night" transform="translate(96.0 1162.0) scale(1.3333333333333333)" d="M17.75,4.09L15.22,6.03L16.13,9.09L13.5,7.28L10.87,9.09L11.78,6.03L9.25,4.09L12.44,4L13.5,1L14.56,4L17.75,4.09M21.25,11L19.61,12.25L20.2,14.23L18.5,13.06L16.8,14.23L17.39,12.25L15.75,11L17.81,10.95L18.5,9L19.19,10.95L21.25,11M18.97,15.95C19.8,15.87 20.69,17.05 20.16,17.8C19.84,18.25 19.5,18.67 19.08,19.07C15.17,23 8.84,23 4.94,19.07C1.03,15.17 1.03,8.83 4.94,4.93C5.34,4.53 5.76,4.17 6.21,3.85C6.96,3.32 8.14,4.21 8.06,5.04C7.79,7.9 8.75,10.87 10.95,13.06C13.14,15.26 16.1,16.22 18.97,15.95M17.33,17.97C14.5,17.81 11.7,16.64 9.53,14.5C7.36,12.31 6.2,9.5 6.04,6.68C3.23,9.82 3.34,14.64 6.35,17.66C9.37,20.67 14.19,20.78 17.33,17.97Z" fill="#F8F4F2"/>
+<text x="148" y="1186" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#F8F4F2" text-anchor="start">Night mode</text>
+<rect x="420" y="1150" width="328" height="56" rx="20" fill="#1E1E1E"/>
+<text x="444" y="1186" font-family="Braiins Deck Sans" font-size="24" font-weight="400" fill="#F8F4F2" text-anchor="start">Language</text>
+<text x="692" y="1186" font-family="Braiins Deck Sans" font-size="22" font-weight="400" fill="#C8C8C8" text-anchor="end">English</text>
+<path data-icon="chevron-right" transform="translate(706.0 1166.0) scale(1.0)" d="M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z" fill="#C8C8C8"/>
 </g>
 <g id="on-off">
-<rect x="800" y="668" width="760" height="430" rx="20" fill="#0D0D0D"/>
-<text x="832" y="712" font-family="Braiins Deck Sans" font-size="22" font-weight="600" fill="#F8F4F2" text-anchor="start">Filled when on, outline when off</text>
-<rect x="832" y="744" width="336" height="104" rx="20" fill="#D3B997"/>
-<path data-icon="lightbulb" transform="translate(866.0 780.0) scale(1.3333333333333333)" d="M12,2A7,7 0 0,0 5,9C5,11.38 6.19,13.47 8,14.74V17A1,1 0 0,0 9,18H15A1,1 0 0,0 16,17V14.74C17.81,13.47 19,11.38 19,9A7,7 0 0,0 12,2M9,21A1,1 0 0,0 10,22H14A1,1 0 0,0 15,21V20H9V21Z" fill="#1B1511"/>
-<text x="922" y="788" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#1B1511" text-anchor="start">LED</text>
-<text x="922" y="824" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#1B1511" text-anchor="start">On</text>
-<text x="832" y="880" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#8A8A8A" text-anchor="start">lightbulb</text>
-<rect x="1184" y="744" width="336" height="104" rx="20" fill="#3D3D3D"/>
-<path data-icon="lightbulb-outline" transform="translate(1218.0 780.0) scale(1.3333333333333333)" d="M12,2A7,7 0 0,1 19,9C19,11.38 17.81,13.47 16,14.74V17A1,1 0 0,1 15,18H9A1,1 0 0,1 8,17V14.74C6.19,13.47 5,11.38 5,9A7,7 0 0,1 12,2M9,21V20H15V21A1,1 0 0,1 14,22H10A1,1 0 0,1 9,21M12,4A5,5 0 0,0 7,9C7,11.05 8.23,12.81 10,13.58V16H14V13.58C15.77,12.81 17,11.05 17,9A5,5 0 0,0 12,4Z" fill="#F8F4F2"/>
-<text x="1274" y="788" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#F8F4F2" text-anchor="start">LED</text>
-<text x="1274" y="824" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#F8F4F2" text-anchor="start">Off</text>
-<text x="1184" y="880" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#8A8A8A" text-anchor="start">lightbulb-outline</text>
-<text x="832" y="940" font-family="Braiins Deck Sans" font-size="20" font-weight="400" fill="#C8C8C8" text-anchor="start">A toggle's icon comes as a pair, and the control picks</text>
-<text x="832" y="968" font-family="Braiins Deck Sans" font-size="20" font-weight="400" fill="#C8C8C8" text-anchor="start">the one its state needs, as Android's Quick Settings do.</text>
-<text x="832" y="1024" font-family="Braiins Deck Sans" font-size="20" font-weight="400" fill="#C8C8C8" text-anchor="start">An icon that never shows a state stays single.</text>
+<rect x="800" y="808" width="760" height="430" rx="20" fill="#0D0D0D"/>
+<text x="832" y="852" font-family="Braiins Deck Sans" font-size="22" font-weight="600" fill="#F8F4F2" text-anchor="start">Filled when on, outline when off</text>
+<rect x="832" y="884" width="336" height="104" rx="20" fill="#D3B997"/>
+<path data-icon="lightbulb" transform="translate(866.0 920.0) scale(1.3333333333333333)" d="M12,2A7,7 0 0,0 5,9C5,11.38 6.19,13.47 8,14.74V17A1,1 0 0,0 9,18H15A1,1 0 0,0 16,17V14.74C17.81,13.47 19,11.38 19,9A7,7 0 0,0 12,2M9,21A1,1 0 0,0 10,22H14A1,1 0 0,0 15,21V20H9V21Z" fill="#1B1511"/>
+<text x="922" y="928" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#1B1511" text-anchor="start">LED</text>
+<text x="922" y="964" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#1B1511" text-anchor="start">On</text>
+<text x="832" y="1020" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#8A8A8A" text-anchor="start">lightbulb</text>
+<rect x="1184" y="884" width="336" height="104" rx="20" fill="#3D3D3D"/>
+<path data-icon="lightbulb-outline" transform="translate(1218.0 920.0) scale(1.3333333333333333)" d="M12,2A7,7 0 0,1 19,9C19,11.38 17.81,13.47 16,14.74V17A1,1 0 0,1 15,18H9A1,1 0 0,1 8,17V14.74C6.19,13.47 5,11.38 5,9A7,7 0 0,1 12,2M9,21V20H15V21A1,1 0 0,1 14,22H10A1,1 0 0,1 9,21M12,4A5,5 0 0,0 7,9C7,11.05 8.23,12.81 10,13.58V16H14V13.58C15.77,12.81 17,11.05 17,9A5,5 0 0,0 12,4Z" fill="#F8F4F2"/>
+<text x="1274" y="928" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#F8F4F2" text-anchor="start">LED</text>
+<text x="1274" y="964" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#F8F4F2" text-anchor="start">Off</text>
+<text x="1184" y="1020" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#8A8A8A" text-anchor="start">lightbulb-outline</text>
+<text x="832" y="1080" font-family="Braiins Deck Sans" font-size="20" font-weight="400" fill="#C8C8C8" text-anchor="start">A toggle's icon comes as a pair, and the control picks</text>
+<text x="832" y="1108" font-family="Braiins Deck Sans" font-size="20" font-weight="400" fill="#C8C8C8" text-anchor="start">the one its state needs, as Android's Quick Settings do.</text>
+<text x="832" y="1164" font-family="Braiins Deck Sans" font-size="20" font-weight="400" fill="#C8C8C8" text-anchor="start">An icon that never shows a state stays single.</text>
 </g>
 </svg>
