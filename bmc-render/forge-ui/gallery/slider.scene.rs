@@ -34,7 +34,12 @@ const WIDTH: f32 = 356.0;
 fn slider(ctx: &mut SceneCtx, ui: &mut Ui) {
     let value = ctx.slider("Value", 0.4, 0.0, 1.0, 0.01).get();
     let theme = Theme::default();
-    let label = format!("{:.0}", value * 100.0);
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the knob runs from 0 to 1"
+    )]
+    let percent = (value * 100.0).round() as u16;
     ctx.node_stage(ui, Full, move || {
         let volume = ensure_registered(&icons::VOLUME);
         let brightness = ensure_registered(&icons::BRIGHTNESS);
@@ -43,7 +48,7 @@ fn slider(ctx: &mut SceneCtx, ui: &mut Ui) {
                 "idle",
                 volume,
                 value,
-                label.as_str(),
+                Some(percent),
                 Grip::Idle,
                 Availability::Enabled,
             ),
@@ -51,7 +56,7 @@ fn slider(ctx: &mut SceneCtx, ui: &mut Ui) {
                 "dragging",
                 volume,
                 value,
-                label.as_str(),
+                Some(percent),
                 Grip::Dragging,
                 Availability::Enabled,
             ),
@@ -59,7 +64,7 @@ fn slider(ctx: &mut SceneCtx, ui: &mut Ui) {
                 "disabled",
                 volume,
                 value,
-                label.as_str(),
+                Some(percent),
                 Grip::Idle,
                 Availability::Disabled,
             ),
@@ -67,15 +72,15 @@ fn slider(ctx: &mut SceneCtx, ui: &mut Ui) {
                 "nearly empty",
                 brightness,
                 0.03,
-                "3",
+                Some(3),
                 Grip::Idle,
                 Availability::Enabled,
             ),
             (
-                "past the label",
+                "past the number",
                 brightness,
                 0.92,
-                "92",
+                Some(92),
                 Grip::Idle,
                 Availability::Enabled,
             ),
@@ -83,7 +88,15 @@ fn slider(ctx: &mut SceneCtx, ui: &mut Ui) {
                 "full",
                 brightness,
                 1.0,
-                "100",
+                Some(100),
+                Grip::Idle,
+                Availability::Enabled,
+            ),
+            (
+                "no number",
+                brightness,
+                0.6,
+                None,
                 Grip::Idle,
                 Availability::Enabled,
             ),
@@ -96,7 +109,7 @@ fn slider(ctx: &mut SceneCtx, ui: &mut Ui) {
                 flex: 1,
                 wrap: true,
             ),
-            states.map(|(name, icon, value, label, grip, availability)| {
+            states.map(|(name, icon, value, readout, grip, availability)| {
                 col(
                     props!(gap: GAP_SMALL),
                     [
@@ -107,7 +120,7 @@ fn slider(ctx: &mut SceneCtx, ui: &mut Ui) {
                         Slider {
                             icon,
                             value,
-                            label,
+                            readout,
                             grip,
                             availability,
                             key: name,

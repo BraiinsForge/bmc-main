@@ -267,8 +267,8 @@ Both offsets are measured from the font files.
 ### Length
 
 A widget cannot measure its text: the device lays out the words. So components give each line a fixed room, and a line
-that does not fit ends in "…": tiles, nav tiles, list rows, categories, the slider's label and the header's title all
-do. A dialog's title and text wrap instead.
+that does not fit ends in "…": tiles, nav tiles, list rows, categories and the header's title all do. The slider shows
+only a number, whose width its digits give. A dialog's title and text wrap instead.
 
 Write for the room, and leave space for translations. German runs longest: "Benachrichtigungen" needs 341 px where a
 category's title has 180, so it is cut.
@@ -806,9 +806,20 @@ ending 16 px before it. Pressed: the ripple.
 ### Slider
 
 A continuous value: brightness, volume. 48 px tall, a full pill, as wide as its place. The accent's fill runs from the
-left to the value over a `surface_container_highest` track. A 24 px icon sits on the fill, centred 30 px from the left
-end, and the value, as the user reads it, at the right end, in a room from 16 px past the icon to 20 px short of the
-end. While dragged, the state layer covers the track. Disabled at 40 %.
+left to the value over a `surface_container_highest` track. A 24 px icon is centred 30 px from the left end. An optional
+number, such as the percentage, ends 20 px short of the right end, in Title. Only a number: a widget cannot measure
+text, but Deck Sans's digits are all 0.6 em wide, so the slider knows a number's width from its digits. While dragged,
+the state layer covers the track. Disabled at 40 %.
+
+Neither the icon nor the number ever lies across the fill's edge: warm black reads only on the fill and warm white only
+on the track, and the renderer cannot split a glyph between them. So each moves to one side, as Android's sliders move
+their icon:
+
+- **The icon** sits in its place in warm black once the fill is 60 px long, room for it with 18 px on either side. Below
+  that it rides the track in warm white, 18 px ahead of the fill's edge.
+- **The number** stays at the right end in warm white until the fill comes within 20 px of its first digit. Then it
+  turns warm black and rides inside the fill, ending 20 px before the fill's edge, back at the right end when the slider
+  is full.
 
 ### List group and list row
 
