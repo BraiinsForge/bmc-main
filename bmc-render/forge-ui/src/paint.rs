@@ -40,6 +40,8 @@ const MASK_OVERHANG: f32 = 2.0;
 const RIPPLE_SAG: f32 = 0.25;
 const MIN_RIPPLE_SEGMENTS: f32 = 48.0;
 const MAX_RIPPLE_SEGMENTS: f32 = 512.0;
+/// How close two outline points lie, in px on both axes, to count as one.
+const SAME_POINT: f32 = 0.01;
 
 /// The press ripple in the state layer, thinning as it fades.
 pub(crate) fn ripple(ripple: RippleSample, theme: &Theme) -> Draw {
@@ -153,7 +155,7 @@ pub(crate) fn corner_masks(
         .collect()
 }
 
-/// A rounded rectangle's outline at `origin`, clockwise from the middle of its top edge.
+/// A rounded rectangle's outline at `origin`, counter-clockwise from the middle of its top edge.
 pub(crate) fn rounded_outline(
     (left, top): (f32, f32),
     width: f32,
@@ -162,7 +164,7 @@ pub(crate) fn rounded_outline(
 ) -> Vec<(f32, f32)> {
     let (right, bottom) = (left + width, top + height);
     let (upper, lower) = radii.within(width, height);
-    std::iter::once((left + width / 2.0, top))
+    let mut points: Vec<(f32, f32)> = std::iter::once((left + width / 2.0, top))
         .chain(
             [
                 (upper, (right - upper, top + upper), -FRAC_PI_2),
@@ -173,7 +175,20 @@ pub(crate) fn rounded_outline(
             .into_iter()
             .flat_map(|(radius, centre, start)| quarter_arc(centre, radius, start)),
         )
-        .collect()
+        .collect();
+    points.reverse();
+    // A side with no length repeats its corners' shared point, and FemtoVG draws
+    // that zero-length edge's antialiasing fringe as a spike (photo-frame's capsule hit it).
+    let same = |a: (f32, f32), b: (f32, f32)| {
+        (a.0 - b.0).abs() < SAME_POINT && (a.1 - b.1).abs() < SAME_POINT
+    };
+    points.dedup_by(|a, b| same(*a, *b));
+    if let [first, .., last] = points[..]
+        && same(first, last)
+    {
+        points.pop();
+    }
+    points
 }
 
 /// The part of a closed polygon left of `right_edge`.
@@ -227,13 +242,28 @@ fn clip_half_plane(points: &[(f32, f32)], distance: impl Fn((f32, f32)) -> f32) 
     clipped
 }
 
-pub(crate) fn polygon(points: Vec<(f32, f32)>, color: Color) -> Draw {
+/// A filled polygon, wound counter-clockwise on screen whichever way `points` run:
+/// FemtoVG draws a clockwise fill about a pixel fat (see `include_svg!`'s "Winding").
+pub(crate) fn polygon(mut points: Vec<(f32, f32)>, color: Color) -> Draw {
+    if runs_clockwise(&points) {
+        points.reverse();
+    }
     Draw::Path {
         points,
         paint: PathPaint::Fill(Fill::Solid(color)),
         closed: true,
         interpolation: Interpolation::Linear,
     }
+}
+
+/// With y pointing down, a positive shoelace sum turns clockwise on screen.
+fn runs_clockwise(points: &[(f32, f32)]) -> bool {
+    let twice_area: f32 = points
+        .iter()
+        .zip(points.iter().cycle().skip(1))
+        .map(|(&(x0, y0), &(x1, y1))| x0 * y1 - x1 * y0)
+        .sum();
+    twice_area > 0.0
 }
 
 pub(crate) fn quarter_arc(
@@ -301,7 +331,10 @@ pub(crate) fn glyph(icon: Option<SvgId>, (cx, cy): (f32, f32), size: f32, color:
 mod tests {
     use bmc_ui::{Color, Draw};
 
-    use super::{RIPPLE_SAG, clipped_ripple, rounded_outline, rounded_rect};
+    use super::{
+        RIPPLE_SAG, SAME_POINT, clipped_ripple, polygon, rounded_outline, rounded_rect,
+        runs_clockwise,
+    };
     use crate::Theme;
     use crate::motion::RippleSample;
     use crate::shape::Radii;
@@ -367,9 +400,41 @@ mod tests {
             let next = outline[(i + 1) % count];
             let after = outline[(i + 2) % count];
             assert!(
-                turn(here, next, after) >= -0.01,
+                turn(here, next, after) <= 0.01,
                 "the outline turns back at {next:?}, so clipping to it would go wrong"
             );
+        }
+    }
+
+    #[test]
+    fn a_rounded_outline_never_repeats_a_point() {
+        for (width, height) in [(120.0, 48.0), (48.0, 48.0)] {
+            let outline = rounded_outline((0.0, 0.0), width, height, Radii::all(24.0));
+            let next = outline.iter().cycle().skip(1);
+            for (&(ax, ay), &(bx, by)) in outline.iter().zip(next) {
+                assert!(
+                    (ax - bx).abs() >= SAME_POINT || (ay - by).abs() >= SAME_POINT,
+                    "{width} × {height} repeats ({ax}, {ay})"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_rounded_outline_runs_counter_clockwise() {
+        let outline = rounded_outline((0.0, 0.0), 120.0, 48.0, Radii::all(24.0));
+        assert!(!runs_clockwise(&outline));
+    }
+
+    #[test]
+    fn a_polygon_fills_counter_clockwise_whichever_way_its_points_run() {
+        let clockwise = vec![(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)];
+        let counter_clockwise: Vec<_> = clockwise.iter().rev().copied().collect();
+        for points in [clockwise, counter_clockwise] {
+            let Draw::Path { points, .. } = polygon(points, Color::from_hex(0xFFFFFF)) else {
+                panic!("a polygon is a path");
+            };
+            assert!(!runs_clockwise(&points), "{points:?} runs clockwise");
         }
     }
 }
