@@ -43,6 +43,8 @@ use crate::{NetworkInterface, WIRELESS_CONFIG_FILE_PATH};
 
 mod scanner;
 mod sdio;
+#[cfg(test)]
+mod tests;
 
 /// Interface brought up by the ESP32 while it serves the setup access point.
 ///
@@ -255,6 +257,17 @@ fn auth_to_encryption(auth: &sdio::AuthMode) -> EncryptionType {
     }
 }
 
+/// The encryption a station is saved with: WPA2/WPA3 becomes plain WPA2.
+/// Offered both, `wpa_supplicant` picks SAE,
+/// and the ESP32 station (NG) firmware never sends the second SAE message.
+fn station_encryption(requested: EncryptionType) -> EncryptionType {
+    if requested == EncryptionType::Wpa2_3 {
+        EncryptionType::Wpa2
+    } else {
+        requested
+    }
+}
+
 /// Runs `snippet` with the platform's WiFi shell libraries sourced.
 ///
 /// The setup AP is owned by these helpers rather than by any UCI section, so
@@ -424,7 +437,7 @@ impl WifiDriver for Esp32WifiManager {
         uci.wifi_iface_configure(
             WifiMode::Station,
             ssid.clone(),
-            encryption,
+            station_encryption(encryption),
             password.unwrap_or_default(),
         )
         .await?;
