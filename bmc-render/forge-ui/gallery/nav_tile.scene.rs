@@ -23,7 +23,7 @@
 use bmc_forge_ui::icons::{self, IconPair};
 use bmc_forge_ui::motion::Ripple;
 use bmc_forge_ui::spacing::{BLOCK_GAP, SCREEN_MARGIN};
-use bmc_forge_ui::toggle_tile::{Action, HEIGHT, TileFeedback};
+use bmc_forge_ui::toggle_tile::{HEIGHT, Status, TileFeedback};
 use bmc_forge_ui::{Availability, NavTile, Theme, Toggle, ToggleTile};
 use bmc_gallery::prelude::*;
 
@@ -74,9 +74,8 @@ fn nav_tile(ctx: &mut SceneCtx, ui: &mut Ui) {
             },
             title: "LED",
             state: Toggle::Off,
-            status: "Off",
+            status: Status::Plain("Off"),
             detail: None,
-            action: Action::Tap,
             availability: Availability::Enabled,
             feedback: TileFeedback::default(),
             key: "led",

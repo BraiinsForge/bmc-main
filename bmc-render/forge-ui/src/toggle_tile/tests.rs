@@ -20,11 +20,11 @@
 
 use bmc_ui::{ArcFill, Color, Draw, Node, SvgId, TextOverflow, interaction_keys};
 
-use super::{Action, TileFeedback, ToggleTile};
+use super::{Status, TileFeedback, ToggleTile};
 use crate::Theme;
 use crate::contrast::wcag_ratio;
 use crate::icons::IconPair;
-use crate::motion::{RippleSample, Shake};
+use crate::motion::{HoldSample, RippleSample, Shake};
 use crate::state::{Availability, Toggle};
 use crate::test_support::{canvases, mask_count, paragraphs, ripples_in};
 
@@ -47,9 +47,8 @@ fn tile(state: Toggle, availability: Availability, feedback: TileFeedback) -> To
         },
         title: "LED",
         state,
-        status: "Needs Wi-Fi",
+        status: Status::Plain("Needs Wi-Fi"),
         detail: None,
-        action: Action::Tap,
         availability,
         feedback,
         key: "led",
@@ -61,7 +60,7 @@ fn shaken() -> TileFeedback {
     let mut shake = Shake::default();
     shake.advance(SHAKEN_MS);
     TileFeedback {
-        shake: Some(shake),
+        shake: Some(shake.sample()),
         ..TileFeedback::default()
     }
 }
@@ -148,34 +147,91 @@ fn a_shake_lights_a_disabled_tiles_reason() {
     );
 }
 
+/// A hold tile in `state` at rest, its status a hint.
+fn hinted(state: Toggle, feedback: TileFeedback) -> ToggleTile<'static> {
+    ToggleTile {
+        status: Status::Hint("Hold 2 s to restart"),
+        ..tile(state, Availability::Enabled, feedback)
+    }
+}
+
+/// A hold tile in `state` saying `words` plainly, as it does while held and once it has acted.
+fn plain(state: Toggle, words: &'static str, hold: Option<HoldSample>) -> ToggleTile<'static> {
+    ToggleTile {
+        status: Status::Plain(words),
+        ..tile(
+            state,
+            Availability::Enabled,
+            TileFeedback {
+                hold,
+                ..TileFeedback::default()
+            },
+        )
+    }
+}
+
 #[test]
-fn a_hold_tiles_hint_rests_dimmer_than_while_holding() {
-    let hold = |ring| ToggleTile {
-        action: Action::Hold { ring },
-        ..tile(Toggle::Off, Availability::Enabled, TileFeedback::default())
-    };
-    let at_rest = status_color(&hold(None));
-    let holding = status_color(&hold(Some(0.5)));
+fn a_hint_rests_dimmer_than_a_plain_status() {
+    let hint = status_color(&hinted(Toggle::Off, TileFeedback::default()));
+    let countdown = status_color(&plain(
+        Toggle::Off,
+        "Restart in 1.0 s",
+        Some(HoldSample { ring: Some(0.5) }),
+    ));
     assert!(
-        holding.red() > at_rest.red(),
-        "{holding:?} is no brighter than {at_rest:?}"
+        countdown.red() > hint.red(),
+        "{countdown:?} is no brighter than {hint:?}"
     );
 }
 
 #[test]
-fn a_hold_tiles_hint_on_an_on_tile_dims_into_the_accent_not_the_surface() {
-    let resting = ToggleTile {
-        action: Action::Hold { ring: None },
-        ..tile(Toggle::On, Availability::Enabled, TileFeedback::default())
-    };
-    let ratio = wcag_ratio(
-        status_color(&resting),
-        Theme::default().accent.primary_container,
-    );
+fn a_plain_status_stays_at_full_strength_once_the_hold_has_settled() {
+    let settled = status_color(&plain(Toggle::Off, "Restarting…", None));
+    let holding = status_color(&plain(
+        Toggle::Off,
+        "Restarting…",
+        Some(HoldSample { ring: Some(1.0) }),
+    ));
+    assert_eq!(settled, holding);
+}
+
+#[test]
+fn a_shake_lights_a_hint() {
+    let at_rest = status_color(&hinted(Toggle::Off, TileFeedback::default()));
+    let lit = status_color(&hinted(Toggle::Off, shaken()));
     assert!(
-        ratio >= 3.0,
-        "the resting hint reads {ratio:.2}:1 on the accent"
+        lit.red() > at_rest.red(),
+        "{lit:?} is no brighter than {at_rest:?}"
     );
+}
+
+#[test]
+fn a_disabled_tile_dims_a_hint_as_it_dims_its_reason() {
+    let reason = status_color(&tile(
+        Toggle::Off,
+        Availability::Disabled,
+        TileFeedback::default(),
+    ));
+    let hint = status_color(&ToggleTile {
+        availability: Availability::Disabled,
+        ..hinted(Toggle::Off, TileFeedback::default())
+    });
+    assert_eq!(hint, reason);
+}
+
+#[test]
+fn a_hold_tiles_resting_hint_keeps_aa_on_the_accent_and_on_grey() {
+    let theme = Theme::default();
+    for (state, fill) in [
+        (Toggle::On, theme.accent.primary_container),
+        (Toggle::Off, theme.scheme.surface_container_highest),
+    ] {
+        let ratio = wcag_ratio(status_color(&hinted(state, TileFeedback::default())), fill);
+        assert!(
+            ratio >= 4.5,
+            "the {state:?} tile's resting hint reads {ratio:.2}:1"
+        );
+    }
 }
 
 #[test]
@@ -197,10 +253,7 @@ fn the_whole_tile_answers_to_its_key() {
 }
 
 fn ring_colour(state: Toggle) -> Color {
-    let held = ToggleTile {
-        action: Action::Hold { ring: Some(0.5) },
-        ..tile(state, Availability::Enabled, TileFeedback::default())
-    };
+    let held = plain(state, "Restart in 1.0 s", Some(HoldSample { ring: Some(0.5) }));
     canvases(&held.view(&Theme::default()))
         .into_iter()
         .flat_map(|(_, draws)| draws)
@@ -228,8 +281,8 @@ fn an_on_tiles_hold_ring_shows_on_the_accent_fill() {
 #[test]
 fn a_disabled_hold_tile_draws_no_ring() {
     let held = ToggleTile {
-        action: Action::Hold { ring: Some(0.5) },
-        ..tile(Toggle::Off, Availability::Disabled, TileFeedback::default())
+        availability: Availability::Disabled,
+        ..plain(Toggle::Off, "Restart in 1.0 s", Some(HoldSample { ring: Some(0.5) }))
     };
     let rings = canvases(&held.view(&Theme::default()))
         .into_iter()

@@ -29,7 +29,7 @@ use bmc_ui::{Color, CrossAlign, Draw, Node, Span, canvas, col, props, row};
 
 use crate::icons::IconPair;
 use crate::layout::{hit_area, icon_slot, line, over_the_whole, space};
-use crate::motion::{RippleSample, Shake};
+use crate::motion::{HoldSample, RippleSample, ShakeSample};
 use crate::shape::RADIUS_LARGE;
 use crate::shape::Radii;
 use crate::state::{Availability, Toggle};
@@ -44,25 +44,28 @@ pub(crate) const TEXT_X: f32 = 92.0;
 const END_PADDING: f32 = 20.0;
 pub(crate) const LINE_GAP: f32 = 2.0;
 /// A hold's hint at rest, dimmer than the title, so a hold let go early can light it,
-/// yet still 3:1 on the accent's fill.
+/// yet still 4.5:1 on the accent's fill and on grey.
 const HINT_AT_REST: f32 = 0.7;
 /// A disabled tile's reason at rest, as dim as the rest of the tile.
 const REASON_AT_REST: f32 = DISABLED_STRENGTH;
 
-/// What the tile does under a finger: one action per control, never both.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub enum Action {
-    #[default]
-    Tap,
-    /// The ring's progress while it shows.
-    Hold { ring: Option<f32> },
+/// The bold line under the title, and how strongly it reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Status<'a> {
+    /// Words at full strength: "On", "Off", "Turning on…", a hold's countdown, "Restarting…".
+    Plain(&'a str),
+    /// A hint at rest, such as "Hold to restart": dimmed into the tile's fill,
+    /// lit while a hold let go early shakes.
+    Hint(&'a str),
 }
 
 /// The press feedback of one frame, sampled from the caller's motion values.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct TileFeedback {
     pub ripple: Option<RippleSample>,
-    pub shake: Option<Shake>,
+    pub shake: Option<ShakeSample>,
+    /// A hold under way, from the finger landing until its motion has settled.
+    pub hold: Option<HoldSample>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -70,12 +73,9 @@ pub struct ToggleTile<'a> {
     pub icons: IconPair,
     pub title: &'a str,
     pub state: Toggle,
-    /// The bold word under the title: "On" or "Off", "Turning on…" while pending,
-    /// a disabled tile's reason, or a hold tile's hint.
-    pub status: &'a str,
+    pub status: Status<'a>,
     /// Set after the status word, as "· detail".
     pub detail: Option<&'a str>,
-    pub action: Action,
     pub availability: Availability,
     pub feedback: TileFeedback,
     pub key: &'a str,
@@ -85,7 +85,7 @@ pub struct ToggleTile<'a> {
 impl ToggleTile<'_> {
     #[must_use]
     pub fn view(&self, theme: &Theme) -> Node {
-        let shake_offset = self.feedback.shake.map_or(0.0, |shake| shake.offset());
+        let shake_offset = self.feedback.shake.map_or(0.0, |shake| shake.offset);
         let tile = row(
             props!(
                 inset_top: 0.0,
@@ -129,17 +129,17 @@ impl ToggleTile<'_> {
             radii: Radii::all(RADIUS_LARGE),
             fill: Some(self.availability.paint(&theme.scheme, fill)),
             ripple: self.feedback.ripple.filter(|_| enabled),
-            ring: match self.action {
-                Action::Hold { ring } => ring,
-                Action::Tap => None,
-            }
-            .filter(|_| enabled)
-            .map(|progress| HoldRing {
-                icon_centre: (ICON_CENTRE_X, HEIGHT / 2.0),
-                icon_size: ICON_SIZE,
-                progress,
-                color: ring,
-            }),
+            ring: self
+                .feedback
+                .hold
+                .and_then(|hold| hold.ring)
+                .filter(|_| enabled)
+                .map(|progress| HoldRing {
+                    icon_centre: (ICON_CENTRE_X, HEIGHT / 2.0),
+                    icon_size: ICON_SIZE,
+                    progress,
+                    color: ring,
+                }),
         }
         .draws(theme)
     }
@@ -176,14 +176,16 @@ impl ToggleTile<'_> {
             ),
             Toggle::Off => (scheme.on_surface, scheme.on_surface_variant),
         };
-        let at_rest = match (self.availability, self.action) {
-            (Availability::Disabled, _) => REASON_AT_REST,
-            (Availability::Enabled, Action::Hold { ring: None }) => HINT_AT_REST,
-            (Availability::Enabled, Action::Hold { ring: Some(_) } | Action::Tap) => 1.0,
+        let (at_rest, text) = match (self.availability, self.status) {
+            (Availability::Disabled, Status::Plain(text) | Status::Hint(text)) => {
+                (REASON_AT_REST, text)
+            }
+            (Availability::Enabled, Status::Hint(text)) => (HINT_AT_REST, text),
+            (Availability::Enabled, Status::Plain(text)) => (1.0, text),
         };
-        let lit = self.feedback.shake.map_or(0.0, |shake| shake.emphasis());
+        let lit = self.feedback.shake.map_or(0.0, |shake| shake.emphasis);
         let strength = at_rest + (1.0 - at_rest) * lit;
-        let mut spans = vec![Span::plain(self.status)];
+        let mut spans = vec![Span::plain(text)];
         if let Some(text) = self.detail {
             spans.push(Span {
                 weight: Some(TypeRole::CAPTION.weight),

@@ -23,9 +23,9 @@
 use std::num::NonZeroU32;
 
 use bmc_forge_ui::icons::{self, IconPair};
-use bmc_forge_ui::motion::{Hold, Ripple, RippleSample, Shake};
+use bmc_forge_ui::motion::{Hold, HoldSample, Ripple, RippleSample, Shake, ShakeSample};
 use bmc_forge_ui::spacing::{BLOCK_GAP, SCREEN_MARGIN};
-use bmc_forge_ui::toggle_tile::{Action, HEIGHT, TileFeedback};
+use bmc_forge_ui::toggle_tile::{HEIGHT, Status, TileFeedback};
 use bmc_forge_ui::{Availability, Theme, Toggle, ToggleTile};
 use bmc_gallery::prelude::*;
 
@@ -39,8 +39,9 @@ const HOLD_MS: u32 = 2_000;
 #[derive(Clone, Copy)]
 struct Motion {
     ripple: Option<RippleSample>,
-    shake: Shake,
-    ring: Option<f32>,
+    shake: ShakeSample,
+    /// `None` once the hold's motion has settled, as a caller stops passing it.
+    hold: Option<HoldSample>,
 }
 
 #[expect(
@@ -61,7 +62,7 @@ fn motion(ctx: &mut SceneCtx) -> (Motion, String) {
         .slider("Shaken for (ms)", 60.0, 0.0, 1_000.0, 10.0)
         .get());
     let held_ms = ms(ctx
-        .slider("Held for (ms)", 1_000.0, 0.0, 2_200.0, 10.0)
+        .slider("Held for (ms)", 1_000.0, 0.0, 2_600.0, 10.0)
         .get());
     // Pressed near a corner, so the shot shows the ripple cut at the rounding.
     let mut ripple = Ripple::from_hit(TouchHit {
@@ -82,8 +83,8 @@ fn motion(ctx: &mut SceneCtx) -> (Motion, String) {
     );
     let motion = Motion {
         ripple: ripple.sample(),
-        shake,
-        ring: hold.ring(),
+        shake: shake.sample(),
+        hold: hold.moving().then(|| hold.sample()),
     };
     (motion, countdown)
 }
@@ -143,9 +144,8 @@ fn on_tiles(
         icons: led,
         title: "LED",
         state: Toggle::On,
-        status: "On",
+        status: Status::Plain("On"),
         detail: None,
-        action: Action::Tap,
         availability: Availability::Enabled,
         feedback: TileFeedback::default(),
         key: "",
@@ -154,7 +154,7 @@ fn on_tiles(
     [
         ToggleTile {
             key: "on, disabled",
-            status: "Needs Wi-Fi",
+            status: Status::Plain("Needs Wi-Fi"),
             availability: Availability::Disabled,
             ..on
         },
@@ -170,16 +170,18 @@ fn on_tiles(
             key: "on, hold at rest",
             icons: restart,
             title: "Restart",
-            action: Action::Hold { ring: None },
-            status: "Hold 2 s to restart",
+            status: Status::Hint("Hold 2 s to restart"),
             ..on
         },
         ToggleTile {
             key: "on, holding",
             icons: restart,
             title: "Restart",
-            action: Action::Hold { ring: motion.ring },
-            status: countdown,
+            status: Status::Plain(countdown),
+            feedback: TileFeedback {
+                hold: motion.hold,
+                ..TileFeedback::default()
+            },
             ..on
         },
     ]
@@ -191,9 +193,8 @@ fn tiles(led: IconPair, restart: IconPair, motion: Motion, countdown: &str) -> [
         icons: led,
         title: "LED",
         state: Toggle::Off,
-        status: "Off",
+        status: Status::Plain("Off"),
         detail: None,
-        action: Action::Tap,
         availability: Availability::Enabled,
         feedback: at_rest,
         key: "",
@@ -202,7 +203,6 @@ fn tiles(led: IconPair, restart: IconPair, motion: Motion, countdown: &str) -> [
     let hold_tile = ToggleTile {
         icons: restart,
         title: "Restart",
-        action: Action::Hold { ring: None },
         ..base
     };
     [
@@ -210,7 +210,7 @@ fn tiles(led: IconPair, restart: IconPair, motion: Motion, countdown: &str) -> [
         ToggleTile {
             key: "on",
             state: Toggle::On,
-            status: "On",
+            status: Status::Plain("On"),
             detail: Some("Rainbow"),
             ..base
         },
@@ -225,18 +225,18 @@ fn tiles(led: IconPair, restart: IconPair, motion: Motion, countdown: &str) -> [
         ToggleTile {
             key: "pending",
             state: Toggle::On,
-            status: "Turning on…",
+            status: Status::Plain("Turning on…"),
             ..base
         },
         ToggleTile {
             key: "disabled",
-            status: "Needs Wi-Fi",
+            status: Status::Plain("Needs Wi-Fi"),
             availability: Availability::Disabled,
             ..base
         },
         ToggleTile {
             key: "disabled, pressed",
-            status: "Needs Wi-Fi",
+            status: Status::Plain("Needs Wi-Fi"),
             availability: Availability::Disabled,
             feedback: TileFeedback {
                 shake: Some(motion.shake),
@@ -246,20 +246,23 @@ fn tiles(led: IconPair, restart: IconPair, motion: Motion, countdown: &str) -> [
         },
         ToggleTile {
             key: "hold at rest",
-            status: "Hold 2 s to restart",
+            status: Status::Hint("Hold 2 s to restart"),
             ..hold_tile
         },
         ToggleTile {
             key: "holding",
-            status: countdown,
-            action: Action::Hold { ring: motion.ring },
+            status: Status::Plain(countdown),
+            feedback: TileFeedback {
+                hold: motion.hold,
+                ..at_rest
+            },
             ..hold_tile
         },
         ToggleTile {
             key: "long title",
             title: "Do not disturb while the Deck charges overnight",
             state: Toggle::On,
-            status: "On",
+            status: Status::Plain("On"),
             detail: Some("until 7:00"),
             ..base
         },
