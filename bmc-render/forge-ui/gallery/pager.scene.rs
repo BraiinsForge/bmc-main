@@ -20,7 +20,7 @@
 
 //! The pager beside a page of alarm-height rows, on its first page, a middle one and its last.
 
-use bmc_forge_ui::list::{RowForm, TWO_LINE_HEIGHT, Trailing};
+use bmc_forge_ui::list::{RowForm, RowSize, Trailing};
 use bmc_forge_ui::pager::PagerArrow;
 use bmc_forge_ui::spacing::{BLOCK_GAP, ROW_GAP, SCREEN_MARGIN};
 use bmc_forge_ui::{Availability, ListGroup, ListRow, Pager, Theme, icons};
@@ -34,7 +34,7 @@ const LIST_WIDTH: f32 = 800.0;
 #[scene(default)]
 fn pager(ctx: &mut SceneCtx, ui: &mut Ui) {
     let theme = Theme::default();
-    let list_height = f32::from(ROWS_PER_PAGE) * (TWO_LINE_HEIGHT + ROW_GAP) - ROW_GAP;
+    let list_height = f32::from(ROWS_PER_PAGE) * (RowSize::Tall.height() + ROW_GAP) - ROW_GAP;
     ctx.node_stage(ui, Full, move || {
         let up = ensure_registered(&icons::CHEVRON_UP);
         let down = ensure_registered(&icons::CHEVRON_DOWN);
@@ -61,7 +61,7 @@ fn pager(ctx: &mut SceneCtx, ui: &mut Ui) {
         let rows = ["06:30", "07:15", "08:00", "09:45"].map(|time| ListRow {
             icon: None,
             title: time,
-            supporting: Some("Weekdays"),
+            size: RowSize::Tall,
             trailing: Trailing::None,
             availability: Availability::Enabled,
             ripple: None,

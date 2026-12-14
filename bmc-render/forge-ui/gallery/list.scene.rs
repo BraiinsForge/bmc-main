@@ -20,7 +20,7 @@
 
 //! Grouped list rows with every kind of trailing part, pressed and disabled.
 
-use bmc_forge_ui::list::{ONE_LINE_HEIGHT, RowForm, Trailing};
+use bmc_forge_ui::list::{RowForm, RowSize, Trailing};
 use bmc_forge_ui::motion::{Ripple, RippleSample};
 use bmc_forge_ui::spacing::{BLOCK_GAP, SCREEN_MARGIN};
 use bmc_forge_ui::{Availability, ListGroup, ListRow, Theme, Toggle, icons};
@@ -32,7 +32,7 @@ const WIDTH: f32 = 600.0;
 const BASE: ListRow<'static> = ListRow {
     icon: None,
     title: "",
-    supporting: None,
+    size: RowSize::Compact,
     trailing: Trailing::None,
     availability: Availability::Enabled,
     ripple: None,
@@ -52,7 +52,7 @@ fn ms(slider: f32) -> u32 {
 /// Four alarm rows waiting for their data.
 fn loading() -> ListGroup<'static> {
     let row = ListRow {
-        supporting: Some(""),
+        size: RowSize::Tall,
         trailing: Trailing::Switch {
             state: Toggle::Off,
             key: "",
@@ -78,9 +78,9 @@ fn list(ctx: &mut SceneCtx, ui: &mut Ui) {
     // Pressed near the right end, so the shot shows the ripple cut at the rounding.
     let mut ripple = Ripple::from_hit(TouchHit {
         x: WIDTH * 0.9,
-        y: ONE_LINE_HEIGHT * 0.8,
+        y: RowSize::Compact.height() * 0.8,
         width: WIDTH,
-        height: ONE_LINE_HEIGHT,
+        height: RowSize::Compact.height(),
     });
     ripple.advance(pressed_ms);
     let ripple = ripple.sample();
@@ -178,14 +178,14 @@ fn lone() -> ListGroup<'static> {
     }
 }
 
-/// Two-line rows the height of an alarm's, one disabled.
+/// Tall rows, the height of an alarm's, one disabled.
 fn alarms() -> ListGroup<'static> {
     ListGroup {
         width: WIDTH,
         rows: vec![
             ListRow {
                 title: "06:30",
-                supporting: Some("Weekdays · in 9h 12m"),
+                size: RowSize::Tall,
                 trailing: Trailing::Switch {
                     state: Toggle::On,
                     key: "alarm-1-switch",
@@ -195,7 +195,7 @@ fn alarms() -> ListGroup<'static> {
             },
             ListRow {
                 title: "08:00",
-                supporting: Some("Needs the clock set"),
+                size: RowSize::Tall,
                 trailing: Trailing::Switch {
                     state: Toggle::Off,
                     key: "alarm-2-switch",

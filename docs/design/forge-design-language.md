@@ -824,10 +824,10 @@ their icon:
 ### List group and list row
 
 A settings list. A group is one shape: rows 4 px apart, 20 px corners at its ends and 6 px where rows meet, in
-`surface_container_low`. A row is 64 px tall with one line and 88 px with two, with 24 px of padding.
+`surface_container_low`. A row is 64 px tall, or 88 px where the caller lays content of its own over the row, as the
+alarm list does; it has 24 px of padding.
 
-- **Leading:** the title, with an optional 24 px icon 16 px before it and an optional supporting line under it in
-  `on_surface_variant`.
+- **Leading:** the title, with an optional 24 px icon 16 px before it.
 - **Trailing,** 16 px after the words: nothing; a switch with a key of its own, as available as its row; a value the row
   only shows, such as an IP address; or, for a row that opens a page, its value if it has one and a chevron, 8 px apart.
   Beside a value the title keeps its whole width, and the value takes what is left, ending in "…" when it runs out: a
@@ -835,8 +835,8 @@ A settings list. A group is one shape: rows 4 px apart, 20 px corners at its end
   length.
 - **Pressed:** the ripple, clipped to the row's shape. **Disabled:** at 40 %, no ripple.
 - **Skeleton:** while the data is late, a row of the same shape with static bars in `surface_container_highest`, as the
-  QR card's skeleton, where its words and trailing control would be. Nothing moves and nothing answers a touch; the
-  caller decides when to show it (the alarm list, after 300 ms).
+  QR card's skeleton: one bar where its title would be, at either height, and one where its trailing control would be.
+  Nothing moves and nothing answers a touch; the caller decides when to show it (the alarm list, after 300 ms).
 
 ### Category item
 

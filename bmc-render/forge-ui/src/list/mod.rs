@@ -41,21 +41,30 @@ const WORDS_GAP: f32 = 16.0;
 /// Between a row's value and its chevron.
 const TRAILING_GAP: f32 = 8.0;
 const TITLE_BAR_HEIGHT: f32 = 22.0;
-const SUPPORTING_BAR_HEIGHT: f32 = 16.0;
-/// Between a two-line row's bars and its middle.
-const BAR_GAP: f32 = 4.0;
 /// The share of the words' room a title bar takes.
 const TITLE_BAR_SHARE: f32 = 0.6;
-/// The share of the title bar a supporting bar takes.
-const SUPPORTING_BAR_SHARE: f32 = 0.7;
 const TITLE_BAR_MAX: f32 = 300.0;
 /// A value's bar, as long as a short value.
 const VALUE_BAR: f32 = 80.0;
 
-/// A row of one line, its title.
-pub const ONE_LINE_HEIGHT: f32 = 64.0;
-/// A row of two lines, its title and a supporting line.
-pub const TWO_LINE_HEIGHT: f32 = 88.0;
+/// How tall a row stands.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RowSize {
+    #[default]
+    Compact,
+    /// Room for what the caller lays over the row itself, such as an alarm's time and days.
+    Tall,
+}
+
+impl RowSize {
+    #[must_use]
+    pub const fn height(self) -> f32 {
+        match self {
+            Self::Compact => 64.0,
+            Self::Tall => 88.0,
+        }
+    }
+}
 
 /// Whether a row shows its content, or bars in its place while its data has not arrived.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -91,8 +100,7 @@ pub struct ListRow<'a> {
     /// `None` for a row of text alone.
     pub icon: Option<SvgId>,
     pub title: &'a str,
-    /// A second line under the title.
-    pub supporting: Option<&'a str>,
+    pub size: RowSize,
     pub trailing: Trailing<'a>,
     pub availability: Availability,
     /// The press under the finger. A disabled row shows none.
@@ -133,14 +141,9 @@ impl ListGroup<'_> {
 }
 
 impl ListRow<'_> {
-    /// One line or two, from whether the row has a supporting line.
     #[must_use]
-    pub fn height(&self) -> f32 {
-        if self.supporting.is_some() {
-            TWO_LINE_HEIGHT
-        } else {
-            ONE_LINE_HEIGHT
-        }
+    pub const fn height(&self) -> f32 {
+        self.size.height()
     }
 
     fn view(&self, theme: &Theme, width: f32, radii: Radii) -> Node {
@@ -252,44 +255,21 @@ impl ListRow<'_> {
             right
         };
         let title_width = ((words_right - words_left) * TITLE_BAR_SHARE).min(TITLE_BAR_MAX);
-        if self.supporting.is_some() {
-            bar(
-                words_left,
-                middle - BAR_GAP - TITLE_BAR_HEIGHT,
-                title_width,
-                TITLE_BAR_HEIGHT,
-                RADIUS_SMALL,
-            );
-            bar(
-                words_left,
-                middle + BAR_GAP,
-                title_width * SUPPORTING_BAR_SHARE,
-                SUPPORTING_BAR_HEIGHT,
-                RADIUS_SMALL,
-            );
-        } else {
-            bar(
-                words_left,
-                middle - TITLE_BAR_HEIGHT / 2.0,
-                title_width,
-                TITLE_BAR_HEIGHT,
-                RADIUS_SMALL,
-            );
-        }
+        bar(
+            words_left,
+            middle - TITLE_BAR_HEIGHT / 2.0,
+            title_width,
+            TITLE_BAR_HEIGHT,
+            RADIUS_SMALL,
+        );
         draws
     }
 
     fn words(&self, theme: &Theme) -> Node {
-        let mut lines = vec![line(
+        let title = line(
             TypeRole::BODY.style(self.color(theme, theme.scheme.on_surface)),
             vec![Span::plain(self.title)],
-        )];
-        if let Some(supporting) = self.supporting {
-            lines.push(line(
-                TypeRole::BODY_SMALL.style(self.color(theme, theme.scheme.on_surface_variant)),
-                vec![Span::plain(supporting)],
-            ));
-        }
+        );
         // Beside a value the title keeps its whole width, and the value takes what it leaves:
         // the title is ours, the value can be any length, such as a network's name.
         let shows_value = matches!(
@@ -301,7 +281,7 @@ impl ListRow<'_> {
         } else {
             props!(flex: 1)
         };
-        col(props, lines)
+        col(props, [title])
     }
 
     fn trailing(&self, theme: &Theme) -> Vec<Node> {

@@ -20,7 +20,7 @@
 
 use bmc_ui::{Color, Draw, Fill, Node, interaction_keys};
 
-use super::{ICON_SIZE, ListGroup, ListRow, ONE_LINE_HEIGHT, RowForm, TWO_LINE_HEIGHT, Trailing};
+use super::{ICON_SIZE, ListGroup, ListRow, RowForm, RowSize, Trailing};
 use crate::Theme;
 use crate::contrast::wcag_ratio;
 use crate::motion::RippleSample;
@@ -35,7 +35,7 @@ fn list_row(key: &'static str) -> ListRow<'static> {
     ListRow {
         icon: None,
         title: "Wi-Fi",
-        supporting: None,
+        size: RowSize::Compact,
         trailing: Trailing::None,
         availability: Availability::Enabled,
         ripple: None,
@@ -179,9 +179,9 @@ fn a_row_and_its_switch_answer_to_their_own_keys() {
     );
 }
 
-fn skeleton(supporting: Option<&'static str>) -> ListRow<'static> {
+fn skeleton(size: RowSize) -> ListRow<'static> {
     ListRow {
-        supporting,
+        size,
         trailing: Trailing::Switch {
             state: Toggle::On,
             key: "alarm-1-switch",
@@ -207,28 +207,28 @@ fn bar_draws(node: &Node) -> usize {
 
 #[test]
 fn a_skeleton_row_answers_no_touch() {
-    assert!(interaction_keys(&group(vec![skeleton(None)])).is_empty());
+    assert!(interaction_keys(&group(vec![skeleton(RowSize::Compact)])).is_empty());
 }
 
 #[test]
 fn a_skeleton_row_shows_no_words() {
-    assert!(paragraphs(&group(vec![skeleton(Some("Weekdays"))])).is_empty());
+    assert!(paragraphs(&group(vec![skeleton(RowSize::Tall)])).is_empty());
 }
 
 #[test]
 fn a_skeleton_row_keeps_its_height() {
-    let node = group(vec![skeleton(None)]);
+    let node = group(vec![skeleton(RowSize::Tall)]);
     let (props, _) = canvases(&node)
         .into_iter()
         .next()
         .expect("BUG: a skeleton row is one canvas");
-    assert!((props.height - ONE_LINE_HEIGHT).abs() < f32::EPSILON);
+    assert!((props.height - RowSize::Tall.height()).abs() < f32::EPSILON);
 }
 
 #[test]
 fn a_skeletons_bars_stand_out_from_its_row_as_the_qr_skeleton_does() {
     let row = Theme::default().scheme.surface_container_low;
-    let bars: Vec<Color> = canvases(&group(vec![skeleton(Some("Weekdays"))]))
+    let bars: Vec<Color> = canvases(&group(vec![skeleton(RowSize::Tall)]))
         .iter()
         .flat_map(|(_, draws)| draws)
         .filter_map(|draw| {
@@ -258,10 +258,12 @@ fn a_skeletons_bars_stand_out_from_its_row_as_the_qr_skeleton_does() {
 }
 
 #[test]
-fn a_skeleton_draws_a_bar_for_the_supporting_line() {
-    let one_line = bar_draws(&group(vec![skeleton(None)]));
-    let two_lines = bar_draws(&group(vec![skeleton(Some("Weekdays"))]));
-    assert!(two_lines > one_line, "a second bar under the title");
+fn a_tall_skeleton_draws_the_bars_a_compact_one_does() {
+    assert_eq!(
+        bar_draws(&group(vec![skeleton(RowSize::Tall)])),
+        bar_draws(&group(vec![skeleton(RowSize::Compact)])),
+        "one bar for the title, and none under it"
+    );
 }
 
 fn skeleton_ending(trailing: Trailing<'static>) -> Node {
@@ -386,13 +388,20 @@ fn a_navigating_row_keeps_its_chevrons_room_before_the_icon_registers() {
 }
 
 #[test]
-fn a_row_with_a_supporting_line_is_two_lines_tall() {
-    let two_lines = ListRow {
-        supporting: Some("Weekdays"),
-        ..list_row("alarm")
-    };
-    assert!((two_lines.height() - TWO_LINE_HEIGHT).abs() < f32::EPSILON);
-    assert!((list_row("wifi").height() - ONE_LINE_HEIGHT).abs() < f32::EPSILON);
+fn a_row_stands_as_tall_as_its_size() {
+    for size in [RowSize::Compact, RowSize::Tall] {
+        let node = group(vec![ListRow {
+            size,
+            ..list_row("alarm")
+        }]);
+        let [Node::Row(props, _)] = rows(&node) else {
+            panic!("a group of one row");
+        };
+        assert!(
+            (props.height - size.height()).abs() < f32::EPSILON,
+            "{size:?}"
+        );
+    }
 }
 
 #[test]
