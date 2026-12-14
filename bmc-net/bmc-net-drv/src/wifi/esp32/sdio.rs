@@ -87,15 +87,17 @@ impl Esp32Sdio {
 
     // line is in a format: "SSID: Public-wifi rssi: -53 auth: 3"
     pub(crate) fn parse_ap_scan_line(line: &str) -> Option<Ap> {
-        let parts: Vec<&str> = line.split_ascii_whitespace().collect();
+        // Split from the end: the SSID is printed unescaped and may hold spaces.
+        let (line, auth) = line.rsplit_once(" auth: ")?;
+        let (line, rssi) = line.rsplit_once(" rssi: ")?;
+        // Setup cannot join a blank name, such as a hidden network's, so don't list it.
+        let ssid = line
+            .strip_prefix("SSID: ")
+            .filter(|ssid| !ssid.trim().is_empty())?
+            .to_owned();
 
-        if parts.len() < 6 {
-            return None;
-        }
-
-        let ssid = parts[1].to_owned();
-        let rssi: i32 = parts[3].parse().ok()?;
-        let auth: AuthMode = parts[5].parse::<u8>().ok()?.into();
+        let rssi: i32 = rssi.parse().ok()?;
+        let auth: AuthMode = auth.parse::<u8>().ok()?.into();
 
         Some(Ap { ssid, rssi, auth })
     }
@@ -191,5 +193,43 @@ mod tests {
         ];
 
         assert_eq!(result, expected);
+    }
+
+    #[test]
+    fn an_ssid_is_kept_as_printed() {
+        for ssid in [
+            "Two words",
+            "two  spaces",
+            " leading and trailing ",
+            "S & C",
+            "odd rssi: -1 auth: 0 name",
+        ] {
+            assert_eq!(
+                Esp32Sdio::parse_ap_scan_line(&format!("SSID: {ssid} rssi: -53 auth: 7")),
+                Some(Ap {
+                    ssid: ssid.to_owned(),
+                    rssi: -53,
+                    auth: AuthMode::Wpa2Wpa3Psk,
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn a_hidden_network_is_not_listed() {
+        assert_eq!(
+            Esp32Sdio::parse_ap_scan_line("SSID:  rssi: -53 auth: 7"),
+            None
+        );
+    }
+
+    #[test]
+    fn a_blank_name_is_not_offered_because_setup_cannot_join_it() {
+        for ssid in [" ", "   "] {
+            assert_eq!(
+                Esp32Sdio::parse_ap_scan_line(&format!("SSID: {ssid} rssi: -53 auth: 7")),
+                None
+            );
+        }
     }
 }
