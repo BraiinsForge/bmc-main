@@ -21,7 +21,10 @@
 use bmc_ui::{Draw, Fill, PathPaint};
 use qrcodegen::QrCode;
 
-use super::{BRACKET_WIDTH, ECC, EYE_RADIUS, Grid, QUIET_ZONE_MODULES, QrCard, SKELETON_MODULES};
+use super::{
+    BRACKET_WIDTH, ECC, EYE_RADIUS, Grid, QUIET_ZONE_MODULES, QrCard, SKELETON_MODULES,
+    modules_per_side,
+};
 use crate::Theme;
 
 const SIZE: f32 = 240.0;
@@ -78,12 +81,8 @@ fn scan(payload: &str) -> String {
 }
 
 fn grid(payload: &str) -> Grid {
-    Grid::fit(
-        QrCode::encode_text(payload, ECC)
-            .expect("BUG: the payload encodes")
-            .size(),
-        SIZE,
-    )
+    let code = QrCode::encode_text(payload, ECC).expect("BUG: the payload encodes");
+    Grid::fit(modules_per_side(&code), SIZE)
 }
 
 #[test]
@@ -229,10 +228,18 @@ fn the_skeleton_draws_no_modules() {
 
 #[test]
 fn a_web_address_code_lands_its_eyes_where_the_skeleton_drew_them() {
-    assert_eq!(
-        QrCode::encode_text("http://255.255.255.255", ECC)
-            .expect("BUG: an address encodes")
-            .size(),
-        SKELETON_MODULES
-    );
+    let code = QrCode::encode_text("http://255.255.255.255", ECC).expect("BUG: an address encodes");
+    assert_eq!(modules_per_side(&code), SKELETON_MODULES);
+}
+
+#[test]
+fn modules_per_side_agree_with_the_encoder_from_short_to_long_payloads() {
+    for length in [1, 40, 400, 2_000] {
+        let code = QrCode::encode_text(&"a".repeat(length), ECC).expect("BUG: the payload encodes");
+        assert_eq!(
+            i32::from(modules_per_side(&code)),
+            code.size(),
+            "{length} characters"
+        );
+    }
 }

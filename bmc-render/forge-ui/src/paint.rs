@@ -20,7 +20,7 @@
 
 //! Shapes the components share, built from the primitives every host already draws.
 
-use std::f32::consts::{FRAC_PI_2, PI};
+use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 
 use bmc_ui::{
     Color, Draw, Fill, Interpolation, PathPaint, SvgId, TextAlign, TextStyle, VerticalAlign,
@@ -92,64 +92,28 @@ pub(crate) fn centred_text(text: &str, (cx, cy): (f32, f32), mut style: TextStyl
 /// The surface over the four corners outside a rounded rectangle at `origin`:
 /// a canvas clips to its rectangle, so whatever lies over the body would spill past them.
 pub(crate) fn corner_masks(
-    (left, top): (f32, f32),
+    origin: (f32, f32),
     width: f32,
     height: f32,
     radii: Radii,
     surface: Color,
 ) -> Vec<Draw> {
-    let (right, bottom) = (left + width, top + height);
-    let (upper, lower) = radii.within(width, height);
-    // Per corner: its radius, its rounding's centre,
-    // where the arc starts, and which way is outside.
-    let corners = [
-        (
-            upper,
-            (left + upper, top + upper),
-            PI,
-            (-MASK_OVERHANG, -MASK_OVERHANG),
-        ),
-        (
-            upper,
-            (right - upper, top + upper),
-            -FRAC_PI_2,
-            (MASK_OVERHANG, -MASK_OVERHANG),
-        ),
-        (
-            lower,
-            (right - lower, bottom - lower),
-            0.0,
-            (MASK_OVERHANG, MASK_OVERHANG),
-        ),
-        (
-            lower,
-            (left + lower, bottom - lower),
-            FRAC_PI_2,
-            (-MASK_OVERHANG, MASK_OVERHANG),
-        ),
-    ];
-    corners
+    corners(origin, width, height, radii)
         .into_iter()
-        .map(|(radius, centre, start, (out_x, out_y))| {
-            let curve: Vec<(f32, f32)> = quarter_arc(centre, radius, start).collect();
-            let first = *curve.first().expect("BUG: an arc has points");
-            let last = *curve.last().expect("BUG: an arc has points");
-            // Each end of the arc lies on one edge; push it straight out across that edge.
-            let past = |(x, y): (f32, f32)| {
-                let on_side = (x - left).abs() < 0.5 || (x - right).abs() < 0.5;
-                if on_side {
-                    (x + out_x, y)
-                } else {
-                    (x, y + out_y)
-                }
-            };
-            let corner = (
-                if out_x < 0.0 { left } else { right } + out_x,
-                if out_y < 0.0 { top } else { bottom } + out_y,
+        .map(|corner| {
+            let (out_x, out_y) = corner.outward();
+            let reach = corner.radius + MASK_OVERHANG;
+            let tip = (
+                corner.centre.0 + out_x * reach,
+                corner.centre.1 + out_y * reach,
             );
-            let mut points = vec![corner, past(first)];
-            points.extend(curve);
-            points.push(past(last));
+            // Each end of the arc pushed straight out across the edge it lies on.
+            let [first, last] = corner
+                .ends()
+                .map(|((x, y), (nx, ny))| (x + nx * MASK_OVERHANG, y + ny * MASK_OVERHANG));
+            let mut points = vec![tip, first];
+            points.extend(corner.arc());
+            points.push(last);
             polygon(points, surface)
         })
         .collect()
@@ -157,23 +121,17 @@ pub(crate) fn corner_masks(
 
 /// A rounded rectangle's outline at `origin`, counter-clockwise from the middle of its top edge.
 pub(crate) fn rounded_outline(
-    (left, top): (f32, f32),
+    origin: (f32, f32),
     width: f32,
     height: f32,
     radii: Radii,
 ) -> Vec<(f32, f32)> {
-    let (right, bottom) = (left + width, top + height);
-    let (upper, lower) = radii.within(width, height);
-    let mut points: Vec<(f32, f32)> = std::iter::once((left + width / 2.0, top))
+    let [top_left, top_right, bottom_right, bottom_left] = corners(origin, width, height, radii);
+    let mut points: Vec<(f32, f32)> = std::iter::once((origin.0 + width / 2.0, origin.1))
         .chain(
-            [
-                (upper, (right - upper, top + upper), -FRAC_PI_2),
-                (lower, (right - lower, bottom - lower), 0.0),
-                (lower, (left + lower, bottom - lower), FRAC_PI_2),
-                (upper, (left + upper, top + upper), PI),
-            ]
-            .into_iter()
-            .flat_map(|(radius, centre, start)| quarter_arc(centre, radius, start)),
+            [top_right, bottom_right, bottom_left, top_left]
+                .into_iter()
+                .flat_map(Corner::arc),
         )
         .collect();
     points.reverse();
@@ -189,6 +147,71 @@ pub(crate) fn rounded_outline(
         points.pop();
     }
     points
+}
+
+/// One rounded corner: a quarter arc about `centre`, turning clockwise from the angle `start`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Corner {
+    pub centre: (f32, f32),
+    pub radius: f32,
+    pub start: f32,
+}
+
+impl Corner {
+    pub fn arc(self) -> impl Iterator<Item = (f32, f32)> {
+        quarter_arc(self.centre, self.radius, self.start)
+    }
+
+    /// Where the arc meets its two straight edges, each with that edge's outward normal.
+    pub fn ends(self) -> [((f32, f32), (f32, f32)); 2] {
+        [self.start, self.start + FRAC_PI_2].map(|angle| {
+            let normal = (angle.cos(), angle.sin());
+            let end = (
+                self.centre.0 + self.radius * normal.0,
+                self.centre.1 + self.radius * normal.1,
+            );
+            (end, normal)
+        })
+    }
+
+    /// Which way the corner points, as a sign along each axis.
+    pub fn outward(self) -> (f32, f32) {
+        let diagonal = self.start + FRAC_PI_4;
+        (diagonal.cos().signum(), diagonal.sin().signum())
+    }
+}
+
+/// The corners of a rounded rectangle at `origin`: top left, top right, bottom right, bottom left.
+pub(crate) fn corners(
+    (left, top): (f32, f32),
+    width: f32,
+    height: f32,
+    radii: Radii,
+) -> [Corner; 4] {
+    let (right, bottom) = (left + width, top + height);
+    let (upper, lower) = radii.within(width, height);
+    [
+        Corner {
+            centre: (left + upper, top + upper),
+            radius: upper,
+            start: PI,
+        },
+        Corner {
+            centre: (right - upper, top + upper),
+            radius: upper,
+            start: -FRAC_PI_2,
+        },
+        Corner {
+            centre: (right - lower, bottom - lower),
+            radius: lower,
+            start: 0.0,
+        },
+        Corner {
+            centre: (left + lower, bottom - lower),
+            radius: lower,
+            start: FRAC_PI_2,
+        },
+    ]
 }
 
 /// The part of a closed polygon left of `right_edge`.
@@ -266,11 +289,7 @@ fn runs_clockwise(points: &[(f32, f32)]) -> bool {
     twice_area > 0.0
 }
 
-pub(crate) fn quarter_arc(
-    (cx, cy): (f32, f32),
-    r: f32,
-    start: f32,
-) -> impl Iterator<Item = (f32, f32)> {
+fn quarter_arc((cx, cy): (f32, f32), r: f32, start: f32) -> impl Iterator<Item = (f32, f32)> {
     (0..=CORNER_SEGMENTS).map(move |i| {
         let a = start + FRAC_PI_2 * f32::from(i) / f32::from(CORNER_SEGMENTS);
         (cx + r * a.cos(), cy + r * a.sin())

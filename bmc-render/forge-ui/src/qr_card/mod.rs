@@ -27,13 +27,11 @@
 //! With nothing to encode, the card keeps its place as a skeleton:
 //! its brackets and its eyes, greyed.
 
-use std::f32::consts::PI;
-
 use bmc_ui::{Color, Draw, Fill, Interpolation, Node, PathPaint, canvas, props};
 use qrcodegen::{QrCode, QrCodeEcc};
 
 use crate::Theme;
-use crate::paint::{quarter_arc, rounded_rect};
+use crate::paint::{corners, rounded_rect};
 use crate::shape::{RADIUS_LARGE, Radii};
 
 /// Medium, as the host's QR uses: enough slack to scan a code photographed off a screen.
@@ -49,7 +47,7 @@ const BRACKET_WIDTH: f32 = 4.0;
 const EYE_RADIUS: f32 = RADIUS_LARGE - BRACKET_GAP;
 /// The skeleton's modules per side: a version-2 code, what a LAN page such as `http://192.168.1.20`
 /// encodes to, so the code arriving in its place keeps the eyes where the skeleton drew them.
-const SKELETON_MODULES: i32 = 25;
+const SKELETON_MODULES: i16 = 25;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct QrCard<'a> {
@@ -81,7 +79,7 @@ impl QrCard<'_> {
         let Ok(code) = QrCode::encode_text(payload, ECC) else {
             return Vec::new();
         };
-        let grid = Grid::fit(code.size(), self.size);
+        let grid = Grid::fit(modules_per_side(&code), self.size);
         let light = scheme.on_surface;
         let mut draws = modules(&code, &grid, light);
         draws.extend(eyes(&grid, light, scheme.surface));
@@ -90,10 +88,21 @@ impl QrCard<'_> {
     }
 }
 
+/// A code's modules per side, from its version: 21 at version 1, four more for each after.
+fn modules_per_side(code: &QrCode) -> i16 {
+    17 + 4 * i16::from(code.version().value())
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Module {
+    row: i16,
+    col: i16,
+}
+
 /// Where the code's modules fall in the card.
 struct Grid {
     /// Modules per side.
-    count: i32,
+    count: i16,
     module: f32,
     /// The code's top-left corner, past the quiet zone.
     origin: f32,
@@ -102,9 +111,8 @@ struct Grid {
 }
 
 impl Grid {
-    fn fit(count: i32, size: f32) -> Self {
-        let modules =
-            f32::from(u16::try_from(count).expect("BUG: a QR code is at most 177 modules"));
+    fn fit(count: i16, size: f32) -> Self {
+        let modules = f32::from(count);
         let with_quiet_zone = size / (modules + 2.0 * f32::from(QUIET_ZONE_MODULES));
         // Small modules leave a quiet zone narrower than the brackets need; keep room for them.
         let margin =
@@ -119,28 +127,35 @@ impl Grid {
 
     /// Module boundary `index` along either axis, on a whole pixel,
     /// so neighbours abut without seams.
-    fn edge(&self, index: i32) -> f32 {
-        let index = f32::from(i16::try_from(index).expect("BUG: a QR code is at most 177 modules"));
-        (self.origin + self.module * index).round()
+    fn edge(&self, index: i16) -> f32 {
+        (self.origin + self.module * f32::from(index)).round()
     }
 
-    /// The top-left module of each eye, as (row, column).
-    fn finders(&self) -> [(i32, i32); 3] {
-        let far = self.count - i32::from(FINDER_MODULES);
-        [(0, 0), (0, far), (far, 0)]
+    /// The top-left module of each eye.
+    fn finders(&self) -> [Module; 3] {
+        let far = self.count - i16::from(FINDER_MODULES);
+        [
+            Module { row: 0, col: 0 },
+            Module { row: 0, col: far },
+            Module { row: far, col: 0 },
+        ]
     }
 
-    fn in_finder(&self, row: i32, col: i32) -> bool {
-        let span = i32::from(FINDER_MODULES);
-        self.finders().iter().any(|&(top, left)| {
-            (top..top + span).contains(&row) && (left..left + span).contains(&col)
+    fn in_finder(&self, module: Module) -> bool {
+        let span = i16::from(FINDER_MODULES);
+        self.finders().iter().any(|eye| {
+            (eye.row..eye.row + span).contains(&module.row)
+                && (eye.col..eye.col + span).contains(&module.col)
         })
     }
 }
 
 /// The light modules outside the eyes, merged into runs along each row.
 fn modules(code: &QrCode, grid: &Grid, color: Color) -> Vec<Draw> {
-    let lit = |row, col| code.get_module(col, row) && !grid.in_finder(row, col);
+    let lit = |row, col| {
+        let module = Module { row, col };
+        code.get_module(i32::from(module.col), i32::from(module.row)) && !grid.in_finder(module)
+    };
     let mut draws = Vec::new();
     for row in 0..grid.count {
         let (top, bottom) = (grid.edge(row), grid.edge(row + 1));
@@ -169,64 +184,58 @@ fn modules(code: &QrCode, grid: &Grid, color: Color) -> Vec<Draw> {
 
 /// Each eye: a rounded 7 × 7 square, a 5 × 5 hole in the surface, and a 3 × 3 core.
 fn eyes(grid: &Grid, light: Color, surface: Color) -> Vec<Draw> {
-    let square = |top: i32, left: i32, span: i32, color: Color| Draw::Rect {
+    let square = |top: i16, left: i16, span: i16, color: Color| Draw::Rect {
         x: grid.edge(left),
         y: grid.edge(top),
         w: grid.edge(left + span) - grid.edge(left),
         h: grid.edge(top + span) - grid.edge(top),
         fill: Fill::Solid(color),
     };
-    let span = i32::from(FINDER_MODULES);
+    let span = i16::from(FINDER_MODULES);
     grid.finders()
         .into_iter()
-        .flat_map(|(top, left)| {
-            let side = grid.edge(left + span) - grid.edge(left);
-            let mut draws = rounded_rect(
-                grid.edge(left),
-                grid.edge(top),
-                side,
-                side,
-                Radii::all(EYE_RADIUS),
-                light,
-            );
-            draws.push(square(top + 1, left + 1, span - 2, surface));
-            draws.push(square(top + 2, left + 2, span - 4, light));
-            draws
-        })
+        .flat_map(
+            |Module {
+                 row: top,
+                 col: left,
+             }| {
+                let side = grid.edge(left + span) - grid.edge(left);
+                let mut draws = rounded_rect(
+                    grid.edge(left),
+                    grid.edge(top),
+                    side,
+                    side,
+                    Radii::all(EYE_RADIUS),
+                    light,
+                );
+                draws.push(square(top + 1, left + 1, span - 2, surface));
+                draws.push(square(top + 2, left + 2, span - 4, light));
+                draws
+            },
+        )
         .collect()
 }
 
 /// An L at each corner, `BRACKET_GAP` out from the modules, its rounding concentric with the eyes'.
 fn brackets(grid: &Grid, color: Color) -> Vec<Draw> {
     let near = grid.origin - BRACKET_GAP;
-    let far = grid.origin + grid.side + BRACKET_GAP;
-    let radius = RADIUS_LARGE;
-    let arm = BRACKET_ARM.max(radius);
-    // Per corner: the bracket's corner, which way its arms run, and where its quarter arc starts.
-    let corners = [
-        ((near, near), (1.0, 1.0), PI),
-        ((far, near), (-1.0, 1.0), -PI / 2.0),
-        ((far, far), (-1.0, -1.0), 0.0),
-        ((near, far), (1.0, -1.0), PI / 2.0),
-    ];
-    corners
+    let side = grid.side + 2.0 * BRACKET_GAP;
+    let arm = BRACKET_ARM.max(RADIUS_LARGE);
+    corners((near, near), side, side, Radii::all(RADIUS_LARGE))
         .into_iter()
-        .flat_map(|((x, y), (dx, dy), start)| {
-            let centre = (x + dx * radius, y + dy * radius);
-            let curve: Vec<(f32, f32)> = quarter_arc(centre, radius, start).collect();
-            let first = *curve.first().expect("BUG: an arc has points");
-            let last = *curve.last().expect("BUG: an arc has points");
-            // Each arm runs on from an end of the arc along the edge that end lies on.
-            let arm_end = |(px, py): (f32, f32)| {
-                if (px - x).abs() < 0.5 {
-                    (px, y + dy * arm)
+        .flat_map(|corner| {
+            let (out_x, out_y) = corner.outward();
+            // Each arm runs on from an end of the arc, along the edge that end lies on.
+            let back = corner.radius - arm;
+            let [from, to] = corner.ends().map(|((x, y), (nx, _))| {
+                if nx.abs() > 0.5 {
+                    (x, corner.centre.1 + out_y * back)
                 } else {
-                    (x + dx * arm, py)
+                    (corner.centre.0 + out_x * back, y)
                 }
-            };
-            let (from, to) = (arm_end(first), arm_end(last));
+            });
             let mut points = vec![from];
-            points.extend(curve);
+            points.extend(corner.arc());
             points.push(to);
             let cap = |(cx, cy): (f32, f32)| Draw::Circle {
                 cx,
