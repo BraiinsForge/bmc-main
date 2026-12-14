@@ -13,6 +13,7 @@ include = ["assets/**"]
 [dependencies]
 bmc-render-macros = { path = "../macros" }
 bmc-ui.workspace = true
+palette.workspace = true
 # The encoder the host's own QR draws with, so the card encodes the same code.
 qrcodegen.workspace = true
 

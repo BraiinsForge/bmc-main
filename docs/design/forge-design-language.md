@@ -916,8 +916,8 @@ drawn on, with the ripple clipped to its corners and the hold ring around its ic
 ## The library
 
 Forge Material on the device is the crate [`bmc-forge-ui`](../../bmc-render/forge-ui/), in `bmc-render/forge-ui/`. It
-depends on the UI primitives (`bmc-ui`), the macro that embeds the icons, and `qrcodegen`, the QR encoder the device's
-own QR uses; nothing else.
+depends on the UI primitives (`bmc-ui`), the macro that embeds the icons, `palette` for blending colours and measuring
+their contrast, and `qrcodegen`, the QR encoder the device's own QR uses; nothing else.
 
 ### Why the look ships with the widget
 

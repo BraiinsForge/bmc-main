@@ -29,6 +29,7 @@
 mod tests;
 
 use bmc_ui::Color;
+use palette::{Mix, Srgb};
 
 const STATE_LAYER_OPACITY: f32 = 0.16;
 
@@ -103,21 +104,9 @@ impl Scheme {
     /// for what lies on a fill of its own, such as a tile or a dialog's panel.
     #[must_use]
     pub fn faded_over(backdrop: Color, color: Color, strength: f32) -> Color {
-        let channel = |from: u8, to: u8| {
-            let mixed = f32::from(from) + (f32::from(to) - f32::from(from)) * strength;
-            #[expect(
-                clippy::cast_possible_truncation,
-                clippy::cast_sign_loss,
-                reason = "clamped to a channel's range"
-            )]
-            let channel = mixed.round().clamp(0.0, 255.0) as u8;
-            channel
-        };
-        Color::from_rgb(
-            channel(backdrop.red(), color.red()),
-            channel(backdrop.green(), color.green()),
-            channel(backdrop.blue(), color.blue()),
-        )
+        // Mixed in gamma-encoded sRGB, as the screen composites a translucent layer.
+        let mixed: Srgb<u8> = srgb(backdrop).mix(srgb(color), strength).into_format();
+        Color::from_rgb(mixed.red, mixed.green, mixed.blue)
     }
 }
 
@@ -201,4 +190,9 @@ impl Default for Theme {
     fn default() -> Self {
         Self::dark(&AccentPreset::DELICATE_WHITE)
     }
+}
+
+/// `color` as palette's sRGB, its alpha dropped.
+pub(crate) fn srgb(color: Color) -> Srgb<f32> {
+    Srgb::new(color.red(), color.green(), color.blue()).into_format()
 }

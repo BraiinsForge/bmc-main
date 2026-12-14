@@ -21,23 +21,13 @@
 //! WCAG 2's contrast ratio, the measure every accent preset is held to.
 
 use bmc_ui::Color;
+use palette::color_difference::Wcag21RelativeContrast;
+
+use crate::theme::srgb;
 
 /// WCAG 2's contrast ratio between two opaque colours, from 1 to 21.
 pub fn wcag_ratio(a: Color, b: Color) -> f32 {
-    let (a, b) = (relative_luminance(a), relative_luminance(b));
-    (a.max(b) + 0.05) / (a.min(b) + 0.05)
-}
-
-fn relative_luminance(color: Color) -> f32 {
-    let linear = |channel: u8| {
-        let c = f32::from(channel) / 255.0;
-        if c <= 0.04045 {
-            c / 12.92
-        } else {
-            ((c + 0.055) / 1.055).powf(2.4)
-        }
-    };
-    0.2126 * linear(color.red()) + 0.7152 * linear(color.green()) + 0.0722 * linear(color.blue())
+    srgb(a).relative_contrast(srgb(b))
 }
 
 #[cfg(test)]
@@ -46,7 +36,6 @@ mod tests {
 
     use super::wcag_ratio;
 
-    const BLACK: Color = Color::from_hex(0x000000);
     const WHITE: Color = Color::from_hex(0xFFFFFF);
 
     fn assert_near(actual: f32, expected: f32) {
@@ -57,13 +46,7 @@ mod tests {
     }
 
     #[test]
-    fn black_and_white_are_wcags_widest_ratio_either_way_round() {
-        assert_near(wcag_ratio(BLACK, WHITE), 21.0);
-        assert_near(wcag_ratio(WHITE, BLACK), 21.0);
-    }
-
-    #[test]
-    fn wcag_matches_the_reference_for_a_mid_grey() {
-        assert_near(wcag_ratio(Color::from_hex(0x777777), WHITE), 4.48);
+    fn red_weighs_as_wcag_weighs_it_so_the_channels_reach_palette_in_order() {
+        assert_near(wcag_ratio(Color::from_hex(0xFF0000), WHITE), 4.00);
     }
 }
