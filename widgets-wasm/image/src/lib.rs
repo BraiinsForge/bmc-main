@@ -37,7 +37,7 @@ mod wasm_glue {
     /// Menu clears itself this long after opening, untouched.
     const MENU_AUTO_DISMISS_MS: u32 = 10_000;
 
-    const CONFIGURE_URL: &str = "Set an image URL";
+    const CONFIGURE_URL: &str = "Set an image link";
 
     thread_local! {
         static VIEW: RefCell<View> = const { RefCell::new(View::Loading { decode: None }) };
