@@ -25,10 +25,8 @@ fn caps_for_product(product: Product) -> Capability {
     caps_for_profile(&profile, &profile.capabilities())
 }
 
-// Note: the request clamp, `remove`-by-identity, and event fan-out all need
-// live Wayland resources, so they are exercised by the on-device path, not
-// faked here (a unit test that re-implements the clamp can never fail). The
-// two tests below cover the genuinely pure surface.
+// The tests here cover what needs no live Wayland resources;
+// `bind_wire` drives a real client and server for what goes over the wire.
 
 #[test]
 fn a_client_too_old_to_ask_for_alarms_is_not_told_of_them() {

@@ -18,9 +18,8 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
-//! Drives a real in-process Wayland client/server pair
-//! so a declined restart is checked as each tray sees it:
-//! a v3 bind is sent the English sentence, a v4 bind the reason as a kind.
+//! Drives a real in-process Wayland client/server pair, so what a tray is sent is checked as it sees it:
+//! a declined restart, as a v3 and a v4 bind each take it, and the version 5 alarm events and answers.
 
 use std::io::ErrorKind;
 use std::os::unix::net::UnixStream;

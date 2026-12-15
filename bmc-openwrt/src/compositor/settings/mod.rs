@@ -20,11 +20,11 @@
 
 //! Server state and dispatch for the vendored `deck_settings_v1` protocol.
 //!
-//! Tracks the bound `deck_settings_v1` resources (one per overlay client), the
-//! last effective brightness, volume, night-mode state, and setup-AP SSID
-//! (replayed on bind), and buffers incoming requests as [`SettingsAction`]s the
-//! compositor loop drains and forwards to bmc. The cached state and request
-//! buffer are testable without live Wayland resources.
+//! Tracks the bound `deck_settings_v1` resources (one per overlay client) and the values
+//! replayed to each on bind: brightness, volume, night mode, setup-AP SSID and, from version 5,
+//! the alarm list, time format, UTC offset, first day of the week and system version.
+//! Buffers incoming requests as [`SettingsAction`]s the compositor loop drains and forwards to bmc,
+//! and routes bmc's answers to alarm requests back to the tray that asked.
 
 use std::collections::HashMap;
 
@@ -61,7 +61,7 @@ pub enum SettingsAction {
 #[derive(Debug)]
 pub struct SettingsState {
     pub resources: Vec<DeckSettingsV1>,
-    /// Static per-product capability set, emitted first on every bind.
+    /// The product's capabilities, alarms as the hardware allows them; emitted first on every bind.
     pub caps: Capability,
     pub last_brightness: Option<u8>,
     pub last_volume: Option<u8>,
