@@ -456,6 +456,8 @@ pub struct SettingsTrayOverlay {
     restart_motion: HoldMotion,
     /// The Restart hint the last frame drew, so a tick sees when it is out of date.
     drawn_restart: RestartHint,
+    /// Whether the last frame drew the Deck's pages, which paint every pixel of the screen.
+    drawn_deck_pages: bool,
 
     env: Box<dyn Env>,
 }
@@ -511,6 +513,7 @@ impl SettingsTrayOverlay {
             drawn_night_pending: false,
             restart_motion: HoldMotion::default(),
             drawn_restart: RestartHint::Rest,
+            drawn_deck_pages: false,
             env: Box::new(OsEnv),
         }
     }
@@ -1122,6 +1125,12 @@ impl SystemOverlay for SettingsTrayOverlay {
         true
     }
 
+    /// Widgets need not render under the Deck's pages.
+    /// The compositor counts the cover only once the slide leaves no gap at the screen's edge.
+    fn covers_scene(&self) -> bool {
+        self.drawn_deck_pages
+    }
+
     fn uses_platform(&self) -> bool {
         true
     }
@@ -1428,7 +1437,8 @@ impl SystemOverlay for SettingsTrayOverlay {
             let request = self.alarms.on_touches(&touches, alarms, now);
             self.pending_requests.extend(request);
         }
-        if ui::offers_settings(viewport.shape, viewport.width) {
+        self.drawn_deck_pages = ui::offers_settings(viewport.shape, viewport.width);
+        if self.drawn_deck_pages {
             self.advance_motion(&touches, now);
         } else {
             self.drop_motion();

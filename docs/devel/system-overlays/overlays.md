@@ -316,7 +316,10 @@ Deck's pages under `ui/main_page/` and `ui/settings/`.
 
 Its `LayerConfig` is built by hand: `Layer::Overlay`, anchored to all four edges, **full** input region (the tray is
 full-screen and blocks scene swipes while it is up). `screen_edge()` returns `ScreenEdge::Top`, and `uses_settings()`
-and `uses_platform()` are `true`.
+and `uses_platform()` are `true`. `covers_scene()` is `true` after a frame of the Deck's pages, which paint every pixel:
+once the slide is down, the compositor parks the widgets under them (see
+[`compositor-integration.md`](compositor-integration.md)). The compact and round layouts leave the scene showing around
+their panel.
 
 ### Reveal and dismiss
 

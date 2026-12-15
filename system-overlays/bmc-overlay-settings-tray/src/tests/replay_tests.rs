@@ -236,3 +236,26 @@ fn hiding_drops_the_tray_tree() {
     );
     assert!(!overlay.render_state.tree.replayed_last_frame());
 }
+
+/// Whether the tray covers the scene after one frame drawn at `width` × `height`.
+fn covers_after_a_frame(width: u16, height: u16) -> bool {
+    let mut overlay = SettingsTrayOverlay::new(None, Instant::now());
+    let mut frame = ShapingRecorder::new(f32::from(width), f32::from(height));
+    let _ = overlay.render(
+        &mut frame,
+        OverlayViewport::rectangular(width.into(), height.into()),
+        &english(),
+        FrameKind::Fresh,
+    );
+    overlay.covers_scene()
+}
+
+#[test]
+fn the_deck_s_pages_cover_the_scene() {
+    assert!(covers_after_a_frame(1_280, 480));
+}
+
+#[test]
+fn the_compact_tray_leaves_the_scene_showing_around_its_panel() {
+    assert!(!covers_after_a_frame(480, 320));
+}
