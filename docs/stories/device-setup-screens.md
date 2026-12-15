@@ -89,6 +89,21 @@ Deck, or the BMC application on a Mini Miner, whose screen is smaller and which 
   instead.
 - Once setup is complete the device says so ("ready") and hands the display over to the ordinary scenes.
 
+### Finish the setup on the Deck itself
+
+> As the owner of a preconfigured Deck, I want to finish its setup on the Deck once it is on my Wi-Fi, so that I don't
+> need a phone or a browser to fill in a settings page.
+
+- Once the Deck is on a network and shows the address to finish the setup at, it also offers "Continue with defaults".
+- A tap asks first, in a dialog: the Deck keeps its default settings, which can be changed later in a web browser. Back
+  or a tap beside the dialog returns to the address.
+- Continue finishes the setup: the button shows the Deck setting up and Back is unavailable until it is done. The Deck
+  then says it is ready, with the hint to swipe down for its controls, and shows the clock.
+- The Deck changes none of its settings. The time zone, formats, units and data-collection choice stay as that Deck
+  came, and no password is set. Automatic upgrades are turned on, as after the settings page.
+- If finishing fails, the dialog says so and Continue tries again. The Deck stays at the address meanwhile.
+- A Mini Miner does not offer it: its pool is set on the settings page.
+
 ### Move the device to a different Wi-Fi network
 
 > As a user, I want to re-run Wi-Fi setup from the device so that I can move it to another network without the web UI.
@@ -171,7 +186,7 @@ Deck, or the BMC application on a Mini Miner, whose screen is smaller and which 
   condition holds.
 - The QR codes encode a plain web address, or the setup network to join, so any camera app reads them. No companion app
   is involved.
-- Joining Wi-Fi on the screen is the Deck's alone. The Mini Miner's screens are guidance only, and on both the rest of
-  the setup runs in a browser.
+- Joining Wi-Fi and finishing with its default settings on the screen are the Deck's alone. The Mini Miner's screens are
+  guidance only, and the rest of its setup runs in a browser.
 - A firing alarm, the upgrade screens and the settings tray all draw above these screens. Their timing keeps running
   underneath, so a screen covered for its whole window is missed rather than postponed.

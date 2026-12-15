@@ -136,8 +136,8 @@ The full-screen messages the device shows on its own display when it needs setti
 network to join and a QR code to the setup wizard on a factory-default device, or the address to open when a network
 cable already reaches it, the progress of a Wi-Fi join, and the address the web UI is reachable at after every boot. On
 the Deck, the owner can also pick a Wi-Fi network, or type a hidden one's details, and enter its password on the screen
-itself. Also covers re-running Wi-Fi setup from the device, changing the Wi-Fi network from the web UI, and the
-confirmation shown after a firmware update restarts.
+itself, then finish the setup there with its default settings. Also covers re-running Wi-Fi setup from the device,
+changing the Wi-Fi network from the web UI, and the confirmation shown after a firmware update restarts.
 
 ### [Device Language](device-language.md)
 
