@@ -716,8 +716,8 @@ colour roles in [`theme`](../../bmc-render/forge-ui/src/theme/mod.rs).
 | Hold done         | the ring stays full, so the completion reads                                                             | 300 ms                                                           |
 | Let go early      | the ring drains back, the control shakes as a disabled one does, and the hint lights up                  | drains over 300 ms                                               |
 
-Only the toggle tile shakes today: the other controls, disabled, simply show no ripple. A failure is the caller's to
-show, through the state word.
+Only the toggle tile and the hold row shake today: the other controls, disabled, simply show no ripple. A failure is the
+caller's to show, through the state word.
 
 Selection is a state too, but not a motion: a selected category sits on the selection tint and its title turns bold (see
 [Colour](#derived-colours) and [Typography](#weight)).
@@ -840,6 +840,19 @@ alarm list does; it has 24 px of padding.
   QR card's skeleton: one bar where its title would be, at either height, and one where its trailing control would be.
   Nothing moves and nothing answers a touch; the caller decides when to show it (the alarm list, after 300 ms).
 
+### Hold row
+
+A row that acts once held, on a settings page: Reconfigure Wi-Fi, Restart. 88 px tall, as a tall list row, and as wide
+as its column, in `surface_container_low` with 20 px corners. A 48 px disc in `surface_container_highest` is centred 52
+px from the left edge, with a 24 px icon on it; the hold ring goes round the disc. The words start at 100 px and end 24
+px short of the right edge: the title, and under it a caption for the hint.
+
+- **The hint** rests in `on_surface_variant`. While the row is held, and once it has failed, the words count down or say
+  why at full `on_surface`, in bold. A hold let go early lights the hint the same way as it shakes, turning bold once
+  half lit: a caption can turn bold, where the toggle tile's status, bold already, can only turn brighter.
+- **Pressed:** the ripple. **Disabled:** at 40 %, no ripple and no ring; a press shakes it and lights its reason.
+- It takes the toggle tile's status and feedback, so a page drives both from the same motion values.
+
 ### Category item
 
 One entry of the Settings app's category list: Alarms, Display, Sound. 288 × 68: a 30 px icon, the title, and a
@@ -915,8 +928,8 @@ locale's first day of the week and passes the names; the chips know nothing abou
 
 ### Tile body
 
-Not used on its own: the rounded body that tiles, nav tiles, round buttons, category items, list rows and day chips are
-drawn on, with the ripple clipped to its corners and the hold ring around its icon.
+Not used on its own: the rounded body that tiles, nav tiles, round buttons, category items, list rows, hold rows and day
+chips are drawn on, with the ripple clipped to its corners and the hold ring around its icon.
 
 ## The library
 

@@ -35,6 +35,16 @@ frames = 4
 "Pressed for (ms)" = 300
 
 [[shot]]
+name = "hold-row"
+scene = "bmc_gallery::hold_row::Hold Row"
+frames = 4
+
+[shot.knobs]
+"Pressed for (ms)" = 300
+"Shaken for (ms)" = 60
+"Held for (ms)" = 1000
+
+[[shot]]
 name = "toggle-tile"
 scene = "bmc_gallery::toggle_tile::Toggle Tile"
 frames = 4
