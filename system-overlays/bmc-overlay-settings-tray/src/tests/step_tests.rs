@@ -19,6 +19,7 @@
 // the grant above.
 
 use super::*;
+use crate::slider_value::{SEND_INTERVAL, STEP_ECHO_SETTLE};
 use crate::*;
 
 fn volume_up() -> TrayInput {
@@ -34,7 +35,7 @@ fn volume_up() -> TrayInput {
 fn a_volume_step_supersedes_a_drag_stop_not_yet_sent() {
     let t0 = Instant::now();
     let mut overlay = SettingsTrayOverlay::new(None, t0);
-    overlay.volume = 50;
+    overlay.volume.value = 50;
     let drag = |fraction| TrayInput {
         volume_drag: Some(fraction),
         ..Default::default()
@@ -42,8 +43,8 @@ fn a_volume_step_supersedes_a_drag_stop_not_yet_sent() {
     overlay.apply_input(drag(0.3), t0);
     overlay.apply_input(drag(0.2), t0);
     overlay.apply_input(volume_up(), t0);
-    let stepped = overlay.volume;
-    let _ = overlay.tick(t0 + VOLUME_SEND_INTERVAL);
+    let stepped = overlay.volume.value;
+    let _ = overlay.tick(t0 + SEND_INTERVAL);
     let last = overlay.pending_requests.iter().rev().find_map(|request| {
         if let SettingsRequest::SetVolume(value) = request {
             Some(*value)
@@ -75,7 +76,7 @@ fn brightness_drag(fraction: f32) -> TrayInput {
 fn a_brightness_drag_writes_once_per_stop_it_reaches() {
     let t0 = Instant::now();
     let mut overlay = SettingsTrayOverlay::new(None, t0);
-    overlay.brightness = 50;
+    overlay.brightness.value = 50;
     for _ in 0..10 {
         overlay.apply_input(brightness_drag(0.45), t0);
     }
@@ -90,7 +91,7 @@ fn a_brightness_drag_writes_once_per_stop_it_reaches() {
         vec![SettingsRequest::SetBrightness(55)],
         "reaching a stop writes once, holding there writes no more"
     );
-    assert_eq!(overlay.brightness, 55);
+    assert_eq!(overlay.brightness.value, 55);
 }
 
 /// A finger resting on the boundary between two stops
@@ -99,7 +100,7 @@ fn a_brightness_drag_writes_once_per_stop_it_reaches() {
 fn a_flapping_drag_sends_at_most_one_request_per_interval() {
     let t0 = Instant::now();
     let mut overlay = SettingsTrayOverlay::new(None, t0);
-    overlay.brightness = 50;
+    overlay.brightness.value = 50;
     let frames = 30;
     for frame in 0..=frames {
         let fraction = if frame % 2 == 0 { 0.5 } else { 0.45 };
@@ -111,7 +112,7 @@ fn a_flapping_drag_sends_at_most_one_request_per_interval() {
         clippy::integer_division,
         reason = "whole intervals elapsed, plus the send at the first frame"
     )]
-    let most = 1 + span.as_millis() / BRIGHTNESS_SEND_INTERVAL.as_millis();
+    let most = 1 + span.as_millis() / SEND_INTERVAL.as_millis();
     assert!(
         (2..=most).contains(&(sent as u128)),
         "{sent} requests over {span:?}: the throttle allows {most} and must let some through"
@@ -122,7 +123,7 @@ fn a_flapping_drag_sends_at_most_one_request_per_interval() {
 fn lifting_the_finger_sends_the_stop_it_left_on() {
     let t0 = Instant::now();
     let mut overlay = SettingsTrayOverlay::new(None, t0);
-    overlay.brightness = 50;
+    overlay.brightness.value = 50;
     overlay.apply_input(brightness_drag(0.5), t0);
     overlay.apply_input(brightness_drag(0.55), t0 + FRAME);
     assert_eq!(
@@ -136,7 +137,7 @@ fn lifting_the_finger_sends_the_stop_it_left_on() {
         vec![SettingsRequest::SetBrightness(60)],
         "the release sends it without waiting"
     );
-    assert_eq!(overlay.brightness, 60);
+    assert_eq!(overlay.brightness.value, 60);
 }
 
 /// A finger that stops moving raises no touch event and no render,
@@ -146,22 +147,22 @@ fn a_still_finger_gets_its_stop_on_the_tick_it_comes_due() {
     let t0 = Instant::now();
     let mut overlay = SettingsTrayOverlay::new(None, t0);
     overlay.env = Box::new(NoNetworkEnv);
-    overlay.brightness = 50;
+    overlay.brightness.value = 50;
     overlay.apply_input(brightness_drag(0.5), t0);
     overlay.apply_input(brightness_drag(0.55), t0 + FRAME);
     let _ = overlay.drain_settings_requests();
 
-    let early = t0 + BRIGHTNESS_SEND_INTERVAL / 2;
+    let early = t0 + SEND_INTERVAL / 2;
     let outcome = overlay.tick(early);
     assert!(overlay.drain_settings_requests().is_empty(), "not due yet");
     assert!(
         outcome
             .next_wake
-            .is_some_and(|wake| wake <= t0 + BRIGHTNESS_SEND_INTERVAL),
+            .is_some_and(|wake| wake <= t0 + SEND_INTERVAL),
         "the tick must wake by the time the stop comes due: {outcome:?}"
     );
 
-    let _ = overlay.tick(t0 + BRIGHTNESS_SEND_INTERVAL);
+    let _ = overlay.tick(t0 + SEND_INTERVAL);
     assert_eq!(
         overlay.drain_settings_requests(),
         vec![SettingsRequest::SetBrightness(60)]
@@ -172,9 +173,9 @@ fn a_still_finger_gets_its_stop_on_the_tick_it_comes_due() {
 fn dragging_to_the_left_end_stops_at_the_floor() {
     let t0 = Instant::now();
     let mut overlay = SettingsTrayOverlay::new(None, t0);
-    overlay.brightness = 50;
+    overlay.brightness.value = 50;
     overlay.apply_input(brightness_drag(0.0), t0);
-    assert_eq!(overlay.brightness, ui::MIN_BRIGHTNESS);
+    assert_eq!(overlay.brightness.value, ui::MIN_BRIGHTNESS);
     assert_eq!(
         overlay.drain_settings_requests(),
         vec![SettingsRequest::SetBrightness(ui::MIN_BRIGHTNESS)]
@@ -185,11 +186,11 @@ fn dragging_to_the_left_end_stops_at_the_floor() {
 fn a_drag_holds_the_echo_off_the_way_a_tap_does() {
     let t0 = Instant::now();
     let mut overlay = SettingsTrayOverlay::new(None, t0);
-    overlay.brightness = 50;
+    overlay.brightness.value = 50;
     overlay.apply_input(brightness_drag(1.0), t0);
     overlay.on_brightness_at(50, t0 + Duration::from_millis(100));
     assert_eq!(
-        overlay.brightness, 100,
+        overlay.brightness.value, 100,
         "the echo of the value we replaced must not snap the thumb back"
     );
 }
@@ -198,13 +199,13 @@ fn a_drag_holds_the_echo_off_the_way_a_tap_does() {
 fn volume_taps_compound_locally_and_extend_the_settle_window() {
     let t0 = Instant::now();
     let mut overlay = SettingsTrayOverlay::new(None, t0);
-    overlay.volume = 40;
+    overlay.volume.value = 40;
     overlay.apply_input(volume_up(), t0);
     let t1 = t0 + Duration::from_millis(300);
     overlay.apply_input(volume_up(), t1);
     let t2 = t1 + Duration::from_millis(300);
     overlay.apply_input(volume_up(), t2);
-    assert_eq!(overlay.volume, 70, "three +10 taps compound from 40");
+    assert_eq!(overlay.volume.value, 70, "three +10 taps compound from 40");
     let sent: Vec<_> = overlay.drain_settings_requests();
     assert_eq!(
         sent,
@@ -216,21 +217,23 @@ fn volume_taps_compound_locally_and_extend_the_settle_window() {
     );
     overlay.on_volume_at(50, t2 + Duration::from_millis(100));
     assert_eq!(
-        overlay.volume, 70,
+        overlay.volume.value, 70,
         "a stale echo inside the settle window is dropped"
     );
     assert!(
-        overlay.volume_echo_blocked(t0 + STEP_ECHO_SETTLE + Duration::from_millis(100)),
+        overlay
+            .volume
+            .echo_blocked(t0 + STEP_ECHO_SETTLE + Duration::from_millis(100)),
         "the last tap extended the window past the first tap's deadline"
     );
-    assert!(!overlay.volume_echo_blocked(t2 + STEP_ECHO_SETTLE));
+    assert!(!overlay.volume.echo_blocked(t2 + STEP_ECHO_SETTLE));
 }
 
 #[test]
 fn brightness_taps_compound_locally_and_extend_the_settle_window() {
     let t0 = Instant::now();
     let mut overlay = SettingsTrayOverlay::new(None, t0);
-    overlay.brightness = 40;
+    overlay.brightness.value = 40;
     let brightness_up = || TrayInput {
         brightness_step: Some(Step::Up),
         ..Default::default()
@@ -240,7 +243,10 @@ fn brightness_taps_compound_locally_and_extend_the_settle_window() {
     overlay.apply_input(brightness_up(), t1);
     let t2 = t1 + Duration::from_millis(300);
     overlay.apply_input(brightness_up(), t2);
-    assert_eq!(overlay.brightness, 70, "three +10 taps compound from 40");
+    assert_eq!(
+        overlay.brightness.value, 70,
+        "three +10 taps compound from 40"
+    );
     let sent: Vec<_> = overlay.drain_settings_requests();
     assert_eq!(
         sent,
@@ -252,22 +258,24 @@ fn brightness_taps_compound_locally_and_extend_the_settle_window() {
     );
     overlay.on_brightness_at(50, t2 + Duration::from_millis(100));
     assert_eq!(
-        overlay.brightness, 70,
+        overlay.brightness.value, 70,
         "a stale echo inside the settle window is dropped"
     );
     assert!(
-        overlay.brightness_echo_blocked(t0 + STEP_ECHO_SETTLE + Duration::from_millis(100)),
+        overlay
+            .brightness
+            .echo_blocked(t0 + STEP_ECHO_SETTLE + Duration::from_millis(100)),
         "the last tap extended the window past the first tap's deadline"
     );
-    assert!(!overlay.brightness_echo_blocked(t2 + STEP_ECHO_SETTLE));
+    assert!(!overlay.brightness.echo_blocked(t2 + STEP_ECHO_SETTLE));
 }
 
 #[test]
 fn boundary_taps_stay_clamped_but_still_send() {
     let now = Instant::now();
     let mut overlay = SettingsTrayOverlay::new(None, now);
-    overlay.volume = 100;
-    overlay.brightness = ui::MIN_BRIGHTNESS;
+    overlay.volume.value = 100;
+    overlay.brightness.value = ui::MIN_BRIGHTNESS;
     overlay.apply_input(volume_up(), now);
     overlay.apply_input(
         TrayInput {
@@ -276,8 +284,8 @@ fn boundary_taps_stay_clamped_but_still_send() {
         },
         now,
     );
-    assert_eq!(overlay.volume, 100);
-    assert_eq!(overlay.brightness, ui::MIN_BRIGHTNESS);
+    assert_eq!(overlay.volume.value, 100);
+    assert_eq!(overlay.brightness.value, ui::MIN_BRIGHTNESS);
     let sent: Vec<_> = overlay.drain_settings_requests();
     assert_eq!(
         sent,

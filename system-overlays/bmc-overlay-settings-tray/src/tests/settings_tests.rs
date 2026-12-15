@@ -149,7 +149,7 @@ fn the_alarms_tile_opens_settings_on_alarms() {
 fn a_volume_drag_writes_once_per_stop_it_reaches() {
     let t0 = Instant::now();
     let mut overlay = overlay(t0);
-    overlay.volume = 40;
+    overlay.volume.value = 40;
     let drag = |fraction| TrayInput {
         volume_drag: Some(fraction),
         ..TrayInput::default()

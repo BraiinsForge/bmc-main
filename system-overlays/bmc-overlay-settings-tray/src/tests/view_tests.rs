@@ -33,7 +33,7 @@ fn view_contains_runtime_state_and_setup_ap_status() {
         wifi_setup: true,
         alarms: true,
     });
-    overlay.brightness = 70;
+    overlay.brightness.value = 70;
     overlay.ip = Some("192.168.1.42".to_owned());
     overlay.wifi_signal = Some(-52);
     overlay.ssid = Some("Braiins-WiFi".to_owned());

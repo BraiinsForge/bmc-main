@@ -350,12 +350,12 @@ because a screen-edge overlay is only shown while both revealed *and* `tick`-vis
 - **Brightness and volume** — a ± pair of round buttons each, stepping the value by `STEP` (10) and clamping to
   `ui::MIN_BRIGHTNESS`..100 and 0..100 respectively, sent as `SettingsRequest::SetBrightness` / `SetVolume`. The
   compositor's own event (`on_brightness`, `on_volume`) updates the displayed value, except during the
-  `STEP_ECHO_SETTLE` (300 ms) window after a step, where a stale echo would otherwise bounce the value back. The compact
-  layout and the Deck's main page take brightness from a slider instead, and the Deck's main page volume too: the drag
-  position comes back every frame, snaps to `BRIGHTNESS_GRID` / `VOLUME_GRID` (5) stops, and is taken locally at once,
-  but the request goes out at most once per `BRIGHTNESS_SEND_INTERVAL` / `VOLUME_SEND_INTERVAL` (150 ms) and once more
-  when the finger lifts, since bmc writes the config file to flash on every one. The compact layout renders no volume
-  control at all: no board of that size has a speaker.
+  `STEP_ECHO_SETTLE` (300 ms) window after a write, where a stale echo would otherwise bounce the value back. Both
+  sliders keep their value, that window and the throttle below in one `SliderValue`. The compact layout and the Deck's
+  main page take brightness from a slider instead, and the Deck's main page volume too: the drag position comes back
+  every frame, snaps to `BRIGHTNESS_GRID` / `VOLUME_GRID` (5) stops, and is taken locally at once, but the request goes
+  out at most once per `SEND_INTERVAL` (150 ms) and once more when the finger lifts, since bmc writes the config file to
+  flash on every one. The compact layout renders no volume control at all: no board of that size has a speaker.
 - **WiFi info** — the configured SSID, the current IP, and a signal-strength icon from the connectivity prober's
   `snapshot_if_changed`, plus the hostname, read once from `/proc/sys/kernel/hostname`; the signal icon is chosen from
   dBm thresholds. The versioned read is polled on every tick (free while the snapshot is unchanged, even at the ~30 Hz

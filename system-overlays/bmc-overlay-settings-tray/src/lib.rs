@@ -36,6 +36,7 @@ mod fsm;
 mod icons;
 mod motion;
 mod slide;
+mod slider_value;
 mod tree;
 pub mod ui;
 
@@ -61,6 +62,7 @@ use crate::motion::{
     HoldMotion, MotionClock, Press, RESTART_HOLD_LENGTH, WIFI_HOLD_LENGTH, seconds_left,
 };
 use crate::slide::{Slide, TouchTrack};
+use crate::slider_value::SliderValue;
 pub use crate::tree::render_settings_tray;
 use crate::ui::WifiView;
 use crate::ui::settings::alarms::editor::EditorView;
@@ -78,30 +80,12 @@ const INACTIVITY_TIMEOUT: Duration = Duration::from_secs(15);
 /// long enough to read a page or set an alarm in peace.
 const SETTINGS_INACTIVITY_TIMEOUT: Duration = Duration::from_mins(10);
 
-/// Least time between two volume requests from a drag, as for brightness.
-const VOLUME_SEND_INTERVAL: Duration = Duration::from_millis(150);
-
 /// How long the night tile shows the state it was turned to before bmc confirms it;
 /// no answer by then, and it shows what bmc last said.
 const NIGHT_REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// A request that answers within this long never shows that it is waiting.
 const PENDING_SHOWS_AFTER: Duration = Duration::from_millis(300);
-
-/// After a ± step tap, incoming events for that setting stay dropped for this
-/// settle window (extended per tap) so a late in-flight echo of our own write
-/// cannot snap the value back and steal the base of the next tap. External
-/// changes landing inside the window are lost until the next broadcast —
-/// accepted.
-const STEP_ECHO_SETTLE: Duration = Duration::from_millis(300);
-
-/// Least time between two brightness requests from a drag.
-/// bmc saves the config file to flash on every one, and a finger resting
-/// on a stop boundary would otherwise send one per frame;
-/// the value itself still follows the finger every frame.
-/// Kept under [`STEP_ECHO_SETTLE`], so the echo of a held-back request
-/// still lands inside its window.
-const BRIGHTNESS_SEND_INTERVAL: Duration = Duration::from_millis(150);
 
 /// The connectivity source and the wall clock, injected for testing.
 trait Env {
@@ -382,20 +366,8 @@ fn step_value(current: u8, step: Step, min: u8, max: u8) -> u8 {
     reason = "each bool is a distinct single-bit latch with no natural enum pairing"
 )]
 pub struct SettingsTrayOverlay {
-    brightness: u8,
-    /// End of the post-tap brightness echo settle window.
-    brightness_settle_until: Option<Instant>,
-    /// A brightness taken locally that bmc has not been asked for yet.
-    brightness_unsent: Option<u8>,
-    /// When the next brightness request may go out; see [`BRIGHTNESS_SEND_INTERVAL`].
-    brightness_next_send: Instant,
-    volume: u8,
-    /// End of the post-tap volume echo settle window.
-    volume_settle_until: Option<Instant>,
-    /// A volume taken locally that bmc has not been asked for yet.
-    volume_unsent: Option<u8>,
-    /// When the next volume request may go out; see [`VOLUME_SEND_INTERVAL`].
-    volume_next_send: Instant,
+    brightness: SliderValue,
+    volume: SliderValue,
     /// The night state a tap asked for and when, until bmc reports it.
     night_request: Option<(bool, Instant)>,
     /// The slider under the finger.
@@ -472,14 +444,8 @@ impl Default for SettingsTrayOverlay {
 impl SettingsTrayOverlay {
     fn new(hostname: Option<String>, now: Instant) -> Self {
         Self {
-            brightness: 50,
-            brightness_settle_until: None,
-            brightness_unsent: None,
-            brightness_next_send: now,
-            volume: 50,
-            volume_settle_until: None,
-            volume_unsent: None,
-            volume_next_send: now,
+            brightness: SliderValue::new(50, now),
+            volume: SliderValue::new(50, now),
             night_request: None,
             dragging: None,
             night_active: false,
@@ -522,8 +488,8 @@ impl SettingsTrayOverlay {
     #[must_use]
     fn view(&self, now: Instant, intl: &Intl) -> SettingsTrayView {
         let mut view = SettingsTrayView::resting();
-        view.brightness = self.brightness;
-        view.volume = self.volume;
+        view.brightness = self.brightness.value;
+        view.volume = self.volume.value;
         view.night_mode = Some(NightModeView {
             active: self
                 .night_request
@@ -796,26 +762,10 @@ impl SettingsTrayOverlay {
         }
     }
 
-    /// Whether an incoming volume event must be dropped: a recent step tap's
-    /// settle window is still open.
-    fn volume_echo_blocked(&self, now: Instant) -> bool {
-        self.volume_settle_until.is_some_and(|t| now < t)
-    }
-
-    /// Whether an incoming brightness event must be dropped: a recent step
-    /// tap's settle window is still open.
-    fn brightness_echo_blocked(&self, now: Instant) -> bool {
-        self.brightness_settle_until.is_some_and(|t| now < t)
-    }
-
     /// [`SystemOverlay::on_volume`] with an explicit `now`, so tests drive
     /// the settle window deterministically.
     fn on_volume_at(&mut self, value: u8, now: Instant) {
-        if self.volume_echo_blocked(now) {
-            return;
-        }
-        if value != self.volume {
-            self.volume = value;
+        if self.volume.on_report(value, now) {
             self.content_dirty = true;
         }
     }
@@ -823,11 +773,7 @@ impl SettingsTrayOverlay {
     /// [`SystemOverlay::on_brightness`] with an explicit `now`, so tests
     /// drive the settle window deterministically.
     fn on_brightness_at(&mut self, value: u8, now: Instant) {
-        if self.brightness_echo_blocked(now) {
-            return;
-        }
-        if value != self.brightness {
-            self.brightness = value;
+        if self.brightness.on_report(value, now) {
             self.content_dirty = true;
         }
     }
@@ -837,8 +783,9 @@ impl SettingsTrayOverlay {
     fn on_touch_at(&mut self, event: TouchEvent, now: Instant) {
         // Whatever stop the finger left the slider on goes out with it.
         if matches!(event, TouchEvent::Up { .. } | TouchEvent::Cancel) {
-            self.send_brightness(now);
-            self.send_volume(now);
+            let brightness = self.brightness.send(now);
+            let volume = self.volume.send(now);
+            self.request_sliders(brightness, volume);
         }
         if !self.slide.accepts_input() {
             return;
@@ -887,86 +834,47 @@ impl SettingsTrayOverlay {
         }
     }
 
-    /// Take `value` as the brightness now and hold the echo off
-    /// until the write comes back; the request itself waits for [`Self::send_brightness`].
-    fn take_brightness(&mut self, value: u8, now: Instant) {
-        self.brightness = value;
-        self.brightness_settle_until = Some(now + STEP_ECHO_SETTLE);
-        self.brightness_unsent = Some(value);
-    }
-
-    /// Ask bmc for the brightness taken since the last request, if any.
-    fn send_brightness(&mut self, now: Instant) {
-        let Some(value) = self.brightness_unsent.take() else {
-            return;
-        };
-        self.pending_requests
-            .push(SettingsRequest::SetBrightness(value));
-        self.brightness_next_send = now + BRIGHTNESS_SEND_INTERVAL;
-        self.brightness_settle_until = Some(now + STEP_ECHO_SETTLE);
-    }
-
-    /// [`Self::send_brightness`] once the throttle allows. A still finger
-    /// raises no event, so `tick` calls this too and wakes for it.
-    fn send_brightness_when_due(&mut self, now: Instant) {
-        if now >= self.brightness_next_send {
-            self.send_brightness(now);
-        }
-    }
-
-    /// Take `value` as the volume now and hold the echo off until the write comes back;
-    /// the request itself waits for [`Self::send_volume`].
-    fn take_volume(&mut self, value: u8, now: Instant) {
-        self.volume = value;
-        self.volume_settle_until = Some(now + STEP_ECHO_SETTLE);
-        self.volume_unsent = Some(value);
-    }
-
-    /// Ask bmc for the volume taken since the last request, if any.
-    fn send_volume(&mut self, now: Instant) {
-        let Some(value) = self.volume_unsent.take() else {
-            return;
-        };
-        self.pending_requests
-            .push(SettingsRequest::SetVolume(value));
-        self.volume_next_send = now + VOLUME_SEND_INTERVAL;
-        self.volume_settle_until = Some(now + STEP_ECHO_SETTLE);
-    }
-
-    /// [`Self::send_volume`] once the throttle allows.
-    fn send_volume_when_due(&mut self, now: Instant) {
-        if now >= self.volume_next_send {
-            self.send_volume(now);
-        }
+    /// Queue the requests the sliders' values make, if any.
+    fn request_sliders(&mut self, brightness: Option<u8>, volume: Option<u8>) {
+        self.pending_requests.extend(
+            brightness
+                .map(SettingsRequest::SetBrightness)
+                .into_iter()
+                .chain(volume.map(SettingsRequest::SetVolume)),
+        );
     }
 
     /// Apply the touches resolved for the next frame to overlay state, before it is built,
     /// and queue the resulting requests.
     fn apply_input(&mut self, input: TrayInput, now: Instant) {
         if let Some(step) = input.brightness_step {
-            let b = step_value(self.brightness, step, ui::MIN_BRIGHTNESS, 100);
-            self.take_brightness(b, now);
-            self.send_brightness(now);
+            let b = step_value(self.brightness.value, step, ui::MIN_BRIGHTNESS, 100);
+            self.brightness.take(b, now);
+            let sent = self.brightness.send(now);
+            self.request_sliders(sent, None);
         }
         // A held finger reports a position every frame; only a new stop is
         // taken, and the request for it is throttled.
         if let Some(fraction) = input.brightness_drag {
             let b = ui::brightness_from_fraction(fraction);
-            if b != self.brightness {
-                self.take_brightness(b, now);
-                self.send_brightness_when_due(now);
+            if b != self.brightness.value {
+                self.brightness.take(b, now);
+                let sent = self.brightness.send_when_due(now);
+                self.request_sliders(sent, None);
             }
         }
         if let Some(step) = input.volume_step {
-            let v = step_value(self.volume, step, 0, 100);
-            self.take_volume(v, now);
-            self.send_volume(now);
+            let v = step_value(self.volume.value, step, 0, 100);
+            self.volume.take(v, now);
+            let sent = self.volume.send(now);
+            self.request_sliders(None, sent);
         }
         if let Some(fraction) = input.volume_drag {
             let v = ui::volume_from_fraction(fraction);
-            if v != self.volume {
-                self.take_volume(v, now);
-                self.send_volume_when_due(now);
+            if v != self.volume.value {
+                self.volume.take(v, now);
+                let sent = self.volume.send_when_due(now);
+                self.request_sliders(None, sent);
             }
         }
         if input.night_mode_tapped {
@@ -1282,8 +1190,9 @@ impl SystemOverlay for SettingsTrayOverlay {
 
     fn tick(&mut self, now: Instant) -> TickOutcome {
         self.refresh_network();
-        self.send_brightness_when_due(now);
-        self.send_volume_when_due(now);
+        let brightness = self.brightness.send_when_due(now);
+        let volume = self.volume.send_when_due(now);
+        self.request_sliders(brightness, volume);
         if self
             .night_request
             .is_some_and(|(_, since)| now >= since + NIGHT_REQUEST_TIMEOUT)
@@ -1372,13 +1281,11 @@ impl SystemOverlay for SettingsTrayOverlay {
         });
         // A stop the throttle held back goes out on the tick it comes due,
         // and a still finger raises nothing to bring that tick sooner.
-        let next_wake = next_wake.map(|wake| match self.brightness_unsent {
-            Some(_) => wake.min(self.brightness_next_send),
-            None => wake,
-        });
-        let next_wake = next_wake.map(|wake| match self.volume_unsent {
-            Some(_) => wake.min(self.volume_next_send),
-            None => wake,
+        let next_wake = next_wake.map(|wake| {
+            [self.brightness.next_send(), self.volume.next_send()]
+                .into_iter()
+                .flatten()
+                .fold(wake, Instant::min)
         });
         TickOutcome {
             visible,
