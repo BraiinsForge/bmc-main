@@ -118,6 +118,7 @@ fn tree_at(
         },
         &distinct_icons(),
         tier_for(panel),
+        panel,
         "Braiins Deck",
         false,
         FlowKind::FirstBoot,

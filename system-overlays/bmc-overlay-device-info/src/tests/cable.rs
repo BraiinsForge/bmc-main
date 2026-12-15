@@ -68,7 +68,13 @@ fn wired_connect_info(uplinks: Uplinks, ip: Ipv4Addr) -> (DeviceInfoOverlay, Pro
     // The lifecycle only opens the connect progress; the tick that reads
     // the address is what moves the screen on to the connect info.
     let _ = overlay.tick(t0());
-    assert_eq!(overlay.screen, Screen::SetupConnectInfo { ip: Some(ip) });
+    assert_eq!(
+        overlay.screen,
+        Screen::SetupConnectInfo {
+            ip: Some(ip),
+            dialog: SkipDialog::Closed
+        }
+    );
     (overlay, prober)
 }
 
@@ -82,7 +88,10 @@ fn a_wired_board_drops_a_connect_info_address_the_cable_lost() {
     let _ = overlay.tick(start + POLL);
     assert_eq!(
         overlay.screen,
-        Screen::SetupConnectInfo { ip: Some(ip) },
+        Screen::SetupConnectInfo {
+            ip: Some(ip),
+            dialog: SkipDialog::Closed
+        },
         "a blip keeps the address"
     );
 
@@ -97,7 +106,10 @@ fn a_wired_board_drops_a_connect_info_address_the_cable_lost() {
     let _ = overlay.tick(start + POLL + ADDRESS_LOSS_GRACE + POLL);
     assert_eq!(
         overlay.screen,
-        Screen::SetupConnectInfo { ip: Some(ip) },
+        Screen::SetupConnectInfo {
+            ip: Some(ip),
+            dialog: SkipDialog::Closed
+        },
         "the cable going back in brings the address back"
     );
 }
@@ -108,7 +120,10 @@ fn a_loss_before_the_lifecycle_advances_waits_for_it() {
     let (mut overlay, prober) = overlay_with_prober(Some(ip));
     overlay.on_platform_capabilities(platform_with(BOTH));
     overlay.on_device_state(DeviceState::FactoryDefault, false);
-    overlay.screen = Screen::SetupConnectInfo { ip: Some(ip) };
+    overlay.screen = Screen::SetupConnectInfo {
+        ip: Some(ip),
+        dialog: SkipDialog::Closed,
+    };
     let start = t0();
 
     prober.publish(None);
@@ -116,7 +131,10 @@ fn a_loss_before_the_lifecycle_advances_waits_for_it() {
     let _ = overlay.tick(start + ADDRESS_LOSS_GRACE + POLL);
     assert_eq!(
         overlay.screen,
-        Screen::SetupConnectInfo { ip: Some(ip) },
+        Screen::SetupConnectInfo {
+            ip: Some(ip),
+            dialog: SkipDialog::Closed
+        },
         "in AP mode nothing would move the screen off the connect progress"
     );
 
@@ -147,7 +165,10 @@ fn a_loss_shorter_than_the_grace_starts_the_count_over() {
     let _ = overlay.tick(start + half + POLL + half);
     assert_eq!(
         overlay.screen,
-        Screen::SetupConnectInfo { ip: Some(ip) },
+        Screen::SetupConnectInfo {
+            ip: Some(ip),
+            dialog: SkipDialog::Closed
+        },
         "two short losses do not add up to one long one"
     );
 }
@@ -162,7 +183,13 @@ fn the_deck_keeps_its_connect_info_address_through_a_loss() {
     let start = t0() + POLL;
     let _ = overlay.tick(start);
     let _ = overlay.tick(start + ADDRESS_LOSS_GRACE);
-    assert_eq!(overlay.screen, Screen::SetupConnectInfo { ip: Some(ip) });
+    assert_eq!(
+        overlay.screen,
+        Screen::SetupConnectInfo {
+            ip: Some(ip),
+            dialog: SkipDialog::Closed
+        }
+    );
 }
 
 #[test]
@@ -173,7 +200,13 @@ fn a_board_with_a_port_keeps_an_address_its_wifi_join_produced() {
     prober.publish_joined(Some(ip), "HomeNet");
     overlay.on_device_state(DeviceState::SetupPending, false);
     let _ = overlay.tick(t0());
-    assert_eq!(overlay.screen, Screen::SetupConnectInfo { ip: Some(ip) });
+    assert_eq!(
+        overlay.screen,
+        Screen::SetupConnectInfo {
+            ip: Some(ip),
+            dialog: SkipDialog::Closed
+        }
+    );
 
     prober.publish_joined(None, "HomeNet");
     let start = t0() + POLL;
@@ -181,7 +214,10 @@ fn a_board_with_a_port_keeps_an_address_its_wifi_join_produced() {
     let _ = overlay.tick(start + ADDRESS_LOSS_GRACE);
     assert_eq!(
         overlay.screen,
-        Screen::SetupConnectInfo { ip: Some(ip) },
+        Screen::SetupConnectInfo {
+            ip: Some(ip),
+            dialog: SkipDialog::Closed
+        },
         "the port is not the cable: a station that drops out comes back with the same address"
     );
 }
@@ -214,7 +250,10 @@ fn skipping_wifi_over_a_cable_lands_on_the_connect_info() {
     let _ = overlay.tick(t0());
     assert_eq!(
         overlay.screen,
-        Screen::SetupConnectInfo { ip: Some(ip) },
+        Screen::SetupConnectInfo {
+            ip: Some(ip),
+            dialog: SkipDialog::Closed
+        },
         "the cable's address is already there, so the connect progress does not hold"
     );
 }

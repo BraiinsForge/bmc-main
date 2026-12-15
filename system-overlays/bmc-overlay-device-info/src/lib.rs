@@ -31,6 +31,7 @@
 #[cfg(any(test, feature = "scene"))]
 pub mod fixtures;
 mod icons;
+mod skip_flow;
 mod text_entry;
 mod ui;
 mod wifi_flow;
@@ -39,8 +40,8 @@ mod wifi_setup;
 
 pub use ui::{
     BrowserSetup, DeviceInfoRenderState, DeviceInfoView, FailedJoin, FlowKind, JoinFailure,
-    LanguageSwitch, Link, ManualScreen, ManualTap, ManualWifi, SECURITY_CHOICES, SetupMode,
-    SetupWays, Uplinks, WifiTap, render_device_info,
+    LanguageSwitch, Link, ManualScreen, ManualTap, ManualWifi, SECURITY_CHOICES, SetupFinish,
+    SetupMode, SetupSkip, SetupWays, Uplinks, WifiTap, render_device_info,
 };
 
 use std::net::Ipv4Addr;
@@ -49,13 +50,14 @@ use std::time::{Duration, Instant};
 use bmc_intl::{Intl, Localized};
 use bmc_render::renderer::Renderer;
 use bmc_system_overlay::{
-    AccessPoint, DeviceState, FrameKind, Language, Layer, LayerConfig, LocalizationRequest,
-    NextFrame, OverlayFrame, OverlayViewport, PlatformCaps, RenderOutcome, SetupStep,
-    SnapshotVersion, SystemOverlay, TickOutcome, TouchEvent, TreeUi, UpgradeKind, UpgradeSnapshot,
-    UpgradeState, VersionedSnapshot, WifiJoinAnswer, WifiJoinTicket, WifiScanEntry,
-    WifiSetupRequest,
+    AccessPoint, DeviceInfoRequest, DeviceState, FrameKind, Language, Layer, LayerConfig,
+    LocalizationRequest, NextFrame, OverlayFrame, OverlayViewport, PlatformCaps, RenderOutcome,
+    SetupStep, SnapshotVersion, SystemOverlay, TickOutcome, TouchEvent, TreeUi, UpgradeKind,
+    UpgradeSnapshot, UpgradeState, VersionedSnapshot, WifiJoinAnswer, WifiJoinTicket,
+    WifiScanEntry, WifiSetupRequest,
 };
 
+use skip_flow::{OnDeviceFinish, SkipDialog};
 pub use text_entry::{TextEntry, TextFrame, Typing, render_text_entry};
 use wifi_setup::WifiSetup;
 
@@ -153,9 +155,11 @@ enum Screen {
     /// (see `drop_lost_address`).
     SetupConnectInfo {
         ip: Option<Ipv4Addr>,
+        dialog: SkipDialog,
     },
     SetupCompleted {
         since: Instant,
+        finish: SetupFinish,
     },
     /// A join failed. In the AP flows the returning AP ends it;
     /// an operational device has no AP to wait for, so there it times out
@@ -262,7 +266,10 @@ fn step(screen: Screen, mode: Mode, now: Instant, station_ip: Option<Ipv4Addr>) 
             // Only a SetupPending boot self-advances on the address:
             // in AP mode the join outcome arrives as an explicit setup event.
             if mode == Mode::SetupPending && station_ip.is_some() {
-                Screen::SetupConnectInfo { ip: station_ip }
+                Screen::SetupConnectInfo {
+                    ip: station_ip,
+                    dialog: SkipDialog::Closed,
+                }
             } else {
                 screen
             }
@@ -281,13 +288,16 @@ fn step(screen: Screen, mode: Mode, now: Instant, station_ip: Option<Ipv4Addr>) 
                 } else if mode.setup_done() {
                     Screen::Done
                 } else {
-                    Screen::SetupConnectInfo { ip: station_ip }
+                    Screen::SetupConnectInfo {
+                        ip: station_ip,
+                        dialog: SkipDialog::Closed,
+                    }
                 }
             } else {
                 screen
             }
         }
-        Screen::SetupCompleted { since } => {
+        Screen::SetupCompleted { since, .. } => {
             if now.duration_since(since) >= HOLD {
                 Screen::Done
             } else {
@@ -329,8 +339,9 @@ fn step(screen: Screen, mode: Mode, now: Instant, station_ip: Option<Ipv4Addr>) 
                 screen
             }
         }
-        Screen::SetupConnectInfo { ip: shown } => Screen::SetupConnectInfo {
+        Screen::SetupConnectInfo { ip: shown, dialog } => Screen::SetupConnectInfo {
             ip: station_ip.or(shown),
+            dialog,
         },
         Screen::SetupFatal {
             since,
@@ -375,7 +386,7 @@ fn next_deadline(screen: Screen, mode: Mode) -> Option<NextWake> {
             (mode == Mode::SetupPending).then_some(NextWake::Poll)
         }
         Screen::SetupConnected { since }
-        | Screen::SetupCompleted { since }
+        | Screen::SetupCompleted { since, .. }
         | Screen::OpUpgraded { since } => Some(NextWake::At(since + HOLD)),
         // The shown address may still change (late DHCP), so keep polling.
         Screen::SetupConnectInfo { .. }
@@ -424,6 +435,7 @@ pub struct DeviceInfoOverlay {
     /// and a board without Wi-Fi is never asked to join one.
     uplinks: Uplinks,
     wifi: WifiSetup,
+    on_device: OnDeviceFinish,
     /// Whether the device offers its languages, as it does by naming them.
     /// A device that never does gets no switch.
     offers_languages: bool,
@@ -483,6 +495,7 @@ impl Default for DeviceInfoOverlay {
             miner: false,
             uplinks: Uplinks::WIFI_ONLY,
             wifi: WifiSetup::default(),
+            on_device: OnDeviceFinish::default(),
             offers_languages: false,
             language: None,
             chosen: None,
@@ -570,6 +583,7 @@ impl DeviceInfoOverlay {
                 // so its touches are all its controls'.
                 let route = if self.language_switch() == LanguageSwitch::Hidden
                     && !self.shows_wifi_list()
+                    && !self.shows_skip_button()
                 {
                     TouchRoute::Screen
                 } else {
@@ -625,6 +639,14 @@ impl DeviceInfoOverlay {
                 ..drawn.outcome
             };
         }
+        if let Some(key) = drawn.skip_tap
+            && self.tap_skip(key)
+        {
+            return RenderOutcome {
+                next: NextFrame::Rebuild,
+                ..drawn.outcome
+            };
+        }
         let tapped = drawn.wifi_tap.is_some();
         if let Some(tap) = drawn.wifi_tap {
             self.wifi.act_on(tap);
@@ -669,11 +691,12 @@ impl DeviceInfoOverlay {
             Screen::SetupConnected { .. } => DeviceInfoView::SetupConnected {
                 ssid: self.setup_ssid(),
             },
-            Screen::SetupConnectInfo { ip } => DeviceInfoView::SetupConnectInfo {
+            Screen::SetupConnectInfo { ip, dialog } => DeviceInfoView::SetupConnectInfo {
                 ip,
                 link: self.link_for(self.setup_ssid()),
+                skip: self.setup_skip(ip, dialog),
             },
-            Screen::SetupCompleted { .. } => DeviceInfoView::SetupCompleted,
+            Screen::SetupCompleted { finish, .. } => DeviceInfoView::SetupCompleted { finish },
             Screen::SetupError { .. } => DeviceInfoView::SetupError {
                 dismissible: self.failure_dismissible(),
             },
@@ -705,7 +728,7 @@ impl DeviceInfoOverlay {
     /// is what the address on display came over.
     /// Returns whether the screen changed.
     fn drop_lost_address(&mut self, now: Instant) -> bool {
-        let shown = matches!(self.screen, Screen::SetupConnectInfo { ip: Some(_) });
+        let shown = matches!(self.screen, Screen::SetupConnectInfo { ip: Some(_), .. });
         let on_a_cable = matches!(self.link_for(self.setup_ssid()), Link::Cable);
         let pending = self.mode == Mode::SetupPending;
         if !(shown && pending && on_a_cable && self.station_ip.is_none()) {
@@ -882,7 +905,10 @@ impl SystemOverlay for DeviceInfoOverlay {
                     Screen::SetupError { since: now }
                 }
             }
-            SetupStep::DeviceSetupSuccess => Screen::SetupCompleted { since: now },
+            SetupStep::DeviceSetupSuccess => Screen::SetupCompleted {
+                since: now,
+                finish: self.finished_where(),
+            },
             SetupStep::UnexpectedError { restarting } => Screen::SetupFatal {
                 since: now,
                 restarting,
@@ -1019,6 +1045,19 @@ impl SystemOverlay for DeviceInfoOverlay {
 
     fn drain_localization_requests(&mut self) -> Vec<LocalizationRequest> {
         self.pending_request.take().into_iter().collect()
+    }
+
+    fn on_finish_setup_offered(&mut self) {
+        self.on_device.offered();
+        self.dirty = true;
+    }
+
+    fn on_finish_setup_failed(&mut self) {
+        self.dirty |= self.finish_setup_failed();
+    }
+
+    fn drain_device_info_requests(&mut self) -> Vec<DeviceInfoRequest> {
+        self.on_device.take_requests()
     }
 
     fn on_wifi_network(&mut self, entry: &WifiScanEntry) {

@@ -33,6 +33,7 @@ mod language;
 mod lifecycle;
 mod naming;
 mod network_list;
+mod skip_setup;
 mod upgrade;
 mod wifi_joins;
 mod wifi_typing;

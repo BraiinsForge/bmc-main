@@ -137,14 +137,20 @@ fn a_late_upgrade_cannot_resurrect_a_dismissed_flow() {
 fn setup_connect_info_keeps_its_address_through_a_probe_loss() {
     let shown = Ipv4Addr::new(10, 0, 0, 5);
     let (next, changed) = step(
-        Screen::SetupConnectInfo { ip: Some(shown) },
+        Screen::SetupConnectInfo {
+            ip: Some(shown),
+            dialog: SkipDialog::Closed,
+        },
         Mode::SetupPending,
         t0(),
         None,
     );
     assert_eq!(
         next,
-        Screen::SetupConnectInfo { ip: Some(shown) },
+        Screen::SetupConnectInfo {
+            ip: Some(shown),
+            dialog: SkipDialog::Closed
+        },
         "the QR must stay up: the user needs it to finish the wizard"
     );
     assert!(!changed);
@@ -154,12 +160,21 @@ fn setup_connect_info_keeps_its_address_through_a_probe_loss() {
 fn setup_connect_info_picks_up_a_late_address() {
     let ip = Ipv4Addr::new(10, 0, 0, 5);
     let (next, changed) = step(
-        Screen::SetupConnectInfo { ip: None },
+        Screen::SetupConnectInfo {
+            ip: None,
+            dialog: SkipDialog::Closed,
+        },
         Mode::SetupPending,
         t0(),
         Some(ip),
     );
-    assert_eq!(next, Screen::SetupConnectInfo { ip: Some(ip) });
+    assert_eq!(
+        next,
+        Screen::SetupConnectInfo {
+            ip: Some(ip),
+            dialog: SkipDialog::Closed
+        }
+    );
     assert!(changed);
 }
 

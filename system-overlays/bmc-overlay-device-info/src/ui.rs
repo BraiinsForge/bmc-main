@@ -26,6 +26,7 @@ use std::f32::consts::{FRAC_1_SQRT_2, TAU};
 use std::net::Ipv4Addr;
 use std::time::Instant;
 
+use bmc_forge_ui::spacing::BLOCK_GAP;
 use bmc_intl::{Intl, Message, bold, format_lazy, format_message, message_descriptor, runs};
 use bmc_render::renderer::Renderer;
 use bmc_render::ui::{
@@ -43,6 +44,10 @@ use crate::icons::{DeviceInfoIcons, Icon, LanguageChoice};
 use crate::wifi_list::{Page, WifiList};
 
 mod choose_wifi;
+mod skip_setup;
+
+pub(crate) use skip_setup::SkipKey;
+pub use skip_setup::{SetupFinish, SetupSkip};
 
 #[cfg(test)]
 pub(crate) use choose_wifi::Arrow;
@@ -112,8 +117,11 @@ pub enum DeviceInfoView {
     SetupConnectInfo {
         ip: Option<Ipv4Addr>,
         link: Link,
+        skip: SetupSkip,
     },
-    SetupCompleted,
+    SetupCompleted {
+        finish: SetupFinish,
+    },
     /// A failed join. `dismissible` says whether the screen may close,
     /// which only an operational device's does; it decides the close glyph.
     SetupError {
@@ -871,14 +879,15 @@ pub(crate) fn offers_language_switch(view: &DeviceInfoView) -> bool {
         // that has no Wi-Fi waits on its cable while the other waits on the AP.
         DeviceInfoView::SetupStart { ap, uplinks } => ap.is_some() || !uplinks.wifi,
         DeviceInfoView::ChooseWifi { .. } => true,
-        DeviceInfoView::SetupConnectInfo { ip, .. } => ip.is_some(),
         // Its header holds its own controls,
         // and the list offers the switch a tap back.
         DeviceInfoView::ManualWifi(_)
+        // The screens before the settings step have offered the switch.
+        | DeviceInfoView::SetupConnectInfo { .. }
         | DeviceInfoView::TurningApOff
         | DeviceInfoView::SetupConnecting { .. }
         | DeviceInfoView::SetupConnected { .. }
-        | DeviceInfoView::SetupCompleted
+        | DeviceInfoView::SetupCompleted { .. }
         | DeviceInfoView::SetupError { .. }
         | DeviceInfoView::SetupFatal { .. }
         | DeviceInfoView::UpgradeSuccess
@@ -1064,7 +1073,7 @@ fn dismisses_on_touch(view: &DeviceInfoView) -> bool {
         | DeviceInfoView::SetupConnecting { .. }
         | DeviceInfoView::SetupConnected { .. }
         | DeviceInfoView::SetupConnectInfo { .. }
-        | DeviceInfoView::SetupCompleted
+        | DeviceInfoView::SetupCompleted { .. }
         | DeviceInfoView::UpgradeSuccess
         | DeviceInfoView::Done => false,
     }
@@ -1109,7 +1118,7 @@ fn shown_wifi_page(view: &DeviceInfoView, tier: Tier) -> Option<Page<'_>> {
         | DeviceInfoView::SetupConnecting { .. }
         | DeviceInfoView::SetupConnected { .. }
         | DeviceInfoView::SetupConnectInfo { .. }
-        | DeviceInfoView::SetupCompleted
+        | DeviceInfoView::SetupCompleted { .. }
         | DeviceInfoView::SetupError { .. }
         | DeviceInfoView::SetupFatal { .. }
         | DeviceInfoView::UpgradeSuccess
@@ -1398,6 +1407,7 @@ fn connected_info_tree(
     title_text: &str,
     ip: Ipv4Addr,
     switch: Option<Switch<'_>>,
+    action: Option<Node>,
 ) -> Node {
     connected_info_url_tree(
         intl,
@@ -1406,9 +1416,11 @@ fn connected_info_tree(
         title_text,
         &format!("http://{ip}/"),
         switch,
+        action,
     )
 }
 
+/// `action` goes under the lines, a control rather than another way to the page.
 fn connected_info_url_tree(
     intl: &Intl,
     tier: Tier,
@@ -1416,6 +1428,7 @@ fn connected_info_url_tree(
     title_text: &str,
     url: &str,
     switch: Option<Switch<'_>>,
+    action: Option<Node>,
 ) -> Node {
     let or_scan = format_message!(
         intl,
@@ -1440,6 +1453,11 @@ fn connected_info_url_tree(
             title(tier, &or_scan, TextAlign::Left),
         ]
         .into_iter()
+        .chain(
+            action
+                .into_iter()
+                .flat_map(|action| [fixed_height(BLOCK_GAP), action]),
+        )
         // Set off by two block gaps, so it reads as a control under the lines, not a fourth one.
         .chain(
             switch_line
@@ -1553,7 +1571,15 @@ fn setup_start_tree(
         // only the wizard address as text and QR code.
         Some(ap) if ap.ssid.is_empty() => {
             let open_at = format_lazy(intl, &OPEN_BROWSER_AT);
-            connected_info_url_tree(intl, tier, device_icon, &open_at, &ap.setup_url, switch)
+            connected_info_url_tree(
+                intl,
+                tier,
+                device_icon,
+                &open_at,
+                &ap.setup_url,
+                switch,
+                None,
+            )
         }
         Some(ap) => {
             let join = format_message!(
@@ -1612,7 +1638,7 @@ fn setup_start_tree(
 /// The device's address for the wizard, or the connect progress while it has none.
 #[expect(
     clippy::too_many_arguments,
-    reason = "the formatter, the panel, the flow, the artwork, the device, its address and link, and the switch"
+    reason = "the formatter, the panel, the flow, the artwork, the device and its name, its address and link, the controls that skip the settings, and the switch"
 )]
 fn setup_connect_info_tree(
     intl: &Intl,
@@ -1622,6 +1648,9 @@ fn setup_connect_info_tree(
     device_icon: Icon,
     ip: Option<Ipv4Addr>,
     link: &Link,
+    skip: SetupSkip,
+    device_name: &str,
+    panel: (u32, u32),
     switch: Option<Switch<'_>>,
 ) -> Node {
     match ip {
@@ -1632,7 +1661,16 @@ fn setup_connect_info_tree(
                 description: "Device-info setup title above the device address; {br} is the line break between its two lines",
                 values: { br: "\n" },
             );
-            connected_info_tree(intl, tier, device_icon, &title_text, ip, switch)
+            let page = connected_info_tree(
+                intl,
+                tier,
+                device_icon,
+                &title_text,
+                ip,
+                switch,
+                skip_setup::button(intl, skip),
+            );
+            skip_setup::dialog_over(page, intl, skip, device_name, panel)
         }
         None => setup_connecting_tree(intl, tier, flow_kind, icons, link),
     }
@@ -1728,8 +1766,9 @@ fn setup_completed_tree(
     intl: &Intl,
     tier: Tier,
     flow_kind: FlowKind,
-    success: Icon,
+    icons: &DeviceInfoIcons,
     device_name: &str,
+    finish: SetupFinish,
 ) -> Node {
     let title_text = format_message!(
         intl,
@@ -1737,20 +1776,37 @@ fn setup_completed_tree(
         description: "Device-info title once setup is complete; device_name is the product name",
         values: { device_name: device_name },
     );
-    let login = format_message!(
-        intl,
-        default_message: "Login to continue",
-        description: "Device-info line under the ready title, pointing at the web UI login",
-    );
-    template_tree(
-        intl,
-        tier,
-        Justify::Start,
-        Some(flow_kind),
-        success,
-        &title_text,
-        vec![content(tier, &login, TextAlign::Center)],
-    )
+    match finish {
+        SetupFinish::InBrowser => {
+            let login = format_message!(
+                intl,
+                default_message: "Login to continue",
+                description: "Device-info line under the ready title, pointing at the web UI login",
+            );
+            template_tree(
+                intl,
+                tier,
+                Justify::Start,
+                Some(flow_kind),
+                icons.success,
+                &title_text,
+                vec![content(tier, &login, TextAlign::Center)],
+            )
+        }
+        SetupFinish::OnDevice => {
+            let tree = template_tree(
+                intl,
+                tier,
+                Justify::Center,
+                // The tray hint takes the top edge the flow's name would share.
+                None,
+                icons.success,
+                &title_text,
+                Vec::new(),
+            );
+            overlaid(tree, tray_hint(intl, tier, icons.swipe_down))
+        }
+    }
 }
 
 fn setup_error_tree(intl: &Intl, tier: Tier, flow_kind: FlowKind, wifi_error: Icon) -> Node {
@@ -1796,7 +1852,7 @@ fn success_tree(
         description: "Device-info connect-info title above the device address after boot",
     );
     overlaid(
-        connected_info_tree(intl, tier, device_icon, &title_text, ip, None),
+        connected_info_tree(intl, tier, device_icon, &title_text, ip, None, None),
         tray_hint(intl, tier, swipe_down),
     )
 }
@@ -1841,6 +1897,7 @@ fn failed_tree(intl: &Intl, tier: Tier, icons: &DeviceInfoIcons, link: &Link) ->
     )
 }
 
+/// `panel` is the whole screen's size, which a dialog lays itself out in.
 /// `pressed` is the touch key under a finger, for the screens that show one held.
 #[must_use]
 #[expect(
@@ -1852,6 +1909,7 @@ pub fn build_device_info_tree(
     view: &DeviceInfoView,
     icons: &DeviceInfoIcons,
     tier: Tier,
+    panel: (u32, u32),
     device_name: &str,
     miner: bool,
     flow_kind: FlowKind,
@@ -1912,11 +1970,21 @@ pub fn build_device_info_tree(
             device_name,
             ssid.as_deref(),
         ),
-        DeviceInfoView::SetupConnectInfo { ip, link } => {
-            setup_connect_info_tree(intl, tier, flow_kind, icons, device_icon, *ip, link, switch)
-        }
-        DeviceInfoView::SetupCompleted => {
-            setup_completed_tree(intl, tier, flow_kind, icons.success, device_name)
+        DeviceInfoView::SetupConnectInfo { ip, link, skip } => setup_connect_info_tree(
+            intl,
+            tier,
+            flow_kind,
+            icons,
+            device_icon,
+            *ip,
+            link,
+            *skip,
+            device_name,
+            panel,
+            switch,
+        ),
+        DeviceInfoView::SetupCompleted { finish } => {
+            setup_completed_tree(intl, tier, flow_kind, icons, device_name, *finish)
         }
         DeviceInfoView::SetupError { .. } => {
             setup_error_tree(intl, tier, flow_kind, icons.wifi_error)
@@ -1946,6 +2014,7 @@ pub struct DeviceInfoFrame {
     pub outcome: RenderOutcome,
     pub picked: Option<Language>,
     pub wifi_tap: Option<WifiTap>,
+    pub(crate) skip_tap: Option<SkipKey>,
     /// The page of networks drawn, after a shorter list moved it to its last.
     pub shown_page: Option<usize>,
     /// A finger landed on or left a control that shows a press,
@@ -2009,6 +2078,7 @@ pub fn render_device_info(
             view,
             &icons,
             tier,
+            size,
             device_name,
             miner,
             flow_kind,
@@ -2040,6 +2110,11 @@ pub fn render_device_info(
                         .find_map(|key| ListKey::parse(key)?.tap(shown))
                 })
             },
+            skip_tap: tree_frame
+                .result
+                .clicks
+                .keys()
+                .find_map(|key| SkipKey::parse(key)),
             shown_page: wifi_page.map(|shown| shown.index),
             pressed_changed: presses.held(&state.tree) != pressed,
         },
@@ -2055,9 +2130,9 @@ mod tests {
     use super::{
         AccessPoint, BrowserSetup, DeviceInfoRenderState, DeviceInfoView, FLAG_RING, FLAG_SIZE,
         FlowKind, Language, LanguageChoice, LanguageSwitch, Link, ManualScreen, ManualWifi,
-        SetupApIcon, SetupMode, SetupWays, Switch, TIER_COMPACT, TIER_WIDE, Tier, Uplinks,
-        build_device_info_tree, dismisses_on_touch, flag_extent, render_device_info, tier_for,
-        tray_hint,
+        SetupApIcon, SetupFinish, SetupMode, SetupSkip, SetupWays, Switch, TIER_COMPACT, TIER_WIDE,
+        Tier, Uplinks, build_device_info_tree, dismisses_on_touch, flag_extent, render_device_info,
+        tier_for, tray_hint,
     };
     use crate::fixtures;
     use crate::wifi_list::WifiList;
@@ -2070,6 +2145,7 @@ mod tests {
     /// The name and panel the screens were authored against.
     const DEVICE_NAME: &str = "Braiins Deck";
     const DECK_PANEL: (u32, u32) = (1_280, 480);
+    const COMPACT_PANEL: (u32, u32) = (480, 320);
     use crate::icons::{DeviceInfoIcons, Icon};
     use bmc_intl::Intl;
     use bmc_render::ui::{Draw, FontWeight, Node, SvgId, TRANSPARENT, WHITE};
@@ -2203,14 +2279,16 @@ mod tests {
             DeviceInfoView::TurningApOff,
             DeviceInfoView::SetupConnected { ssid: None },
             DeviceInfoView::SetupConnectInfo {
-                ip: Some(IP),
-                link: wifi(None),
-            },
-            DeviceInfoView::SetupConnectInfo {
                 ip: None,
                 link: wifi(None),
+                skip: SetupSkip::Unavailable,
             },
-            DeviceInfoView::SetupCompleted,
+            DeviceInfoView::SetupCompleted {
+                finish: SetupFinish::InBrowser,
+            },
+            DeviceInfoView::SetupCompleted {
+                finish: SetupFinish::OnDevice,
+            },
             DeviceInfoView::SetupError { dismissible: false },
             DeviceInfoView::SetupError { dismissible: true },
             DeviceInfoView::SetupFatal {
@@ -2234,6 +2312,20 @@ mod tests {
             DeviceInfoView::Done,
         ];
         views.extend(choose_wifi_views());
+        views.extend(
+            [
+                SetupSkip::Unavailable,
+                SetupSkip::Offered,
+                SetupSkip::Asking,
+                SetupSkip::Finishing,
+                SetupSkip::Failed,
+            ]
+            .map(|skip| DeviceInfoView::SetupConnectInfo {
+                ip: Some(IP),
+                link: wifi(None),
+                skip,
+            }),
+        );
         let filled = ManualWifi {
             ssid: "Hidden".to_owned(),
             password_set: true,
@@ -2272,7 +2364,7 @@ mod tests {
             | DeviceInfoView::ManualWifi(_)
             | DeviceInfoView::TurningApOff
             | DeviceInfoView::SetupConnected { .. }
-            | DeviceInfoView::SetupCompleted
+            | DeviceInfoView::SetupCompleted { .. }
             | DeviceInfoView::SetupError { .. }
             | DeviceInfoView::SetupFatal { .. }
             | DeviceInfoView::UpgradeSuccess
@@ -2408,6 +2500,7 @@ mod tests {
             view,
             &distinct_icons(),
             tier_for(DECK_PANEL),
+            DECK_PANEL,
             DEVICE_NAME,
             false,
             flow_kind,
@@ -2435,6 +2528,7 @@ mod tests {
                 &view,
                 &DeviceInfoIcons::default(),
                 tier_for(DECK_PANEL),
+                DECK_PANEL,
                 DEVICE_NAME,
                 false,
                 FlowKind::FirstBoot,
@@ -2486,6 +2580,7 @@ mod tests {
                 DeviceInfoView::SetupConnectInfo {
                     ip: Some(IP),
                     link: wifi(None),
+                    skip: SetupSkip::Unavailable,
                 },
                 &[
                     "Complete the setup\nby accessing",
@@ -2497,11 +2592,14 @@ mod tests {
                 DeviceInfoView::SetupConnectInfo {
                     ip: None,
                     link: wifi(Some("home")),
+                    skip: SetupSkip::Unavailable,
                 },
                 &["Connecting to Wi-Fi...", "home"],
             ),
             (
-                DeviceInfoView::SetupCompleted,
+                DeviceInfoView::SetupCompleted {
+                    finish: SetupFinish::InBrowser,
+                },
                 &["Braiins Deck is ready!", "Login to continue"],
             ),
             (
@@ -2544,6 +2642,26 @@ mod tests {
             ),
         ];
         assert_screens_say(cases);
+    }
+
+    #[test]
+    fn a_setup_finished_on_the_device_points_at_the_tray_instead_of_a_login() {
+        let view = DeviceInfoView::SetupCompleted {
+            finish: SetupFinish::OnDevice,
+        };
+        assert_screens_say(vec![(
+            view.clone(),
+            &[
+                "Braiins Deck is ready!",
+                "To access the controls, IP and Wi-Fi info",
+                "swipe down",
+            ],
+        )]);
+        let rendered = texts(&tree_for(&view));
+        assert!(
+            !rendered.iter().any(|line| line.contains("Login")),
+            "no browser has the settings page open to log in from: {rendered:?}"
+        );
     }
 
     #[test]
@@ -2699,6 +2817,7 @@ mod tests {
             &DeviceInfoView::TurningApOff,
             &distinct_icons(),
             tier_for(DECK_PANEL),
+            DECK_PANEL,
             DEVICE_NAME,
             true,
             FlowKind::FirstBoot,
@@ -2740,6 +2859,7 @@ mod tests {
             DeviceInfoView::SetupConnectInfo {
                 ip: Some(IP),
                 link: wifi(None),
+                skip: SetupSkip::Unavailable,
             },
             DeviceInfoView::Success { ip: IP },
         ] {
@@ -2784,10 +2904,16 @@ mod tests {
                 DeviceInfoView::SetupConnectInfo {
                     ip: Some(IP),
                     link: wifi(None),
+                    skip: SetupSkip::Unavailable,
                 },
                 icons.desktop_clock,
             ),
-            (DeviceInfoView::SetupCompleted, icons.success),
+            (
+                DeviceInfoView::SetupCompleted {
+                    finish: SetupFinish::InBrowser,
+                },
+                icons.success,
+            ),
             (
                 DeviceInfoView::SetupError { dismissible: false },
                 icons.wifi_error,
@@ -2850,6 +2976,7 @@ mod tests {
                 },
                 &icons,
                 tier,
+                DECK_PANEL,
                 DEVICE_NAME,
                 false,
                 FlowKind::FirstBoot,
@@ -2874,6 +3001,7 @@ mod tests {
                 &view,
                 &DeviceInfoIcons::default(),
                 tier_for(DECK_PANEL),
+                DECK_PANEL,
                 DEVICE_NAME,
                 false,
                 FlowKind::FirstBoot,
@@ -2911,8 +3039,11 @@ mod tests {
             DeviceInfoView::SetupConnectInfo {
                 ip: None,
                 link: wifi(None),
+                skip: SetupSkip::Unavailable,
             },
-            DeviceInfoView::SetupCompleted,
+            DeviceInfoView::SetupCompleted {
+                finish: SetupFinish::InBrowser,
+            },
             DeviceInfoView::SetupError { dismissible: false },
             DeviceInfoView::SetupFatal {
                 restarting: false,
@@ -3026,13 +3157,14 @@ mod tests {
             .iter()
             .filter(|view| **view != DeviceInfoView::Done)
         {
-            for tier in [TIER_WIDE, TIER_COMPACT] {
+            for (tier, panel) in [(TIER_WIDE, DECK_PANEL), (TIER_COMPACT, COMPACT_PANEL)] {
                 for miner in [false, true] {
                     let tree = build_device_info_tree(
                         &english(),
                         view,
                         &distinct_icons(),
                         tier,
+                        panel,
                         DEVICE_NAME,
                         miner,
                         FlowKind::FirstBoot,

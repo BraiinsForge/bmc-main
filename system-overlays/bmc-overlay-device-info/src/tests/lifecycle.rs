@@ -116,7 +116,10 @@ fn reconfig_success_mid_setup_returns_to_the_connect_info_in_either_order() {
         let _ = overlay.tick(t0());
         assert_eq!(
             overlay.screen,
-            Screen::SetupConnectInfo { ip: Some(old_ip) }
+            Screen::SetupConnectInfo {
+                ip: Some(old_ip),
+                dialog: SkipDialog::Closed
+            }
         );
 
         overlay.on_device_state(DeviceState::WifiReconfiguration, false);
@@ -158,7 +161,10 @@ fn reconfig_success_mid_setup_returns_to_the_connect_info_in_either_order() {
         let tick = overlay.tick(start + HOLD);
         assert_eq!(
             overlay.screen,
-            Screen::SetupConnectInfo { ip: Some(new_ip) },
+            Screen::SetupConnectInfo {
+                ip: Some(new_ip),
+                dialog: SkipDialog::Closed
+            },
             "success first: {success_first}"
         );
         assert!(tick.visible, "the wizard is not finished");
@@ -180,7 +186,13 @@ fn reconfig_resumed_from_a_reboot_mid_setup_ends_on_the_connect_info() {
     let start = t0();
     let _ = overlay.tick(start);
     let tick = overlay.tick(start + HOLD);
-    assert_eq!(overlay.screen, Screen::SetupConnectInfo { ip: Some(ip) });
+    assert_eq!(
+        overlay.screen,
+        Screen::SetupConnectInfo {
+            ip: Some(ip),
+            dialog: SkipDialog::Closed
+        }
+    );
     assert!(tick.visible);
 }
 
@@ -207,7 +219,13 @@ fn a_lifecycle_broadcast_after_the_hold_brings_the_wizard_back() {
 
     overlay.on_device_state(DeviceState::SetupPending, false);
     let tick = overlay.tick(start + HOLD);
-    assert_eq!(overlay.screen, Screen::SetupConnectInfo { ip: Some(ip) });
+    assert_eq!(
+        overlay.screen,
+        Screen::SetupConnectInfo {
+            ip: Some(ip),
+            dialog: SkipDialog::Closed
+        }
+    );
     assert!(tick.visible);
 }
 

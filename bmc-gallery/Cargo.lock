@@ -1013,6 +1013,7 @@ name = "bmc-overlay-device-info"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "bmc-forge-ui",
  "bmc-intl",
  "bmc-net-types",
  "bmc-render",

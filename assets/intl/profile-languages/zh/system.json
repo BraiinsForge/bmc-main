@@ -54,6 +54,11 @@
     "translation": "返回",
     "description": "Device-info Wi-Fi setup, the on-screen keyboard's button that closes it unchanged and returns to the form of a network typed in by hand; keep it short"
   },
+  "/UsRkMLyI2": {
+    "source": "Setting up…",
+    "translation": "正在设置…",
+    "description": "Device-info setup, the dialog's Continue button once tapped, while the device finishes its setup; keep it short"
+  },
   "/UvA/X77Kt": {
     "source": "Building",
     "translation": "正在构建",
@@ -118,6 +123,11 @@
     "source": "Failed to apply the network settings!",
     "translation": "应用网络设置失败！",
     "description": "Error when the device could not apply the network settings just saved"
+  },
+  "1xwCenmRan": {
+    "source": "{device_name} keeps its default settings. You can change them later in a web browser.",
+    "translation": "{device_name} 将保留默认设置。您稍后可以在浏览器中更改。",
+    "description": "Device-info setup, the text of the dialog that asks before finishing the setup with the settings the device has; device_name is the product name"
   },
   "23LBHg/Pgh": {
     "source": "The device hit an internal error.",
@@ -324,10 +334,20 @@
     "translation": "连接出现问题",
     "description": "Device-info title when the boot connect got no address"
   },
+  "9UibXl5+5Q": {
+    "source": "Continue",
+    "translation": "继续",
+    "description": "Device-info setup, the confirm button of the dialog titled \"Continue with defaults?\"; keep it short"
+  },
   "A9NSGYZlJ8": {
     "source": "Password for {network}",
     "translation": "{network} 的密码",
     "description": "Device-info Wi-Fi setup, the title over the on-screen keyboard a secured network's password is typed on; network is the network's name"
+  },
+  "ABUUI4JrGe": {
+    "source": "Continue with defaults",
+    "translation": "使用默认设置继续",
+    "description": "Device-info setup, a button on the settings step that finishes the setup on the device itself, keeping the settings it already has, instead of in a web browser; keep it short"
   },
   "BsQpa08si4": {
     "source": "Color is required for this effect type.",
@@ -338,6 +358,11 @@
     "source": "Invalid ID!",
     "translation": "ID 无效！",
     "description": "Error on a form field holding a malformed ID"
+  },
+  "CZXaPkl37T": {
+    "source": "Couldn't continue with defaults. Try again.",
+    "translation": "无法使用默认设置继续，请重试。",
+    "description": "Device-info setup, the text of the dialog titled \"Continue with defaults?\" once finishing the setup on the device failed; its Continue button tries again"
   },
   "Cc6ld21VRG": {
     "source": "Failed to set the display brightness!",
@@ -568,6 +593,11 @@
     "source": "The value at {at} has no type!",
     "translation": "{at} 处的值没有类型！",
     "description": "Error on a widget setting's nested value sent without its kind; at is its position, such as [3]"
+  },
+  "KBEVLkL2TJ": {
+    "source": "Continue with defaults?",
+    "translation": "使用默认设置继续？",
+    "description": "Device-info setup, the title of the dialog that asks before finishing the setup on the device itself, keeping the settings it already has, instead of in a web browser"
   },
   "KHno+BRDQE": {
     "source": "Use only letters, digits and hyphens, separated by dots",
@@ -1763,6 +1793,11 @@
     "source": "Boser manages upgrades on this platform and its address is not configured.",
     "translation": "此平台上的升级由 Boser 管理，但未配置其地址。",
     "description": "Error when the device cannot reach Boser for an upgrade because it was never told where Boser is; Boser is a product name"
+  },
+  "tSzc5liuPz": {
+    "source": "Back",
+    "translation": "返回",
+    "description": "Device-info setup, the dialog's button that closes it and stays on the settings step's address and QR code"
   },
   "tZJ06aiY9s": {
     "source": "Boser did not answer.",

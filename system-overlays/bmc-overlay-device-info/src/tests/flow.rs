@@ -99,7 +99,8 @@ fn a_resumed_bind_still_enters_the_setup_flow() {
     assert_eq!(
         pending.screen,
         Screen::SetupConnectInfo {
-            ip: Some(Ipv4Addr::new(10, 0, 0, 5))
+            ip: Some(Ipv4Addr::new(10, 0, 0, 5)),
+            dialog: SkipDialog::Closed,
         },
         "the setup connect-info must come back for a restarted overlay"
     );
@@ -151,7 +152,8 @@ fn first_boot_success_walks_to_connect_info() {
     assert_eq!(
         overlay.screen,
         Screen::SetupConnectInfo {
-            ip: Some(Ipv4Addr::new(10, 0, 0, 5))
+            ip: Some(Ipv4Addr::new(10, 0, 0, 5)),
+            dialog: SkipDialog::Closed,
         }
     );
     assert_eq!(
@@ -161,6 +163,7 @@ fn first_boot_success_walks_to_connect_info() {
             link: Link::Wifi {
                 ssid: Some("HomeNet".to_owned())
             },
+            skip: SetupSkip::Unavailable,
         }
     );
 
@@ -227,7 +230,8 @@ fn skipping_wifi_shows_the_switchover_until_the_lifecycle_advances() {
     assert_eq!(
         overlay.screen,
         Screen::SetupConnectInfo {
-            ip: Some(Ipv4Addr::new(10, 0, 0, 5))
+            ip: Some(Ipv4Addr::new(10, 0, 0, 5)),
+            dialog: SkipDialog::Closed,
         }
     );
 }
@@ -252,7 +256,8 @@ fn setup_pending_advances_to_connect_info_on_ip() {
     assert_eq!(
         overlay.screen,
         Screen::SetupConnectInfo {
-            ip: Some(Ipv4Addr::new(10, 0, 0, 5))
+            ip: Some(Ipv4Addr::new(10, 0, 0, 5)),
+            dialog: SkipDialog::Closed,
         }
     );
 }

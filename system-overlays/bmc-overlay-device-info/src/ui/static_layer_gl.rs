@@ -27,7 +27,7 @@ use bmc_system_overlay::gl_check::{
 use bmc_system_overlay::{AccessPoint, FrameKind, Language, TouchEvent};
 
 use super::{
-    DeviceInfoRenderState, DeviceInfoView, FlowKind, LanguageSwitch, Uplinks,
+    DeviceInfoRenderState, DeviceInfoView, FlowKind, LanguageSwitch, SetupFinish, Uplinks,
     build_device_info_tree, language_key, offers_language_switch, render_device_info, tier_for,
 };
 
@@ -91,7 +91,13 @@ fn a_screen_change_paints_as_a_full_paint_does() {
             ip: Ipv4Addr::new(10, 0, 0, 5),
         };
         screen(run, &mut state, &success);
-        screen(run, &mut state, &DeviceInfoView::SetupCompleted);
+        screen(
+            run,
+            &mut state,
+            &DeviceInfoView::SetupCompleted {
+                finish: SetupFinish::InBrowser,
+            },
+        );
     });
     let Some(outcomes) = outcomes else { return };
     let screen = [[CAPTURED].as_slice(), &[REUSED; 9]].concat();
@@ -170,6 +176,7 @@ fn moving_damage_on_a_screen_paints_as_a_full_paint_does() {
             &DeviceInfoView::TurningApOff,
             icons,
             tier_for(SIZE),
+            SIZE,
             "Braiins Deck",
             false,
             FlowKind::FirstBoot,

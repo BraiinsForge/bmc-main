@@ -38,8 +38,8 @@ use bmc_overlay_device_info::fixtures;
 use bmc_overlay_device_info::wifi_list::WifiList;
 use bmc_overlay_device_info::{
     BrowserSetup, DeviceInfoRenderState, DeviceInfoView, FailedJoin, FlowKind, JoinFailure,
-    LanguageSwitch, Link, ManualScreen, ManualWifi, SetupMode, SetupWays, TextEntry, TextFrame,
-    Typing, Uplinks, WifiTap, render_device_info, render_text_entry,
+    LanguageSwitch, Link, ManualScreen, ManualWifi, SetupFinish, SetupMode, SetupSkip, SetupWays,
+    TextEntry, TextFrame, Typing, Uplinks, WifiTap, render_device_info, render_text_entry,
 };
 use bmc_overlay_offline::{Connectivity, OfflineView, Status, decide, render_offline};
 use bmc_overlay_settings_tray::ui::{Action, BRIGHTNESS_UP_KEY, Hold, Phase, Status as TrayStatus};
@@ -432,6 +432,10 @@ render_states!(
     DI_SETUP_CONNECTED,
     DI_SETUP_CONNECT_INFO,
     DI_SETUP_CONNECT_INFO_PENDING,
+    DI_SKIP_SETUP,
+    DI_SKIP_SETUP_FINISHING,
+    DI_SKIP_SETUP_FAILED,
+    DI_SKIP_SETUP_READY,
     DI_SETUP_COMPLETED,
     DI_SETUP_ERROR,
     DI_SETUP_ERROR_DISMISSIBLE,
@@ -725,6 +729,10 @@ const DEVICE_INFO_SCREENS: &[&str] = &[
     "SetupConnecting (cable)",
     "SetupConnectInfo",
     "SetupConnectInfo (IP pending)",
+    "SkipSetup",
+    "SkipSetup (finishing)",
+    "SkipSetup (failed)",
+    "SkipSetup (ready)",
     "SetupCompleted",
     "SetupError",
     "SetupError (dismissible)",
@@ -874,6 +882,11 @@ fn device_info_screens(ctx: &mut SceneCtx, ui: &mut Ui, product: Product) {
         DeviceInfoView::SetupConnectInfo {
             ip: Some(ip),
             link: link(),
+            skip: if board.miner {
+                SetupSkip::Unavailable
+            } else {
+                SetupSkip::Offered
+            },
         },
         &DI_SETUP_CONNECT_INFO,
     );
@@ -884,14 +897,57 @@ fn device_info_screens(ctx: &mut SceneCtx, ui: &mut Ui, product: Product) {
             DeviceInfoView::SetupConnectInfo {
                 ip: None,
                 link: joined(),
+                skip: SetupSkip::Unavailable,
             },
             &DI_SETUP_CONNECT_INFO_PENDING,
+        );
+    }
+    if !board.miner {
+        stage(
+            "SkipSetup",
+            "the settings step's Continue with defaults, its dialog asking first",
+            DeviceInfoView::SetupConnectInfo {
+                ip: Some(ip),
+                link: link(),
+                skip: SetupSkip::Asking,
+            },
+            &DI_SKIP_SETUP,
+        );
+        stage(
+            "SkipSetup (finishing)",
+            "confirmed; the setup-completed screen follows",
+            DeviceInfoView::SetupConnectInfo {
+                ip: Some(ip),
+                link: link(),
+                skip: SetupSkip::Finishing,
+            },
+            &DI_SKIP_SETUP_FINISHING,
+        );
+        stage(
+            "SkipSetup (failed)",
+            "the device did not finish; the dialog asks to try again",
+            DeviceInfoView::SetupConnectInfo {
+                ip: Some(ip),
+                link: link(),
+                skip: SetupSkip::Failed,
+            },
+            &DI_SKIP_SETUP_FAILED,
+        );
+        stage(
+            "SkipSetup (ready)",
+            "finished on the device; the way to the tray",
+            DeviceInfoView::SetupCompleted {
+                finish: SetupFinish::OnDevice,
+            },
+            &DI_SKIP_SETUP_READY,
         );
     }
     stage(
         "SetupCompleted",
         "wizard finished",
-        DeviceInfoView::SetupCompleted,
+        DeviceInfoView::SetupCompleted {
+            finish: SetupFinish::InBrowser,
+        },
         &DI_SETUP_COMPLETED,
     );
     if wifi {

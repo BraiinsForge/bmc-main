@@ -79,7 +79,13 @@ fn a_reconfiguration_begun_mid_setup_hands_back_to_the_initial_setup() {
 
     // No address yet, so the wizard's connect screen draws its connect progress.
     let _ = overlay.tick(t0() + HOLD);
-    assert_eq!(overlay.screen, Screen::SetupConnectInfo { ip: None });
+    assert_eq!(
+        overlay.screen,
+        Screen::SetupConnectInfo {
+            ip: None,
+            dialog: SkipDialog::Closed
+        }
+    );
     assert_eq!(eyebrow_drawn(&mut overlay), Some(EYEBROW_FIRST_BOOT));
     overlay.on_setup_progress(SetupStep::DeviceSetupSuccess, "");
     assert_eq!(eyebrow_drawn(&mut overlay), Some(EYEBROW_FIRST_BOOT));
