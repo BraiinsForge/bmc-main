@@ -38,9 +38,9 @@ pub struct IconPair {
 }
 
 impl IconPair {
-    /// The same icon in both states, for one that never shows a state.
+    /// Creates an `IconPair` showing `icon` in both states, for a control that never shows a state.
     #[must_use]
-    pub fn single(icon: Option<SvgId>) -> Self {
+    pub fn from_icon(icon: Option<SvgId>) -> Self {
         Self {
             on: icon,
             off: icon,

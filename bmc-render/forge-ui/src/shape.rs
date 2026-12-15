@@ -47,7 +47,7 @@ pub struct Radii {
 impl Radii {
     /// Creates `Radii` rounding all four corners by `radius`.
     #[must_use]
-    pub const fn all(radius: f32) -> Self {
+    pub const fn new(radius: f32) -> Self {
         Self {
             top: radius,
             bottom: radius,

@@ -69,7 +69,7 @@ impl DayChip<'_> {
         let mut draws = TileBody {
             width: DIAMETER,
             height: DIAMETER,
-            radii: Radii::all(radius),
+            radii: Radii::new(radius),
             fill: Some(fill),
             ripple: self.ripple,
             ring: None,

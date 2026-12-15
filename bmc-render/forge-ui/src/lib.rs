@@ -71,7 +71,7 @@ pub use qr_card::QrCard;
 pub use slider::Slider;
 pub use state::{Availability, Toggle};
 pub use switch::Switch;
-pub use theme::{Accent, AccentPreset, Scheme, Theme};
+pub use theme::{Accent, AccentPreset, Appearance, Scheme, Theme};
 pub use time_wheel::TimeWheel;
 pub use toggle_tile::ToggleTile;
 pub use typography::TypeRole;

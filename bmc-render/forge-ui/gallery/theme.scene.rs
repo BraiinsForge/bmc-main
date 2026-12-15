@@ -22,7 +22,7 @@
 
 use bmc_forge_ui::shape::RADIUS_SMALL;
 use bmc_forge_ui::spacing::{BLOCK_GAP, GAP_SMALL, SCREEN_MARGIN};
-use bmc_forge_ui::{AccentPreset, Theme, TypeRole};
+use bmc_forge_ui::{AccentPreset, Appearance, Theme, TypeRole};
 use bmc_gallery::prelude::*;
 
 scene_meta! { title: "Forge UI / Theme" }
@@ -132,7 +132,10 @@ fn type_scale(theme: &Theme) -> Node {
 #[scene(default)]
 fn theme(ctx: &mut SceneCtx, ui: &mut Ui) {
     let ids: Vec<&str> = AccentPreset::ALL.iter().map(|preset| preset.id).collect();
-    let theme = Theme::dark(&AccentPreset::ALL[ctx.select("Accent", &ids, 0).get()]);
+    let theme = Theme::from_preset(
+        &AccentPreset::ALL[ctx.select("Accent", &ids, 0).get()],
+        Appearance::Dark,
+    );
     ctx.node_stage(ui, Full, move || {
         row(
             props!(

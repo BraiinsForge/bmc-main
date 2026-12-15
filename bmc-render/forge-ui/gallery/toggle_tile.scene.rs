@@ -94,7 +94,7 @@ fn icon_pairs() -> (IconPair, IconPair) {
         on: ensure_registered(&icons::LIGHTBULB),
         off: ensure_registered(&icons::LIGHTBULB_OUTLINE),
     };
-    (led, IconPair::single(ensure_registered(&icons::RESTART)))
+    (led, IconPair::from_icon(ensure_registered(&icons::RESTART)))
 }
 
 fn grid(theme: &Theme, tiles: &[ToggleTile<'_>]) -> Node {

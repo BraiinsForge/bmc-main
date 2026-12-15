@@ -69,7 +69,7 @@ impl IconButton<'_> {
         let mut draws = TileBody {
             width: size,
             height: size,
-            radii: Radii::all(pill(size)),
+            radii: Radii::new(pill(size)),
             fill: Some(fill),
             ripple,
             ring: None,

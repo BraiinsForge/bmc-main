@@ -232,7 +232,7 @@ impl TimeWheel<'_> {
             (WHEEL_HEIGHT - BAND_HEIGHT) / 2.0,
             band_width,
             BAND_HEIGHT,
-            Radii::all(RADIUS_LARGE),
+            Radii::new(RADIUS_LARGE),
             theme.accent.selection_tint(&theme.scheme),
         );
         band.push(on_middle(
@@ -293,7 +293,7 @@ impl TimeWheel<'_> {
             0.0,
             PERIOD_WIDTH,
             PERIOD_HEIGHT,
-            Radii::all(pill(PERIOD_HEIGHT)),
+            Radii::new(pill(PERIOD_HEIGHT)),
             fill,
         );
         draws.push(centred_text(
@@ -338,7 +338,7 @@ impl TimeWheel<'_> {
                 0.0,
                 COLUMN_WIDTH,
                 ARROW_HEIGHT,
-                Radii::all(pill(ARROW_HEIGHT)),
+                Radii::new(pill(ARROW_HEIGHT)),
                 theme.accent.primary_container,
             ));
             theme.accent.on_primary_container

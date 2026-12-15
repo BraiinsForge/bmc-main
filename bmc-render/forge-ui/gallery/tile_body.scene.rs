@@ -71,7 +71,7 @@ fn tile_body(ctx: &mut SceneCtx, ui: &mut Ui) {
     let rest = TileBody {
         width: WIDTH,
         height: HEIGHT,
-        radii: Radii::all(RADIUS_LARGE),
+        radii: Radii::new(RADIUS_LARGE),
         fill: None,
         ripple: None,
         ring: None,

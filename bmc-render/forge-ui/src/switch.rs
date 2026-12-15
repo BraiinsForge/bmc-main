@@ -62,7 +62,7 @@ impl Switch<'_> {
                     0.0,
                     WIDTH,
                     HEIGHT,
-                    Radii::all(pill(HEIGHT)),
+                    Radii::new(pill(HEIGHT)),
                     shown(theme.accent.primary_container),
                 ),
                 WIDTH - thumb_inset,
@@ -75,7 +75,7 @@ impl Switch<'_> {
                     0.0,
                     WIDTH,
                     HEIGHT,
-                    Radii::all(pill(HEIGHT)),
+                    Radii::new(pill(HEIGHT)),
                     shown(scheme.outline),
                 );
                 let inner_height = HEIGHT - 2.0 * OUTLINE;
@@ -84,7 +84,7 @@ impl Switch<'_> {
                     OUTLINE,
                     WIDTH - 2.0 * OUTLINE,
                     inner_height,
-                    Radii::all(pill(inner_height)),
+                    Radii::new(pill(inner_height)),
                     shown(scheme.surface_container),
                 ));
                 (track, thumb_inset, OFF_THUMB, shown(scheme.outline))

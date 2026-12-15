@@ -116,14 +116,14 @@ impl Slider<'_> {
         let scheme = &theme.scheme;
         let shown = |color| self.availability.paint(scheme, color);
         let radius = pill(HEIGHT);
-        let outline = rounded_outline((0.0, 0.0), self.width, HEIGHT, Radii::all(radius));
+        let outline = rounded_outline((0.0, 0.0), self.width, HEIGHT, Radii::new(radius));
         let fill_end = self.fill_end();
         let mut draws = rounded_rect(
             0.0,
             0.0,
             self.width,
             HEIGHT,
-            Radii::all(radius),
+            Radii::new(radius),
             shown(scheme.surface_container_highest),
         );
         if fill_end > 0.0 {

@@ -105,7 +105,7 @@ mod tests {
         TileBody {
             width: W,
             height: H,
-            radii: Radii::all(RADIUS),
+            radii: Radii::new(RADIUS),
             fill: Some(Theme::default().accent.primary_container),
             ripple: None,
             ring: None,

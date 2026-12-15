@@ -367,7 +367,7 @@ mod tests {
             radius: 800.0,
             opacity: 1.0,
         };
-        let room = rounded_outline((0.0, 0.0), 2_000.0, 2_000.0, Radii::all(20.0));
+        let room = rounded_outline((0.0, 0.0), 2_000.0, 2_000.0, Radii::new(20.0));
         let draws = [clipped_ripple(ripple, &Theme::default(), &room)];
         let [(_, points)] = ripples(&draws)
             .try_into()
@@ -391,7 +391,7 @@ mod tests {
             0.0,
             width,
             height,
-            Radii::all(20.0),
+            Radii::new(20.0),
             Color::from_hex(0),
         ) {
             let (left, top, right, bottom) = if let Draw::Rect { x, y, w, h, .. } = draw {
@@ -410,7 +410,7 @@ mod tests {
 
     #[test]
     fn an_outline_narrower_than_its_rounding_stays_convex() {
-        let outline = rounded_outline((0.0, 0.0), 48.0, 30.0, Radii::all(20.0));
+        let outline = rounded_outline((0.0, 0.0), 48.0, 30.0, Radii::new(20.0));
         let turn = |(ax, ay): (f32, f32), (bx, by): (f32, f32), (cx, cy): (f32, f32)| {
             (bx - ax) * (cy - by) - (by - ay) * (cx - bx)
         };
@@ -428,7 +428,7 @@ mod tests {
     #[test]
     fn a_rounded_outline_never_repeats_a_point() {
         for (width, height) in [(120.0, 48.0), (48.0, 48.0)] {
-            let outline = rounded_outline((0.0, 0.0), width, height, Radii::all(24.0));
+            let outline = rounded_outline((0.0, 0.0), width, height, Radii::new(24.0));
             let next = outline.iter().cycle().skip(1);
             for (&(ax, ay), &(bx, by)) in outline.iter().zip(next) {
                 assert!(
@@ -441,7 +441,7 @@ mod tests {
 
     #[test]
     fn a_rounded_outline_runs_counter_clockwise() {
-        let outline = rounded_outline((0.0, 0.0), 120.0, 48.0, Radii::all(24.0));
+        let outline = rounded_outline((0.0, 0.0), 120.0, 48.0, Radii::new(24.0));
         assert!(!runs_clockwise(&outline));
     }
 

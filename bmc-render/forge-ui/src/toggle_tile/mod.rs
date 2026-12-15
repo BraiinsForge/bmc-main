@@ -126,7 +126,7 @@ impl ToggleTile<'_> {
         TileBody {
             width: self.width,
             height: HEIGHT,
-            radii: Radii::all(RADIUS_LARGE),
+            radii: Radii::new(RADIUS_LARGE),
             fill: Some(self.availability.paint(&theme.scheme, fill)),
             ripple: self.feedback.ripple.filter(|_| enabled),
             ring: self

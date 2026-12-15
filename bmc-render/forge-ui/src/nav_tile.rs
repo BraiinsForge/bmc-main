@@ -89,7 +89,7 @@ impl NavTile<'_> {
         let mut draws = TileBody {
             width: self.width,
             height: HEIGHT,
-            radii: Radii::all(RADIUS_LARGE),
+            radii: Radii::new(RADIUS_LARGE),
             fill: None,
             ripple: self.ripple,
             ring: None,
@@ -101,7 +101,7 @@ impl NavTile<'_> {
                 (inset, inset),
                 self.width - OUTLINE,
                 HEIGHT - OUTLINE,
-                Radii::all(RADIUS_LARGE - inset),
+                Radii::new(RADIUS_LARGE - inset),
             ),
             paint: PathPaint::Stroke {
                 color: theme.scheme.outline_variant,

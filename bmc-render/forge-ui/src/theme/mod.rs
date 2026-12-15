@@ -169,6 +169,15 @@ impl AccentPreset {
     }
 }
 
+/// Which of a preset's schemes a theme takes.
+/// Not the night filter, which the compositor lays over whatever the screen shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Appearance {
+    /// Material 3's dark scheme, the only one designed so far.
+    #[default]
+    Dark,
+}
+
 /// Everything a component's colours come from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Theme {
@@ -177,18 +186,21 @@ pub struct Theme {
 }
 
 impl Theme {
+    /// Creates the `Theme` `preset` gives in `appearance`.
     #[must_use]
-    pub const fn dark(preset: &AccentPreset) -> Self {
-        Self {
-            scheme: Scheme::DARK,
-            accent: preset.dark,
+    pub const fn from_preset(preset: &AccentPreset, appearance: Appearance) -> Self {
+        match appearance {
+            Appearance::Dark => Self {
+                scheme: Scheme::DARK,
+                accent: preset.dark,
+            },
         }
     }
 }
 
 impl Default for Theme {
     fn default() -> Self {
-        Self::dark(&AccentPreset::DELICATE_WHITE)
+        Self::from_preset(&AccentPreset::DELICATE_WHITE, Appearance::Dark)
     }
 }
 

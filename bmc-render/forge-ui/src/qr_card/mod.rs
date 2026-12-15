@@ -205,7 +205,7 @@ fn eyes(grid: &Grid, light: Color, surface: Color) -> Vec<Draw> {
                     grid.edge(top),
                     side,
                     side,
-                    Radii::all(EYE_RADIUS),
+                    Radii::new(EYE_RADIUS),
                     light,
                 );
                 draws.push(square(top + 1, left + 1, span - 2, surface));
@@ -221,7 +221,7 @@ fn brackets(grid: &Grid, color: Color) -> Vec<Draw> {
     let near = grid.origin - BRACKET_GAP;
     let side = grid.side + 2.0 * BRACKET_GAP;
     let arm = BRACKET_ARM.max(RADIUS_LARGE);
-    corners((near, near), side, side, Radii::all(RADIUS_LARGE))
+    corners((near, near), side, side, Radii::new(RADIUS_LARGE))
         .into_iter()
         .flat_map(|corner| {
             let (out_x, out_y) = corner.outward();

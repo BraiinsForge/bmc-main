@@ -209,7 +209,7 @@ impl ListRow<'_> {
                 top,
                 bar_width,
                 bar_height,
-                Radii::all(radius),
+                Radii::new(radius),
                 scheme.surface_container_highest,
             ));
         };

@@ -38,9 +38,10 @@ const ICON_SIZE: f32 = 24.0;
 const ICON_GAP: f32 = 8.0;
 const LEADING_PADDING_BESIDE_ICON: f32 = 20.0;
 const PADDING: f32 = 24.0;
-/// How much of `on_surface` a disabled pill's body and label show over what the pill lies on,
+/// How much of `on_surface` a disabled pill's body shows over what the pill lies on,
 /// so it keeps a body a step above a dialog's panel as well as above the screen.
 const DISABLED_BODY: f32 = 0.12;
+/// How much of `on_surface` a disabled pill's label shows over what the pill lies on.
 const DISABLED_LABEL: f32 = 0.38;
 
 /// How strongly a button stands out from the buttons beside it.
@@ -152,7 +153,7 @@ fn press(sample: RippleSample, theme: &Theme, backdrop: Color) -> [Node; 3] {
             (origin_x, 0.0),
             2.0 * radius,
             HEIGHT,
-            Radii::all(radius),
+            Radii::new(radius),
             backdrop,
         )
     };

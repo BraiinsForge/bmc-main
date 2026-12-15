@@ -103,7 +103,7 @@ impl CategoryItem<'_> {
         TileBody {
             width: WIDTH,
             height: HEIGHT,
-            radii: Radii::all(pill(HEIGHT)),
+            radii: Radii::new(pill(HEIGHT)),
             fill: (self.selection == Selection::Selected)
                 .then(|| theme.accent.selection_tint(&theme.scheme)),
             ripple: self.ripple,
