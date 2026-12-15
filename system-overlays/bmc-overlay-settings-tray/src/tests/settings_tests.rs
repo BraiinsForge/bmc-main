@@ -432,6 +432,19 @@ fn a_press_on_a_category_ripples_until_it_fades_after_the_lift() {
 }
 
 #[test]
+fn a_dismiss_lets_the_close_buttons_ripple_go() {
+    let t0 = Instant::now();
+    let mut overlay = in_settings(t0);
+    overlay.advance_motion(&touches(None, Some(ui::CLOSE_KEY)), t0);
+    assert!(overlay.motion_moving(t0), "the tap ripples");
+    overlay.begin_dismiss();
+    assert!(
+        !overlay.motion_moving(t0),
+        "the slide-out needs no new tree"
+    );
+}
+
+#[test]
 fn a_tap_resolved_at_once_still_ripples() {
     let t0 = Instant::now();
     let mut overlay = in_settings(t0);

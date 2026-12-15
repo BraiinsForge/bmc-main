@@ -1084,9 +1084,11 @@ impl SettingsTrayOverlay {
             self.restart = RestartState::default();
             self.content_dirty = true;
         }
-        // Their rings would otherwise fill on through the slide-out, on a hold that can no longer act.
+        // Their rings would otherwise fill on through the slide-out, on a hold that can no longer act,
+        // and a ripple would rebuild every frame of a slide that only needs moving.
         self.reconfigure_motion = HoldMotion::default();
         self.restart_motion = HoldMotion::default();
+        self.press = None;
     }
 
     /// When a hold FSM next changes on its own: a hold completing,
