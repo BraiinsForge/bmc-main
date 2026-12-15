@@ -349,6 +349,13 @@ impl<T: BmcManager, F: FirmwareIndex> InitialSetup<T, F> {
         config: DeviceSetupConfig,
     ) -> Result<(), DeviceSetupError> {
         self.apply_device_settings(config).await?;
+        self.complete_setup().await?;
+        info!("Device setup completed successfully");
+
+        Ok(())
+    }
+
+    async fn complete_setup(&self) -> Result<(), DeviceSetupError> {
         self.enable_autoupgrade().await?;
 
         self.manager
@@ -359,8 +366,6 @@ impl<T: BmcManager, F: FirmwareIndex> InitialSetup<T, F> {
             .map_err(DeviceSetupError::UpdateDeviceState)?;
 
         self.finalize_setup().await;
-        info!("Device setup completed successfully");
-
         Ok(())
     }
 
