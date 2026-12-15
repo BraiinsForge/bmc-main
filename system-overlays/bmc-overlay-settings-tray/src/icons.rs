@@ -59,6 +59,30 @@ pub struct TrayIcons {
     pub system: SystemIcons,
 }
 
+/// Registered icons, kept with the layout they were registered for,
+/// as the Deck's pages draw another set than the compact and round layouts.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct IconCache(Option<(bool, TrayIcons)>);
+
+impl IconCache {
+    /// The icons for a tray that does or does not draw the Deck's pages,
+    /// registered by `register` the first time that layout asks.
+    pub(crate) fn get(
+        &mut self,
+        deck_pages: bool,
+        register: impl FnOnce() -> TrayIcons,
+    ) -> TrayIcons {
+        match self.0 {
+            Some((registered_for, icons)) if registered_for == deck_pages => icons,
+            Some(_) | None => {
+                let icons = register();
+                self.0 = Some((deck_pages, icons));
+                icons
+            }
+        }
+    }
+}
+
 /// The icons a tray at `viewport` draws: the Forge ones only where the Deck's pages show.
 #[must_use]
 pub fn register_icons(renderer: &mut dyn Renderer, viewport: OverlayViewport) -> TrayIcons {
@@ -128,5 +152,23 @@ pub fn register_icons(renderer: &mut dyn Renderer, viewport: OverlayViewport) ->
             close: bmm(&CLOSE),
         },
         system,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{IconCache, TrayIcons};
+
+    #[test]
+    fn a_layout_change_registers_that_layouts_icons() {
+        let mut cache = IconCache::default();
+        let mut registered = 0;
+        for deck_pages in [false, false, true] {
+            let _ = cache.get(deck_pages, || {
+                registered += 1;
+                TrayIcons::default()
+            });
+        }
+        assert_eq!(registered, 2, "once for each layout");
     }
 }

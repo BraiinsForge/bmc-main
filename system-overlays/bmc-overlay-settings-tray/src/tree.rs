@@ -204,9 +204,10 @@ pub fn render_settings_tray(
     intl: &Intl,
     frame: OverlayFrame,
 ) -> RenderOutcome {
-    let icons = *state
+    let deck_pages = crate::ui::offers_settings(viewport.shape, viewport.width);
+    let icons = state
         .icons
-        .get_or_insert_with(|| icons::register_icons(renderer, viewport));
+        .get(deck_pages, || icons::register_icons(renderer, viewport));
 
     let pressed = view
         .pressed_key

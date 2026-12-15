@@ -262,7 +262,7 @@ fn wifi_view(view: &SettingsTrayView) -> WifiView<'_> {
 #[expect(missing_debug_implementations, reason = "TreeUi is not Debug")]
 pub struct SettingsTrayRenderState {
     tree: TreeUi,
-    icons: Option<icons::TrayIcons>,
+    icons: icons::IconCache,
 }
 
 impl SettingsTrayRenderState {
@@ -270,7 +270,7 @@ impl SettingsTrayRenderState {
     pub fn new(now: Instant) -> Self {
         Self {
             tree: TreeUi::new(now),
-            icons: None,
+            icons: icons::IconCache::default(),
         }
     }
 }
