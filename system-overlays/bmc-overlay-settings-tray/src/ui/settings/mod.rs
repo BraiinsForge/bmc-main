@@ -151,6 +151,7 @@ pub struct SettingsScreen<'a> {
     pub press: Option<(&'a str, RippleSample)>,
     pub network: NetworkPage<'a>,
     pub system_version: Option<&'a str>,
+    pub product_name: Option<&'a str>,
     pub alarms: &'a alarms::AlarmData,
     pub alarm_list: &'a alarms::AlarmListView,
     /// The alarm editor, while it is open over the alarm list.

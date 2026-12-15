@@ -55,6 +55,17 @@ fn view_contains_runtime_state_and_setup_ap_status() {
 }
 
 #[test]
+fn the_compositors_product_name_reaches_the_view() {
+    let now = Instant::now();
+    let mut overlay = SettingsTrayOverlay::new(None, now);
+    overlay.on_platform_product_name("Braiins Deck");
+    assert_eq!(
+        overlay.view(now, &english()).product_name.as_deref(),
+        Some("Braiins Deck")
+    );
+}
+
+#[test]
 fn a_decline_reaches_the_status_with_its_reason() {
     let now = Instant::now();
     let mut overlay = SettingsTrayOverlay::new(None, now);

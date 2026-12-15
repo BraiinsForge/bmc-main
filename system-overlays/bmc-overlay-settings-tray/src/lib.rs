@@ -147,6 +147,8 @@ pub struct SettingsTrayView {
     pub editor: Option<EditorView>,
     pub system: SystemView,
     pub system_version: Option<String>,
+    /// The product's name as the compositor gives it, such as "Braiins Deck".
+    pub product_name: Option<String>,
     /// The control under the finger and its ripple.
     pub press: Option<(String, RippleSample)>,
     /// The slider under the finger.
@@ -187,6 +189,7 @@ impl SettingsTrayView {
             editor: None,
             system: SystemView::default(),
             system_version: None,
+            product_name: None,
             press: None,
             dragging: None,
             night_pending: false,
@@ -413,6 +416,7 @@ pub struct SettingsTrayOverlay {
 
     screen: Screen,
     system_version: Option<String>,
+    product_name: Option<String>,
     alarm_data: AlarmData,
     alarms: alarms::Alarms,
     /// When the alarm screens next change with time alone, so a tick then repaints them.
@@ -470,6 +474,7 @@ impl SettingsTrayOverlay {
             pending_requests: Vec::new(),
             screen: Screen::Main,
             system_version: None,
+            product_name: None,
             alarm_data: AlarmData::default(),
             alarms: alarms::Alarms::new(now),
             alarm_edge: None,
@@ -509,6 +514,7 @@ impl SettingsTrayOverlay {
             .night_request
             .is_some_and(|(_, since)| now >= since + PENDING_SHOWS_AFTER);
         view.system_version.clone_from(&self.system_version);
+        view.product_name.clone_from(&self.product_name);
         view.alarm_list = self.alarms.list_view(now);
         view.editor = self.alarms.editor_view(now);
         view.alarm_data = AlarmData {
@@ -1049,6 +1055,13 @@ impl SystemOverlay for SettingsTrayOverlay {
     fn on_platform_capabilities(&mut self, caps: PlatformCaps) {
         if self.cable.parks_setup_ap != caps.cable_parks_setup_ap {
             self.cable.parks_setup_ap = caps.cable_parks_setup_ap;
+            self.content_dirty = true;
+        }
+    }
+
+    fn on_platform_product_name(&mut self, name: &str) {
+        if self.product_name.as_deref() != Some(name) {
+            self.product_name = Some(name.to_owned());
             self.content_dirty = true;
         }
     }

@@ -84,6 +84,7 @@ fn screen(data: &AlarmData, list: &AlarmListView) -> Node {
             feedback: TileFeedback::default(),
         },
         system_version: None,
+        product_name: None,
         alarms: data,
         alarm_list: list,
         editor: None,

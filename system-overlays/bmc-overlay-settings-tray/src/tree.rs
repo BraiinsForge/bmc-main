@@ -180,6 +180,7 @@ fn settings_tree(
             feedback: view.reconfigure_feedback,
         },
         system_version: view.system_version.as_deref(),
+        product_name: view.product_name.as_deref(),
         alarms: &view.alarm_data,
         alarm_list: &view.alarm_list,
         editor: view.editor.as_ref(),

@@ -1565,6 +1565,7 @@ fn settings_cards(
         let mut view = tray_view(stage, caps);
         view.screen = Screen::Settings(category);
         view.system_version = Some("26.12.0".to_owned());
+        view.product_name = Some("Braiins Deck".to_owned());
         view
     };
     let alarms = |list: Option<Vec<SettingsAlarm>>, edit: fn(&mut SettingsTrayView)| {

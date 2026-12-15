@@ -31,8 +31,6 @@ use bmc_render::ui::{
 use super::SettingsScreen;
 use crate::icons::DECK_ABOUT;
 
-/// The product's name beside the drawing: a brand, the same in every language.
-const PRODUCT_NAME: &str = "Braiins Deck";
 const PRODUCT_NAME_SIZE: u32 = 40;
 /// From the pane's top and left edges to the drawing.
 const DRAWING_INSET_TOP: f32 = 36.0;
@@ -95,7 +93,9 @@ pub(super) fn page(screen: &SettingsScreen<'_>, width: f32) -> Node {
     });
     let words = col(
         props!(gap: GAP_SMALL),
-        [paragraph(name_style, PRODUCT_NAME)]
+        screen
+            .product_name
+            .map(|name| paragraph(name_style, name))
             .into_iter()
             .chain(version.map(|version| {
                 paragraph(

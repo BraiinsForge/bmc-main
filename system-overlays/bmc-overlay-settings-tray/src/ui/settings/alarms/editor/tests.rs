@@ -102,6 +102,7 @@ fn screen(editor: &EditorView, alarms: &AlarmData) -> Node {
             feedback: TileFeedback::default(),
         },
         system_version: None,
+        product_name: None,
         alarms,
         alarm_list: &AlarmListView::default(),
         editor: Some(editor),
