@@ -1440,9 +1440,16 @@ fn connected_info_url_tree(
         default_message: "or scan the QR code",
         description: "Device-info connect screen, under the address: the QR code beside it opens the same page",
     );
+    // The action's lines take their room from the icon's margin,
+    // keeping the column clear of the panel's edges.
+    let icon_margin = if action.is_some() {
+        tier.icon_margin * 2.0 / 3.0
+    } else {
+        tier.icon_margin
+    };
     let logo = col(
         PropsData {
-            margin: tier.icon_margin,
+            margin: icon_margin,
             ..PropsData::default()
         },
         [icon_within(icon_id, tier.icon_width.connect_info)],
@@ -1673,7 +1680,7 @@ fn setup_connect_info_tree(
                 &title_text,
                 ip,
                 switch,
-                skip_setup::button(intl, skip),
+                skip_setup::button(intl, tier, skip),
             );
             skip_setup::dialog_over(page, intl, skip, device_name, panel)
         }

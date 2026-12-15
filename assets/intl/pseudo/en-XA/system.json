@@ -1384,6 +1384,11 @@
     "translation": "[Ƒȧȧīŀḗḗḓ ŧǿǿ řḗḗƀǿǿǿǿŧ ḓḗḗṽīƈḗḗ!]",
     "description": "Error when the device could not restart after the user asked it to"
   },
+  "hYwbh6J3/y": {
+    "source": "Or finish it here",
+    "translation": "[Ǿř ƒīƞīşħ īŧ ħḗḗřḗḗ]",
+    "description": "Device-info setup, the line above the settings step's \"Continue with defaults\" button, offering it as another way to finish the setup than the address and QR code above; it is the setup named in the screen's title, here is the device itself"
+  },
   "hbnq1MI1KD": {
     "source": "IP Address",
     "translation": "[ĪƤ Ȧḓḓřḗḗşş]",

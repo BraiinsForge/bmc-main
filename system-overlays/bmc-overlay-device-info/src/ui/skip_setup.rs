@@ -25,9 +25,12 @@ use std::sync::Once;
 
 use bmc_forge_ui::dialog::{DialogBody, Viewport};
 use bmc_forge_ui::pill_button::Emphasis;
+use bmc_forge_ui::spacing::GAP_SMALL;
 use bmc_forge_ui::{Availability, Dialog, PillButton, RippleSample, Theme};
 use bmc_intl::{Intl, format_message};
-use bmc_render::ui::{BLACK, Node, PropsData, ViewportShape, row};
+use bmc_render::ui::{BLACK, Node, PropsData, TextAlign, ViewportShape, col, fixed_height, row};
+
+use super::{Tier, content};
 
 /// Whether the settings step offers finishing the setup on the device itself,
 /// and how far the dialog that asks first has got.
@@ -97,9 +100,9 @@ impl SkipControls<'_> {
     }
 }
 
-/// The settings step's button, under the address and the QR code's line,
+/// The settings step's button under its caption, below the address and the QR code's line,
 /// where `skip` offers one.
-pub(super) fn button(intl: &Intl, skip: SkipControls<'_>) -> Option<Node> {
+pub(super) fn button(intl: &Intl, tier: Tier, skip: SkipControls<'_>) -> Option<Node> {
     match skip.stage {
         SetupSkip::Unavailable => None,
         SetupSkip::Offered | SetupSkip::Asking | SetupSkip::Finishing | SetupSkip::Failed => {
@@ -114,8 +117,20 @@ pub(super) fn button(intl: &Intl, skip: SkipControls<'_>) -> Option<Node> {
             }
             // The settings step is drawn on black, not on the Forge surface.
             .view_on(&Theme::default(), BLACK);
-            // Its own row, so the pill hugs its label rather than the column's width.
-            Some(row(PropsData::default(), [button]))
+            let caption = format_message!(
+                intl,
+                default_message: "Or finish it here",
+                description: "Device-info setup, the line above the settings step's \"Continue with defaults\" button, offering it as another way to finish the setup than the address and QR code above; it is the setup named in the screen's title, here is the device itself",
+            );
+            Some(col(
+                PropsData::default(),
+                [
+                    content(tier, &caption, TextAlign::Left),
+                    fixed_height(GAP_SMALL),
+                    // Its own row, so the pill hugs its label rather than the column's width.
+                    row(PropsData::default(), [button]),
+                ],
+            ))
         }
     }
 }
