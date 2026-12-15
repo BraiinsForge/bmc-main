@@ -26,6 +26,7 @@ use std::f32::consts::{FRAC_1_SQRT_2, TAU};
 use std::net::Ipv4Addr;
 use std::time::Instant;
 
+use bmc_forge_ui::RippleSample;
 use bmc_forge_ui::spacing::BLOCK_GAP;
 use bmc_intl::{Intl, Message, bold, format_lazy, format_message, message_descriptor, runs};
 use bmc_render::renderer::Renderer;
@@ -36,16 +37,18 @@ use bmc_render::ui::{
 };
 use bmc_render_keyboard::KeySet;
 use bmc_system_overlay::{
-    AccessPoint, Language, OverlayFrame, RenderOutcome, TouchEvent, TreeUi, WifiConnectDeclined,
-    WifiNetworkId, WifiSecurity,
+    AccessPoint, Language, NextFrame, OverlayFrame, RenderOutcome, TouchEvent, TreeUi,
+    WifiConnectDeclined, WifiNetworkId, WifiSecurity,
 };
 
 use crate::icons::{DeviceInfoIcons, Icon, LanguageChoice};
+use crate::motion::Press;
 use crate::wifi_list::{Page, WifiList};
 
 mod choose_wifi;
 mod skip_setup;
 
+use skip_setup::SkipControls;
 pub(crate) use skip_setup::SkipKey;
 pub use skip_setup::{SetupFinish, SetupSkip};
 
@@ -311,6 +314,7 @@ pub struct DeviceInfoRenderState {
     /// What bmc offers, once the compositor names it;
     /// until then, every pack this process reads.
     offered: Option<Vec<Language>>,
+    pub(crate) press: Option<Press>,
 }
 
 impl std::fmt::Debug for DeviceInfoRenderState {
@@ -329,6 +333,7 @@ impl DeviceInfoRenderState {
             icons: None,
             languages: None,
             offered: None,
+            press: None,
         }
     }
 
@@ -1648,7 +1653,7 @@ fn setup_connect_info_tree(
     device_icon: Icon,
     ip: Option<Ipv4Addr>,
     link: &Link,
-    skip: SetupSkip,
+    skip: SkipControls<'_>,
     device_name: &str,
     panel: (u32, u32),
     switch: Option<Switch<'_>>,
@@ -1902,7 +1907,7 @@ fn failed_tree(intl: &Intl, tier: Tier, icons: &DeviceInfoIcons, link: &Link) ->
 #[must_use]
 #[expect(
     clippy::too_many_arguments,
-    reason = "the formatter, the view, its artwork and panel, the device, the flow, the switch and the press"
+    reason = "the formatter, the view, its artwork and panel, the device, the flow, the switch, and the press and its ripple"
 )]
 pub fn build_device_info_tree(
     intl: &Intl,
@@ -1915,6 +1920,7 @@ pub fn build_device_info_tree(
     flow_kind: FlowKind,
     switch: Option<Switch<'_>>,
     pressed: Option<&str>,
+    ripple: Option<(&str, RippleSample)>,
 ) -> Option<Node> {
     // The screens picture the device itself; a miner is not a desktop clock.
     let device_icon = if miner {
@@ -1978,7 +1984,10 @@ pub fn build_device_info_tree(
             device_icon,
             *ip,
             link,
-            *skip,
+            SkipControls {
+                stage: *skip,
+                ripple,
+            },
             device_name,
             panel,
             switch,
@@ -2017,9 +2026,6 @@ pub struct DeviceInfoFrame {
     pub(crate) skip_tap: Option<SkipKey>,
     /// The page of networks drawn, after a shorter list moved it to its last.
     pub shown_page: Option<usize>,
-    /// A finger landed on or left a control that shows a press,
-    /// which this frame drew before its touches came in, so the next one must redraw.
-    pub pressed_changed: bool,
 }
 
 /// Draw `view`, with the language switch where `language_switch` shows it.
@@ -2043,6 +2049,7 @@ pub fn render_device_info(
 
     if *view == DeviceInfoView::Done {
         state.tree.clear();
+        state.press = None;
         return DeviceInfoFrame::default();
     }
     let switch = match language_switch {
@@ -2067,10 +2074,14 @@ pub fn render_device_info(
             ..
         }
     );
+    let touches = state.tree.resolve_input();
+    Press::track(&mut state.press, &touches, frame.now);
+    let ripple = state.press.as_ref().and_then(|press| {
+        let sample = press.sample(frame.now)?;
+        Some((press.key.as_str(), sample))
+    });
     // The dialog closes on a touch and draws no press.
     let presses = Presses::on(view, wifi_page.filter(|_| !dialog_up));
-    // The tree is built from this sample,
-    // so the press after the render is compared with it.
     let pressed = presses.held(&state.tree);
     let build = || {
         build_device_info_tree(
@@ -2084,40 +2095,40 @@ pub fn render_device_info(
             flow_kind,
             switch,
             pressed,
+            ripple,
         )
         .expect("BUG: every view but Done has a tree")
     };
+    let clicked = touches.click.as_ref().map(|(key, _)| key.as_str());
+    let rippling = state
+        .press
+        .as_ref()
+        .is_some_and(|press| press.moving(frame.now));
     match state.tree.render(frame, size, r, intl, build) {
-        Ok(tree_frame) => DeviceInfoFrame {
-            outcome: tree_frame.outcome(),
-            picked: tree_frame
-                .result
-                .clicks
-                .keys()
-                .find_map(|key| language_for_key(key)),
-            wifi_tap: if let DeviceInfoView::ManualWifi(manual) = view {
-                tree_frame
-                    .result
-                    .clicks
-                    .keys()
-                    .find_map(|key| choose_wifi::manual_tap(key, manual))
-            } else {
-                wifi_page.and_then(|shown| {
-                    tree_frame
-                        .result
-                        .clicks
-                        .keys()
-                        .find_map(|key| ListKey::parse(key)?.tap(shown))
-                })
-            },
-            skip_tap: tree_frame
-                .result
-                .clicks
-                .keys()
-                .find_map(|key| SkipKey::parse(key)),
-            shown_page: wifi_page.map(|shown| shown.index),
-            pressed_changed: presses.held(&state.tree) != pressed,
-        },
+        Ok(tree_frame) => {
+            // A control the frame just built no longer draws takes no tap.
+            let clicked = clicked.filter(|key| state.tree.element_bounds(key).is_some());
+            DeviceInfoFrame {
+                outcome: if rippling {
+                    RenderOutcome {
+                        next: NextFrame::Rebuild,
+                        ..tree_frame.outcome()
+                    }
+                } else {
+                    tree_frame.outcome()
+                },
+                picked: clicked.and_then(language_for_key),
+                wifi_tap: clicked.and_then(|key| {
+                    if let DeviceInfoView::ManualWifi(manual) = view {
+                        choose_wifi::manual_tap(key, manual)
+                    } else {
+                        ListKey::parse(key)?.tap(wifi_page?)
+                    }
+                }),
+                skip_tap: clicked.and_then(SkipKey::parse),
+                shown_page: wifi_page.map(|shown| shown.index),
+            }
+        }
         Err(err) => {
             tracing::error!("device-info tree render failed: {err}");
             DeviceInfoFrame::default()
@@ -2506,6 +2517,7 @@ mod tests {
             flow_kind,
             None,
             None,
+            None,
         )
         .expect("BUG: every view but Done builds a tree")
     }
@@ -2532,6 +2544,7 @@ mod tests {
                 DEVICE_NAME,
                 false,
                 FlowKind::FirstBoot,
+                None,
                 None,
                 None,
             );
@@ -2823,6 +2836,7 @@ mod tests {
             FlowKind::FirstBoot,
             None,
             None,
+            None,
         )
         .expect("BUG: view builds a tree");
         assert!(
@@ -2982,6 +2996,7 @@ mod tests {
                 FlowKind::FirstBoot,
                 None,
                 None,
+                None,
             )
             .expect("BUG: the setup screen builds a tree");
             let wanted = wanted.id.expect("BUG: fixture icons carry an ID");
@@ -3005,6 +3020,7 @@ mod tests {
                 DEVICE_NAME,
                 false,
                 FlowKind::FirstBoot,
+                None,
                 None,
                 None,
             ) else {
@@ -3168,6 +3184,7 @@ mod tests {
                         DEVICE_NAME,
                         miner,
                         FlowKind::FirstBoot,
+                        None,
                         None,
                         None,
                     )

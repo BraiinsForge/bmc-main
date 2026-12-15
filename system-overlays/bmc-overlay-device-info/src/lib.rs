@@ -31,6 +31,7 @@
 #[cfg(any(test, feature = "scene"))]
 pub mod fixtures;
 mod icons;
+mod motion;
 mod skip_flow;
 mod text_entry;
 mod ui;
@@ -655,8 +656,8 @@ impl DeviceInfoOverlay {
             }
             self.follow_join();
         }
-        // A tap and a press each show on the frame after the one that saw them.
-        if tapped || drawn.pressed_changed {
+        // A tap shows on the frame after the one that saw it.
+        if tapped {
             return RenderOutcome {
                 next: NextFrame::Rebuild,
                 ..drawn.outcome
@@ -1101,12 +1102,13 @@ impl SystemOverlay for DeviceInfoOverlay {
         if self.touch_route(event) == Some(TouchRoute::Tree) {
             // A render hit-tests every touch pushed since the last one.
             // The switch shows no press, so it waits for the end of the gesture.
-            // The list's controls do, so on its screen a landing finger asks for a frame too.
+            // The list's controls and the settings step's buttons do,
+            // so on their screens a landing finger asks for a frame too.
             // The keyboard follows the finger, so it asks for one at every step.
             self.render_state.push_touch(event);
             self.dirty |= match event {
                 TouchEvent::Up { .. } | TouchEvent::Cancel => true,
-                TouchEvent::Down { .. } => self.shows_wifi_list(),
+                TouchEvent::Down { .. } => self.shows_wifi_list() || self.shows_skip_button(),
                 TouchEvent::Motion { .. } => self.wifi.typing(),
             };
             return;

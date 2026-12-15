@@ -79,6 +79,15 @@ pub struct DrawnRect {
     pub y: f32,
     pub w: f32,
     pub h: f32,
+    pub color: Color,
+}
+
+/// One recorded [`RenderShapes::fill_circle`] or [`RenderShapes::fill_circle_paint`] call.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DrawnCircle {
+    pub cx: f32,
+    pub cy: f32,
+    pub r: f32,
 }
 
 /// One recorded [`RenderShapes::stroke_arc`] call.
@@ -109,7 +118,9 @@ pub struct ShapingRecorder {
     pub rects: Vec<DrawnRect>,
     pub rounded_rects: Vec<DrawnRect>,
     pub strokes: Vec<DrawnRect>,
+    pub circles: Vec<DrawnCircle>,
     pub arcs: Vec<DrawnArc>,
+    pub path_fills: Vec<Fill>,
     /// How many times a frame was cleared after it began.
     pub clears: usize,
     font_system: cosmic_text::FontSystem,
@@ -143,7 +154,9 @@ impl ShapingRecorder {
             rects: Vec::new(),
             rounded_rects: Vec::new(),
             strokes: Vec::new(),
+            circles: Vec::new(),
             arcs: Vec::new(),
+            path_fills: Vec::new(),
             clears: 0,
             font_system: build_font_system(Fonts::shared()),
             layouts: ParagraphLayoutCache::new(),
@@ -259,19 +272,23 @@ impl RenderFrame for ShapingRecorder {
 }
 
 impl RenderShapes for ShapingRecorder {
-    fn fill_rect(&mut self, x: f32, y: f32, w: f32, h: f32, _color: Color) {
-        self.rects.push(DrawnRect { x, y, w, h });
+    fn fill_rect(&mut self, x: f32, y: f32, w: f32, h: f32, color: Color) {
+        self.rects.push(DrawnRect { x, y, w, h, color });
     }
 
-    fn fill_rounded_rect(&mut self, x: f32, y: f32, w: f32, h: f32, _radius: f32, _color: Color) {
-        self.rounded_rects.push(DrawnRect { x, y, w, h });
+    fn fill_rounded_rect(&mut self, x: f32, y: f32, w: f32, h: f32, _radius: f32, color: Color) {
+        self.rounded_rects.push(DrawnRect { x, y, w, h, color });
     }
 
-    fn fill_circle(&mut self, _cx: f32, _cy: f32, _r: f32, _color: Color) {}
+    fn fill_circle(&mut self, cx: f32, cy: f32, r: f32, _color: Color) {
+        self.circles.push(DrawnCircle { cx, cy, r });
+    }
 
     fn fill_rect_paint(&mut self, _x: f32, _y: f32, _w: f32, _h: f32, _fill: &Fill) {}
 
-    fn fill_circle_paint(&mut self, _cx: f32, _cy: f32, _r: f32, _fill: &Fill) {}
+    fn fill_circle_paint(&mut self, cx: f32, cy: f32, r: f32, _fill: &Fill) {
+        self.circles.push(DrawnCircle { cx, cy, r });
+    }
 
     fn stroke_arc(
         &mut self,
@@ -294,8 +311,8 @@ impl RenderShapes for ShapingRecorder {
         });
     }
 
-    fn stroke_rect(&mut self, x: f32, y: f32, w: f32, h: f32, _border_width: f32, _color: Color) {
-        self.strokes.push(DrawnRect { x, y, w, h });
+    fn stroke_rect(&mut self, x: f32, y: f32, w: f32, h: f32, _border_width: f32, color: Color) {
+        self.strokes.push(DrawnRect { x, y, w, h, color });
     }
 
     fn stroke_rounded_rect(
@@ -322,7 +339,9 @@ impl RenderShapes for ShapingRecorder {
     ) {
     }
 
-    fn fill_path_paint(&mut self, _points: &[(f32, f32)], _fill: &Fill, _smooth: bool) {}
+    fn fill_path_paint(&mut self, _points: &[(f32, f32)], fill: &Fill, _smooth: bool) {
+        self.path_fills.push(*fill);
+    }
 }
 
 impl RenderText for ShapingRecorder {

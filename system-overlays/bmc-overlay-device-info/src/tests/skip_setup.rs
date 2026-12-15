@@ -356,3 +356,89 @@ fn a_tap_beside_the_dialog_closes_it_without_finishing() {
     assert_eq!(skip_shown(&overlay), SetupSkip::Offered);
     assert_eq!(overlay.drain_device_info_requests(), vec![]);
 }
+
+fn land_on(overlay: &mut DeviceInfoOverlay, key: SkipKey) {
+    assert!(drawn(overlay, key), "{key:?} is not on screen");
+    let (x, y) = overlay
+        .render_state
+        .element_bounds(key.key())
+        .expect("BUG: drawn just above")
+        .centre();
+    overlay.on_touch(TouchEvent::Down {
+        id: 0,
+        x: f64::from(x),
+        y: f64::from(y),
+    });
+}
+
+#[test]
+fn a_finger_landing_on_the_button_asks_for_a_frame() {
+    let mut overlay = settings_step(true);
+    overlay.dirty = false;
+    land_on(&mut overlay, SkipKey::Open);
+    assert!(
+        overlay.dirty,
+        "the ripple starts under the finger, not at the lift"
+    );
+}
+
+#[test]
+fn the_ripple_is_drawn_where_the_finger_landed() {
+    let mut overlay = settings_step(true);
+    land_on(&mut overlay, SkipKey::Open);
+    let (x, y) = overlay
+        .render_state
+        .element_bounds(SkipKey::Open.key())
+        .expect("BUG: the finger landed on it")
+        .centre();
+    let mut recorder = recorder_for(PANEL);
+    let _ = overlay.render(&mut recorder, PANEL, &english(), FrameKind::Fresh);
+    assert!(
+        recorder
+            .circles
+            .iter()
+            .any(|circle| (circle.cx - x).abs() < 1.0 && (circle.cy - y).abs() < 1.0),
+        "no ripple spreads from ({x}, {y}): {:?}",
+        recorder.circles
+    );
+}
+
+#[test]
+fn a_pressed_button_masks_its_ends_in_the_page_black() {
+    let mut overlay = settings_step(true);
+    land_on(&mut overlay, SkipKey::Open);
+    let mut recorder = recorder_for(PANEL);
+    let _ = overlay.render(&mut recorder, PANEL, &english(), FrameKind::Fresh);
+    let surface = bmc_render::ui::Fill::Solid(bmc_forge_ui::Theme::default().scheme.surface);
+    assert!(
+        !recorder.path_fills.contains(&surface),
+        "a mask in the Forge surface shows grey at the pill's ends on the black page"
+    );
+    assert!(
+        recorder
+            .path_fills
+            .contains(&bmc_render::ui::Fill::Solid(bmc_render::ui::BLACK)),
+        "the ripple spills past the pill's round ends without its masks"
+    );
+}
+
+#[test]
+fn the_frame_a_finger_lands_in_starts_the_ripple() {
+    let mut overlay = settings_step(true);
+    land_on(&mut overlay, SkipKey::Open);
+    let landed = overlay.render(
+        &mut recorder_for(PANEL),
+        PANEL,
+        &english(),
+        FrameKind::Fresh,
+    );
+    assert_eq!(
+        overlay.render_state.press.map(|press| press.key),
+        Some(SkipKey::Open.key().to_owned())
+    );
+    assert_eq!(
+        landed.next,
+        NextFrame::Rebuild,
+        "every step of the ripple is drawn in a new tree"
+    );
+}

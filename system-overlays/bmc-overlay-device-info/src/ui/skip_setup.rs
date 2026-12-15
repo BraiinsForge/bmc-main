@@ -25,9 +25,9 @@ use std::sync::Once;
 
 use bmc_forge_ui::dialog::{DialogBody, Viewport};
 use bmc_forge_ui::pill_button::Emphasis;
-use bmc_forge_ui::{Availability, Dialog, PillButton, Theme};
+use bmc_forge_ui::{Availability, Dialog, PillButton, RippleSample, Theme};
 use bmc_intl::{Intl, format_message};
-use bmc_render::ui::{Node, PropsData, ViewportShape, row};
+use bmc_render::ui::{BLACK, Node, PropsData, ViewportShape, row};
 
 /// Whether the settings step offers finishing the setup on the device itself,
 /// and how far the dialog that asks first has got.
@@ -82,10 +82,25 @@ impl SkipKey {
     }
 }
 
+/// How far finishing on the device has got, and the ripple under a finger on its controls.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct SkipControls<'a> {
+    pub(super) stage: SetupSkip,
+    pub(super) ripple: Option<(&'a str, RippleSample)>,
+}
+
+impl SkipControls<'_> {
+    fn ripple(self, control: SkipKey) -> Option<RippleSample> {
+        self.ripple
+            .filter(|(key, _)| *key == control.key())
+            .map(|(_, sample)| sample)
+    }
+}
+
 /// The settings step's button, under the address and the QR code's line,
 /// where `skip` offers one.
-pub(super) fn button(intl: &Intl, skip: SetupSkip) -> Option<Node> {
-    match skip {
+pub(super) fn button(intl: &Intl, skip: SkipControls<'_>) -> Option<Node> {
+    match skip.stage {
         SetupSkip::Unavailable => None,
         SetupSkip::Offered | SetupSkip::Asking | SetupSkip::Finishing | SetupSkip::Failed => {
             let label = format_message!(
@@ -93,7 +108,12 @@ pub(super) fn button(intl: &Intl, skip: SetupSkip) -> Option<Node> {
                 default_message: "Continue with defaults",
                 description: "Device-info setup, a button on the settings step that finishes the setup on the device itself, keeping the settings it already has, instead of in a web browser; keep it short",
             );
-            let button = PillButton::new(&label, SkipKey::Open.key()).view(&Theme::default());
+            let button = PillButton {
+                ripple: skip.ripple(SkipKey::Open),
+                ..PillButton::new(&label, SkipKey::Open.key())
+            }
+            // The settings step is drawn on black, not on the Forge surface.
+            .view_on(&Theme::default(), BLACK);
             // Its own row, so the pill hugs its label rather than the column's width.
             Some(row(PropsData::default(), [button]))
         }
@@ -106,15 +126,14 @@ static NOT_A_ROW_REPORTED: Once = Once::new();
 pub(super) fn dialog_over(
     page: Node,
     intl: &Intl,
-    skip: SetupSkip,
+    skip: SkipControls<'_>,
     device_name: &str,
     panel: (u32, u32),
 ) -> Node {
-    let (finishing, failed) = match skip {
+    let finishing = match skip.stage {
         SetupSkip::Unavailable | SetupSkip::Offered => return page,
-        SetupSkip::Asking => (false, false),
-        SetupSkip::Finishing => (true, false),
-        SetupSkip::Failed => (false, true),
+        SetupSkip::Asking | SetupSkip::Failed => false,
+        SetupSkip::Finishing => true,
     };
     let title = format_message!(
         intl,
@@ -154,17 +173,25 @@ pub(super) fn dialog_over(
     };
     let back = PillButton {
         availability,
+        ripple: skip.ripple(SkipKey::Back),
         ..PillButton::new(&back_label, SkipKey::Back.key())
     };
     let confirm = PillButton {
         emphasis: Emphasis::Filled,
         pending: finishing.then_some(pending.as_str()),
+        ripple: skip.ripple(SkipKey::Confirm),
         ..PillButton::new(&continue_label, SkipKey::Confirm.key())
     };
     let dialog = Dialog {
         key: SkipKey::Open.key(),
         title: Some(&title),
-        body: DialogBody::Text(if failed { &try_again } else { &keeps }),
+        body: DialogBody::Text(match skip.stage {
+            SetupSkip::Failed => &try_again,
+            SetupSkip::Unavailable
+            | SetupSkip::Offered
+            | SetupSkip::Asking
+            | SetupSkip::Finishing => &keeps,
+        }),
         leading: None,
         actions: vec![back, confirm],
         // Once sent there is nothing to go back to.

@@ -663,7 +663,6 @@ impl TreeUi {
     }
 
     /// Where the last render laid out the element with `key`, if it drew one.
-    #[cfg(any(test, feature = "test-support"))]
     #[must_use]
     pub fn element_bounds(&self, key: &str) -> Option<bmc_render::interaction::Rect> {
         self.walk.interaction.element_bounds(key)

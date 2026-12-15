@@ -569,16 +569,4 @@ fn a_finger_landing_on_the_list_asks_for_the_frame_that_shows_it_held() {
     overlay.dirty = false;
     overlay.on_touch(TouchEvent::Down { id: 0, x, y });
     assert!(overlay.dirty);
-    assert_eq!(
-        overlay
-            .render(
-                &mut recorder_for(PANEL),
-                PANEL,
-                &english(),
-                FrameKind::Fresh
-            )
-            .next,
-        NextFrame::Rebuild,
-        "the press shows on the frame after the one that saw it"
-    );
 }

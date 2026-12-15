@@ -50,7 +50,7 @@ use bmc_overlay_upgrade::{Surface, SurfaceTier, UpgradeRenderState, UpgradeView,
 use bmc_platform::{HardwareProfile, Product};
 use bmc_system_overlay::{
     AccessPoint, DeclineReason, DisplayShape, DownloadProgress, FrameKind, Language, Layering,
-    OverlayFrame, OverlayViewport, SettingsCaps, UpgradeKind, UpgradePhase,
+    NextFrame, OverlayFrame, OverlayViewport, SettingsCaps, UpgradeKind, UpgradePhase,
     WifiConnectDeclineReason, WifiConnectDeclined, WifiNetworkId, WifiSecurity,
 };
 
@@ -263,9 +263,13 @@ fn device_info_cell(
                 .touch_regions()
                 .map(|(key, rect)| (key.to_owned(), rect))
                 .collect();
-            // A press, a page turn and a switch each show
-            // on the frame after the one that saw them.
-            (touch_regions, moved || drawn.pressed_changed)
+            // A page turn and a picked language each show on the frame after the one that saw them,
+            // and a ripple asks for every frame it moves in.
+            let shows_next = moved || drawn.picked.is_some();
+            (
+                touch_regions,
+                shows_next || drawn.outcome.next == NextFrame::Rebuild,
+            )
         });
         CustomFrame {
             animating,

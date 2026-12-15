@@ -27,6 +27,7 @@ use bmc_system_overlay::{
 };
 
 use super::super::tests::{children, distinct_icons, english, icon_ids, qr_payloads, texts};
+use super::theme::CONTROL_PRESSED;
 use super::{Arrow, ListKey, ManualKey, Theme, wifi_join_payload};
 use crate::fixtures;
 use crate::ui::{
@@ -122,6 +123,7 @@ fn tree_at(
         "Braiins Deck",
         false,
         FlowKind::FirstBoot,
+        None,
         None,
         None,
     )
@@ -537,16 +539,47 @@ fn a_tap_on_the_previous_arrow_turns_back_from_the_page_shown() {
 }
 
 #[test]
-fn a_finger_landing_on_a_row_asks_for_the_frame_that_shows_it_held() {
+fn a_finger_landing_on_a_row_picks_nothing_before_it_lifts() {
     let mut state = DeviceInfoRenderState::new(Instant::now());
     let view = list_view(0);
     render(&mut state, &view);
     press_center_of(&mut state, &secured_key("HomeNet"));
-    let landed = render(&mut state, &view);
-    assert!(landed.pressed_changed);
-    assert_eq!(
-        landed.wifi_tap, None,
-        "nothing is picked before the finger lifts"
+    assert_eq!(render(&mut state, &view).wifi_tap, None);
+}
+
+#[test]
+fn a_finger_landing_on_a_row_draws_it_held_in_that_frame() {
+    let mut state = DeviceInfoRenderState::new(Instant::now());
+    let view = list_view(0);
+    render(&mut state, &view);
+    let key = secured_key("HomeNet");
+    let row = state
+        .element_bounds(&key)
+        .unwrap_or_else(|| panic!("BUG: {key} was drawn"));
+    press_center_of(&mut state, &key);
+    #[expect(clippy::cast_precision_loss, reason = "panel sizes are small")]
+    let mut recorder = ShapingRecorder::new(DECK_PANEL.0 as f32, DECK_PANEL.1 as f32);
+    render_device_info(
+        &mut recorder,
+        DECK_PANEL,
+        &mut state,
+        &view,
+        &english(),
+        "Braiins Deck",
+        false,
+        FlowKind::FirstBoot,
+        LanguageSwitch::Hidden,
+        OverlayFrame::unlayered(FrameKind::Fresh),
+    );
+    assert!(
+        recorder
+            .rounded_rects
+            .iter()
+            .any(|drawn| drawn.color == CONTROL_PRESSED
+                && drawn.y <= row.y
+                && drawn.y + drawn.h >= row.y + row.h),
+        "the frame the finger lands in draws its row held: {:?}",
+        recorder.rounded_rects
     );
 }
 
