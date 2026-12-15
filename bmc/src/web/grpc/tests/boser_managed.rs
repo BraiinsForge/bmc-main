@@ -27,6 +27,7 @@ use crate::compositor::testing::RecordingCompositor;
 use crate::i18n::I18nMarker;
 use crate::session;
 use crate::system_upgrade::boser::UpgradeRoute;
+use crate::test_support::{StubFirmwareIndex, StubPackageBackend};
 use crate::{App, BmcManager, Configuration, UpgradeError, UpgradeMarker};
 use axum_extra::extract::cookie::Cookie;
 use bmc_button::{ButtonEventStream, Buttons};
@@ -43,17 +44,11 @@ use bmc_led::led_driver::LedDriver;
 use bmc_net::mock::MockNetworkManager;
 use bmc_platform::{BosPlatform, BosVersion, HardwareProfile, Product};
 use bmc_shared_time::time::Timezone;
-use bmc_upgrade::firmware::{FirmwareDownloadError, FirmwareIndex, UpgradeMetadata};
-use bmc_upgrade::packages::{
-    ApplyError, EstimateMode, InstallablePackage, PackageBackend, PackageGcError, PackageGcOutcome,
-    PackageGcRequest, PackageProbe, PackageProbeError,
-};
 use buffa_types::google::protobuf::{BoolValue, Empty};
 use connectrpc::client::ServiceTransport;
 use connectrpc::{
     ErrorCode, RequestContext, Response, ServiceRequest, ServiceResult, ServiceStream,
 };
-use reqwest::Client;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::Path;
 use std::str::FromStr;
@@ -107,68 +102,6 @@ impl session::Manager for StubSessionManager {
 
     async fn find(&self, _cookies: &[Cookie<'_>]) -> Result<Self::Session, Self::Error> {
         unimplemented!("{UNREACHABLE}")
-    }
-}
-
-#[derive(Debug)]
-struct StubFirmwareIndex;
-
-#[async_trait::async_trait]
-impl FirmwareIndex for StubFirmwareIndex {
-    async fn get_available_releases(
-        &self,
-        _client: &Client,
-        _platform: BosPlatform,
-        _version: String,
-    ) -> Result<Option<Vec<UpgradeMetadata>>, FirmwareDownloadError> {
-        unimplemented!("{GATED_ROUTE_UNREACHABLE}")
-    }
-}
-
-#[derive(Debug)]
-struct StubPackageBackend;
-
-#[async_trait::async_trait]
-impl PackageBackend for StubPackageBackend {
-    async fn install_widget_package(
-        &self,
-        _upload: bmc_upgrade::widget_package::WidgetUpload,
-    ) -> Result<bmc_upgrade::packages::InstalledWidget, bmc_upgrade::packages::WidgetInstallError>
-    {
-        unreachable!("BUG: StubPackageBackend does not install widget packages")
-    }
-
-    async fn gc(&self, _request: PackageGcRequest) -> Result<PackageGcOutcome, PackageGcError> {
-        unimplemented!("{GATED_ROUTE_UNREACHABLE}")
-    }
-
-    async fn probe(
-        &self,
-        _firmware: Option<&str>,
-        _estimate: EstimateMode,
-        _install: &[String],
-    ) -> PackageProbe {
-        unimplemented!("{GATED_ROUTE_UNREACHABLE}")
-    }
-
-    async fn apply(
-        &self,
-        _merged: bmc_nix::types::MergedIndex,
-        _install: Vec<String>,
-        _progress: Arc<dyn bmc_nix::upgrade::UpgradeProgress>,
-    ) -> Result<(), ApplyError> {
-        unimplemented!("{GATED_ROUTE_UNREACHABLE}")
-    }
-
-    async fn list_installable_packages(
-        &self,
-        _firmware: Option<&str>,
-    ) -> Result<Vec<InstallablePackage>, PackageProbeError> {
-        unimplemented!("{GATED_ROUTE_UNREACHABLE}")
-    }
-
-    fn store_free_bytes(&self) -> std::io::Result<u64> {
-        unimplemented!("{GATED_ROUTE_UNREACHABLE}")
     }
 }
 

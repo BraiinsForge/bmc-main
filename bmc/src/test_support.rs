@@ -30,16 +30,102 @@ use std::sync::{Arc, Mutex, OnceLock};
 use axum_extra::extract::cookie::Cookie;
 use bmc_platform::{BosPlatform, BosVersion};
 use bmc_shared_time::time::Timezone;
+use bmc_upgrade::firmware::{FirmwareDownloadError, FirmwareIndex, UpgradeMetadata};
+use bmc_upgrade::packages::{
+    ApplyError, EstimateMode, InstallablePackage, InstalledWidget, PackageBackend, PackageGcError,
+    PackageGcOutcome, PackageGcRequest, PackageProbe, PackageProbeError, WidgetInstallError,
+};
+use bmc_upgrade::widget_package::WidgetUpload;
 use indoc::{formatdoc, indoc};
 use tokio::sync::watch;
 
 use crate::bootloader_config::BootloaderConfig;
 use crate::manager::{BmcManager, UpgradeError, UpgradeMarker};
 use crate::session;
+use crate::system_upgrade::WidgetLifecycle;
 
 pub(crate) mod manifest;
 
 const UNREACHABLE: &str = "BUG: the test stub must not be consulted by the code under test";
+
+#[derive(Debug)]
+pub(crate) struct StubFirmwareIndex;
+
+#[async_trait::async_trait]
+impl FirmwareIndex for StubFirmwareIndex {
+    async fn get_available_releases(
+        &self,
+        _client: &reqwest::Client,
+        _platform: BosPlatform,
+        _version: String,
+    ) -> Result<Option<Vec<UpgradeMetadata>>, FirmwareDownloadError> {
+        unimplemented!("{UNREACHABLE}")
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct StubPackageBackend;
+
+#[async_trait::async_trait]
+impl PackageBackend for StubPackageBackend {
+    async fn gc(&self, _request: PackageGcRequest) -> Result<PackageGcOutcome, PackageGcError> {
+        unimplemented!("{UNREACHABLE}")
+    }
+
+    async fn probe(
+        &self,
+        _firmware: Option<&str>,
+        _estimate: EstimateMode,
+        _install: &[String],
+    ) -> PackageProbe {
+        unimplemented!("{UNREACHABLE}")
+    }
+
+    async fn apply(
+        &self,
+        _merged: bmc_nix::types::MergedIndex,
+        _install: Vec<String>,
+        _progress: Arc<dyn bmc_nix::upgrade::UpgradeProgress>,
+    ) -> Result<(), ApplyError> {
+        unimplemented!("{UNREACHABLE}")
+    }
+
+    async fn list_installable_packages(
+        &self,
+        _firmware: Option<&str>,
+    ) -> Result<Vec<InstallablePackage>, PackageProbeError> {
+        unimplemented!("{UNREACHABLE}")
+    }
+
+    async fn install_widget_package(
+        &self,
+        _upload: WidgetUpload,
+    ) -> Result<InstalledWidget, WidgetInstallError> {
+        unimplemented!("{UNREACHABLE}")
+    }
+
+    fn store_free_bytes(&self) -> std::io::Result<u64> {
+        unimplemented!("{UNREACHABLE}")
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct StubWidgetLifecycle;
+
+#[async_trait::async_trait]
+impl WidgetLifecycle for StubWidgetLifecycle {
+    async fn stop_all_widgets(&self) {
+        unimplemented!("{UNREACHABLE}")
+    }
+
+    async fn restart_widgets(&self) {
+        unimplemented!("{UNREACHABLE}")
+    }
+
+    async fn refresh_widgets(&self) {
+        unimplemented!("{UNREACHABLE}")
+    }
+}
 
 #[derive(Debug, Clone)]
 pub(crate) struct StubSession;

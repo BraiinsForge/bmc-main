@@ -156,13 +156,13 @@ async fn service_with(
     backend: Arc<ScriptedBackend>,
     lifecycle: Arc<RefreshCounter>,
 ) -> (
-    SystemUpgradeService<StubIndex, StubManager>,
+    SystemUpgradeService<StubFirmwareIndex, StubManager>,
     watch::Sender<Timezone>,
 ) {
     let (timezone_sender, timezone_receiver) = watch::channel(Timezone::default());
     let scheduler = JobScheduler::init(timezone_receiver, None).await;
     let service = SystemUpgradeService::new(
-        StubIndex,
+        StubFirmwareIndex,
         &PathBuf::from("/nonexistent/upgrade.img"),
         Arc::new(StubManager::default()),
         StateService::new(),

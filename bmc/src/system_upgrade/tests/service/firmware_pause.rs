@@ -77,7 +77,7 @@ impl ImageServer {
 }
 
 struct SelfManaged {
-    service: SystemUpgradeService<StubIndex, StubManager>,
+    service: SystemUpgradeService<StubFirmwareIndex, StubManager>,
     widgets: Arc<ScriptedLifecycle>,
     image: ImageServer,
     image_url: String,
@@ -97,7 +97,7 @@ async fn self_managed(stop: StopBehaviour) -> SelfManaged {
         "BUG: these tests drive the local firmware run of a self-managed board"
     );
     let service = SystemUpgradeService::new(
-        StubIndex,
+        StubFirmwareIndex,
         &image_dir.path().join("upgrade.img"),
         Arc::new(StubManager::default()),
         StateService::new(),

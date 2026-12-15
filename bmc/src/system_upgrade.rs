@@ -2701,7 +2701,7 @@ mod tests {
 
     mod service {
         use super::*;
-        use crate::test_support::StubManager;
+        use crate::test_support::{StubFirmwareIndex, StubManager, StubWidgetLifecycle};
         use bmc_platform::{BosPlatform, HardwareProfile, Product};
         use bmc_shared_time::time::Timezone;
         use bmc_upgrade::firmware::{FirmwareDownloadError, UpgradeMetadata};
@@ -2720,21 +2720,6 @@ mod tests {
 
         fn capabilities(product: Product) -> HardwareCapabilities {
             HardwareProfile::for_product(product).capabilities()
-        }
-
-        #[derive(Debug)]
-        struct StubIndex;
-
-        #[async_trait::async_trait]
-        impl FirmwareIndex for StubIndex {
-            async fn get_available_releases(
-                &self,
-                _client: &Client,
-                _platform: BosPlatform,
-                _version: String,
-            ) -> Result<Option<Vec<UpgradeMetadata>>, FirmwareDownloadError> {
-                unimplemented!("{UNREACHABLE}")
-            }
         }
 
         #[derive(Debug)]
@@ -2821,24 +2806,8 @@ mod tests {
             }
         }
 
-        #[derive(Debug)]
-        struct StubLifecycle;
-
-        #[async_trait::async_trait]
-        impl WidgetLifecycle for StubLifecycle {
-            async fn stop_all_widgets(&self) {
-                unimplemented!("{UNREACHABLE}")
-            }
-            async fn restart_widgets(&self) {
-                unimplemented!("{UNREACHABLE}")
-            }
-            async fn refresh_widgets(&self) {
-                unimplemented!("{UNREACHABLE}")
-            }
-        }
-
         async fn stub_service() -> (
-            SystemUpgradeService<StubIndex, StubManager>,
+            SystemUpgradeService<StubFirmwareIndex, StubManager>,
             watch::Sender<Timezone>,
         ) {
             stub_service_with_capabilities(capabilities(Product::Bmc100)).await
@@ -2847,11 +2816,11 @@ mod tests {
         async fn stub_service_with_capabilities(
             hardware_capabilities: HardwareCapabilities,
         ) -> (
-            SystemUpgradeService<StubIndex, StubManager>,
+            SystemUpgradeService<StubFirmwareIndex, StubManager>,
             watch::Sender<Timezone>,
         ) {
             discovery_service_with_capabilities(
-                StubIndex,
+                StubFirmwareIndex,
                 Arc::new(StubBackend(None)),
                 hardware_capabilities,
             )
@@ -2887,7 +2856,7 @@ mod tests {
                 tokio::time::Instant::now(),
                 hardware_capabilities,
                 backend,
-                Arc::new(StubLifecycle),
+                Arc::new(StubWidgetLifecycle),
                 PathBuf::from("/nonexistent/pending-install"),
             );
             (service, timezone_sender)
