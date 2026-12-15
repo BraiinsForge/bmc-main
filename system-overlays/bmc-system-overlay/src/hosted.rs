@@ -229,6 +229,12 @@ impl HostedOverlay {
             if self.client.take_report_ip() {
                 self.overlay.on_report_ip();
             }
+            if self.client.take_finish_setup_offered() {
+                self.overlay.on_finish_setup_offered();
+            }
+            if self.client.take_finish_setup_failed() {
+                self.overlay.on_finish_setup_failed();
+            }
         }
         if self.overlay.uses_wifi_setup() {
             for event in self.client.take_wifi_setup_events() {
@@ -723,6 +729,19 @@ impl HostedOverlay {
         for req in self.overlay.drain_wifi_setup_requests() {
             if let Err(e) = self.client.send_wifi_setup_request(req) {
                 tracing::warn!("Wi-Fi setup request failed: {e}");
+            }
+        }
+    }
+
+    /// Forward the overlay's device-info requests to the compositor.
+    /// No-op unless the overlay opted into `deck_device_info_v1`.
+    pub fn forward_device_info_requests(&mut self) {
+        if !self.overlay.uses_device_info() {
+            return;
+        }
+        for req in self.overlay.drain_device_info_requests() {
+            if let Err(e) = self.client.send_device_info_request(req) {
+                tracing::warn!("device-info request failed: {e}");
             }
         }
     }

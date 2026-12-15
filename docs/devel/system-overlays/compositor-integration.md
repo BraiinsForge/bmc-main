@@ -202,14 +202,16 @@ the generic `deck_settings_v1` preemption above, not by binding `deck_alarm_v1`.
 ## `deck_device_info_v1` dispatch
 
 The compositor creates the `deck_device_info_v1` global and fans bmc's device lifecycle out to every bound client
-(`device_info.rs`). It carries no incoming requests: bmc owns the lifecycle and its recovery policies, and on this
-protocol the overlay only renders. Its Wi-Fi requests go over `deck_wifi_setup_v1`, below.
+(`device_info.rs`). Its one incoming request, `finish_setup`, is queued as a `DeviceInfoCommand` for bmc; otherwise bmc
+owns the lifecycle and its recovery policies, and the overlay only renders. Its Wi-Fi requests go over
+`deck_wifi_setup_v1`, below.
 
 bmc pushes state through three `Compositor` trait methods — `broadcast_device_state`, `broadcast_setup_progress`, and
 `broadcast_access_point` — which arrive as `CompositorCommand`s and land in `DeviceInfoState`. The last value of each
 event is cached and replayed on bind (the `device_state` only once bmc has reported one, so an early-bound overlay waits
 instead of guessing). `broadcast_report_ip` is the fourth and the exception: an IP-report button press fans straight out
-to the live v2 clients and is stored nowhere. Two things the cache does beyond storing the latest value, both so a
+to the live v2 clients and is stored nowhere. `broadcast_finish_setup_failed` answers a `finish_setup` bmc refused or
+failed the same way, to the live v3 clients. Two things the cache does beyond storing the latest value, both so a
 *restarted* overlay is not handed a past moment as if it were current: the `setup_progress` replay downgrades
 announcement steps to `idle`, and `device_state` carries a `boot_flow_delivered` flag that latches once an operational
 state has reached a client. See [`protocols.md`](protocols.md) for the reasoning. The events are fed by the device-info

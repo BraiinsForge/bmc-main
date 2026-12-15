@@ -20,8 +20,9 @@
 // of such proprietary license or if you have any other questions, please
 // contact us at opensource@braiins.com.
 
-//! Test doubles and helpers shared by the unit tests: a [`BmcManager`] that panics on every method,
-//! except a network stack the test hands it, so code under test cannot consult it by accident.
+//! Test doubles and helpers shared by the unit tests.
+//! A double panics on every method the test hands it no value for,
+//! so code under test cannot consult it by accident.
 
 use std::cell::RefCell;
 use std::path::Path;
@@ -168,16 +169,31 @@ impl session::Manager for StubSessionManager {
     }
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(crate) struct StubManager {
     network: Option<bmc_net::mock::MockNetworkManager>,
+    platform: BosPlatform,
+}
+
+impl Default for StubManager {
+    fn default() -> Self {
+        Self {
+            network: None,
+            platform: BosPlatform::Bmc1,
+        }
+    }
 }
 
 impl StubManager {
     pub(crate) fn with_network(network: bmc_net::mock::MockNetworkManager) -> Self {
         Self {
             network: Some(network),
+            ..Self::default()
         }
+    }
+
+    pub(crate) fn on(self, platform: BosPlatform) -> Self {
+        Self { platform, ..self }
     }
 }
 
@@ -193,7 +209,7 @@ impl BmcManager for StubManager {
         None
     }
     fn platform(&self) -> BosPlatform {
-        BosPlatform::Bmc1
+        self.platform
     }
     async fn upgrade(
         &self,

@@ -991,6 +991,7 @@ where
             manager.clone(),
             initial_setup.clone(),
         );
+        crate::initial_setup::spawn_device_info_handler(compositor.clone(), initial_setup.clone());
 
         let alarm_bus = AlarmBus::new();
 

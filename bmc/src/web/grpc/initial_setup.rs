@@ -96,13 +96,7 @@ where
     async fn require_device_settings_step(&self, intl: &Intl) -> Result<BmcState, ConnectError> {
         require_state(
             &*self.manager,
-            |state| match state {
-                BmcState::SetupPending => true,
-                BmcState::FactoryDefault
-                | BmcState::WifiReconfiguration
-                | BmcState::Operational
-                | BmcState::Unsupported => false,
-            },
+            crate::initial_setup::at_settings_step,
             || {
                 format_message!(
                     intl,

@@ -172,6 +172,7 @@ pub fn run_standalone(mut overlay: Box<dyn SystemOverlay>) -> anyhow::Result<()>
         forward_alarm_requests(&mut client, &mut *overlay);
         forward_wifi_setup_requests(&mut client, &mut *overlay);
         forward_localization_requests(&mut client, &mut *overlay);
+        forward_device_info_requests(&mut client, &mut *overlay);
 
         // A frame's cadence counts from its start, so the wait after it is measured
         // from now, not from before the render.
@@ -288,6 +289,12 @@ fn deliver_device_info_events(client: &mut LayerSurfaceClient, overlay: &mut dyn
     if client.take_report_ip() {
         overlay.on_report_ip();
     }
+    if client.take_finish_setup_offered() {
+        overlay.on_finish_setup_offered();
+    }
+    if client.take_finish_setup_failed() {
+        overlay.on_finish_setup_failed();
+    }
 }
 
 fn deliver_wifi_setup_events(client: &mut LayerSurfaceClient, overlay: &mut dyn SystemOverlay) {
@@ -317,6 +324,17 @@ fn forward_alarm_requests(client: &mut LayerSurfaceClient, overlay: &mut dyn Sys
     for req in overlay.drain_alarm_requests() {
         if let Err(e) = client.send_alarm_request(req) {
             tracing::warn!("alarm request failed: {e}");
+        }
+    }
+}
+
+fn forward_device_info_requests(client: &mut LayerSurfaceClient, overlay: &mut dyn SystemOverlay) {
+    if !overlay.uses_device_info() {
+        return;
+    }
+    for req in overlay.drain_device_info_requests() {
+        if let Err(e) = client.send_device_info_request(req) {
+            tracing::warn!("device-info request failed: {e}");
         }
     }
 }

@@ -54,9 +54,14 @@ Optional:
   - `on_device_state` / `on_setup_progress` / `on_access_point` — Device lifecycle, setup-flow, and setup-AP events,
     delivered before `tick`. One latest-wins slot per event kind (the bind replay sends all three). `on_device_state`
     also reports whether a once-per-session boot sequence has already been delivered.
-  - `on_report_ip` — The user pressed the IP-report button and wants the device address on screen. Delivered last of the
-    device-info hooks, so a press arriving alongside a lifecycle change lands on the screen that change selected. Never
+  - `on_report_ip` — The user pressed the IP-report button and wants the device address on screen. Delivered after the
+    state hooks, so a press arriving alongside a lifecycle change lands on the screen that change selected. Never
     replayed on bind.
+  - `on_finish_setup_offered` — The compositor takes `finish_setup`, bound at v3. Without it the setup can be finished
+    only in a web browser.
+  - `on_finish_setup_failed` — A `finish_setup` was refused or failed. Delivered after `on_setup_progress`, never
+    replayed on bind.
+  - `drain_device_info_requests` — `finish_setup` requests to send this pass, drained after `render`.
 - `uses_platform() -> bool` — Whether to receive the two `deck_platform_v1` hooks below. The framework binds the
   protocol either way, for the viewport's shape.
   - `on_platform_capabilities(caps)` — The hardware platform's capability set, delivered once before the first `tick`
@@ -150,10 +155,10 @@ Each host loop pass touches every overlay in a fixed order (`bmc-wasm-host/src/m
    export buffers, and (for an edge overlay) re-arm the edge.
 4. `needs_render(now)` → `render_hosted_overlay(...)` — if it should draw this pass, render through the shared renderer
    and submit to the overlay's own layer surface.
-5. `forward_settings_requests()` / `forward_alarm_requests()` / `forward_wifi_setup_requests()` — drain and send any
-   `deck_settings_v1` / `deck_alarm_v1` / `deck_wifi_setup_v1` requests the overlay produced (a brightness drag, a
-   Stop/Snooze tap or a tap on a network is read during `render`, so this runs *after* render so the request goes out
-   the same pass).
+5. `forward_settings_requests()` / `forward_alarm_requests()` / `forward_wifi_setup_requests()` /
+   `forward_device_info_requests()` — drain and send any `deck_settings_v1` / `deck_alarm_v1` / `deck_wifi_setup_v1` /
+   `deck_device_info_v1` requests the overlay produced (a brightness drag, a Stop/Snooze tap, a tap on a network or on
+   Continue is read during `render`, so this runs *after* render so the request goes out the same pass).
 
 A failed or disconnected overlay is shut down (freeing its GPU resources) and dropped from the list; a `retain` would
 skip `shutdown(egl)` and leak, because the render target does not free on `Drop`.

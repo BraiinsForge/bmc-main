@@ -181,6 +181,9 @@ struct State {
     /// two presses in one dispatch round ask for the same screen,
     /// and the second would only restart a hold the first had barely begun.
     pending_report_ip: bool,
+    /// Latched on a bind at a version that carries `finish_setup`.
+    pending_finish_setup_offered: bool,
+    pending_finish_setup_failed: bool,
 
     /// Whether this overlay opted into `deck_wifi_setup_v1`
     /// (its `SystemOverlay::uses_wifi_setup`).
@@ -268,6 +271,8 @@ impl Default for State {
             pending_setup_progress: None,
             pending_access_point: None,
             pending_report_ip: false,
+            pending_finish_setup_offered: false,
+            pending_finish_setup_failed: false,
             wants_wifi_setup: false,
             wifi_setup: None,
             pending_wifi_setup: Vec::new(),
@@ -878,6 +883,14 @@ impl LayerSurfaceClient {
         std::mem::take(&mut self.state.pending_report_ip)
     }
 
+    pub fn take_finish_setup_offered(&mut self) -> bool {
+        std::mem::take(&mut self.state.pending_finish_setup_offered)
+    }
+
+    pub fn take_finish_setup_failed(&mut self) -> bool {
+        std::mem::take(&mut self.state.pending_finish_setup_failed)
+    }
+
     pub(crate) fn take_wifi_setup_events(&mut self) -> Vec<crate::overlay::WifiSetupEvent> {
         std::mem::take(&mut self.state.pending_wifi_setup)
     }
@@ -962,6 +975,28 @@ impl LayerSurfaceClient {
                 password,
             } => {
                 wifi_setup.connect_hidden(ssid, security, password, &qh, ticket);
+            }
+        }
+        self.flush()
+    }
+
+    pub fn send_device_info_request(
+        &self,
+        req: crate::overlay::DeviceInfoRequest,
+    ) -> anyhow::Result<()> {
+        use crate::overlay::DeviceInfoRequest;
+        let device_info = self
+            .state
+            .device_info
+            .as_ref()
+            .context("deck_device_info_v1 not bound")?;
+        match req {
+            DeviceInfoRequest::FinishSetup => {
+                anyhow::ensure!(
+                    device_info.version() >= deck_device_info_v1::REQ_FINISH_SETUP_SINCE,
+                    "deck_device_info_v1 bound below finish_setup"
+                );
+                device_info.finish_setup();
             }
         }
         self.flush()
@@ -1124,7 +1159,9 @@ impl Dispatch<wl_registry::WlRegistry, ()> for State {
                 }
                 "deck_device_info_v1" if state.wants_device_info => {
                     let device_info =
-                        registry.bind::<DeckDeviceInfoV1, _, _>(name, version.min(2), qh, ());
+                        registry.bind::<DeckDeviceInfoV1, _, _>(name, version.min(3), qh, ());
+                    state.pending_finish_setup_offered =
+                        device_info.version() >= deck_device_info_v1::REQ_FINISH_SETUP_SINCE;
                     state.device_info = Some(device_info);
                 }
                 "deck_wifi_setup_v1" if state.wants_wifi_setup => {
@@ -1455,6 +1492,9 @@ impl Dispatch<DeckDeviceInfoV1, ()> for State {
                 state.pending_access_point = Some(ap);
             }
             deck_device_info_v1::Event::ReportIp => state.pending_report_ip = true,
+            deck_device_info_v1::Event::FinishSetupFailed => {
+                state.pending_finish_setup_failed = true;
+            }
             other => tracing::debug!(?other, "unhandled deck_device_info_v1 event"),
         }
     }

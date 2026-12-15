@@ -8,12 +8,13 @@
     state for the boot-time device-info overlay
   </copyright>
 
-  <interface name="deck_device_info_v1" version="2">
+  <interface name="deck_device_info_v1" version="3">
     <description summary="Deck device-info state feed">
       Lightweight compositor-relayed IPC for the device-info overlay. bmc owns
       the device lifecycle (setup mode, WiFi provisioning) and its recovery
       policies; this interface mirrors that state to the overlay for display.
-      It carries no control path. Everything the user can trigger
+      Its one control path is finish_setup, the user finishing the setup
+      on the device itself. Everything else the user can trigger
       from these screens is overlay-local (touch dismiss) or runs
       on bmc's own policy timers; report_ip is bmc asking for a screen,
       not a control the overlay exposes.
@@ -27,6 +28,23 @@
 
     <request name="destroy" type="destructor">
       <description summary="destroy the device-info interface"/>
+    </request>
+
+    <request name="finish_setup" since="3">
+      <description summary="finish the setup with the saved settings">
+        The user finished the setup on the device rather than on the settings
+        page in a web browser. bmc leaves the settings step keeping every
+        setting the device already has and turns automatic upgrades on,
+        as a finished setup has them.
+
+        Success is the setup_progress event device_setup_success,
+        and a refusal or a failure is the finish_setup_failed event;
+        every client sees either, not only the one that asked.
+        bmc refuses the request outside the settings step and on a device
+        that mines, which takes its pool on the settings page.
+        A device still at the settings step after a failure takes the
+        request again.
+      </description>
     </request>
 
     <enum name="device_state">
@@ -127,6 +145,15 @@
         The address is not an argument. The overlay reads it
         from the same connectivity source its boot screens use,
         so a second source could only disagree with the first.
+      </description>
+    </event>
+
+    <event name="finish_setup_failed" since="3">
+      <description summary="the setup was not finished">
+        A finish_setup request was refused or failed, so it did not finish
+        the setup. Every client bound at this version gets it.
+        Like report_ip it is never replayed: it marks a moment,
+        and a client binding later has nothing waiting for it.
       </description>
     </event>
   </interface>

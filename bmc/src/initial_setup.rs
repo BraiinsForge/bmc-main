@@ -23,9 +23,11 @@ use crate::system_upgrade::SystemUpgradeService;
 use crate::wifi_setup::SetupJoin;
 use crate::{
     BmcManager,
+    compositor::{Compositor, DeviceInfoCommand},
     config::ConfigHandle,
-    manager::{InitialSetupError, NetworkProtocolConfig, WifiNetworkConfig},
+    manager::{BmcState, InitialSetupError, NetworkProtocolConfig, WifiNetworkConfig},
 };
+use bmc_platform::HardwareProfile;
 use bmc_shared_time::time::{DateFormat, TimeSystem, Timezone};
 use bmc_shared_utils::{
     number_format::NumberFormat, temperature::TemperatureUnit, unit_system::UnitSystem,
@@ -42,6 +44,7 @@ use thiserror::Error;
 use tokio::{
     sync::{
         RwLock,
+        mpsc::UnboundedReceiver,
         watch::{self, Receiver},
     },
     task::JoinHandle,
@@ -355,6 +358,29 @@ impl<T: BmcManager, F: FirmwareIndex> InitialSetup<T, F> {
         Ok(())
     }
 
+    /// Leave the settings step with the settings the device already has.
+    pub(crate) async fn finish_on_device(&self) -> Result<(), FinishOnDeviceError> {
+        if HardwareProfile::for_product(self.manager.platform().product())
+            .capabilities()
+            .mining_supported
+        {
+            return Err(FinishOnDeviceError::MinerNeedsPool);
+        }
+        let state = self
+            .manager
+            .network_manager()
+            .provisioning()
+            .device_state()
+            .await;
+        if !at_settings_step(state) {
+            return Err(FinishOnDeviceError::NotAtSettingsStep(state));
+        }
+        self.complete_setup().await?;
+        info!("Device setup completed on the device with its saved settings");
+
+        Ok(())
+    }
+
     async fn complete_setup(&self) -> Result<(), DeviceSetupError> {
         self.enable_autoupgrade().await?;
 
@@ -461,6 +487,39 @@ impl<T: BmcManager, F: FirmwareIndex> InitialSetup<T, F> {
     }
 }
 
+/// Serve the device-info overlay's commands.
+pub(crate) fn spawn_device_info_handler<T: BmcManager, F: FirmwareIndex>(
+    compositor: Arc<dyn Compositor>,
+    initial_setup: InitialSetup<T, F>,
+) {
+    let commands = compositor.device_info_receiver();
+    tokio::spawn(async move {
+        serve_device_info(commands, &initial_setup, &*compositor).await;
+    });
+}
+
+async fn serve_device_info<T: BmcManager, F: FirmwareIndex>(
+    mut commands: UnboundedReceiver<DeviceInfoCommand>,
+    initial_setup: &InitialSetup<T, F>,
+    compositor: &dyn Compositor,
+) {
+    while let Some(command) = commands.recv().await {
+        match command {
+            DeviceInfoCommand::FinishSetup => {
+                if let Err(err) = initial_setup.finish_on_device().await {
+                    warn!(
+                        ?err,
+                        "Finishing the setup on the device was not carried out"
+                    );
+                    if let Err(e) = compositor.broadcast_finish_setup_failed() {
+                        warn!("broadcast_finish_setup_failed failed: {e}");
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Wi-Fi joins on an operational device, reported on the device-info overlay's feed.
 /// The browser that asked usually loses the device mid-join,
 /// so the display is the only place left to read the outcome and new address.
@@ -563,6 +622,27 @@ pub(crate) enum DeviceSetupError {
     StartServices(#[source] anyhow::Error),
 }
 
+/// Whether the setup waits for the device's settings.
+pub(crate) fn at_settings_step(state: BmcState) -> bool {
+    match state {
+        BmcState::SetupPending => true,
+        BmcState::FactoryDefault
+        | BmcState::WifiReconfiguration
+        | BmcState::Operational
+        | BmcState::Unsupported => false,
+    }
+}
+
+#[derive(Error, Debug)]
+pub(crate) enum FinishOnDeviceError {
+    #[error("A miner needs its pool from the settings page")]
+    MinerNeedsPool,
+    #[error("The device is at the {0} step, not at the device settings")]
+    NotAtSettingsStep(BmcState),
+    #[error(transparent)]
+    Setup(#[from] DeviceSetupError),
+}
+
 #[derive(PartialEq, Debug, Clone)]
 pub enum InitSetupState {
     SwitchingUplink {
@@ -650,3 +730,6 @@ fn write_custom_installation_config(pool: &PoolEntry) -> anyhow::Result<()> {
     std::fs::write(path, serde_json::to_string_pretty(&config)?)?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

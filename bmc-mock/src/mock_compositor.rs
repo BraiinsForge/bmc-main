@@ -27,8 +27,8 @@ use std::path::PathBuf;
 
 use bmc::compositor::{
     ActiveScene, AlarmCommand, Compositor, CompositorError, CompositorEvent, CompositorReceipt,
-    CredentialSecrets, CredentialUpdateReceipt, HardwareCapabilities, InstanceId,
-    LedRequestStatusEvent, SceneCycling, SceneLayout, SettingUpdate, SettingsCommand,
+    CredentialSecrets, CredentialUpdateReceipt, DeviceInfoCommand, HardwareCapabilities,
+    InstanceId, LedRequestStatusEvent, SceneCycling, SceneLayout, SettingUpdate, SettingsCommand,
     UpgradeRunSnapshot, WidgetAction, WidgetConnectionMode, WidgetInstanceKey, WidgetRegistration,
     WifiSetupCommand,
 };
@@ -103,6 +103,7 @@ pub struct MockCompositor {
     settings_rx: std::sync::Mutex<Option<mpsc::UnboundedReceiver<SettingsCommand>>>,
     alarm_rx: std::sync::Mutex<Option<mpsc::UnboundedReceiver<AlarmCommand>>>,
     wifi_setup_rx: std::sync::Mutex<Option<mpsc::UnboundedReceiver<WifiSetupCommand>>>,
+    device_info_rx: std::sync::Mutex<Option<mpsc::UnboundedReceiver<DeviceInfoCommand>>>,
     event_tx: broadcast::Sender<CompositorEvent>,
     status_tx: mpsc::UnboundedSender<LedRequestStatusEvent>,
     active_scene_tx: watch::Sender<Option<ActiveScene>>,
@@ -120,6 +121,7 @@ impl MockCompositor {
         let (_settings_tx, settings_rx) = mpsc::unbounded_channel();
         let (_alarm_tx, alarm_rx) = mpsc::unbounded_channel();
         let (_wifi_setup_tx, wifi_setup_rx) = mpsc::unbounded_channel();
+        let (_device_info_tx, device_info_rx) = mpsc::unbounded_channel();
         let (event_tx, _) = broadcast::channel(64);
         let (status_tx, mut status_rx) = mpsc::unbounded_channel::<LedRequestStatusEvent>();
         tokio::spawn(async move {
@@ -139,6 +141,7 @@ impl MockCompositor {
             settings_rx: std::sync::Mutex::new(Some(settings_rx)),
             alarm_rx: std::sync::Mutex::new(Some(alarm_rx)),
             wifi_setup_rx: std::sync::Mutex::new(Some(wifi_setup_rx)),
+            device_info_rx: std::sync::Mutex::new(Some(device_info_rx)),
             event_tx,
             status_tx,
             active_scene_tx,
@@ -407,6 +410,14 @@ impl Compositor for MockCompositor {
             .expect("BUG: wifi_setup_rx lock poisoned")
             .take()
             .expect("BUG: wifi_setup_receiver already taken")
+    }
+
+    fn device_info_receiver(&self) -> mpsc::UnboundedReceiver<DeviceInfoCommand> {
+        self.device_info_rx
+            .lock()
+            .expect("BUG: device_info_rx lock poisoned")
+            .take()
+            .expect("BUG: device_info_receiver already taken")
     }
 
     fn request_status_sender(&self) -> mpsc::UnboundedSender<LedRequestStatusEvent> {

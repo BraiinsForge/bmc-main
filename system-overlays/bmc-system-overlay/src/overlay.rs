@@ -312,6 +312,15 @@ pub enum AlarmRequest {
     Snooze,
 }
 
+/// A request an overlay wants to send over `deck_device_info_v1`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeviceInfoRequest {
+    /// Finish the setup keeping the saved settings. Success arrives as
+    /// [`SetupStep::DeviceSetupSuccess`], a refusal or failure as
+    /// [`SystemOverlay::on_finish_setup_failed`].
+    FinishSetup,
+}
+
 /// A request an overlay wants to send over `deck_localization_v1`.
 /// The framework drains these after `tick` and forwards them to the compositor;
 /// the change comes back as `on_language` once the device has it.
@@ -1053,6 +1062,19 @@ pub trait SystemOverlay {
     /// The user pressed the IP-report button and wants the device address
     /// on screen. Delivered before `tick`, never replayed on bind.
     fn on_report_ip(&mut self) {}
+
+    /// The compositor takes [`DeviceInfoRequest::FinishSetup`], delivered before `tick`.
+    /// Without it the setup can be finished only in a web browser.
+    fn on_finish_setup_offered(&mut self) {}
+
+    /// A [`DeviceInfoRequest::FinishSetup`] was refused or failed,
+    /// so it did not finish the setup. Never replayed on bind.
+    fn on_finish_setup_failed(&mut self) {}
+
+    /// The device-info requests made since the last drain. Default: none.
+    fn drain_device_info_requests(&mut self) -> Vec<DeviceInfoRequest> {
+        Vec::new()
+    }
 
     /// Whether this overlay is told the platform capabilities and the product name.
     /// The framework binds `deck_platform_v1` either way, for the display.

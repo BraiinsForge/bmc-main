@@ -128,6 +128,7 @@ pub enum CompositorCommand {
         ap: Option<AccessPointInfo>,
     },
     ReportIp,
+    FinishSetupFailed,
 }
 
 #[derive(Debug)]

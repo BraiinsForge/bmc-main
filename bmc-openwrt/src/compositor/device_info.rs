@@ -23,12 +23,11 @@
 //! Tracks the bound `deck_device_info_v1` resources (one per overlay client)
 //! and the last device state, setup progress, and access point,
 //! replayed on bind so a late-binding overlay starts from the complete picture.
-//! The interface is event-only, so there is no request buffer.
 
 use ::deck_device_info_v1::server::deck_device_info_v1::{
     self, DeckDeviceInfoV1, DeviceState, SetupState,
 };
-use bmc::compositor::{AccessPointInfo, SetupProgress};
+use bmc::compositor::{AccessPointInfo, DeviceInfoCommand, SetupProgress};
 use bmc::manager::BmcState;
 use smithay::reexports::wayland_server::{
     Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource,
@@ -128,6 +127,7 @@ pub struct DeviceInfoState {
     /// have run must not restart them. Riding every event, not only the bind,
     /// is what keeps it immune to the client-side latest-wins slots.
     boot_flow_delivered: bool,
+    pending_commands: Vec<DeviceInfoCommand>,
 }
 
 impl Default for DeviceInfoState {
@@ -138,6 +138,7 @@ impl Default for DeviceInfoState {
             last_setup_progress: SetupProgress::Idle,
             last_access_point: None,
             boot_flow_delivered: false,
+            pending_commands: Vec::new(),
         }
     }
 }
@@ -200,6 +201,23 @@ impl DeviceInfoState {
         }
     }
 
+    /// Tell every live v3 overlay its `finish_setup` was not carried out.
+    /// Nothing is cached and nothing is replayed (see protocol XML descriptions).
+    pub fn finish_setup_failed(&mut self) {
+        self.prune();
+        for r in self
+            .resources
+            .iter()
+            .filter(|r| r.version() >= deck_device_info_v1::EVT_FINISH_SETUP_FAILED_SINCE)
+        {
+            r.finish_setup_failed();
+        }
+    }
+
+    pub fn drain_commands(&mut self) -> Vec<DeviceInfoCommand> {
+        std::mem::take(&mut self.pending_commands)
+    }
+
     /// Replay the cached values to a freshly bound resource so a late binder
     /// starts from the complete picture instead of waiting for the next
     /// change. Announcement steps are downgraded to `idle` (see `replayable`),
@@ -255,6 +273,10 @@ impl Dispatch<DeckDeviceInfoV1, ()> for CompositorState {
     ) {
         match request {
             deck_device_info_v1::Request::Destroy => state.device_info.remove(resource),
+            deck_device_info_v1::Request::FinishSetup => state
+                .device_info
+                .pending_commands
+                .push(DeviceInfoCommand::FinishSetup),
             other => tracing::warn!("Unknown deck_device_info_v1 request: {other:?}"),
         }
     }
@@ -262,7 +284,10 @@ impl Dispatch<DeckDeviceInfoV1, ()> for CompositorState {
 
 /// Advertise the `deck_device_info_v1` global.
 pub fn create_global(display: &DisplayHandle) {
-    display.create_global::<CompositorState, DeckDeviceInfoV1, ()>(2, ());
+    display.create_global::<CompositorState, DeckDeviceInfoV1, ()>(
+        DeckDeviceInfoV1::interface().version,
+        (),
+    );
 }
 
 #[cfg(test)]
@@ -351,7 +376,7 @@ mod replay_wire_test {
     use ::deck_device_info_v1::client::deck_device_info_v1::{
         self as client_api, DeviceState, SetupState,
     };
-    use bmc::compositor::{AccessPointInfo, SetupProgress};
+    use bmc::compositor::{AccessPointInfo, DeviceInfoCommand, SetupProgress};
     use bmc::manager::BmcState;
     use smithay::reexports::wayland_server::Display;
     use wayland_client::protocol::{wl_callback, wl_registry};
@@ -375,6 +400,7 @@ mod replay_wire_test {
             setup_url: String,
         },
         ReportIp,
+        FinishSetupFailed,
     }
 
     struct TestClient {
@@ -451,6 +477,7 @@ mod replay_wire_test {
                     Seen::AccessPoint { ssid, setup_url }
                 }
                 client_api::Event::ReportIp => Seen::ReportIp,
+                client_api::Event::FinishSetupFailed => Seen::FinishSetupFailed,
                 other => panic!("BUG: unexpected deck_device_info_v1 event {other:?}"),
             };
             state.seen.push(seen);
@@ -509,7 +536,7 @@ mod replay_wire_test {
     /// Bind `deck_device_info_v1` at the current version from a fresh client,
     /// leaving the bind's own replay in `client.seen`.
     fn bind(display: &mut Display<CompositorState>, compositor: &mut CompositorState) -> Bound {
-        bind_at(display, compositor, 2)
+        bind_at(display, compositor, 3)
     }
 
     fn bind_at(
@@ -749,6 +776,57 @@ mod replay_wire_test {
         let mut bound = bind_at(&mut display, &mut compositor, 1);
 
         compositor.device_info.report_ip();
+
+        assert_eq!(bound.collect_next(&mut display, &mut compositor), vec![]);
+    }
+
+    #[test]
+    fn a_finish_setup_from_the_overlay_is_handed_to_bmc() {
+        let (mut display, mut compositor) = compositor();
+        compositor
+            .device_info
+            .set_device_state(BmcState::SetupPending);
+        let mut bound = bind(&mut display, &mut compositor);
+
+        bound
+            .client
+            .feed
+            .as_ref()
+            .expect("BUG: bind leaves the feed bound")
+            .finish_setup();
+        bound.collect_next(&mut display, &mut compositor);
+
+        assert_eq!(
+            compositor.device_info.drain_commands(),
+            vec![DeviceInfoCommand::FinishSetup]
+        );
+    }
+
+    #[test]
+    fn finish_setup_failed_reaches_a_bound_overlay() {
+        let (mut display, mut compositor) = compositor();
+        compositor
+            .device_info
+            .set_device_state(BmcState::SetupPending);
+        let mut bound = bind(&mut display, &mut compositor);
+
+        compositor.device_info.finish_setup_failed();
+
+        assert_eq!(
+            bound.collect_next(&mut display, &mut compositor),
+            vec![Seen::FinishSetupFailed]
+        );
+    }
+
+    #[test]
+    fn a_v2_client_is_spared_the_finish_setup_failed_it_never_asked_for() {
+        let (mut display, mut compositor) = compositor();
+        compositor
+            .device_info
+            .set_device_state(BmcState::SetupPending);
+        let mut bound = bind_at(&mut display, &mut compositor, 2);
+
+        compositor.device_info.finish_setup_failed();
 
         assert_eq!(bound.collect_next(&mut display, &mut compositor), vec![]);
     }

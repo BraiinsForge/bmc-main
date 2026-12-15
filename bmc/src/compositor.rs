@@ -324,6 +324,14 @@ pub enum AlarmCommand {
     Snooze,
 }
 
+/// Commands the device-info overlay sends over `deck_device_info_v1`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeviceInfoCommand {
+    /// Leave the settings step with the saved settings.
+    /// A refusal or failure is answered by [`Compositor::broadcast_finish_setup_failed`].
+    FinishSetup,
+}
+
 /// Wi-Fi setup commands the device-info
 /// overlay sends over `deck_wifi_setup_v1`.
 #[derive(Clone, PartialEq, Eq)]
@@ -631,6 +639,12 @@ pub trait Compositor: Send + Sync {
         Ok(())
     }
 
+    /// Tell the device-info overlay its `finish_setup` was not carried out,
+    /// via the one-shot `deck_device_info_v1` `finish_setup_failed` event. Default: no-op.
+    fn broadcast_finish_setup_failed(&self) -> Result<(), CompositorError> {
+        Ok(())
+    }
+
     /// Broadcast that the alarm is ringing to the alarm-overlay via `deck_alarm_v1`
     /// `alarm_ringing` event.
     /// Default: no-op.
@@ -697,6 +711,10 @@ pub trait Compositor: Send + Sync {
     /// Get a receiver for the Wi-Fi setup commands
     /// the device-info overlay sends over `deck_wifi_setup_v1`.
     fn wifi_setup_receiver(&self) -> mpsc::UnboundedReceiver<WifiSetupCommand>;
+
+    /// Get a receiver for the commands
+    /// the device-info overlay sends over `deck_device_info_v1`.
+    fn device_info_receiver(&self) -> mpsc::UnboundedReceiver<DeviceInfoCommand>;
 
     /// Get a sender for LED request status updates flowing back to the
     /// originating widget. The compositor owns the receiver and emits

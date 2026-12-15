@@ -917,6 +917,7 @@ fn run_loop(
             overlay.forward_alarm_requests();
             overlay.forward_wifi_setup_requests();
             overlay.forward_localization_requests();
+            overlay.forward_device_info_requests();
         }
 
         let now = Instant::now();

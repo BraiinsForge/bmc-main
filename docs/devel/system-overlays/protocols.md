@@ -99,20 +99,23 @@ edge-triggered emit) is in [`compositor-integration.md`](compositor-integration.
 
 ## `deck_device_info_v1`
 
-New for the device-info overlay. A one-way, event-only feed: bmc owns the device lifecycle (setup mode, WiFi
-provisioning) and its recovery policies, and this interface mirrors that state to the overlay for display. The overlay
-sends nothing back on it. The network list's scans and joins and a language pick go over protocols of their own, and the
-rest of what the user can trigger from these screens is either overlay-local (touch dismiss of the operational flow) or
-owned by bmc's own policy timers, so this dispatch is pure fan-out with a replay cache and needs no command channel back
-to bmc.
+New for the device-info overlay. bmc owns the device lifecycle (setup mode, WiFi provisioning) and its recovery
+policies, and this interface mirrors that state to the overlay for display. The one thing the overlay asks of bmc on it
+is `finish_setup`, which finishes the setup from the settings step's screen. The network list's scans and joins and a
+language pick go over protocols of their own, and the rest of what the user can trigger from these screens is either
+overlay-local (touch dismiss of the operational flow) or owned by bmc's own policy timers.
 
-### `deck_device_info_v1` (version 2)
+### `deck_device_info_v1` (version 3)
 
-Version 2 adds `report_ip`, which the IP-report button drives.
+Version 2 adds `report_ip`, which the IP-report button drives. Version 3 adds `finish_setup` and `finish_setup_failed`,
+which the settings step's *Continue with defaults* drives.
 
 Requests:
 
 - `destroy` — Destructor.
+- `finish_setup` — Since v3. Finish the setup with the settings the device has. Success is the `device_setup_success`
+  step of `setup_progress`; a refusal or a failure is `finish_setup_failed`. bmc refuses it outside the settings step
+  and on a miner, which takes its pool on the settings page.
 
 Events:
 
@@ -124,12 +127,14 @@ Events:
   SSID with the cable's URL where the wizard is reached over the cable. Both empty while neither is reachable.
 - `report_ip` — Since v2. The user pressed the IP-report button. The overlay raises its operational connect-info screen.
   Edge-driven; not replayed on bind. See "The IP-report button" below.
+- `finish_setup_failed` — Since v3. A `finish_setup` was refused or failed. Every v3 client gets it, not only the one
+  that asked. Edge-driven; not replayed on bind.
 
 **Replay-on-bind.** The last value of each of the three state events is cached compositor-side and replayed on bind, so
-a late-binding overlay starts from the complete picture; `report_ip` is not a state and is never replayed (see "The
-IP-report button" below). `device_state` is replayed only once known — an overlay bound before bmc is up keeps waiting
-instead of acting on a guessed lifecycle state. `access_point` replays empty strings while the AP is down (mirroring
-`wifi_ap`).
+a late-binding overlay starts from the complete picture; `report_ip` and `finish_setup_failed` are not states and are
+never replayed (see "The IP-report button" below). `device_state` is replayed only once known — an overlay bound before
+bmc is up keeps waiting instead of acting on a guessed lifecycle state. `access_point` replays empty strings while the
+AP is down (mirroring `wifi_ap`).
 
 `setup_progress` is the one event that is **not** replayed verbatim, because it is the only one describing a
 *transition* rather than a current condition. The replay carries only the steps a client cannot reconstruct from the
@@ -160,7 +165,7 @@ apart: a join that fails on the spot rather than after trying. A queue would fix
 `access_point` event deliberately duplicates the settings protocol's `wifi_ap` (bmc broadcasts once, the compositor fans
 out to both) so the device-info overlay does not bind `deck_settings_v1`, which carries tray semantics (preemption,
 brightness). A retry/reconfigure control on the failure screens was considered and dropped — recovery lives in the
-settings tray — and would be a version bump adding a request plus the inbound command plumbing.
+settings tray — and would be a version bump adding a request.
 
 **The IP-report button.** `report_ip` is the one event that describes neither a condition nor a transition: it is bmc
 asking for a screen on the user's behalf after a short press. Nothing caches it, nothing replays it, and it carries no

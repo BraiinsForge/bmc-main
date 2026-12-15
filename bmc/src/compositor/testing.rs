@@ -73,6 +73,7 @@ pub(crate) struct RecordingCompositor {
     credential_update_attempts: AtomicUsize,
     shutdown_calls: AtomicUsize,
     report_ip_broadcasts: AtomicUsize,
+    finish_setup_failed_broadcasts: AtomicUsize,
     pub(crate) wifi_scans: Mutex<Vec<WifiScanAnswer>>,
     pub(crate) wifi_join_answers: Mutex<Vec<(WifiJoinId, WifiJoinAnswer)>>,
     pub(crate) wifi_setup_clients: Mutex<Vec<bool>>,
@@ -122,6 +123,10 @@ impl RecordingCompositor {
 
     pub(crate) fn report_ip_broadcast_count(&self) -> usize {
         self.report_ip_broadcasts.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn finish_setup_failed_broadcast_count(&self) -> usize {
+        self.finish_setup_failed_broadcasts.load(Ordering::Relaxed)
     }
 
     pub(crate) fn credential_update_attempt_count(&self) -> usize {
@@ -621,6 +626,11 @@ impl Compositor for RecordingCompositor {
         rx
     }
 
+    fn device_info_receiver(&self) -> tokio::sync::mpsc::UnboundedReceiver<DeviceInfoCommand> {
+        let (_tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        rx
+    }
+
     fn request_status_sender(&self) -> tokio::sync::mpsc::UnboundedSender<LedRequestStatusEvent> {
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
         tx
@@ -653,6 +663,12 @@ impl Compositor for RecordingCompositor {
 
     fn broadcast_report_ip(&self) -> Result<(), CompositorError> {
         self.report_ip_broadcasts.fetch_add(1, Ordering::Relaxed);
+        Ok(())
+    }
+
+    fn broadcast_finish_setup_failed(&self) -> Result<(), CompositorError> {
+        self.finish_setup_failed_broadcasts
+            .fetch_add(1, Ordering::Relaxed);
         Ok(())
     }
 }

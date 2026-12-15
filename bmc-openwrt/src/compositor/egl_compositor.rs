@@ -41,9 +41,9 @@ use super::{
 };
 use bmc::compositor::{
     AccessPointInfo, ActiveScene, AlarmCommand, Compositor, CompositorError, CompositorEvent,
-    DeclineReason, InstanceId, LedRequestStatusEvent, SceneLayout, SettingsCommand, SetupProgress,
-    WidgetAction, WidgetInstanceKey, WidgetRegistration, WifiJoinAnswer, WifiJoinId,
-    WifiScanAnswer, WifiSetupCommand,
+    DeclineReason, DeviceInfoCommand, InstanceId, LedRequestStatusEvent, SceneLayout,
+    SettingsCommand, SetupProgress, WidgetAction, WidgetInstanceKey, WidgetRegistration,
+    WifiJoinAnswer, WifiJoinId, WifiScanAnswer, WifiSetupCommand,
 };
 use bmc::manager::BmcState;
 use bmc_platform::TouchTransform;
@@ -263,6 +263,8 @@ pub struct EglCompositor {
     alarm_rx: Mutex<Option<mpsc::UnboundedReceiver<AlarmCommand>>>,
     wifi_setup_tx: mpsc::UnboundedSender<WifiSetupCommand>,
     wifi_setup_rx: Mutex<Option<mpsc::UnboundedReceiver<WifiSetupCommand>>>,
+    device_info_tx: mpsc::UnboundedSender<DeviceInfoCommand>,
+    device_info_rx: Mutex<Option<mpsc::UnboundedReceiver<DeviceInfoCommand>>>,
     thread_handle: Mutex<Option<JoinHandle<()>>>,
     device_access: DeviceAccessConfig,
     profile: bmc_platform::HardwareProfile,
@@ -332,6 +334,7 @@ impl EglCompositor {
         let (settings_tx, settings_rx) = mpsc::unbounded_channel();
         let (alarm_tx, alarm_rx) = mpsc::unbounded_channel();
         let (wifi_setup_tx, wifi_setup_rx) = mpsc::unbounded_channel();
+        let (device_info_tx, device_info_rx) = mpsc::unbounded_channel();
 
         Self {
             wayland_display: Mutex::new(None),
@@ -350,6 +353,8 @@ impl EglCompositor {
             alarm_rx: Mutex::new(Some(alarm_rx)),
             wifi_setup_tx,
             wifi_setup_rx: Mutex::new(Some(wifi_setup_rx)),
+            device_info_tx,
+            device_info_rx: Mutex::new(Some(device_info_rx)),
             thread_handle: Mutex::new(None),
             device_access,
             profile,
@@ -397,6 +402,7 @@ impl EglCompositor {
         settings_tx: mpsc::UnboundedSender<SettingsCommand>,
         alarm_tx: mpsc::UnboundedSender<AlarmCommand>,
         wifi_setup_tx: mpsc::UnboundedSender<WifiSetupCommand>,
+        device_info_tx: mpsc::UnboundedSender<DeviceInfoCommand>,
         status_rx: mpsc::UnboundedReceiver<LedRequestStatusEvent>,
         active_scene_tx: watch::Sender<Option<ActiveScene>>,
         connected_widgets_tx: watch::Sender<BTreeSet<InstanceId>>,
@@ -562,6 +568,7 @@ impl EglCompositor {
             settings_tx,
             alarm_tx,
             wifi_setup_tx,
+            device_info_tx,
             status_rx,
             active_scene_tx,
             connected_widgets_tx,
@@ -1091,6 +1098,7 @@ struct AppState {
     settings_tx: mpsc::UnboundedSender<SettingsCommand>,
     alarm_tx: mpsc::UnboundedSender<AlarmCommand>,
     wifi_setup_tx: mpsc::UnboundedSender<WifiSetupCommand>,
+    device_info_tx: mpsc::UnboundedSender<DeviceInfoCommand>,
     status_rx: mpsc::UnboundedReceiver<LedRequestStatusEvent>,
     /// Latest active scene, published to consumers via a `watch` channel.
     active_scene_tx: watch::Sender<Option<ActiveScene>>,
@@ -2726,6 +2734,9 @@ fn handle_command(state: &mut AppState, cmd: CompositorCommand) {
         CompositorCommand::ReportIp => {
             state.compositor.device_info.report_ip();
         }
+        CompositorCommand::FinishSetupFailed => {
+            state.compositor.device_info.finish_setup_failed();
+        }
     }
 }
 
@@ -2883,6 +2894,13 @@ fn process_protocol_events(state: &mut AppState) {
         }
     }
 
+    for cmd in state.compositor.device_info.drain_commands() {
+        if let Err(e) = state.device_info_tx.send(cmd) {
+            tracing::error!(?e, "dropped device-info command: handler receiver closed");
+            state.compositor.device_info.finish_setup_failed();
+        }
+    }
+
     // Status acks come from the tokio side, so they have no calloop wake
     // source of their own — they are drained here every loop iteration. The
     // loop iterates at least every `FRAME_CALLBACK_TICK` (the tick is
@@ -2944,6 +2962,7 @@ impl Compositor for EglCompositor {
         let settings_tx = self.settings_tx.clone();
         let alarm_tx = self.alarm_tx.clone();
         let wifi_setup_tx = self.wifi_setup_tx.clone();
+        let device_info_tx = self.device_info_tx.clone();
         let status_rx = self
             .status_rx
             .lock()
@@ -2973,6 +2992,7 @@ impl Compositor for EglCompositor {
                     settings_tx,
                     alarm_tx,
                     wifi_setup_tx,
+                    device_info_tx,
                     status_rx,
                     active_scene_tx,
                     connected_widgets_tx,
@@ -3223,6 +3243,12 @@ impl Compositor for EglCompositor {
             .map_err(|e| CompositorError::SendError(e.to_string()))
     }
 
+    fn broadcast_finish_setup_failed(&self) -> Result<(), CompositorError> {
+        self.command_tx
+            .send(CompositorCommand::FinishSetupFailed)
+            .map_err(|e| CompositorError::SendError(e.to_string()))
+    }
+
     fn update_widget_params(
         &self,
         key: WidgetInstanceKey,
@@ -3282,6 +3308,14 @@ impl Compositor for EglCompositor {
             .expect("BUG: wifi_setup_rx lock poisoned")
             .take()
             .expect("BUG: wifi_setup_receiver already taken")
+    }
+
+    fn device_info_receiver(&self) -> mpsc::UnboundedReceiver<DeviceInfoCommand> {
+        self.device_info_rx
+            .lock()
+            .expect("BUG: device_info_rx lock poisoned")
+            .take()
+            .expect("BUG: device_info_receiver already taken")
     }
 
     fn request_status_sender(&self) -> mpsc::UnboundedSender<LedRequestStatusEvent> {

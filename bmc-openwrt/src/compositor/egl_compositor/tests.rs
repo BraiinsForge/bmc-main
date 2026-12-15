@@ -158,6 +158,7 @@ fn make_app_state() -> AppState {
     let (settings_tx, _) = mpsc::unbounded_channel();
     let (alarm_tx, _) = mpsc::unbounded_channel();
     let (wifi_setup_tx, _) = mpsc::unbounded_channel();
+    let (device_info_tx, _) = mpsc::unbounded_channel();
     let (_status_tx, status_rx) = mpsc::unbounded_channel();
     let (active_scene_tx, _) = tokio::sync::watch::channel(None);
     let (connected_widgets_tx, _) = tokio::sync::watch::channel(std::collections::BTreeSet::new());
@@ -172,6 +173,7 @@ fn make_app_state() -> AppState {
         settings_tx,
         alarm_tx,
         wifi_setup_tx,
+        device_info_tx,
         status_rx,
         active_scene_tx,
         connected_widgets_tx,
