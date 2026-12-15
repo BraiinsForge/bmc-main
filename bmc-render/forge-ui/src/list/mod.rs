@@ -33,7 +33,8 @@ use crate::switch::{HEIGHT as SWITCH_HEIGHT, WIDTH as SWITCH_WIDTH};
 use crate::tile_body::TileBody;
 use crate::{Switch, Theme, TypeRole};
 
-const PADDING: f32 = 24.0;
+/// From a row's edge to its content, at both ends, so content a caller lays over a row lines up.
+pub const PADDING: f32 = 24.0;
 const ICON_SIZE: f32 = 24.0;
 const ICON_GAP: f32 = 16.0;
 /// Between the words and whatever ends the row.
