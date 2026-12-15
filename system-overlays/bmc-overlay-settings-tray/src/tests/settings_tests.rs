@@ -270,6 +270,24 @@ fn a_press_on_reconfigure_while_setup_starts_shakes_its_row() {
     assert!(overlay.reconfigure_motion.shake.is_some());
 }
 
+#[test]
+fn a_tap_on_reconfigure_lifted_within_its_frame_shakes_as_a_short_hold_does() {
+    let t0 = Instant::now();
+    let mut overlay = in_settings(t0);
+    nav(&mut overlay, Nav::Category(Category::Network), t0);
+    overlay.advance_motion(&touches(None, Some(ui::WIFI_RECONFIG_KEY)), t0);
+    assert!(overlay.reconfigure_motion.shake.is_some());
+}
+
+#[test]
+fn a_press_on_restart_held_past_its_frame_does_not_shake() {
+    let t0 = Instant::now();
+    let mut overlay = in_settings(t0);
+    nav(&mut overlay, Nav::Category(Category::System), t0);
+    overlay.advance_motion(&touches(Some(ui::RESTART_KEY), None), t0);
+    assert!(overlay.restart_motion.shake.is_none());
+}
+
 /// The tray on the Alarms page with the editor open on its one alarm.
 fn editing(t0: Instant) -> SettingsTrayOverlay {
     let mut overlay = in_settings(t0);

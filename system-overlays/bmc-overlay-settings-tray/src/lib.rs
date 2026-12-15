@@ -599,11 +599,15 @@ impl SettingsTrayOverlay {
             .into_iter()
             .find(|slider| touches.held(slider.key()).is_some());
         let started = Press::track(&mut self.press, touches, now);
-        // A row that cannot act says no to a press.
-        if started.as_deref() == Some(ui::WIFI_RECONFIG_KEY) && !self.reconfigure_answers() {
+        // A row that cannot act says no to a press, and so does one lifted in the frame it landed in,
+        // whose hold never began, as a hold let go early does.
+        let says_no = |key: &str, answers: bool| {
+            started.as_deref() == Some(key) && (!answers || touches.click(key).is_some())
+        };
+        if says_no(ui::WIFI_RECONFIG_KEY, self.reconfigure_answers()) {
             self.reconfigure_motion.refuse(now);
         }
-        if started.as_deref() == Some(ui::RESTART_KEY) && !self.restart_answers() {
+        if says_no(ui::RESTART_KEY, self.restart_answers()) {
             self.restart_motion.refuse(now);
         }
         if self
