@@ -20,6 +20,8 @@
 
 //! The day chips: weekdays, none lit, a week starting on Sunday, Czech, and pressed.
 
+use std::time::Duration;
+
 use bmc_forge_ui::day_chips::{DIAMETER, DayChip};
 use bmc_forge_ui::motion::{Ripple, RippleSample};
 use bmc_forge_ui::spacing::{BLOCK_GAP, GAP_SMALL, SCREEN_MARGIN};
@@ -52,19 +54,21 @@ fn day_chips(ctx: &mut SceneCtx, ui: &mut Ui) {
     let pressed_ms = ctx
         .slider("Pressed for (ms)", 300.0, 0.0, 700.0, 10.0)
         .get();
-    let mut ripple = Ripple::from_hit(TouchHit {
-        x: DIAMETER * 0.7,
-        y: DIAMETER * 0.3,
-        width: DIAMETER,
-        height: DIAMETER,
-    });
+    let ripple = Ripple::from_hit(
+        TouchHit {
+            x: DIAMETER * 0.7,
+            y: DIAMETER * 0.3,
+            width: DIAMETER,
+            height: DIAMETER,
+        },
+        Duration::ZERO,
+    );
     #[expect(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
         reason = "the slider steps through whole, positive milliseconds"
     )]
-    ripple.advance(pressed_ms as u32);
-    let ripple = ripple.sample();
+    let ripple = ripple.sample(Duration::from_millis(pressed_ms as u64));
     let theme = Theme::default();
     ctx.node_stage(ui, Full, move || {
         let weekdays = [true, true, true, true, true, false, false];

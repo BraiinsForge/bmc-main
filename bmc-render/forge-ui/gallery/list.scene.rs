@@ -20,6 +20,8 @@
 
 //! Grouped list rows with every kind of trailing part, pressed and disabled.
 
+use std::time::Duration;
+
 use bmc_forge_ui::list::{RowForm, RowSize, Trailing};
 use bmc_forge_ui::motion::{Ripple, RippleSample};
 use bmc_forge_ui::spacing::{BLOCK_GAP, SCREEN_MARGIN};
@@ -76,14 +78,16 @@ fn list(ctx: &mut SceneCtx, ui: &mut Ui) {
     let skeleton = ctx.select("Alarms", &ALARMS, 0).get() == 1;
     let theme = Theme::default();
     // Pressed near the right end, so the shot shows the ripple cut at the rounding.
-    let mut ripple = Ripple::from_hit(TouchHit {
-        x: WIDTH * 0.9,
-        y: RowSize::Compact.height() * 0.8,
-        width: WIDTH,
-        height: RowSize::Compact.height(),
-    });
-    ripple.advance(pressed_ms);
-    let ripple = ripple.sample();
+    let ripple = Ripple::from_hit(
+        TouchHit {
+            x: WIDTH * 0.9,
+            y: RowSize::Compact.height() * 0.8,
+            width: WIDTH,
+            height: RowSize::Compact.height(),
+        },
+        Duration::ZERO,
+    );
+    let ripple = ripple.sample(Duration::from_millis(u64::from(pressed_ms)));
     ctx.node_stage(ui, Full, move || {
         row(
             props!(padding: SCREEN_MARGIN, gap: BLOCK_GAP, background: theme.scheme.surface, flex: 1),

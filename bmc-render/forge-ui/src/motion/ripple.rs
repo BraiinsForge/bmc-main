@@ -18,16 +18,18 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
+use std::time::Duration;
+
 use bmc_ui::TouchHit;
 
 use super::{ease_out_cubic, progress};
 
 /// How long the ripple spreads while the finger stays down.
-const SPREAD_MS: u32 = 700;
+const SPREAD: Duration = Duration::from_millis(700);
 /// How long the ripple takes to finish spreading after a lift, fading out over the same time.
-const FINISH_MS: u32 = 350;
+const FINISH: Duration = Duration::from_millis(350);
 /// How long the ripple fades when the finger slides off, its spread stopped where it is.
-const CANCEL_FADE_MS: u32 = 150;
+const CANCEL_FADE: Duration = Duration::from_millis(150);
 /// The share of the reach the ripple starts at, so the touch shows at once.
 const START_SPREAD: f32 = 0.08;
 
@@ -44,7 +46,8 @@ pub struct Ripple {
     y: f32,
     reach: f32,
     phase: Phase,
-    elapsed_ms: u32,
+    /// When the current phase began.
+    since: Duration,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -64,10 +67,10 @@ pub struct RippleSample {
 }
 
 impl Ripple {
-    /// Creates a ripple spreading from where `hit` came down on a control.
+    /// Creates a ripple spreading from where `hit` came down on a control at `now`.
     /// Each press makes a new one, so a second press spreads from the start again.
     #[must_use]
-    pub fn from_hit(hit: TouchHit) -> Self {
+    pub fn from_hit(hit: TouchHit, now: Duration) -> Self {
         // The distance from the finger to the farthest of the four corners.
         let reach = [
             (0.0, 0.0),
@@ -83,70 +86,66 @@ impl Ripple {
             y: hit.y,
             reach,
             phase: Phase::Spreading,
-            elapsed_ms: 0,
+            since: now,
         }
     }
 
-    /// The finger lifted on the control: the spread finishes as it fades.
-    pub fn lift(&mut self) {
+    /// The finger lifted on the control at `now`: the spread finishes as it fades.
+    pub fn lift(&mut self, now: Duration) {
         if self.phase == Phase::Spreading {
             self.phase = Phase::Finishing {
-                from: self.spread(),
+                from: self.spread(now),
             };
-            self.elapsed_ms = 0;
+            self.since = now;
         }
     }
 
-    /// The finger slid off before lifting: the spread stops and fades.
-    pub fn slide_off(&mut self) {
+    /// The finger slid off at `now`, before lifting: the spread stops and fades.
+    pub fn slide_off(&mut self, now: Duration) {
         if self.phase == Phase::Spreading {
             self.phase = Phase::Fading {
-                spread: self.spread(),
+                spread: self.spread(now),
             };
-            self.elapsed_ms = 0;
+            self.since = now;
         }
     }
 
-    pub fn advance(&mut self, delta_ms: u32) {
-        self.elapsed_ms = self.elapsed_ms.saturating_add(delta_ms);
-    }
-
-    /// The ripple to draw this frame; `None` once it has faded.
+    /// The ripple to draw at `now`; `None` once it has faded.
     #[must_use]
-    pub fn sample(&self) -> Option<RippleSample> {
+    pub fn sample(&self, now: Duration) -> Option<RippleSample> {
         let opacity = match self.phase {
             Phase::Spreading => 1.0,
-            Phase::Finishing { .. } => 1.0 - progress(self.elapsed_ms, FINISH_MS),
-            Phase::Fading { .. } => 1.0 - progress(self.elapsed_ms, CANCEL_FADE_MS),
+            Phase::Finishing { .. } => 1.0 - progress(self.since, now, FINISH),
+            Phase::Fading { .. } => 1.0 - progress(self.since, now, CANCEL_FADE),
         };
         (opacity > 0.0).then(|| RippleSample {
             x: self.x,
             y: self.y,
-            radius: self.reach * self.spread(),
+            radius: self.reach * self.spread(now),
             opacity,
         })
     }
 
-    /// Whether a later frame would draw it differently.
+    /// Whether a frame later than `now` would draw it differently.
     #[must_use]
-    pub fn moving(&self) -> bool {
-        let duration_ms = match self.phase {
-            Phase::Spreading => SPREAD_MS,
-            Phase::Finishing { .. } => FINISH_MS,
-            Phase::Fading { .. } => CANCEL_FADE_MS,
+    pub fn moving(&self, now: Duration) -> bool {
+        let duration = match self.phase {
+            Phase::Spreading => SPREAD,
+            Phase::Finishing { .. } => FINISH,
+            Phase::Fading { .. } => CANCEL_FADE,
         };
-        self.elapsed_ms < duration_ms
+        now.saturating_sub(self.since) < duration
     }
 
-    /// How far towards the farthest corner it has spread, from 0 to 1.
-    fn spread(&self) -> f32 {
+    /// How far towards the farthest corner it has spread by `now`, from 0 to 1.
+    fn spread(&self, now: Duration) -> f32 {
         match self.phase {
             Phase::Spreading => {
-                let t = ease_out_cubic(progress(self.elapsed_ms, SPREAD_MS));
+                let t = ease_out_cubic(progress(self.since, now, SPREAD));
                 START_SPREAD + (1.0 - START_SPREAD) * t
             }
             Phase::Finishing { from } => {
-                let t = ease_out_cubic(progress(self.elapsed_ms, FINISH_MS));
+                let t = ease_out_cubic(progress(self.since, now, FINISH));
                 from + (1.0 - from) * t
             }
             Phase::Fading { spread } => spread,
@@ -156,13 +155,17 @@ impl Ripple {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use bmc_ui::TouchHit;
 
-    use super::{CANCEL_FADE_MS, FINISH_MS, Ripple, SPREAD_MS, START_SPREAD};
+    use super::{CANCEL_FADE, FINISH, Ripple, SPREAD, START_SPREAD};
 
-    const EARLY_IN_THE_SPREAD_MS: u32 = 175;
-    const MID_FINISH_MS: u32 = 175;
-    const MID_FADE_MS: u32 = 75;
+    const EARLY_IN_THE_SPREAD: Duration = Duration::from_millis(175);
+    const MID_FINISH: Duration = Duration::from_millis(175);
+    const MID_FADE: Duration = Duration::from_millis(75);
+    /// When the finger came down: far from zero, so a sample that ignores the start shows.
+    const DOWN: Duration = Duration::from_secs(3_600);
     /// A 400 × 104 tile pressed at its top-left corner, so the reach is its diagonal.
     const HIT: TouchHit = TouchHit {
         x: 0.0,
@@ -175,72 +178,80 @@ mod tests {
         HIT.width.hypot(HIT.height)
     }
 
-    fn radius(ripple: &Ripple) -> f32 {
-        ripple.sample().expect("BUG: the ripple still shows").radius
+    fn pressed() -> Ripple {
+        Ripple::from_hit(HIT, DOWN)
+    }
+
+    fn radius(ripple: &Ripple, now: Duration) -> f32 {
+        ripple
+            .sample(now)
+            .expect("BUG: the ripple still shows")
+            .radius
     }
 
     #[test]
     fn a_press_shows_at_once() {
-        assert_eq!(radius(&Ripple::from_hit(HIT)), START_SPREAD * reach());
+        assert_eq!(radius(&pressed(), DOWN), START_SPREAD * reach());
     }
 
     #[test]
     fn a_held_press_reaches_the_farthest_corner_and_stops_moving() {
-        let mut ripple = Ripple::from_hit(HIT);
-        ripple.advance(SPREAD_MS);
-        assert_eq!(radius(&ripple), reach());
-        assert!(!ripple.moving(), "nothing changes while the finger rests");
+        let ripple = pressed();
+        assert_eq!(radius(&ripple, DOWN + SPREAD), reach());
+        assert!(
+            !ripple.moving(DOWN + SPREAD),
+            "nothing changes while the finger rests"
+        );
     }
 
     #[test]
     fn a_lift_mid_spread_keeps_spreading_from_where_it_was() {
-        let mut ripple = Ripple::from_hit(HIT);
-        ripple.advance(EARLY_IN_THE_SPREAD_MS);
-        let at_lift = radius(&ripple);
-        ripple.lift();
+        let mut ripple = pressed();
+        let lifted = DOWN + EARLY_IN_THE_SPREAD;
+        let at_lift = radius(&ripple, lifted);
+        ripple.lift(lifted);
         assert!(
-            (radius(&ripple) - at_lift).abs() < f32::EPSILON,
+            (radius(&ripple, lifted) - at_lift).abs() < f32::EPSILON,
             "a lift picks the spread up where it was"
         );
-        ripple.advance(MID_FINISH_MS);
-        assert!(radius(&ripple) > at_lift, "and it goes on spreading");
+        assert!(
+            radius(&ripple, lifted + MID_FINISH) > at_lift,
+            "and it goes on spreading"
+        );
     }
 
     #[test]
     fn a_lift_mid_spread_ends() {
-        let mut ripple = Ripple::from_hit(HIT);
-        ripple.advance(EARLY_IN_THE_SPREAD_MS);
-        ripple.lift();
-        ripple.advance(FINISH_MS);
-        assert_eq!(ripple.sample(), None);
-        assert!(!ripple.moving());
+        let mut ripple = pressed();
+        let lifted = DOWN + EARLY_IN_THE_SPREAD;
+        ripple.lift(lifted);
+        assert_eq!(ripple.sample(lifted + FINISH), None);
+        assert!(!ripple.moving(lifted + FINISH));
     }
 
     #[test]
     fn a_slide_off_stops_the_spread_where_it_is() {
-        let mut ripple = Ripple::from_hit(HIT);
-        ripple.advance(EARLY_IN_THE_SPREAD_MS);
-        let at_slide = radius(&ripple);
-        ripple.slide_off();
-        ripple.advance(MID_FADE_MS);
-        assert_eq!(radius(&ripple), at_slide);
+        let mut ripple = pressed();
+        let slid = DOWN + EARLY_IN_THE_SPREAD;
+        let at_slide = radius(&ripple, slid);
+        ripple.slide_off(slid);
+        assert_eq!(radius(&ripple, slid + MID_FADE), at_slide);
     }
 
     #[test]
     fn a_slide_off_fades_out_and_ends() {
-        let mut ripple = Ripple::from_hit(HIT);
-        ripple.slide_off();
-        ripple.advance(CANCEL_FADE_MS);
-        assert_eq!(ripple.sample(), None);
-        assert!(!ripple.moving());
+        let mut ripple = pressed();
+        ripple.slide_off(DOWN);
+        assert_eq!(ripple.sample(DOWN + CANCEL_FADE), None);
+        assert!(!ripple.moving(DOWN + CANCEL_FADE));
     }
 
     #[test]
     fn a_lift_after_a_slide_off_changes_nothing() {
-        let mut ripple = Ripple::from_hit(HIT);
-        ripple.slide_off();
+        let mut ripple = pressed();
+        ripple.slide_off(DOWN);
         let slid = ripple;
-        ripple.lift();
+        ripple.lift(DOWN + MID_FADE);
         assert_eq!(ripple, slid);
     }
 }

@@ -732,10 +732,11 @@ Selection is a state too, but not a motion: a selected category sits on the sele
 ### In code
 
 [`bmc_forge_ui::motion`](../../bmc-render/forge-ui/src/motion/mod.rs): `Ripple`, `Hold` and `Shake` hold each motion's
-state. The caller advances them by the milliseconds since the last frame (`advance(delta_ms)`), never by the clock,
-since widgets have none to read; each says whether it still moves, so the caller knows to ask for another frame. A
-component takes the motion as a sampled value (the ripple's centre, radius and opacity; the ring's share; the shake's
-offset) and only draws it.
+state. Each keeps when it started and is sampled at the `now` the caller passes, a `Duration` on the caller's monotonic
+clock, so a frame arriving late after an idle stretch draws only the time that really passed. An overlay reads its
+`Instant`; a widget has no clock to read until the host offers one, and adds up its frames' time meanwhile. Each says
+whether it still moves, so the caller knows to ask for another frame. A component takes the motion as a sampled value
+(the ripple's centre, radius and opacity; the ring's share; the shake's offset) and only draws it.
 
 ### Not decided yet
 

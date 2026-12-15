@@ -20,6 +20,8 @@
 
 //! The round icon button in every state it has.
 
+use std::time::Duration;
+
 use bmc_forge_ui::icon_button::SIZE;
 use bmc_forge_ui::motion::Ripple;
 use bmc_forge_ui::spacing::{BLOCK_GAP, GAP_SMALL, SCREEN_MARGIN};
@@ -35,19 +37,21 @@ fn icon_button(ctx: &mut SceneCtx, ui: &mut Ui) {
         .get();
     let theme = Theme::default();
     // Pressed off-centre, as a thumb lands.
-    let mut ripple = Ripple::from_hit(TouchHit {
-        x: SIZE * 0.7,
-        y: SIZE * 0.65,
-        width: SIZE,
-        height: SIZE,
-    });
+    let ripple = Ripple::from_hit(
+        TouchHit {
+            x: SIZE * 0.7,
+            y: SIZE * 0.65,
+            width: SIZE,
+            height: SIZE,
+        },
+        Duration::ZERO,
+    );
     #[expect(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
         reason = "the slider steps through whole, positive milliseconds"
     )]
-    ripple.advance(pressed_ms as u32);
-    let ripple = ripple.sample();
+    let ripple = ripple.sample(Duration::from_millis(pressed_ms as u64));
     ctx.node_stage(ui, Full, move || {
         let back = ensure_registered(&icons::ARROW_LEFT);
         let close = ensure_registered(&icons::CLOSE);

@@ -20,6 +20,8 @@
 
 //! A category column: one item selected, one pressed, and German titles to fit.
 
+use std::time::Duration;
+
 use bmc_forge_ui::category_item::{HEIGHT, Selection, WIDTH};
 use bmc_forge_ui::motion::Ripple;
 use bmc_forge_ui::spacing::{BLOCK_GAP, ROW_GAP, SCREEN_MARGIN};
@@ -43,14 +45,16 @@ fn category_item(ctx: &mut SceneCtx, ui: &mut Ui) {
         .slider("Pressed for (ms)", 300.0, 0.0, 700.0, 10.0)
         .get());
     let theme = Theme::default();
-    let mut ripple = Ripple::from_hit(TouchHit {
-        x: WIDTH * 0.8,
-        y: HEIGHT * 0.3,
-        width: WIDTH,
-        height: HEIGHT,
-    });
-    ripple.advance(pressed_ms);
-    let ripple = ripple.sample();
+    let ripple = Ripple::from_hit(
+        TouchHit {
+            x: WIDTH * 0.8,
+            y: HEIGHT * 0.3,
+            width: WIDTH,
+            height: HEIGHT,
+        },
+        Duration::ZERO,
+    );
+    let ripple = ripple.sample(Duration::from_millis(u64::from(pressed_ms)));
     ctx.node_stage(ui, Full, move || {
         let item = |icon, title, supporting, selection, key| CategoryItem {
             icon: ensure_registered(icon),

@@ -19,15 +19,16 @@
 // the grant above.
 
 use std::f32::consts::TAU;
+use std::time::Duration;
 
 use super::progress;
 
-const SHAKE_MS: u32 = 320;
+const SHAKE: Duration = Duration::from_millis(320);
 const SHAKE_PX: f32 = 6.0;
 const SWINGS: f32 = 4.0;
 /// How long the reason shows at full strength before it dims back.
-const LIT_MS: u32 = 600;
-const DIM_MS: u32 = 400;
+const LIT: Duration = Duration::from_millis(600);
+const DIM: Duration = Duration::from_millis(400);
 
 /// One frame of a shake.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -40,80 +41,88 @@ pub struct ShakeSample {
 
 /// The control's "no": a sideways shake dying out while its reason lights up.
 /// A press on a disabled control starts one, and so does a hold let go early.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Shake {
-    elapsed_ms: u32,
+    started: Duration,
 }
 
 impl Shake {
-    pub fn advance(&mut self, delta_ms: u32) {
-        self.elapsed_ms = self.elapsed_ms.saturating_add(delta_ms);
+    /// Creates a `Shake` starting at `now`.
+    #[must_use]
+    pub const fn new(now: Duration) -> Self {
+        Self { started: now }
     }
 
-    /// How far sideways to draw the control this frame, in pixels.
+    /// How far sideways to draw the control at `now`, in pixels.
     #[must_use]
-    pub fn offset(&self) -> f32 {
-        let t = progress(self.elapsed_ms, SHAKE_MS);
+    pub fn offset(&self, now: Duration) -> f32 {
+        let t = progress(self.started, now, SHAKE);
         SHAKE_PX * (TAU * SWINGS * t).sin() * (1.0 - t)
     }
 
-    /// How lit the reason is, from 1 (full strength) back to 0 (its resting look).
+    /// How lit the reason is at `now`, from 1 (full strength) back to 0 (its resting look).
     #[must_use]
-    pub fn emphasis(&self) -> f32 {
-        if self.elapsed_ms < LIT_MS {
-            1.0
-        } else {
-            1.0 - progress(self.elapsed_ms - LIT_MS, DIM_MS)
-        }
+    pub fn emphasis(&self, now: Duration) -> f32 {
+        1.0 - progress(self.started.saturating_add(LIT), now, DIM)
     }
 
     #[must_use]
-    pub fn sample(&self) -> ShakeSample {
+    pub fn sample(&self, now: Duration) -> ShakeSample {
         ShakeSample {
-            offset: self.offset(),
-            emphasis: self.emphasis(),
+            offset: self.offset(now),
+            emphasis: self.emphasis(now),
         }
     }
 
-    /// Whether a later frame would draw it differently.
+    /// Whether a frame later than `now` would draw it differently.
     #[must_use]
-    pub fn moving(&self) -> bool {
-        self.elapsed_ms < LIT_MS + DIM_MS
+    pub fn moving(&self, now: Duration) -> bool {
+        now.saturating_sub(self.started) < LIT.saturating_add(DIM)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{DIM_MS, LIT_MS, SHAKE_MS, SHAKE_PX, Shake};
+    use std::time::Duration;
 
-    fn after(elapsed_ms: u32) -> Shake {
-        let mut shake = Shake::default();
-        shake.advance(elapsed_ms);
-        shake
+    use super::{DIM, LIT, SHAKE, SHAKE_PX, Shake};
+
+    /// When the shake started: far from zero, so a sample that ignores the start shows.
+    const START: Duration = Duration::from_secs(3_600);
+
+    fn after(elapsed: Duration) -> Duration {
+        START + elapsed
     }
 
     #[test]
     fn the_shake_swings_sideways() {
-        let widest = (0..SHAKE_MS)
-            .map(|ms| after(ms).offset().abs())
+        let shake = Shake::new(START);
+        let widest = (0..SHAKE.as_millis())
+            .map(|ms| {
+                let ms = u64::try_from(ms).expect("BUG: a shake lasts milliseconds");
+                shake.offset(after(Duration::from_millis(ms))).abs()
+            })
             .fold(0.0, f32::max);
         assert!(widest > SHAKE_PX / 2.0, "swings at most {widest} px");
     }
 
     #[test]
     fn the_shake_comes_to_rest() {
-        assert_eq!(after(SHAKE_MS).offset(), 0.0);
+        assert_eq!(Shake::new(START).offset(after(SHAKE)), 0.0);
     }
 
     #[test]
     fn the_reason_stays_lit_before_it_dims() {
-        assert_eq!(after(LIT_MS - 1).emphasis(), 1.0);
+        assert_eq!(
+            Shake::new(START).emphasis(after(LIT.saturating_sub(Duration::from_millis(1)))),
+            1.0
+        );
     }
 
     #[test]
     fn the_reason_dims_back_and_the_shake_ends() {
-        let shake = after(LIT_MS + DIM_MS);
-        assert_eq!(shake.emphasis(), 0.0);
-        assert!(!shake.moving());
+        let shake = Shake::new(START);
+        assert_eq!(shake.emphasis(after(LIT + DIM)), 0.0);
+        assert!(!shake.moving(after(LIT + DIM)));
     }
 }

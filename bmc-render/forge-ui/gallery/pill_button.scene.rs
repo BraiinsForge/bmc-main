@@ -20,6 +20,8 @@
 
 //! The pill button in every state and emphasis it has, and at the widths its labels give it.
 
+use std::time::Duration;
+
 use bmc_forge_ui::motion::Ripple;
 use bmc_forge_ui::pill_button::{Emphasis, HEIGHT};
 use bmc_forge_ui::spacing::{BLOCK_GAP, GAP_SMALL, SCREEN_MARGIN};
@@ -39,19 +41,21 @@ fn pill_button(ctx: &mut SceneCtx, ui: &mut Ui) {
         .get();
     let theme = Theme::default();
     // Pressed near the right end, so the masks have a ripple to hold back.
-    let mut ripple = Ripple::from_hit(TouchHit {
-        x: SETTINGS_WIDTH - 30.0,
-        y: HEIGHT * 0.3,
-        width: SETTINGS_WIDTH,
-        height: HEIGHT,
-    });
+    let ripple = Ripple::from_hit(
+        TouchHit {
+            x: SETTINGS_WIDTH - 30.0,
+            y: HEIGHT * 0.3,
+            width: SETTINGS_WIDTH,
+            height: HEIGHT,
+        },
+        Duration::ZERO,
+    );
     #[expect(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
         reason = "the slider steps through whole, positive milliseconds"
     )]
-    ripple.advance(pressed_ms as u32);
-    let ripple = ripple.sample();
+    let ripple = ripple.sample(Duration::from_millis(pressed_ms as u64));
     ctx.node_stage(ui, Full, move || {
         let cog = ensure_registered(&icons::COG);
         let plus = ensure_registered(&icons::PLUS);

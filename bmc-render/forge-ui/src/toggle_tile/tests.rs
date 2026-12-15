@@ -18,6 +18,8 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
+use std::time::Duration;
+
 use bmc_ui::{ArcFill, Color, Draw, Node, SvgId, TextOverflow, interaction_keys};
 
 use super::{Status, TileFeedback, ToggleTile};
@@ -37,7 +39,7 @@ const RIPPLE: RippleSample = RippleSample {
     opacity: 1.0,
 };
 /// Partway through the shake, while it swings and the reason is lit.
-const SHAKEN_MS: u32 = 50;
+const SHAKEN: Duration = Duration::from_millis(50);
 
 fn tile(state: Toggle, availability: Availability, feedback: TileFeedback) -> ToggleTile<'static> {
     ToggleTile {
@@ -57,10 +59,8 @@ fn tile(state: Toggle, availability: Availability, feedback: TileFeedback) -> To
 }
 
 fn shaken() -> TileFeedback {
-    let mut shake = Shake::default();
-    shake.advance(SHAKEN_MS);
     TileFeedback {
-        shake: Some(shake.sample()),
+        shake: Some(Shake::new(Duration::ZERO).sample(SHAKEN)),
         ..TileFeedback::default()
     }
 }
@@ -253,7 +253,11 @@ fn the_whole_tile_answers_to_its_key() {
 }
 
 fn ring_colour(state: Toggle) -> Color {
-    let held = plain(state, "Restart in 1.0 s", Some(HoldSample { ring: Some(0.5) }));
+    let held = plain(
+        state,
+        "Restart in 1.0 s",
+        Some(HoldSample { ring: Some(0.5) }),
+    );
     canvases(&held.view(&Theme::default()))
         .into_iter()
         .flat_map(|(_, draws)| draws)
@@ -282,7 +286,11 @@ fn an_on_tiles_hold_ring_shows_on_the_accent_fill() {
 fn a_disabled_hold_tile_draws_no_ring() {
     let held = ToggleTile {
         availability: Availability::Disabled,
-        ..plain(Toggle::Off, "Restart in 1.0 s", Some(HoldSample { ring: Some(0.5) }))
+        ..plain(
+            Toggle::Off,
+            "Restart in 1.0 s",
+            Some(HoldSample { ring: Some(0.5) }),
+        )
     };
     let rings = canvases(&held.view(&Theme::default()))
         .into_iter()

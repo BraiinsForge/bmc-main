@@ -20,6 +20,8 @@
 
 //! The nav tile at rest and pressed, beside a toggle tile it shares a grid with.
 
+use std::time::Duration;
+
 use bmc_forge_ui::icons::{self, IconPair};
 use bmc_forge_ui::motion::Ripple;
 use bmc_forge_ui::spacing::{BLOCK_GAP, SCREEN_MARGIN};
@@ -47,14 +49,16 @@ fn nav_tile(ctx: &mut SceneCtx, ui: &mut Ui) {
         .get());
     let theme = Theme::default();
     // Pressed near a corner, so the shot shows the ripple cut at the rounding.
-    let mut ripple = Ripple::from_hit(TouchHit {
-        x: WIDTH * 0.85,
-        y: HEIGHT * 0.2,
-        width: WIDTH,
-        height: HEIGHT,
-    });
-    ripple.advance(pressed_ms);
-    let ripple = ripple.sample();
+    let ripple = Ripple::from_hit(
+        TouchHit {
+            x: WIDTH * 0.85,
+            y: HEIGHT * 0.2,
+            width: WIDTH,
+            height: HEIGHT,
+        },
+        Duration::ZERO,
+    );
+    let ripple = ripple.sample(Duration::from_millis(u64::from(pressed_ms)));
     ctx.node_stage(ui, Full, move || {
         let chevron = ensure_registered(&icons::CHEVRON_RIGHT);
         let restart = ensure_registered(&icons::RESTART);

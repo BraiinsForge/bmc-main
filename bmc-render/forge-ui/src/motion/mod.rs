@@ -22,25 +22,26 @@
 //!
 //! The caller owns these values and draws every frame from them;
 //! the renderer is never handed an animation.
-//! Time enters only as each frame's `delta_ms`, since a wasm widget has no clock,
-//! and each value says whether it still moves, so the caller knows to ask for another frame.
+//! Time is the caller's monotonic clock, as a `Duration` since any fixed point:
+//! each value keeps when it started and is sampled at the `now` the caller passes,
+//! so a frame arriving late after an idle stretch draws only the time that really passed.
+//! Each value says whether it still moves, so the caller knows to ask for another frame.
 
 mod hold;
 mod ripple;
 mod shake;
 
-pub use hold::{Hold, HoldSample};
+use std::time::Duration;
+
+pub use hold::{Hold, HoldLength, HoldSample};
 pub use ripple::{Ripple, RippleSample};
 pub use shake::{Shake, ShakeSample};
 
-/// How far `elapsed_ms` has got through an animation `duration_ms` long, from 0 to 1.
-fn progress(elapsed_ms: u32, duration_ms: u32) -> f32 {
-    #[expect(
-        clippy::cast_precision_loss,
-        reason = "animations last seconds, far inside f32's exact integers"
-    )]
-    let t = elapsed_ms as f32 / duration_ms.max(1) as f32;
-    t.min(1.0)
+/// How far an animation `duration` long, started at `since`, has got by `now`, from 0 to 1.
+fn progress(since: Duration, now: Duration, duration: Duration) -> f32 {
+    now.saturating_sub(since)
+        .div_duration_f32(duration)
+        .min(1.0)
 }
 
 fn ease_out_cubic(t: f32) -> f32 {

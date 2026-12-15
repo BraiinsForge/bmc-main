@@ -20,6 +20,8 @@
 
 //! The body under a fixed-size control, at rest, rippling and holding, off and on.
 
+use std::time::Duration;
+
 use bmc_forge_ui::motion::Ripple;
 use bmc_forge_ui::shape::RADIUS_LARGE;
 use bmc_forge_ui::shape::Radii;
@@ -77,19 +79,21 @@ fn tile_body(ctx: &mut SceneCtx, ui: &mut Ui) {
         ring: None,
     };
     // Pressed near a corner, so the shot shows the ripple cut at the rounding.
-    let mut ripple = Ripple::from_hit(TouchHit {
-        x: WIDTH * 0.92,
-        y: HEIGHT * 0.15,
-        width: WIDTH,
-        height: HEIGHT,
-    });
+    let ripple = Ripple::from_hit(
+        TouchHit {
+            x: WIDTH * 0.92,
+            y: HEIGHT * 0.15,
+            width: WIDTH,
+            height: HEIGHT,
+        },
+        Duration::ZERO,
+    );
     #[expect(
         clippy::cast_possible_truncation,
         clippy::cast_sign_loss,
         reason = "the slider steps through whole, positive milliseconds"
     )]
-    ripple.advance(pressed_ms as u32);
-    let ripple = ripple.sample();
+    let ripple = ripple.sample(Duration::from_millis(pressed_ms as u64));
     let ring = HoldRing {
         icon_centre: ICON_CENTRE,
         icon_size: ICON_SIZE,

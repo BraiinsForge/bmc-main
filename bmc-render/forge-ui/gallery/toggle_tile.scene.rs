@@ -20,10 +20,12 @@
 
 //! The toggle tile in every state it has.
 
-use std::num::NonZeroU32;
+use std::time::Duration;
 
 use bmc_forge_ui::icons::{self, IconPair};
-use bmc_forge_ui::motion::{Hold, HoldSample, Ripple, RippleSample, Shake, ShakeSample};
+use bmc_forge_ui::motion::{
+    Hold, HoldLength, HoldSample, Ripple, RippleSample, Shake, ShakeSample,
+};
 use bmc_forge_ui::spacing::{BLOCK_GAP, SCREEN_MARGIN};
 use bmc_forge_ui::toggle_tile::{HEIGHT, Status, TileFeedback};
 use bmc_forge_ui::{Availability, Theme, Toggle, ToggleTile};
@@ -33,9 +35,10 @@ scene_meta! { title: "Forge UI / Toggle Tile" }
 
 const WIDTH: f32 = 400.0;
 const COLUMNS: usize = 3;
-const HOLD_MS: u32 = 2_000;
+const HOLD: HoldLength =
+    HoldLength::from_ring(Duration::from_secs(2)).expect("BUG: a ring takes time");
 
-/// The scene's motion values, each advanced to the time its knob sets.
+/// The scene's motion values, each sampled at the time its knob sets.
 #[derive(Clone, Copy)]
 struct Motion {
     ripple: Option<RippleSample>,
@@ -49,42 +52,42 @@ struct Motion {
     clippy::cast_sign_loss,
     reason = "the sliders step through whole, positive milliseconds"
 )]
-fn ms(slider: f32) -> u32 {
-    slider as u32
+fn ms(slider: f32) -> Duration {
+    Duration::from_millis(slider as u64)
 }
 
-/// The scene's motion values and the hold's countdown, each advanced to the time its knob sets.
+/// The scene's motion values and the hold's countdown, each sampled at the time its knob sets.
 fn motion(ctx: &mut SceneCtx) -> (Motion, String) {
-    let pressed_ms = ms(ctx
+    let pressed = ms(ctx
         .slider("Pressed for (ms)", 300.0, 0.0, 700.0, 10.0)
         .get());
-    let shaken_ms = ms(ctx
+    let shaken = ms(ctx
         .slider("Shaken for (ms)", 60.0, 0.0, 1_000.0, 10.0)
         .get());
-    let held_ms = ms(ctx
+    let held = ms(ctx
         .slider("Held for (ms)", 1_000.0, 0.0, 2_600.0, 10.0)
         .get());
     // Pressed near a corner, so the shot shows the ripple cut at the rounding.
-    let mut ripple = Ripple::from_hit(TouchHit {
-        x: WIDTH * 0.85,
-        y: HEIGHT * 0.2,
-        width: WIDTH,
-        height: HEIGHT,
-    });
-    ripple.advance(pressed_ms);
-    let mut shake = Shake::default();
-    shake.advance(shaken_ms);
-    let mut hold = Hold::from_ring_ms(NonZeroU32::new(HOLD_MS).expect("BUG: a hold lasts"));
+    let ripple = Ripple::from_hit(
+        TouchHit {
+            x: WIDTH * 0.85,
+            y: HEIGHT * 0.2,
+            width: WIDTH,
+            height: HEIGHT,
+        },
+        Duration::ZERO,
+    );
+    let mut hold = Hold::new(HOLD, Duration::ZERO);
     // A completed hold would be the control's action; the scene only shows the ring.
-    let _ = hold.advance(held_ms);
-    let countdown = hold.left_ms().map_or_else(
+    let _ = hold.poll(held);
+    let countdown = hold.left(held).map_or_else(
         || "Restarting…".to_owned(),
-        |left| format!("Restart in {:.1} s", f64::from(left) / 1_000.0),
+        |left| format!("Restart in {:.1} s", left.as_secs_f64()),
     );
     let motion = Motion {
-        ripple: ripple.sample(),
-        shake: shake.sample(),
-        hold: hold.moving().then(|| hold.sample()),
+        ripple: ripple.sample(pressed),
+        shake: Shake::new(Duration::ZERO).sample(shaken),
+        hold: hold.moving(held).then(|| hold.sample(held)),
     };
     (motion, countdown)
 }

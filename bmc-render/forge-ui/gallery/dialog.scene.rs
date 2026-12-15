@@ -20,6 +20,8 @@
 
 //! The dialog in each size its viewports give it, and as a form over the whole Deck.
 
+use std::time::Duration;
+
 use bmc_forge_ui::dialog::{self, DialogBody, DialogSize};
 use bmc_forge_ui::motion::{Ripple, RippleSample};
 use bmc_forge_ui::pill_button::Emphasis;
@@ -115,19 +117,25 @@ fn sizes(theme: &Theme, layout: &str) -> Node {
         shape: ViewportShape::Round,
     };
     // Cancel pressed near its right end, so the shot shows its ends masked in the panel's colour.
-    let mut pressed = Ripple::from_hit(TouchHit {
-        x: 100.0,
-        y: 14.0,
-        width: 120.0,
-        height: 48.0,
-    });
-    pressed.advance(300);
+    let pressed = Ripple::from_hit(
+        TouchHit {
+            x: 100.0,
+            y: 14.0,
+            width: 120.0,
+            height: 48.0,
+        },
+        Duration::ZERO,
+    );
     let viewports = if layout == "large-and-round" {
         vec![(rectangle(638.0, 480.0), None, None), (round, None, None)]
     } else {
         vec![
             (rectangle(638.0, 238.0), Some("Deleting…"), None),
-            (rectangle(317.0, 238.0), None, pressed.sample()),
+            (
+                rectangle(317.0, 238.0),
+                None,
+                pressed.sample(Duration::from_millis(300)),
+            ),
         ]
     };
     row(
