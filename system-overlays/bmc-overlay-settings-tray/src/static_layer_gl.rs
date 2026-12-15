@@ -27,6 +27,8 @@ use bmc_system_overlay::gl_check::{
     assert_moving_damage_matches_full_paint,
 };
 
+use bmc_forge_ui::motion::HoldSample;
+
 use super::*;
 use crate::tree::tray_tree;
 
@@ -305,9 +307,11 @@ fn a_restart_hold_on_the_decks_system_page_paints_as_a_full_paint_does() {
             }
             .with_caps(Some(caps));
             view.system.hint = RestartHint::Holding { seconds_left: 3 };
-            view.system.feedback = HoldFeedback {
-                ring: Some(f32::from(frame) / f32::from(FRAMES)),
-                ..HoldFeedback::default()
+            view.system.feedback = TileFeedback {
+                hold: Some(HoldSample {
+                    ring: Some(f32::from(frame) / f32::from(FRAMES)),
+                }),
+                ..TileFeedback::default()
             };
             run.paint(
                 FrameKind::Fresh,

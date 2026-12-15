@@ -44,6 +44,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use crate::ui::settings::clock::HourFormat;
 use bmc_forge_ui::motion::RippleSample;
+use bmc_forge_ui::toggle_tile::TileFeedback;
 use bmc_intl::{Intl, format_lazy};
 use bmc_render::renderer::Renderer;
 use bmc_system_overlay::AlarmResult;
@@ -65,7 +66,7 @@ use crate::ui::WifiView;
 use crate::ui::settings::alarms::editor::EditorView;
 use crate::ui::settings::alarms::{AlarmData, AlarmListView};
 use crate::ui::settings::system::{RestartHint, SystemView};
-use crate::ui::settings::{Category, HoldFeedback, ReconfigureHint, Screen};
+use crate::ui::settings::{Category, ReconfigureHint, Screen};
 
 /// Idle wake cadence for re-reading the connectivity snapshot while up.
 const NETWORK_REFRESH: Duration = Duration::from_secs(2);
@@ -169,7 +170,7 @@ pub struct SettingsTrayView {
     /// The night tile has waited for bmc long enough to say so.
     pub night_pending: bool,
     pub reconfigure: ReconfigureHint,
-    pub reconfigure_feedback: HoldFeedback,
+    pub reconfigure_feedback: TileFeedback,
 }
 
 impl SettingsTrayView {
@@ -206,7 +207,7 @@ impl SettingsTrayView {
             dragging: None,
             night_pending: false,
             reconfigure: ReconfigureHint::Rest,
-            reconfigure_feedback: HoldFeedback::default(),
+            reconfigure_feedback: TileFeedback::default(),
         }
     }
 

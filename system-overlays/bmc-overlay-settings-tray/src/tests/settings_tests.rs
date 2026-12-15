@@ -295,7 +295,14 @@ fn a_dismiss_drops_the_ring_of_a_live_hold() {
     overlay.begin_dismiss();
     let later = overlay.motion_clock.at(t0 + Duration::from_secs(1));
     overlay.restart_motion.settle(later);
-    assert_eq!(overlay.restart_motion.feedback(later).ring, None);
+    assert_eq!(
+        overlay
+            .restart_motion
+            .feedback(later)
+            .hold
+            .and_then(|hold| hold.ring),
+        None
+    );
 }
 
 #[test]
@@ -455,7 +462,11 @@ fn a_hold_starting_after_a_quiet_spell_starts_its_ring_from_empty() {
         .map(|step| later + Duration::from_millis(10 * step))
         .find_map(|at| {
             overlay.advance_motion(&TouchInput::default(), at);
-            overlay.view(at, &english()).reconfigure_feedback.ring
+            overlay
+                .view(at, &english())
+                .reconfigure_feedback
+                .hold
+                .and_then(|hold| hold.ring)
         });
     assert!(ring.is_some_and(|full| full < 0.01), "{ring:?}");
 }
@@ -570,7 +581,10 @@ fn a_reconfigure_let_go_early_drains_and_shakes() {
     overlay.follow_reconfigure(ButtonState::Holding { since: t0 }, released);
     assert!(overlay.reconfigure_motion.shake.is_some());
     let feedback = overlay.view(released, &english()).reconfigure_feedback;
-    assert!(feedback.ring.is_some(), "the ring drains from where it was");
+    assert!(
+        feedback.hold.and_then(|hold| hold.ring).is_some(),
+        "the ring drains from where it was"
+    );
 }
 
 #[test]
@@ -709,7 +723,10 @@ fn a_restart_let_go_early_drains_and_shakes() {
     overlay.follow_restart(RestartState::Holding { since: t0 }, released);
     assert!(overlay.restart_motion.shake.is_some());
     let feedback = overlay.view(released, &english()).system.feedback;
-    assert!(feedback.ring.is_some(), "the ring drains from where it was");
+    assert!(
+        feedback.hold.and_then(|hold| hold.ring).is_some(),
+        "the ring drains from where it was"
+    );
 }
 
 #[test]

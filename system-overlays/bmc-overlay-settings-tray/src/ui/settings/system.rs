@@ -21,14 +21,14 @@
 //! Settings › System: the Deck, its version, and the hold that restarts it.
 
 use bmc_forge_ui::spacing::GAP_SMALL;
-use bmc_forge_ui::{Availability, TypeRole};
+use bmc_forge_ui::toggle_tile::{Status, TileFeedback};
+use bmc_forge_ui::{Availability, HoldRow, TypeRole};
 use bmc_intl::{Intl, format_message};
 use bmc_render::ui::{
     CrossAlign, Draw, Node, Span, SvgId, TRANSPARENT, TextStyle, canvas, col, props, row,
 };
 
 use super::SettingsScreen;
-use super::hold_row::{HoldFeedback, HoldRow};
 use crate::icons::DECK_ABOUT;
 
 /// The product's name beside the drawing: a brand, the same in every language.
@@ -42,7 +42,6 @@ const DRAWING_WIDTH: f32 = 220.0;
 const DRAWING_GAP: f32 = 56.0;
 /// From the pane's top to the Restart row.
 const RESTART_TOP: f32 = 220.0;
-const RESTART_ROW_HEIGHT: f32 = 96.0;
 
 /// Where the Restart hold has got to, as its hint says.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -75,7 +74,7 @@ pub struct SystemView {
     pub hint: RestartHint,
     /// bmc's reason for a declined restart, worded in the tray's language.
     pub declined_reason: Option<String>,
-    pub feedback: HoldFeedback,
+    pub feedback: TileFeedback,
     pub icons: SystemIcons,
 }
 
@@ -141,9 +140,13 @@ pub(super) fn page(screen: &SettingsScreen<'_>, width: f32) -> Node {
     };
     // A hold under way or a refusal reads at full strength;
     // a press let go early or refused lights the hint for a moment.
-    let lit = match view.hint {
-        RestartHint::Holding { .. } | RestartHint::Declined | RestartHint::Failed => 1.0,
-        RestartHint::Rest | RestartHint::Restarting | RestartHint::Unavailable => view.feedback.lit,
+    let status = match view.hint {
+        RestartHint::Holding { .. } | RestartHint::Declined | RestartHint::Failed => {
+            Status::Plain(&hint)
+        }
+        RestartHint::Rest | RestartHint::Restarting | RestartHint::Unavailable => {
+            Status::Hint(&hint)
+        }
     };
     col(
         props!(width: width),
@@ -157,16 +160,14 @@ pub(super) fn page(screen: &SettingsScreen<'_>, width: f32) -> Node {
             HoldRow {
                 icon: view.icons.restart,
                 title: &title,
-                hint: &hint,
-                feedback: HoldFeedback {
-                    lit,
+                status,
+                availability,
+                feedback: TileFeedback {
+                    ripple: screen.ripple(crate::ui::RESTART_KEY),
                     ..view.feedback
                 },
-                availability,
-                ripple: screen.ripple(crate::ui::RESTART_KEY),
                 key: crate::ui::RESTART_KEY,
                 width,
-                height: RESTART_ROW_HEIGHT,
             }
             .view(theme),
         ],

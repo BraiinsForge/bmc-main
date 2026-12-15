@@ -1556,11 +1556,11 @@ fn settings_cards(
     SettingsTrayView,
     &'static LocalKey<RefCell<TrayCardStates>>,
 )> {
+    use bmc_forge_ui::motion::HoldSample;
+    use bmc_forge_ui::toggle_tile::TileFeedback;
     use bmc_overlay_settings_tray::ui::settings::alarms::{AlarmData, Failure, RefusedSwitch};
     use bmc_overlay_settings_tray::ui::settings::system::RestartHint;
-    use bmc_overlay_settings_tray::ui::settings::{
-        Category, HoldFeedback, ReconfigureHint, Screen,
-    };
+    use bmc_overlay_settings_tray::ui::settings::{Category, ReconfigureHint, Screen};
     let on = |category| {
         let mut view = tray_view(stage, caps);
         view.screen = Screen::Settings(category);
@@ -1602,9 +1602,9 @@ fn settings_cards(
             "Settings › Network, holding Reconfigure Wi-Fi",
             network(|view| {
                 view.reconfigure = ReconfigureHint::Holding { seconds_left: 3 };
-                view.reconfigure_feedback = HoldFeedback {
-                    ring: Some(0.4),
-                    ..HoldFeedback::default()
+                view.reconfigure_feedback = TileFeedback {
+                    hold: Some(HoldSample { ring: Some(0.4) }),
+                    ..TileFeedback::default()
                 };
             }),
             &TRAY_SETTINGS_NETWORK_HOLDING,
@@ -1627,9 +1627,9 @@ fn settings_cards(
             "Settings › System, holding Restart",
             system(|view| {
                 view.system.hint = RestartHint::Holding { seconds_left: 3 };
-                view.system.feedback = HoldFeedback {
-                    ring: Some(0.4),
-                    ..HoldFeedback::default()
+                view.system.feedback = TileFeedback {
+                    hold: Some(HoldSample { ring: Some(0.4) }),
+                    ..TileFeedback::default()
                 };
             }),
             &TRAY_SETTINGS_SYSTEM_HOLDING,

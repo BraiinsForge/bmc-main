@@ -23,7 +23,6 @@
 
 pub mod alarms;
 pub mod clock;
-mod hold_row;
 mod network;
 pub mod system;
 #[cfg(test)]
@@ -36,7 +35,6 @@ use bmc_forge_ui::{Availability, CategoryItem, HeaderBar, IconButton, Theme, Typ
 use bmc_intl::{Intl, format_message};
 use bmc_render::ui::{CrossAlign, Node, Span, SvgId, TextOverflow, col, props, row};
 
-pub use hold_row::HoldFeedback;
 pub use network::{Connection, NetworkPage, ReconfigureHint};
 
 use super::CLOSE_KEY;

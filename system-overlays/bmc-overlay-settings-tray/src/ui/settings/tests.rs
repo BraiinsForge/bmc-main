@@ -19,13 +19,13 @@
 // the grant above.
 
 use bmc_forge_ui::Theme;
+use bmc_forge_ui::motion::HoldSample;
+use bmc_forge_ui::toggle_tile::TileFeedback;
 use bmc_render::ui::{Draw, Node, SvgId, interaction_keys};
 
 use super::alarms::{AlarmData, AlarmListView};
 use super::system::{RestartHint, SystemView};
-use super::{
-    Category, Connection, ForgeIcons, HoldFeedback, NetworkPage, ReconfigureHint, SettingsScreen,
-};
+use super::{Category, Connection, ForgeIcons, NetworkPage, ReconfigureHint, SettingsScreen};
 use crate::ui::test_support::{children, english, shows, texts};
 
 fn network() -> NetworkPage<'static> {
@@ -34,7 +34,7 @@ fn network() -> NetworkPage<'static> {
         ip: Some("192.168.1.42"),
         hostname: Some("braiins-deck"),
         hint: ReconfigureHint::Rest,
-        feedback: HoldFeedback::default(),
+        feedback: TileFeedback::default(),
     }
 }
 
@@ -153,9 +153,9 @@ fn a_hold_counts_down_under_its_ring() {
         true,
         NetworkPage {
             hint: ReconfigureHint::Holding { seconds_left: 3 },
-            feedback: HoldFeedback {
-                ring: Some(0.4),
-                ..HoldFeedback::default()
+            feedback: TileFeedback {
+                hold: Some(HoldSample { ring: Some(0.4) }),
+                ..TileFeedback::default()
             },
             ..network()
         },
@@ -178,9 +178,9 @@ fn a_deck_that_cannot_start_setup_says_so_and_takes_no_ring() {
         true,
         NetworkPage {
             hint: ReconfigureHint::Unavailable,
-            feedback: HoldFeedback {
-                ring: Some(0.4),
-                ..HoldFeedback::default()
+            feedback: TileFeedback {
+                hold: Some(HoldSample { ring: Some(0.4) }),
+                ..TileFeedback::default()
             },
             ..network()
         },
@@ -241,9 +241,9 @@ fn a_resting_restart_row_says_how_long_to_hold_and_draws_no_ring() {
 #[test]
 fn a_restart_hold_counts_down_under_its_ring() {
     let tree = system_page(&SystemView {
-        feedback: HoldFeedback {
-            ring: Some(0.4),
-            ..HoldFeedback::default()
+        feedback: TileFeedback {
+            hold: Some(HoldSample { ring: Some(0.4) }),
+            ..TileFeedback::default()
         },
         ..restart(RestartHint::Holding { seconds_left: 3 })
     });
@@ -275,9 +275,9 @@ fn a_failed_restart_asks_to_try_again() {
 #[test]
 fn a_compositor_that_cannot_restart_says_so_and_takes_no_ring() {
     let tree = system_page(&SystemView {
-        feedback: HoldFeedback {
-            ring: Some(0.4),
-            ..HoldFeedback::default()
+        feedback: TileFeedback {
+            hold: Some(HoldSample { ring: Some(0.4) }),
+            ..TileFeedback::default()
         },
         ..restart(RestartHint::Unavailable)
     });

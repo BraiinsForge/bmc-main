@@ -21,6 +21,7 @@
 use std::time::{Duration, SystemTime};
 
 use crate::ui::settings::clock::HourFormat;
+use bmc_forge_ui::toggle_tile::TileFeedback;
 use bmc_forge_ui::{Availability, Theme};
 use bmc_render::ui::{FontWeight, Node, TextStyle, interaction_keys};
 use bmc_system_overlay::{AlarmNextRing, SettingsAlarm};
@@ -30,7 +31,7 @@ use crate::alarm_list::{ADD_KEY, AlarmList, PAGE_DOWN_KEY, row_key, switch_key};
 use crate::ui::settings::clock::Weekday;
 use crate::ui::settings::system::SystemView;
 use crate::ui::settings::{
-    Category, Connection, ForgeIcons, HoldFeedback, NetworkPage, ReconfigureHint, SettingsScreen,
+    Category, Connection, ForgeIcons, NetworkPage, ReconfigureHint, SettingsScreen,
 };
 use crate::ui::test_support::{answers, paragraphs, shows, texts};
 
@@ -80,7 +81,7 @@ fn screen(data: &AlarmData, list: &AlarmListView) -> Node {
             ip: None,
             hostname: None,
             hint: ReconfigureHint::Rest,
-            feedback: HoldFeedback::default(),
+            feedback: TileFeedback::default(),
         },
         system_version: None,
         alarms: data,

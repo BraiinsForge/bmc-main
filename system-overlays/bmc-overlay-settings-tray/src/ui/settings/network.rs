@@ -22,16 +22,15 @@
 //! and the hold that starts Wi-Fi setup over.
 
 use bmc_forge_ui::list::{RowForm, RowSize, Trailing};
-use bmc_forge_ui::{Availability, ListGroup, ListRow};
+use bmc_forge_ui::toggle_tile::{Status, TileFeedback};
+use bmc_forge_ui::{Availability, HoldRow, ListGroup, ListRow};
 use bmc_intl::{Intl, format_message};
 use bmc_render::ui::{Node, SvgId, col, props};
 
-use super::hold_row::{HoldFeedback, HoldRow};
 use super::{ForgeIcons, SettingsScreen};
 use crate::ui::WIFI_RECONFIG_KEY;
 use crate::ui::parts::{connection_label, ethernet, hostname_label, not_configured};
 
-const HOLD_ROW_HEIGHT: f32 = 88.0;
 /// Between the info rows and the hold row.
 const HOLD_ROW_GAP: f32 = 20.0;
 
@@ -86,7 +85,7 @@ pub struct NetworkPage<'a> {
     pub ip: Option<&'a str>,
     pub hostname: Option<&'a str>,
     pub hint: ReconfigureHint,
-    pub feedback: HoldFeedback,
+    pub feedback: TileFeedback,
 }
 
 impl NetworkPage<'_> {
@@ -160,12 +159,12 @@ impl NetworkPage<'_> {
         };
         // A hold under way or a failure reads at full strength;
         // a press let go early or refused lights the hint for a moment.
-        let lit = match self.hint {
-            ReconfigureHint::Holding { .. } | ReconfigureHint::Failed => 1.0,
+        let status = match self.hint {
+            ReconfigureHint::Holding { .. } | ReconfigureHint::Failed => Status::Plain(&hint),
             ReconfigureHint::Rest
             | ReconfigureHint::Starting
             | ReconfigureHint::SetupRunning
-            | ReconfigureHint::Unavailable => self.feedback.lit,
+            | ReconfigureHint::Unavailable => Status::Hint(&hint),
         };
         col(
             props!(width: width),
@@ -175,16 +174,14 @@ impl NetworkPage<'_> {
                 HoldRow {
                     icon: icons.wifi,
                     title: &title,
-                    hint: &hint,
-                    feedback: HoldFeedback {
-                        lit,
+                    status,
+                    availability,
+                    feedback: TileFeedback {
+                        ripple: screen.ripple(WIFI_RECONFIG_KEY),
                         ..self.feedback
                     },
-                    availability,
-                    ripple: screen.ripple(WIFI_RECONFIG_KEY),
                     key: WIFI_RECONFIG_KEY,
                     width,
-                    height: HOLD_ROW_HEIGHT,
                 }
                 .view(screen.theme),
             ],

@@ -21,9 +21,10 @@
 use std::time::{Duration, Instant};
 
 use bmc_forge_ui::motion::{Hold, HoldLength, Ripple, Shake};
+use bmc_forge_ui::toggle_tile::TileFeedback;
 use bmc_system_overlay::TouchInput;
 
-use crate::ui::settings::{Category, HoldFeedback};
+use crate::ui::settings::Category;
 use crate::{alarms, fsm, ui};
 
 /// The controls that answer a press with a ripple.
@@ -151,12 +152,12 @@ impl HoldMotion {
             || self.shake.is_some_and(|shake| shake.moving(now))
     }
 
-    pub(crate) fn feedback(&self, now: Duration) -> HoldFeedback {
-        let shake = self.shake.map(|shake| shake.sample(now));
-        HoldFeedback {
-            ring: self.hold.and_then(|hold| hold.ring(now)),
-            shake: shake.map_or(0.0, |shake| shake.offset),
-            lit: shake.map_or(0.0, |shake| shake.emphasis),
+    /// The ring and the shake at `now`; the press is sampled on its own.
+    pub(crate) fn feedback(&self, now: Duration) -> TileFeedback {
+        TileFeedback {
+            ripple: None,
+            shake: self.shake.map(|shake| shake.sample(now)),
+            hold: self.hold.map(|hold| hold.sample(now)),
         }
     }
 }
