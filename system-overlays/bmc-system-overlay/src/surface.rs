@@ -148,12 +148,7 @@ struct State {
     pending_alarm_event: Option<AlarmEvent>,
 
     localization: Option<DeckLocalizationV1>,
-    #[expect(
-        clippy::option_option,
-        reason = "outer Option latches event-arrived; inner None means no offered language is current"
-    )]
-    pending_language: Option<Option<Language>>,
-    pending_languages: Option<Vec<Language>>,
+    pending_localization: crate::overlay::LocalizationEvents,
 
     /// Whether this overlay opted into `deck_upgrade_v1` (its
     /// `SystemOverlay::uses_upgrade`).
@@ -259,8 +254,7 @@ impl Default for State {
             alarm: None,
             pending_alarm_event: None,
             localization: None,
-            pending_language: None,
-            pending_languages: None,
+            pending_localization: crate::overlay::LocalizationEvents::default(),
             wants_upgrade: false,
             upgrade: None,
             upgrade_decoder: UpgradeDecoder::default(),
@@ -343,7 +337,29 @@ impl State {
                 Language::default()
             })
         });
-        self.pending_language = Some(language);
+        self.pending_localization.language = Some(language);
+    }
+
+    fn note_localization_event(&mut self, event: deck_localization_v1::Event) {
+        use deck_localization_v1::Event;
+        match event {
+            Event::Language { value } => {
+                self.note_language(value.as_deref());
+            }
+            Event::Languages { tags } => self.note_languages(&tags),
+            Event::TimeSystem { value } => match value {
+                WEnum::Value(system) => self.pending_localization.time_system = Some(system),
+                WEnum::Unknown(raw) => tracing::warn!(raw, "unknown time system"),
+            },
+            Event::FirstDayOfWeek { day } => match day {
+                WEnum::Value(day) => self.pending_localization.first_day_of_week = Some(day),
+                WEnum::Unknown(raw) => tracing::warn!(raw, "first day of the week is no weekday"),
+            },
+            Event::TimeZone { name } => {
+                self.pending_localization.time_zone = Some(name);
+            }
+            other => tracing::debug!(?other, "unhandled deck_localization_v1 event"),
+        }
     }
 
     fn note_languages(&mut self, tags: &str) {
@@ -357,7 +373,7 @@ impl State {
                     .ok()
             })
             .collect();
-        self.pending_languages = Some(languages);
+        self.pending_localization.languages = Some(languages);
     }
 
     fn on_upgrade_event(&mut self, event: &deck_upgrade_v1::Event) {
@@ -851,12 +867,8 @@ impl LayerSurfaceClient {
         self.state.pending_alarm_event.take()
     }
 
-    /// The offered languages and the language, each as received since the last take.
-    pub fn take_localization(&mut self) -> (Option<Vec<Language>>, Option<Option<Language>>) {
-        (
-            self.state.pending_languages.take(),
-            self.state.pending_language.take(),
-        )
+    pub(crate) fn take_localization(&mut self) -> crate::overlay::LocalizationEvents {
+        std::mem::take(&mut self.state.pending_localization)
     }
 
     pub fn take_upgrade_update(&mut self) -> Option<crate::overlay::UpgradeUpdate> {
@@ -1149,7 +1161,7 @@ impl Dispatch<wl_registry::WlRegistry, ()> for State {
                 // Not opt-in like the protocols around it: every overlay renders copy.
                 "deck_localization_v1" => {
                     let localization =
-                        registry.bind::<DeckLocalizationV1, _, _>(name, version.min(1), qh, ());
+                        registry.bind::<DeckLocalizationV1, _, _>(name, version.min(2), qh, ());
                     state.localization = Some(localization);
                 }
                 "deck_upgrade_v1" if state.wants_upgrade => {
@@ -1360,13 +1372,7 @@ impl Dispatch<DeckLocalizationV1, ()> for State {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        match event {
-            deck_localization_v1::Event::Language { value } => {
-                state.note_language(value.as_deref());
-            }
-            deck_localization_v1::Event::Languages { tags } => state.note_languages(&tags),
-            other => tracing::debug!(?other, "unhandled deck_localization_v1 event"),
-        }
+        state.note_localization_event(event);
     }
 }
 
@@ -1796,11 +1802,17 @@ mod tests {
     fn a_language_arrives_as_its_tag_a_broken_tag_as_english_and_null_as_none() {
         let mut state = State::default();
         state.note_language(Some("zh"));
-        assert_eq!(state.pending_language, Some(Some(Language::ZH)));
+        assert_eq!(
+            state.pending_localization.language,
+            Some(Some(Language::ZH))
+        );
         state.note_language(Some("not a tag"));
-        assert_eq!(state.pending_language, Some(Some(Language::default())));
+        assert_eq!(
+            state.pending_localization.language,
+            Some(Some(Language::default()))
+        );
         state.note_language(None);
-        assert_eq!(state.pending_language, Some(None));
+        assert_eq!(state.pending_localization.language, Some(None));
     }
 
     #[test]
@@ -1808,8 +1820,38 @@ mod tests {
         let mut state = State::default();
         state.note_languages("en-GB zh not_a_tag");
         assert_eq!(
-            state.pending_languages,
+            state.pending_localization.languages,
             Some(vec![Language::EN_GB, Language::ZH])
+        );
+    }
+
+    #[test]
+    fn the_time_settings_are_kept_for_the_overlay() {
+        use ::deck_localization_v1::client::deck_localization_v1::Event;
+        let mut state = State::default();
+
+        for event in [
+            Event::TimeSystem {
+                value: WEnum::Value(crate::overlay::TimeSystem::Hour12),
+            },
+            Event::FirstDayOfWeek {
+                day: WEnum::Value(crate::overlay::Weekday::Sunday),
+            },
+            Event::TimeZone {
+                name: "Europe/Prague".to_owned(),
+            },
+        ] {
+            state.note_localization_event(event);
+        }
+
+        assert_eq!(
+            state.pending_localization,
+            crate::overlay::LocalizationEvents {
+                time_system: Some(crate::overlay::TimeSystem::Hour12),
+                first_day_of_week: Some(crate::overlay::Weekday::Sunday),
+                time_zone: Some("Europe/Prague".to_owned()),
+                ..crate::overlay::LocalizationEvents::default()
+            }
         );
     }
 

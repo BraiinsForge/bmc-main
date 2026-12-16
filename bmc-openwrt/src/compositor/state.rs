@@ -258,6 +258,19 @@ fn should_complete_frame_callback(
         .is_some_and(|eligible_generation| generation <= *eligible_generation)
 }
 
+/// Advertise the `deck_*` protocols, those a product lacks the hardware for left out.
+fn advertise_deck_globals(display: &DisplayHandle, profile: &bmc_platform::HardwareProfile) {
+    super::protocol::create_global::<CompositorState>(display);
+    super::screen_edge::create_global(display);
+    super::alarm::create_global(display);
+    super::upgrade::create_global(display);
+    super::settings::create_global(display);
+    super::device_info::create_global(display);
+    super::platform::create_global(display);
+    super::localization::create_global(display);
+    super::wifi_setup::create_global(display, profile);
+}
+
 impl CompositorState {
     pub fn deactivate_retained_widget(&mut self, key: bmc::compositor::WidgetInstanceKey) -> bool {
         let instance_id = key.to_string();
@@ -341,13 +354,7 @@ impl CompositorState {
         let touch_handle = seat.add_touch();
 
         let deck_widget_state = DeckWidgetProtocolState::new();
-        super::protocol::create_global::<Self>(&display_handle);
-        super::screen_edge::create_global(&display_handle);
-        super::alarm::create_global(&display_handle);
-        super::upgrade::create_global(&display_handle);
-        super::settings::create_global(&display_handle);
-        super::device_info::create_global(&display_handle);
-        super::platform::create_global(&display_handle);
+        advertise_deck_globals(&display_handle, profile);
 
         // Advertise the display as a wl_output so capture clients can reference it.
         let output = Output::new(
@@ -371,7 +378,6 @@ impl CompositorState {
 
         let output_capture_source_state = OutputCaptureSourceState::new::<Self>(&display_handle);
         let image_copy_capture_state = ImageCopyCaptureState::new::<Self>(&display_handle);
-        super::wifi_setup::create_global(&display_handle, profile);
 
         Self {
             display_handle,

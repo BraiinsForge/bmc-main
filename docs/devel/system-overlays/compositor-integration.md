@@ -266,6 +266,13 @@ or a display in `bmc-platform` and nowhere else. There is no incoming request be
 no resource list to prune: nothing in it changes, so a bound resource is written to once and then only destroyed. See
 [`protocols.md`](protocols.md) for the bit layout.
 
+## `deck_localization_v1` dispatch
+
+`localization.rs` takes its share of the settings bmc broadcasts to the widgets (`LocalizationState::on_setting`): the
+languages and the language, the clock, the first day of the week and the time zone. It caches each and replays it on
+bind. bmc broadcasts the languages only on a device with the i18n marker, and until it has, a `set_language` is dropped
+here, since bmc itself checks a tag only against the language packs it loaded.
+
 ## `deck_wifi_setup_v1` dispatch
 
 The compositor creates the `deck_wifi_setup_v1` global only on the Deck, and relays between the device-info overlay and

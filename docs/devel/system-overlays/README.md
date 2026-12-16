@@ -111,6 +111,8 @@ the compositor free of a dependency into the overlay folder:
   (`deck_platform_v1`).
 - `deck-wifi-setup-v1` — on-screen Wi-Fi setup: scan, join by a device-issued id, and whether a client joined the setup
   AP (`deck_wifi_setup_v1`).
+- `deck-localization-v1` — the device language, the clock, the first day of the week and the time zone
+  (`deck_localization_v1`), bound for every overlay.
 
 See [`protocols.md`](protocols.md) for each of them.
 

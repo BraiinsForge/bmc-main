@@ -5,13 +5,16 @@
     SPDX-License-Identifier: MIT
   </copyright>
 
-  <interface name="deck_localization_v1" version="1">
-    <description summary="the language the device speaks">
-      What every system overlay needs to render its copy: the device language.
+  <interface name="deck_localization_v1" version="2">
+    <description summary="how the device writes for its user">
+      What every system overlay needs to render its copy: the device language,
+      how the user reads a clock and a week, and the time zone.
       One global, bound by the overlay framework for every overlay,
       so no per-feature protocol has to carry it.
       An overlay can ask for a language too, so the device switches it without a browser.
-      A compositor of a device that does not offer its languages advertises no such global.
+      A device that does not offer its languages ignores `set_language` and sends no `languages`;
+      it may send no `language` either, and an overlay then speaks English.
+      Before version 2 the compositor of such a device advertised no global at all.
     </description>
 
     <request name="destroy" type="destructor">
@@ -29,7 +32,7 @@
         Null when the device no longer offers the language its setting carries:
         it then speaks English and no offered language is current.
         An overlay falls back to English on a tag it does not know.
-        Sent on bind and whenever the language changes.
+        Sent on bind once known and again whenever the language changes.
       </description>
       <arg name="value" type="string" allow-null="true" summary="BCP-47 language tag"/>
     </event>
@@ -42,6 +45,7 @@
         the new language once it is saved,
         or the language in effect when the request changes nothing,
         being a tag the device does not offer or the one it already speaks.
+        A device that offers no languages ignores the request and sends no answer.
       </description>
       <arg name="value" type="string" summary="BCP-47 language tag"/>
     </request>
@@ -53,6 +57,49 @@
         Sent on bind and whenever the list changes, always before `language`.
       </description>
       <arg name="tags" type="string" summary="space-separated BCP-47 language tags"/>
+    </event>
+
+    <enum name="time_system" since="2">
+      <description summary="the clock the device shows"/>
+      <entry name="hour12" value="0" summary="12-hour clock"/>
+      <entry name="hour24" value="1" summary="24-hour clock"/>
+    </enum>
+
+    <event name="time_system" since="2">
+      <description summary="clock setting">
+        The clock the user reads times of day on.
+        Sent on bind once known and again whenever the setting changes.
+      </description>
+      <arg name="value" type="uint" enum="time_system"/>
+    </event>
+
+    <enum name="weekday" since="2">
+      <description summary="a day of the week"/>
+      <entry name="monday" value="1"/>
+      <entry name="tuesday" value="2"/>
+      <entry name="wednesday" value="3"/>
+      <entry name="thursday" value="4"/>
+      <entry name="friday" value="5"/>
+      <entry name="saturday" value="6"/>
+      <entry name="sunday" value="7"/>
+    </enum>
+
+    <event name="first_day_of_week" since="2">
+      <description summary="the weekday the user's week starts on">
+        The day a client lists first when it shows the seven days of a week.
+        Sent on bind once known and again whenever the setting changes.
+      </description>
+      <arg name="day" type="uint" enum="weekday" summary="the week's first day"/>
+    </event>
+
+    <event name="time_zone" since="2">
+      <description summary="time zone setting">
+        The zone the device's clock runs in. A client that shows something
+        the device worked out in its zone asks for it anew on a change.
+        Sent on bind once known and again whenever the setting changes;
+        a daylight saving change is no change of zone.
+      </description>
+      <arg name="name" type="string" summary="IANA name, e.g. Europe/Prague"/>
     </event>
   </interface>
 </protocol>

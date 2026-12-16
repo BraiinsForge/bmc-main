@@ -414,6 +414,12 @@ impl std::fmt::Debug for WifiSetupRequest {
     }
 }
 
+/// The clock the device shows (the `deck_localization_v1` wire enum).
+pub use ::deck_localization_v1::client::deck_localization_v1::TimeSystem;
+
+/// A day of the week (the `deck_localization_v1` wire enum).
+pub use ::deck_localization_v1::client::deck_localization_v1::Weekday;
+
 /// How a network is secured (the `deck_wifi_setup_v1` wire enum).
 pub use ::deck_wifi_setup_v1::client::deck_wifi_setup_v1::Encryption as WifiSecurity;
 
@@ -1143,6 +1149,18 @@ pub trait SystemOverlay {
     /// and on every change, before `on_language`. Default: no-op.
     fn on_languages(&mut self, _offered: &[Language]) {}
 
+    /// The clock the user reads times of day on: on connect and on every change, before `tick`.
+    /// Default: no-op.
+    fn on_time_system(&mut self, _system: TimeSystem) {}
+
+    /// The weekday the user's week starts on: on connect and on every change, before `tick`.
+    /// Default: no-op.
+    fn on_first_day_of_week(&mut self, _day: Weekday) {}
+
+    /// The device's time zone, as an IANA name: on connect and on every change, before `tick`.
+    /// Default: no-op.
+    fn on_time_zone(&mut self, _name: &str) {}
+
     /// One-shot notification that a restart request was declined. Called
     /// before `tick`. Default: no-op.
     fn on_restart_declined(&mut self, _reason: RestartDeclined) {}
@@ -1309,23 +1327,42 @@ pub(crate) fn deliver_platform_events(overlay: &mut dyn SystemOverlay, events: P
     }
 }
 
-/// Hand the overlay the languages and the language, and word its frames in the language:
-/// in English while the device speaks none of those it offers.
-/// A change of wording marks the overlay's content dirty and asks for a fresh frame.
+/// The `deck_localization_v1` events received since the last dispatch round.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[expect(
     clippy::option_option,
-    reason = "the surface's language latch, as `take_localization` hands it over"
+    reason = "outer Option latches event-arrived; inner Option is the language, none while the device speaks none it offers"
 )]
+pub(crate) struct LocalizationEvents {
+    pub languages: Option<Vec<Language>>,
+    pub language: Option<Option<Language>>,
+    pub time_system: Option<TimeSystem>,
+    pub first_day_of_week: Option<Weekday>,
+    pub time_zone: Option<String>,
+}
+
+/// Hand the overlay the received localization events, and word its frames in the language:
+/// in English while the device speaks none of those it offers.
+/// A change of wording marks the overlay's content dirty and asks for a fresh frame.
 pub(crate) fn deliver_localization(
     overlay: &mut dyn SystemOverlay,
     localized: &mut Localized,
     frames: &mut OverlayFrames,
-    (offered, language): (Option<Vec<Language>>, Option<Option<Language>>),
+    events: LocalizationEvents,
 ) {
-    if let Some(offered) = offered {
+    if let Some(system) = events.time_system {
+        overlay.on_time_system(system);
+    }
+    if let Some(day) = events.first_day_of_week {
+        overlay.on_first_day_of_week(day);
+    }
+    if let Some(name) = events.time_zone {
+        overlay.on_time_zone(&name);
+    }
+    if let Some(offered) = events.languages {
         overlay.on_languages(&offered);
     }
-    let Some(language) = language else {
+    let Some(language) = events.language else {
         return;
     };
     overlay.on_language(language);
@@ -1514,6 +1551,9 @@ mod tests {
         enabled: bool,
         caps: Option<PlatformCaps>,
         product_name: Option<String>,
+        time_system: Option<TimeSystem>,
+        first_day_of_week: Option<Weekday>,
+        time_zone: Option<String>,
         #[expect(
             clippy::option_option,
             reason = "outer Option records a delivery; inner Option is what it carried"
@@ -1554,6 +1594,18 @@ mod tests {
 
         fn on_platform_product_name(&mut self, name: &str) {
             self.product_name = Some(name.to_owned());
+        }
+
+        fn on_time_system(&mut self, system: TimeSystem) {
+            self.time_system = Some(system);
+        }
+
+        fn on_first_day_of_week(&mut self, day: Weekday) {
+            self.first_day_of_week = Some(day);
+        }
+
+        fn on_time_zone(&mut self, name: &str) {
+            self.time_zone = Some(name.to_owned());
         }
 
         fn on_language(&mut self, language: Option<Language>) {
@@ -1603,12 +1655,38 @@ mod tests {
         assert_eq!(overlay.product_name, None);
     }
 
+    /// A device without languages announces none, which must not hold these back.
+    #[test]
+    fn the_time_settings_reach_an_overlay_without_a_language() {
+        let mut overlay = RecordingPlatformOverlay::default();
+        deliver_localization(
+            &mut overlay,
+            &mut Localized::new(),
+            &mut OverlayFrames::new(DEFAULT_ANIMATION_FRAME_DELAY_MS),
+            LocalizationEvents {
+                time_system: Some(TimeSystem::Hour12),
+                first_day_of_week: Some(Weekday::Sunday),
+                time_zone: Some("Europe/Prague".to_owned()),
+                ..LocalizationEvents::default()
+            },
+        );
+        assert_eq!(overlay.time_system, Some(TimeSystem::Hour12));
+        assert_eq!(overlay.first_day_of_week, Some(Weekday::Sunday));
+        assert_eq!(overlay.time_zone.as_deref(), Some("Europe/Prague"));
+        assert_eq!(overlay.language, None);
+    }
+
     #[test]
     fn a_received_language_reaches_an_overlay_that_never_opted_in() {
         let mut overlay = RecordingPlatformOverlay::default();
         let mut localized = Localized::new();
         let mut frames = OverlayFrames::new(DEFAULT_ANIMATION_FRAME_DELAY_MS);
-        deliver_localization(&mut overlay, &mut localized, &mut frames, (None, None));
+        deliver_localization(
+            &mut overlay,
+            &mut localized,
+            &mut frames,
+            LocalizationEvents::default(),
+        );
         assert_eq!(
             overlay.language, None,
             "nothing received, nothing delivered"
@@ -1617,10 +1695,11 @@ mod tests {
             &mut overlay,
             &mut localized,
             &mut frames,
-            (
-                Some(vec![Language::EN_GB, Language::ZH]),
-                Some(Some(Language::ZH)),
-            ),
+            LocalizationEvents {
+                languages: Some(vec![Language::EN_GB, Language::ZH]),
+                language: Some(Some(Language::ZH)),
+                ..LocalizationEvents::default()
+            },
         );
         assert_eq!(overlay.language, Some(Some(Language::ZH)));
         assert_eq!(
@@ -1632,7 +1711,10 @@ mod tests {
             &mut overlay,
             &mut localized,
             &mut frames,
-            (None, Some(None)),
+            LocalizationEvents {
+                language: Some(None),
+                ..LocalizationEvents::default()
+            },
         );
         assert_eq!(
             overlay.language,
@@ -1652,7 +1734,10 @@ mod tests {
                 &mut overlay,
                 &mut localized,
                 &mut frames,
-                (None, Some(language)),
+                LocalizationEvents {
+                    language: Some(language),
+                    ..LocalizationEvents::default()
+                },
             );
             let fresh = frames.wanted(true, Instant::now());
             frames.drop_request();

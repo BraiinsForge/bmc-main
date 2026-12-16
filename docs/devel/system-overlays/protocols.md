@@ -2,15 +2,15 @@
 
 System overlays use small Wayland protocols beyond `wlr-layer-shell`, each its own crate at the workspace root
 (`deck-screen-edge-v1/`, `deck-settings-v1/`, `deck-device-info-v1/`, `deck-alarm-v1/`, `deck-upgrade-v1/`,
-`deck-platform-v1/`, `deck-wifi-setup-v1/`) beside `bmc-widget-protocol`. They are shared between the compositor and the
-overlay framework, so they do not live under `system-overlays/`. Each crate carries the `.xml` and generates both server
-and client bindings with `wayland_scanner` (`generate_server_code!` / `generate_client_code!`), matching the
-`bmc-widget-protocol` convention.
+`deck-platform-v1/`, `deck-wifi-setup-v1/`, `deck-localization-v1/`) beside `bmc-widget-protocol`. They are shared
+between the compositor and the overlay framework, so they do not live under `system-overlays/`. Each crate carries the
+`.xml` and generates both server and client bindings with `wayland_scanner` (`generate_server_code!` /
+`generate_client_code!`), matching the `bmc-widget-protocol` convention.
 
-The first two are forks with deliberately renamed interfaces. The device-info, alarm, upgrade, platform and Wi-Fi setup
-protocols are Deck-owned. The `deck_` prefix follows the `deck_widget` precedent of not impersonating someone else's
-protocol: the contracts differ from their upstreams, so keeping the upstream interface names would mislead the next
-reader into assuming upstream semantics. The compositor-side dispatch for each is in
+The first two are forks with deliberately renamed interfaces. The device-info, alarm, upgrade, platform, localization
+and Wi-Fi setup protocols are Deck-owned. The `deck_` prefix follows the `deck_widget` precedent of not impersonating
+someone else's protocol: the contracts differ from their upstreams, so keeping the upstream interface names would
+mislead the next reader into assuming upstream semantics. The compositor-side dispatch for each is in
 [`compositor-integration.md`](compositor-integration.md); the client-side binding is in [`framework.md`](framework.md).
 
 ## `deck_screen_edge_v1`
@@ -363,3 +363,24 @@ clients (`iwinfo assoclist` on nl80211, once `iwinfo info` shows the radio servi
 in factory default and reconfiguration, and only while the AP itself is up: an AP that goes down reads as no client. A
 reading that fails, or takes longer than those two seconds, leaves the last one standing. The ESP32 backend cannot list
 the clients, so there `setup_client` stays `false`.
+
+## `deck_localization_v1`
+
+How the device writes for its user. The framework binds it for every overlay and words each one's copy in the language
+it carries.
+
+### `deck_localization_v1` (version 2)
+
+| Member                   | Kind    | Since | Notes                                                                |
+| ------------------------ | ------- | ----- | -------------------------------------------------------------------- |
+| `languages(tags)`        | event   | 1     | The offered languages, before `language`; on bind and on change      |
+| `language(value)`        | event   | 1     | BCP-47 tag, null when none offered is current; on bind and on change |
+| `set_language(value)`    | request | 1     | Answered by a `language` event to every binding                      |
+| `time_system(value)`     | event   | 2     | The 12- or 24-hour clock; on bind and on change                      |
+| `first_day_of_week(day)` | event   | 2     | The `weekday` enum, Monday 1 to Sunday 7; on bind and on change      |
+| `time_zone(name)`        | event   | 2     | The IANA name; on bind and on change                                 |
+
+A device without the i18n marker (see [`docs/deployment.md`](../../deployment.md)) offers no languages: it sends no
+`languages`, need not send a `language` (an overlay then speaks English), and ignores `set_language`. Its clock, first
+day of the week and time zone are settings all the same, so the global is there. Before version 2 the compositor of such
+a device advertised none.

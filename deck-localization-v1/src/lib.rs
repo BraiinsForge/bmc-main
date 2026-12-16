@@ -18,7 +18,8 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
-//! Vendored `deck-localization-v1.xml` Wayland protocol: the device language for the system overlays.
+//! Vendored `deck-localization-v1.xml` Wayland protocol: the device language,
+//! and from version 2 the clock, the first day of the week and the time zone, for the system overlays.
 
 /// Server-side protocol bindings (for the compositor).
 pub mod server {

@@ -48,10 +48,11 @@ pub use overlay::{
     AccessPoint, AlarmEvent, AlarmRequest, DeclineReason, DeviceInfoRequest, DeviceState,
     DownloadProgress, FrameKind, InputRegion, LayerConfig, LocalizationRequest, NextFrame,
     OverlayViewport, PlatformCaps, RenderOutcome, RestartDeclined, SURFACE_LAYERING, ScreenEdge,
-    SettingsCaps, SettingsRequest, SetupStep, SystemOverlay, TickOutcome, TouchEvent,
+    SettingsCaps, SettingsRequest, SetupStep, SystemOverlay, TickOutcome, TimeSystem, TouchEvent,
     TreeFrameProfile, UpgradeKind, UpgradePhase, UpgradeSnapshot, UpgradeState, UpgradeUpdate,
-    WifiConnectDeclineReason, WifiConnectDeclined, WifiJoinAnswer, WifiJoinTicket, WifiNetworkId,
-    WifiScanEntry, WifiSecurity, WifiSetupRequest, begin_surface_frame, paint_surface_frame,
+    Weekday, WifiConnectDeclineReason, WifiConnectDeclined, WifiJoinAnswer, WifiJoinTicket,
+    WifiNetworkId, WifiScanEntry, WifiSecurity, WifiSetupRequest, begin_surface_frame,
+    paint_surface_frame,
 };
 pub use standalone::run_standalone;
 pub use surface::{LayerSurfaceClient, TouchStamp, TouchStampKind};
