@@ -364,21 +364,121 @@ fn an_answer_for_an_editor_closed_meanwhile_leaves_the_next_one_saving() {
     );
 }
 
+/// Adds an alarm at the editor's own 07:00, returning its serial.
+fn save_new(screens: &mut Alarms, now: Instant) -> u32 {
+    let _ = screens.on_touches(&tap(ADD_KEY), &[], now);
+    serial_of(screens.on_touches(&tap(SAVE_KEY), &[], now).as_ref())
+}
+
+fn added(serial: u32, id: &str) -> AlarmResult {
+    result(serial, AlarmOutcome::Ok, Some(id))
+}
+
+fn takes_back(request: Option<&SettingsRequest>, added: &str) -> bool {
+    matches!(request, Some(SettingsRequest::RemoveAlarm { id, .. }) if id == added)
+}
+
 #[test]
-fn an_alarm_added_after_its_save_timed_out_closes_the_editor() {
-    let list = [alarm("a", 7)];
-    let mut screens = listed(&list);
+fn saving_again_after_a_timeout_leaves_one_alarm() {
+    let mut screens = listed(&[]);
     let t0 = Instant::now();
-    let _ = screens.on_touches(&tap(ADD_KEY), &list, t0);
-    let sent = screens.on_touches(&tap(SAVE_KEY), &list, t0);
-    let late = t0 + super::REQUEST_TIMEOUT + Duration::from_secs(1);
+    let first = save_new(&mut screens, t0);
+    let late = t0 + super::REQUEST_TIMEOUT;
     screens.tick(late);
-    screens.on_result(
-        &result(serial_of(sent.as_ref()), AlarmOutcome::Ok, Some("new")),
-        &list,
-        late,
+    let second = serial_of(screens.on_touches(&tap(SAVE_KEY), &[], late).as_ref());
+
+    let undo = screens.on_result(&added(first, "first"), &[], late);
+    assert!(takes_back(undo.as_ref(), "first"), "{undo:?}");
+    assert_eq!(
+        screens.on_result(&added(second, "second"), &[], late),
+        None,
+        "the alarm of the second save stays"
     );
     assert!(screens.editor_view(late).is_none());
+}
+
+#[test]
+fn an_alarm_the_user_was_told_failed_never_stays() {
+    let mut screens = listed(&[]);
+    let t0 = Instant::now();
+    let serial = save_new(&mut screens, t0);
+    let late = t0 + super::REQUEST_TIMEOUT;
+    screens.tick(late);
+
+    let undo = screens.on_result(&added(serial, "ghost"), &[], late);
+
+    assert!(takes_back(undo.as_ref(), "ghost"), "{undo:?}");
+    assert!(
+        screens
+            .editor_view(late)
+            .is_some_and(|editor| editor.save == RequestView::Failed(Failure::TooLong)),
+        "what the editor says still holds"
+    );
+}
+
+#[test]
+fn a_discarded_alarm_is_taken_back_however_late_it_is_added() {
+    let mut screens = listed(&[]);
+    let t0 = Instant::now();
+    let serial = save_new(&mut screens, t0);
+    screens.tick(t0 + super::REQUEST_TIMEOUT);
+    screens.close_editor();
+    let an_hour_on = t0 + Duration::from_hours(1);
+    screens.tick(an_hour_on);
+
+    let undo = screens.on_result(&added(serial, "ghost"), &[], an_hour_on);
+
+    assert!(takes_back(undo.as_ref(), "ghost"), "{undo:?}");
+}
+
+#[test]
+fn an_add_refused_after_its_timeout_leaves_nothing_to_take_back() {
+    let mut screens = listed(&[]);
+    let t0 = Instant::now();
+    let serial = save_new(&mut screens, t0);
+    let late = t0 + super::REQUEST_TIMEOUT;
+    screens.tick(late);
+    let refused = result(serial, AlarmOutcome::NotSaved, None);
+    assert_eq!(screens.on_result(&refused, &[], late), None);
+}
+
+#[test]
+fn an_alarm_whose_editor_went_before_any_failure_is_kept() {
+    let mut screens = listed(&[]);
+    let t0 = Instant::now();
+    let serial = save_new(&mut screens, t0);
+    // Another alarm ringing takes the screen, and the tray drops its editor.
+    screens.close_editor();
+    let late = t0 + super::REQUEST_TIMEOUT;
+    screens.tick(late);
+    assert_eq!(screens.on_result(&added(serial, "new"), &[], late), None);
+}
+
+/// One alarm more than a page holds, an hour apart from midnight.
+fn two_pages() -> Vec<SettingsAlarm> {
+    (0..=PAGE_SIZE)
+        .map(|hour| {
+            alarm(
+                &format!("a{hour}"),
+                u32::try_from(hour).expect("BUG: a page holds a few alarms"),
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_save_answered_after_its_editor_closed_leaves_the_list_where_it_is() {
+    let list = two_pages();
+    let mut screens = listed(&list);
+    let t0 = Instant::now();
+    let _ = screens.on_touches(&tap(&row_key("a0")), &list, t0);
+    let sent = screens.on_touches(&tap(SAVE_KEY), &list, t0);
+    let late = t0 + super::REQUEST_TIMEOUT;
+    screens.tick(late);
+    screens.close_editor();
+    let _ = screens.on_touches(&tap(crate::alarm_list::PAGE_DOWN_KEY), &list, late);
+    screens.on_result(&added(serial_of(sent.as_ref()), "a0"), &list, late);
+    assert_eq!(screens.list_view(late).page, 1);
 }
 
 #[test]
@@ -397,14 +497,7 @@ fn off_the_alarms_page_a_switchs_deadline_still_wakes_the_tray() {
 
 #[test]
 fn a_new_visit_starts_the_list_on_its_first_page() {
-    let list: Vec<SettingsAlarm> = (0..=PAGE_SIZE)
-        .map(|hour| {
-            alarm(
-                &format!("a{hour}"),
-                u32::try_from(hour).expect("BUG: a page holds a few alarms"),
-            )
-        })
-        .collect();
+    let list = two_pages();
     let mut screens = listed(&list);
     let now = Instant::now();
     let _ = screens.on_touches(&tap(crate::alarm_list::PAGE_DOWN_KEY), &list, now);
@@ -414,27 +507,17 @@ fn a_new_visit_starts_the_list_on_its_first_page() {
 
 #[test]
 fn an_edit_answered_without_an_id_shows_the_page_of_the_alarm_it_edited() {
-    let list: Vec<SettingsAlarm> = (0..=PAGE_SIZE)
-        .map(|hour| {
-            alarm(
-                &format!("a{hour}"),
-                u32::try_from(hour).expect("BUG: a page holds a few alarms"),
-            )
-        })
-        .collect();
+    let list = two_pages();
     let mut screens = listed(&list);
     let now = Instant::now();
-    let last = format!("a{PAGE_SIZE}");
-    let _ = screens.on_touches(&tap(crate::alarm_list::PAGE_DOWN_KEY), &list, now);
-    let _ = screens.on_touches(&tap(&row_key(&last)), &list, now);
+    let _ = screens.on_touches(&tap(&row_key("a0")), &list, now);
     let sent = screens.on_touches(&tap(SAVE_KEY), &list, now);
-    // Back on the first page by the time bmc answers.
-    screens.close_editor();
-    let _ = screens.on_touches(&tap(crate::alarm_list::PAGE_UP_KEY), &list, now);
-    assert_eq!(screens.list_view(now).page, 0);
+    // Saved at a later hour than the rest, so it is the one on the second page.
+    let mut moved = list.clone();
+    moved[0].hour = 23;
     screens.on_result(
         &result(serial_of(sent.as_ref()), AlarmOutcome::Ok, None),
-        &list,
+        &moved,
         now,
     );
     assert_eq!(screens.list_view(now).page, 1);

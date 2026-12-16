@@ -667,14 +667,9 @@ impl AlarmEditor {
         }
     }
 
-    /// Take the answer to the request sent under `serial`, `None` when it is done,
-    /// with `id` the alarm bmc saved. Only the last request this editor sent counts.
-    pub fn on_result(
-        &mut self,
-        serial: u32,
-        failure: Option<Failure>,
-        id: Option<&str>,
-    ) -> Option<Action> {
+    /// Take the answer to the request sent under `serial`, `None` when it is done.
+    /// Only the last request this editor sent counts.
+    pub fn on_result(&mut self, serial: u32, failure: Option<Failure>) -> Option<Action> {
         let request = self.request.filter(|request| request.serial == serial)?;
         match (request.asked, failure) {
             (Asked::Delete, None) => Some(Action::Close),
@@ -692,19 +687,15 @@ impl AlarmEditor {
                 }
                 None
             }
-            (Asked::Save(stored), None) => self.saved(stored, id),
+            (Asked::Save(stored), None) => self.saved(stored),
         }
     }
 
     /// bmc stored `stored`, even if only after the save timed out: the editor closes
-    /// once nothing has changed since, and otherwise keeps the changes over the alarm as stored,
-    /// which a new alarm now is too, so a second save edits it rather than adding another.
-    fn saved(&mut self, stored: Draft, id: Option<&str>) -> Option<Action> {
+    /// once nothing has changed since, and otherwise keeps the changes over the alarm as stored.
+    fn saved(&mut self, stored: Draft) -> Option<Action> {
         self.request = None;
         self.original = stored;
-        if self.id.is_none() {
-            self.id = id.map(str::to_owned);
-        }
         match self.mode {
             Mode::Saving { .. } | Mode::SaveFailed(_) | Mode::Editing if !self.changed() => {
                 Some(Action::Close)
@@ -715,6 +706,12 @@ impl AlarmEditor {
             }
             Mode::Editing | Mode::Deleting(_) | Mode::Discarding => None,
         }
+    }
+
+    /// Whether the answer to the request sent under `serial` would settle this editor.
+    #[must_use]
+    pub fn awaits(&self, serial: u32) -> bool {
+        self.request.is_some_and(|request| request.serial == serial)
     }
 
     /// What the editor shows at `now`.

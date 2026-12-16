@@ -224,6 +224,11 @@
     "translation": "[Ƈǿǿŭŭŀḓƞ'ŧ ŧȧȧķḗḗ ŧħḗḗ ȧȧŀȧȧřḿ ǿǿƒƒ. Ŧřẏ ȧȧɠȧȧīƞ.]",
     "description": "Asked before an alarm is deleted, in place of the question's explanation after deleting failed because the Deck could not stop the alarm from ringing"
   },
+  "3iGrpBDfUZ": {
+    "source": "Adding took too long",
+    "translation": "[Ȧḓḓīƞɠ ŧǿǿǿǿķ ŧǿǿǿǿ ŀǿǿƞɠ]",
+    "description": "Alarm editor on a new alarm, under the day chips after the Deck did not answer in time; the alarm was not added, and can be saved again"
+  },
   "3quk+sAOTG": {
     "source": "{limit, plural, one {Widget package rejected: archive holds more than {limit} file or folder.} other {Widget package rejected: archive holds more than {limit} files and folders.}}",
     "translation": "[{limit, plural, one {Ẇīḓɠḗḗŧ ƥȧȧƈķȧȧɠḗḗ řḗḗĵḗḗƈŧḗḗḓ: ȧȧřƈħīṽḗḗ ħǿǿŀḓş ḿǿǿřḗḗ ŧħȧȧƞ {limit} ƒīŀḗḗ ǿǿř ƒǿǿŀḓḗḗř.} other {Ẇīḓɠḗḗŧ ƥȧȧƈķȧȧɠḗḗ řḗḗĵḗḗƈŧḗḗḓ: ȧȧřƈħīṽḗḗ ħǿǿŀḓş ḿǿǿřḗḗ ŧħȧȧƞ {limit} ƒīŀḗḗş ȧȧƞḓ ƒǿǿŀḓḗḗřş.}}]",
@@ -888,11 +893,6 @@
     "source": "This widget is not installed.",
     "translation": "[Ŧħīş ẇīḓɠḗḗŧ īş ƞǿǿŧ īƞşŧȧȧŀŀḗḗḓ.]",
     "description": "Error when adding or editing a widget whose package is gone from the device"
-  },
-  "OubR6JOUKu": {
-    "source": "Adding took too long",
-    "translation": "[Ȧḓḓīƞɠ ŧǿǿǿǿķ ŧǿǿǿǿ ŀǿǿƞɠ]",
-    "description": "Alarm editor on a new alarm, under the day chips after the Deck did not answer in time; the alarm may still have been added"
   },
   "P+UosMugNf": {
     "source": "Tu",

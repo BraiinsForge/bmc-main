@@ -33,8 +33,8 @@ use crate::ui::settings::alarms::{AlarmListView, Failure};
 /// An alarm change is a config write and a list; one unanswered this long is taken as failed,
 /// as is a restart request (`fsm::RESTART_TIMEOUT`).
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
-/// How long past its timeout a request still takes a late answer, so a save that did go through
-/// closes its editor rather than invite the same alarm again.
+/// How long past its timeout a request still takes a late answer,
+/// so an edit that did go through closes its editor.
 const LATE_ANSWER_KEPT: Duration = Duration::from_secs(60);
 
 /// What a request out to bmc was for, so its answer reaches what asked.
@@ -49,6 +49,8 @@ enum Asked {
         id: Option<String>,
     },
     Delete,
+    /// Taking back an alarm that was added after the user was told it was not.
+    TakeBack,
 }
 
 #[derive(Debug)]
@@ -76,6 +78,9 @@ enum Awaiting {
     Answer,
     /// It went unanswered past its timeout and was taken as failed.
     LateAnswer,
+    /// The user was told this add failed, so the alarm must not ring:
+    /// it is taken back if bmc adds it after all, however late.
+    LateAdd,
 }
 
 impl Alarms {
@@ -207,33 +212,49 @@ impl Alarms {
 
     /// bmc's answer to one of our requests, with `alarms` the list bmc sent ahead of it;
     /// an answer to a request this tray did not send is ignored.
+    /// Returns the request that takes back an alarm added after the user was told it was not.
     pub(crate) fn on_result(
         &mut self,
         result: &AlarmResult,
         alarms: &[SettingsAlarm],
         now: Instant,
-    ) {
-        let Some(index) = self
+    ) -> Option<SettingsRequest> {
+        let index = self
             .asked
             .iter()
-            .position(|out| out.serial == result.serial)
-        else {
-            return;
-        };
+            .position(|out| out.serial == result.serial)?;
         let out = self.asked.remove(index);
+        if out.awaiting == Awaiting::LateAdd {
+            let id = result
+                .id
+                .clone()
+                .filter(|_| result.outcome == AlarmOutcome::Ok)?;
+            let serial = self.ask(Asked::TakeBack, now);
+            return Some(SettingsRequest::RemoveAlarm { serial, id });
+        }
         // A late answer to a switch settles nothing: the list bmc sent since says where it stands.
         if out.awaiting == Awaiting::LateAnswer && matches!(out.asked, Asked::Switch { .. }) {
-            return;
+            return None;
         }
-        if let Some(saved) = self.answered(
+        // With the editor that sent it gone, the list stays on the page the user left it on.
+        let editor_waits = self.editor_awaits(out.serial);
+        let saved = self.answered(
             out.serial,
             out.asked,
             failure_of(result.outcome),
             result.id.as_deref(),
             now,
-        ) {
+        );
+        if let Some(saved) = saved.filter(|_| editor_waits) {
             self.list.show_alarm(&saved, alarms);
         }
+        None
+    }
+
+    fn editor_awaits(&self, serial: u32) -> bool {
+        self.editor
+            .as_ref()
+            .is_some_and(|editor| editor.awaits(serial))
     }
 
     /// Hands the answer, `None` when done, to what asked, returning the alarm a save made or changed.
@@ -259,24 +280,30 @@ impl Alarms {
                 None
             }
             Asked::Save { id: asked_for } => {
-                self.editor_answered(serial, failure, id);
+                self.editor_answered(serial, failure);
                 failure
                     .is_none()
                     .then(|| id.map(str::to_owned).or(asked_for))
                     .flatten()
             }
             Asked::Delete => {
-                self.editor_answered(serial, failure, None);
+                self.editor_answered(serial, failure);
+                None
+            }
+            Asked::TakeBack => {
+                if let Some(failure) = failure {
+                    tracing::warn!(?failure, "an alarm reported as not added stays in the list");
+                }
                 None
             }
         }
     }
 
-    fn editor_answered(&mut self, serial: u32, failure: Option<Failure>, id: Option<&str>) {
+    fn editor_answered(&mut self, serial: u32, failure: Option<Failure>) {
         if let Some(Action::Close) = self
             .editor
             .as_mut()
-            .and_then(|editor| editor.on_result(serial, failure, id))
+            .and_then(|editor| editor.on_result(serial, failure))
         {
             self.editor = None;
         }
@@ -299,12 +326,21 @@ impl Alarms {
     pub(crate) fn tick(&mut self, now: Instant) {
         self.list.tick(now);
         self.asked.retain(|out| {
-            out.awaiting == Awaiting::Answer || now < out.since + REQUEST_TIMEOUT + LATE_ANSWER_KEPT
+            out.awaiting != Awaiting::LateAnswer
+                || now < out.since + REQUEST_TIMEOUT + LATE_ANSWER_KEPT
         });
         let mut due = Vec::new();
         for out in &mut self.asked {
             if out.awaiting == Awaiting::Answer && now >= out.since + REQUEST_TIMEOUT {
-                out.awaiting = Awaiting::LateAnswer;
+                let told = self
+                    .editor
+                    .as_ref()
+                    .is_some_and(|editor| editor.awaits(out.serial));
+                out.awaiting = if told && out.asked == (Asked::Save { id: None }) {
+                    Awaiting::LateAdd
+                } else {
+                    Awaiting::LateAnswer
+                };
                 tracing::warn!(
                     serial = out.serial,
                     asked = ?out.asked,

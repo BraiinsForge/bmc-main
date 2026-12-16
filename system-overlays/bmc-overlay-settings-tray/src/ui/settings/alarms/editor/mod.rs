@@ -173,7 +173,7 @@ fn save_failure(intl: &Intl, failure: Failure, existing: bool) -> String {
         (Failure::TooLong, false) => format_message!(
             intl,
             default_message: "Adding took too long",
-            description: "Alarm editor on a new alarm, under the day chips after the Deck did not answer in time; the alarm may still have been added",
+            description: "Alarm editor on a new alarm, under the day chips after the Deck did not answer in time; the alarm was not added, and can be saved again",
         ),
         (Failure::Other, true) => format_message!(
             intl,

@@ -105,9 +105,10 @@ switch flip or a delete knows how it ended and an add learns the new alarm's id.
 before the `ok` that confirms it. The outcome is a kind the tray words itself, as `restart_declined_reason` is: `ok`,
 `not_found`, or a refusal naming the step that failed, `not_saved` for storing the change and `not_scheduled` for
 setting the alarm to ring or taking it off, with `failed` for any other. A request with no answer in time the tray takes
-as refused, and says it took too long. The new-alarm defaults (sound, snooze, enabled) are bmc's, shared with the web
-app; an edit changes the time and days and turns the alarm on, since a time set for an alarm is one it is meant to ring
-at.
+as refused, and says it took too long. An add it said that about must not ring later: if bmc adds the alarm after all,
+the tray answers the late `ok` with a `remove_alarm`, so a second Save leaves one alarm. A late edit stands. The
+new-alarm defaults (sound, snooze, enabled) are bmc's, shared with the web app; an edit changes the time and days and
+turns the alarm on, since a time set for an alarm is one it is meant to ring at.
 
 **Responsibility split.** The overlay sends `set_brightness` / `reconfigure_wifi` (and the v2 controls); the compositor
 forwards them to bmc over the existing action channel and emits `brightness` / `wifi_ap` (and the v2 events) back when

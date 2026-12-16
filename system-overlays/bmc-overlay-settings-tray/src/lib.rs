@@ -1167,7 +1167,8 @@ impl SystemOverlay for SettingsTrayOverlay {
 
     fn on_alarm_result(&mut self, result: AlarmResult) {
         let alarms = self.alarm_data.alarms.as_deref().unwrap_or_default();
-        self.alarms.on_result(&result, alarms, Instant::now());
+        let undo = self.alarms.on_result(&result, alarms, Instant::now());
+        self.pending_requests.extend(undo);
         self.content_dirty = true;
     }
 

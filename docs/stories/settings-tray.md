@@ -92,6 +92,8 @@ On the Deck it also opens Settings, where the alarms are managed.
 - Closing the editor with changes asks before dropping them; deleting an alarm asks first and names it.
 - A save or a delete the device refuses keeps the editor and its changes, and says why: the change was not stored, the
   alarm could not be set to ring, or the device took too long to answer.
+- A new alarm the Deck said took too long to add never rings: if the device adds it late after all, the Deck deletes it,
+  and saving again leaves one alarm.
 - Changes made in the web UI while the tray is open show at once.
 
 ### See only the controls the device supports
