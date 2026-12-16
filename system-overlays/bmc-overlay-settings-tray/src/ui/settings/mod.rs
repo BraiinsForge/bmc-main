@@ -35,6 +35,8 @@ use bmc_forge_ui::{Availability, CategoryItem, HeaderBar, IconButton, Theme, Typ
 use bmc_intl::{Intl, format_message};
 use bmc_render::ui::{CrossAlign, Node, Span, SvgId, TextOverflow, col, props, row};
 
+use crate::motion::PressedControl;
+
 pub use network::{Connection, NetworkPage, ReconfigureHint};
 
 use super::CLOSE_KEY;
@@ -148,7 +150,7 @@ pub struct SettingsScreen<'a> {
     pub categories: &'a [Category],
     pub icons: ForgeIcons,
     /// The control under the finger and its ripple.
-    pub press: Option<(&'a str, RippleSample)>,
+    pub press: Option<&'a PressedControl>,
     pub network: NetworkPage<'a>,
     pub system_version: Option<&'a str>,
     pub product_name: Option<&'a str>,
@@ -189,9 +191,7 @@ impl SettingsScreen<'_> {
     }
 
     pub(super) fn ripple(&self, key: &str) -> Option<RippleSample> {
-        self.press
-            .filter(|(pressed, _)| *pressed == key)
-            .map(|(_, sample)| sample)
+        self.press?.ripple_on(key)
     }
 
     /// Back and "Settings", over the column.

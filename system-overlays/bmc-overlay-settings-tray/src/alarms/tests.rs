@@ -28,10 +28,10 @@ use bmc_system_overlay::{
 use super::Alarms;
 use crate::PENDING_SHOWS_AFTER;
 use crate::alarm_list::{ADD_KEY, PAGE_SIZE, row_key, switch_key};
-use crate::ui::settings::alarms::Failure;
 use crate::ui::settings::alarms::editor::{
     CONFIRM_DELETE_KEY, DELETE_KEY, RequestView, SAVE_KEY, day_key,
 };
+use crate::ui::settings::alarms::{Failure, PendingSwitch};
 use crate::ui::settings::clock::Weekday;
 
 const HIT: TouchHit = TouchHit {
@@ -209,7 +209,13 @@ fn the_answer_to_a_switch_turned_again_since_settles_nothing() {
     );
     let view = screens.list_view(now);
     assert_eq!(view.refused, None);
-    assert_eq!(view.switching, [("a".to_owned(), true)]);
+    assert_eq!(
+        view.switching,
+        [PendingSwitch {
+            id: "a".to_owned(),
+            enabled: true
+        }]
+    );
 }
 
 #[test]

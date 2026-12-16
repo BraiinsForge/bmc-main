@@ -20,7 +20,7 @@
 
 use std::time::{Duration, Instant};
 
-use bmc_forge_ui::motion::{Hold, HoldLength, Ripple, Shake};
+use bmc_forge_ui::motion::{Hold, HoldLength, Ripple, RippleSample, Shake};
 use bmc_forge_ui::toggle_tile::TileFeedback;
 use bmc_system_overlay::TouchInput;
 
@@ -108,6 +108,20 @@ impl Press {
         } else {
             None
         }
+    }
+}
+
+/// The control under the finger, or just let go, with its ripple as one frame draws it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PressedControl {
+    pub key: String,
+    pub ripple: RippleSample,
+}
+
+impl PressedControl {
+    /// The ripple to draw on the control `key`, if that is the one pressed.
+    pub(crate) fn ripple_on(&self, key: &str) -> Option<RippleSample> {
+        (self.key == key).then_some(self.ripple)
     }
 }
 

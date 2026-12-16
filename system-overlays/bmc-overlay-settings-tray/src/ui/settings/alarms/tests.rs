@@ -26,7 +26,7 @@ use bmc_forge_ui::{Availability, Theme};
 use bmc_render::ui::{FontWeight, Node, TextStyle, interaction_keys};
 use bmc_system_overlay::{AlarmNextRing, ListedAlarm};
 
-use super::{AlarmData, AlarmListView, Failure, RefusedSwitch};
+use super::{AlarmData, AlarmListView, Failure, PendingSwitch, RefusedSwitch};
 use crate::alarm_list::{ADD_KEY, AlarmList, PAGE_DOWN_KEY, row_key, switch_key};
 use crate::ui::settings::clock::Weekday;
 use crate::ui::settings::system::SystemView;
@@ -221,7 +221,10 @@ fn an_off_alarm_is_dimmed_and_says_nothing_of_off() {
 #[test]
 fn a_switch_turned_off_here_dims_its_row_at_once() {
     let list = AlarmListView {
-        switching: vec![("a".to_owned(), false)],
+        switching: vec![PendingSwitch {
+            id: "a".to_owned(),
+            enabled: false,
+        }],
         ..AlarmListView::default()
     };
     let tree = screen(&data(Some(vec![alarm("a", 6, 1, true)])), &list);
@@ -380,7 +383,10 @@ fn the_summary_says_when_every_alarm_is_off() {
 #[test]
 fn an_alarm_just_turned_on_here_is_not_read_as_all_off() {
     let list = AlarmListView {
-        switching: vec![("a".to_owned(), true)],
+        switching: vec![PendingSwitch {
+            id: "a".to_owned(),
+            enabled: true,
+        }],
         ..AlarmListView::default()
     };
     let tree = screen(&data(Some(vec![alarm("a", 6, 1, false)])), &list);
@@ -390,7 +396,10 @@ fn an_alarm_just_turned_on_here_is_not_read_as_all_off() {
 #[test]
 fn an_alarm_just_turned_off_here_leaves_the_summary_to_the_next_one_on() {
     let list = AlarmListView {
-        switching: vec![("sooner".to_owned(), false)],
+        switching: vec![PendingSwitch {
+            id: "sooner".to_owned(),
+            enabled: false,
+        }],
         ..AlarmListView::default()
     };
     let alarms = vec![alarm("sooner", 6, 1, true), alarm("later", 9, 1, true)];
@@ -401,7 +410,10 @@ fn an_alarm_just_turned_off_here_leaves_the_summary_to_the_next_one_on() {
 #[test]
 fn an_alarm_just_turned_off_here_drops_its_next_ring() {
     let list = AlarmListView {
-        switching: vec![("a".to_owned(), false)],
+        switching: vec![PendingSwitch {
+            id: "a".to_owned(),
+            enabled: false,
+        }],
         ..AlarmListView::default()
     };
     let tree = screen(&data(Some(vec![alarm("a", 6, 1, true)])), &list);

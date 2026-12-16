@@ -27,7 +27,7 @@ use std::time::{Duration, Instant};
 
 use bmc_system_overlay::ListedAlarm;
 
-use crate::ui::settings::alarms::{AlarmListView, Failure, RefusedSwitch, shows_on};
+use crate::ui::settings::alarms::{AlarmListView, Failure, PendingSwitch, RefusedSwitch, shows_on};
 
 pub const PAGE_SIZE: usize = 4;
 /// So a list that arrives at once never flashes skeleton rows.
@@ -91,15 +91,21 @@ struct Wait {
     warned: bool,
 }
 
+/// A refused switch, while its row says so.
+#[derive(Debug, Clone, PartialEq)]
+struct ShownRefusal {
+    switch: RefusedSwitch,
+    until: Instant,
+}
+
 /// The list's own state; the alarms themselves are the caller's, handed in where they count.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AlarmList {
     /// Until the first list arrives.
     wait: Option<Wait>,
     page: usize,
-    /// Each switch turned here that bmc has not answered yet, with the state it was turned to.
-    switching: Vec<(String, bool)>,
-    refused: Option<(RefusedSwitch, Instant)>,
+    switching: Vec<PendingSwitch>,
+    refused: Option<ShownRefusal>,
 }
 
 impl AlarmList {
@@ -131,7 +137,7 @@ impl AlarmList {
     pub fn on_list(&mut self, alarms: &[ListedAlarm]) {
         self.wait = None;
         self.switching
-            .retain(|(id, _)| alarms.iter().any(|alarm| alarm.id == *id));
+            .retain(|switch| alarms.iter().any(|alarm| alarm.id == switch.id));
         self.page = self.page.min(page_count(alarms.len()) - 1);
     }
 
@@ -150,23 +156,19 @@ impl AlarmList {
     /// the list it sent first shows the alarm as it is now.
     /// A refusal flips the switch back and says why in its row for a while.
     pub fn on_toggle_answer(&mut self, id: &str, failure: Option<Failure>, now: Instant) {
-        let Some(index) = self
-            .switching
-            .iter()
-            .position(|(switching, _)| switching == id)
-        else {
+        let Some(index) = self.switching.iter().position(|switch| switch.id == id) else {
             return;
         };
-        let (_, enabled) = self.switching.remove(index);
+        let PendingSwitch { id, enabled } = self.switching.remove(index);
         if let Some(failure) = failure {
-            self.refused = Some((
-                RefusedSwitch {
-                    id: id.to_owned(),
+            self.refused = Some(ShownRefusal {
+                switch: RefusedSwitch {
+                    id,
                     enabled,
                     failure,
                 },
-                now + REFUSAL_SHOWS_FOR,
-            ));
+                until: now + REFUSAL_SHOWS_FOR,
+            });
         }
     }
 
@@ -194,12 +196,15 @@ impl AlarmList {
                 let id = key.strip_prefix(SWITCH_KEY_PREFIX)?;
                 let alarm = alarms.iter().find(|alarm| alarm.id == id)?;
                 let enabled = !shows_on(&self.switching, alarm);
-                self.switching.retain(|(switching, _)| switching != id);
-                self.switching.push((id.to_owned(), enabled));
+                self.switching.retain(|switch| switch.id != id);
+                self.switching.push(PendingSwitch {
+                    id: id.to_owned(),
+                    enabled,
+                });
                 if self
                     .refused
                     .as_ref()
-                    .is_some_and(|(refused, _)| refused.id == id)
+                    .is_some_and(|refusal| refusal.switch.id == id)
                 {
                     self.refused = None;
                 }
@@ -216,7 +221,7 @@ impl AlarmList {
         if self
             .refused
             .as_ref()
-            .is_some_and(|(_, until)| now >= *until)
+            .is_some_and(|refusal| now >= refusal.until)
         {
             self.refused = None;
         }
@@ -240,7 +245,7 @@ impl AlarmList {
             .wait
             .filter(|wait| !wait.warned)
             .map(|wait| wait.since + LATE_AFTER);
-        let refusal_ends = self.refused.as_ref().map(|(_, until)| *until);
+        let refusal_ends = self.refused.as_ref().map(|refusal| refusal.until);
         [skeleton, late, refusal_ends]
             .into_iter()
             .flatten()
@@ -256,8 +261,8 @@ impl AlarmList {
             refused: self
                 .refused
                 .as_ref()
-                .filter(|(_, until)| now < *until)
-                .map(|(refused, _)| refused.clone()),
+                .filter(|refusal| now < refusal.until)
+                .map(|refusal| refusal.switch.clone()),
             skeleton: self
                 .wait
                 .is_some_and(|wait| now >= wait.since + SKELETON_AFTER),

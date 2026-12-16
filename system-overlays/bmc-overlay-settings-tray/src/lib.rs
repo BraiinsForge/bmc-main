@@ -44,7 +44,6 @@ use std::net::Ipv4Addr;
 use std::time::{Duration, Instant, SystemTime};
 
 use crate::ui::settings::clock::HourFormat;
-use bmc_forge_ui::motion::RippleSample;
 use bmc_forge_ui::toggle_tile::TileFeedback;
 use bmc_intl::{Intl, format_lazy};
 use bmc_render::renderer::Renderer;
@@ -57,6 +56,7 @@ use bmc_system_overlay::{
 
 use crate::dismiss::Pt;
 use crate::fsm::{ButtonState, FsmAction, RestartAction, RestartState};
+pub use crate::motion::PressedControl;
 use crate::motion::{
     HoldMotion, MotionClock, Press, RESTART_HOLD_LENGTH, WIFI_HOLD_LENGTH, seconds_left,
 };
@@ -149,7 +149,7 @@ pub struct SettingsTrayView {
     /// The product's name as the compositor gives it, such as "Braiins Deck".
     pub product_name: Option<String>,
     /// The control under the finger and its ripple.
-    pub press: Option<(String, RippleSample)>,
+    pub press: Option<PressedControl>,
     /// The slider under the finger.
     pub dragging: Option<ui::main_page::MainSlider>,
     /// The night tile has waited for bmc long enough to say so.
@@ -360,6 +360,13 @@ fn step_value(current: u8, step: Step, min: u8, max: u8) -> u8 {
     }
 }
 
+/// The night state a tap asked for, until bmc reports it.
+#[derive(Debug, Clone, Copy)]
+struct NightRequest {
+    active: bool,
+    since: Instant,
+}
+
 #[expect(missing_debug_implementations, reason = "TreeUi is not Debug")]
 #[expect(
     clippy::struct_excessive_bools,
@@ -368,8 +375,7 @@ fn step_value(current: u8, step: Step, min: u8, max: u8) -> u8 {
 pub struct SettingsTrayOverlay {
     brightness: SliderValue,
     volume: SliderValue,
-    /// The night state a tap asked for and when, until bmc reports it.
-    night_request: Option<(bool, Instant)>,
+    night_request: Option<NightRequest>,
     /// The slider under the finger.
     dragging: Option<ui::main_page::MainSlider>,
     /// Latest night-mode state from the `night_mode` event. No local prediction.
@@ -501,7 +507,7 @@ impl SettingsTrayOverlay {
         view.night_mode = Some(NightModeView {
             active: self
                 .night_request
-                .map_or(self.night_active, |(target, _)| target),
+                .map_or(self.night_active, |request| request.active),
             until: self.night_until.clone(),
         });
         view.status = self.status(now, intl);
@@ -515,7 +521,7 @@ impl SettingsTrayOverlay {
         view.dragging = self.dragging;
         view.night_pending = self
             .night_request
-            .is_some_and(|(_, since)| now >= since + PENDING_SHOWS_AFTER);
+            .is_some_and(|request| now >= request.since + PENDING_SHOWS_AFTER);
         view.system_version.clone_from(&self.system_version);
         view.product_name.clone_from(&self.product_name);
         view.offers_alarms = self.alarms_offered;
@@ -528,10 +534,11 @@ impl SettingsTrayOverlay {
         };
         let motion_now = self.motion_clock.at(now);
         view.press = self.press.as_ref().and_then(|press| {
-            press
-                .ripple
-                .sample(motion_now)
-                .map(|sample| (press.key.clone(), sample))
+            let ripple = press.ripple.sample(motion_now)?;
+            Some(PressedControl {
+                key: press.key.clone(),
+                ripple,
+            })
         });
         view.reconfigure = self.reconfigure_hint(now);
         view.reconfigure_feedback = self.reconfigure_motion.feedback(motion_now);
@@ -896,8 +903,11 @@ impl SettingsTrayOverlay {
             self.pending_requests.push(SettingsRequest::ToggleNightMode);
             let shown = self
                 .night_request
-                .map_or(self.night_active, |(target, _)| target);
-            self.night_request = Some((!shown, now));
+                .map_or(self.night_active, |request| request.active);
+            self.night_request = Some(NightRequest {
+                active: !shown,
+                since: now,
+            });
         }
         if input.close_tapped {
             self.begin_dismiss();
@@ -1131,7 +1141,7 @@ impl SystemOverlay for SettingsTrayOverlay {
     fn on_night_mode(&mut self, active: bool, until: Option<&str>) {
         if self
             .night_request
-            .is_some_and(|(target, _)| target == active)
+            .is_some_and(|request| request.active == active)
         {
             self.night_request = None;
             self.content_dirty = true;
@@ -1230,13 +1240,13 @@ impl SystemOverlay for SettingsTrayOverlay {
         self.request_sliders(brightness, volume);
         if self
             .night_request
-            .is_some_and(|(_, since)| now >= since + NIGHT_REQUEST_TIMEOUT)
+            .is_some_and(|request| now >= request.since + NIGHT_REQUEST_TIMEOUT)
         {
             self.night_request = None;
             self.content_dirty = true;
         }
-        if self.night_request.is_some_and(|(_, since)| {
-            now >= since + PENDING_SHOWS_AFTER && !self.drawn_night_pending
+        if self.night_request.is_some_and(|request| {
+            now >= request.since + PENDING_SHOWS_AFTER && !self.drawn_night_pending
         }) {
             self.content_dirty = true;
         }
@@ -1294,7 +1304,7 @@ impl SystemOverlay for SettingsTrayOverlay {
             | RestartState::Holding { .. }
             | RestartState::Cooldown { .. } => None,
         };
-        let night_edge = self.night_request.map(|(_, since)| {
+        let night_edge = self.night_request.map(|NightRequest { since, .. }| {
             if now < since + PENDING_SHOWS_AFTER {
                 since + PENDING_SHOWS_AFTER
             } else {

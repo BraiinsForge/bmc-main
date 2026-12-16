@@ -44,7 +44,7 @@ fn page(edit: impl FnOnce(&mut MainPage<'_>)) -> Node {
         height: 480.0,
         icons: MainIcons::default(),
         volume: Some(40),
-        brightness: Some((70, 0.7)),
+        brightness: Some(70),
         dragging: None,
         night: Some(night(Toggle::On, false)),
         alarms: Some(Some("Next: Tue 07:00")),

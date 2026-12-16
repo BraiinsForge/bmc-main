@@ -82,8 +82,7 @@ impl Default for AlarmData {
 pub struct AlarmListView {
     /// The page shown, counted from 0.
     pub page: usize,
-    /// Each switch turned here that bmc has not settled, with the state it was turned to.
-    pub switching: Vec<(String, bool)>,
+    pub switching: Vec<PendingSwitch>,
     /// A switch bmc refused, while its row says so.
     pub refused: Option<RefusedSwitch>,
     /// Whether the list is late enough for skeleton rows.
@@ -99,11 +98,20 @@ impl AlarmListView {
 }
 
 /// Whether `alarm`'s switch shows on, given the switches turned here and not yet settled.
-pub(crate) fn shows_on(switching: &[(String, bool)], alarm: &ListedAlarm) -> bool {
+pub(crate) fn shows_on(switching: &[PendingSwitch], alarm: &ListedAlarm) -> bool {
     switching
         .iter()
-        .find(|(id, _)| *id == alarm.id)
-        .map_or(alarm.enabled, |(_, enabled)| *enabled)
+        .find(|switch| switch.id == alarm.id)
+        .map_or(alarm.enabled, |switch| switch.enabled)
+}
+
+/// A switch turned here that bmc has not settled yet.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingSwitch {
+    /// The alarm's id.
+    pub id: String,
+    /// The state it was turned to.
+    pub enabled: bool,
 }
 
 /// A switch bmc would not turn.

@@ -108,9 +108,7 @@ fn main_tree(
         height,
         icons: icons.main,
         volume: view.show_volume.then_some(view.volume),
-        brightness: view
-            .show_brightness
-            .then(|| (view.brightness, ui::brightness_fraction(view.brightness))),
+        brightness: view.show_brightness.then_some(view.brightness),
         dragging: view.dragging,
         night: view
             .night_mode
@@ -124,10 +122,7 @@ fn main_tree(
         connection: connection(view),
         ip: view.ip.as_deref(),
         hostname: view.hostname.as_deref(),
-        press: view
-            .press
-            .as_ref()
-            .map(|(key, sample)| (key.as_str(), *sample)),
+        press: view.press.as_ref(),
     }
     .view()
 }
@@ -164,10 +159,7 @@ fn settings_tree(
         category,
         categories: Category::offered(view.offers_alarms),
         icons: icons.forge,
-        press: view
-            .press
-            .as_ref()
-            .map(|(key, sample)| (key.as_str(), *sample)),
+        press: view.press.as_ref(),
         network: NetworkPage {
             connection,
             ip: view.ip.as_deref(),

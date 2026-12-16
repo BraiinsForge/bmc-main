@@ -37,6 +37,7 @@ use bmc_render::ui::{CrossAlign, Node, Span, SvgId, TextOverflow, col, props, ro
 
 use super::settings::{Connection, ForgeIcons, OPEN_KEY};
 use super::{BRIGHTNESS_SLIDER_KEY, CLOSE_KEY, NIGHT_MODE_KEY, NO_DATA_PLACEHOLDER};
+use crate::motion::PressedControl;
 use crate::ui::parts::{line, setup_badge};
 
 /// The volume slider's touch key.
@@ -107,8 +108,8 @@ pub struct MainPage<'a> {
     pub icons: MainIcons,
     /// `None` where the compositor has no volume.
     pub volume: Option<u8>,
-    /// From 0 to 1 along the slider, `None` where the compositor has no brightness.
-    pub brightness: Option<(u8, f32)>,
+    /// `None` where the compositor has no brightness.
+    pub brightness: Option<u8>,
     /// The slider under the finger.
     pub dragging: Option<MainSlider>,
     pub night: Option<NightTile<'a>>,
@@ -119,7 +120,7 @@ pub struct MainPage<'a> {
     pub ip: Option<&'a str>,
     pub hostname: Option<&'a str>,
     /// The control under the finger and its ripple.
-    pub press: Option<(&'a str, RippleSample)>,
+    pub press: Option<&'a PressedControl>,
 }
 
 impl MainPage<'_> {
@@ -141,9 +142,7 @@ impl MainPage<'_> {
     }
 
     fn ripple(&self, key: &str) -> Option<RippleSample> {
-        self.press
-            .filter(|(pressed, _)| *pressed == key)
-            .map(|(_, sample)| sample)
+        self.press?.ripple_on(key)
     }
 
     fn grip(&self, slider: MainSlider) -> Grip {
@@ -170,12 +169,12 @@ impl MainPage<'_> {
                 .view(self.theme),
             );
         }
-        if let Some((percent, fraction)) = self.brightness {
+        if let Some(brightness) = self.brightness {
             sliders.push(
                 Slider {
                     icon: self.icons.brightness,
-                    value: fraction,
-                    readout: Some(u16::from(percent)),
+                    value: crate::ui::brightness_fraction(brightness),
+                    readout: Some(u16::from(brightness)),
                     grip: self.grip(MainSlider::Brightness),
                     availability: Availability::Enabled,
                     key: BRIGHTNESS_SLIDER_KEY,
@@ -192,15 +191,15 @@ impl MainPage<'_> {
 
     fn tiles(&self) -> Node {
         let mut tiles = Vec::new();
-        let night_words = self.night.map(|night| night_words(self.intl, night));
-        if let (Some(night), Some((title, status, detail))) = (self.night, night_words.as_ref()) {
+        if let Some(night) = self.night {
+            let words = night_words(self.intl, night);
             tiles.push(
                 ToggleTile {
                     icons: IconPair::from_icon(self.icons.night),
-                    title,
+                    title: &words.title,
                     state: night.state,
-                    status: Status::Plain(status),
-                    detail: detail.as_deref(),
+                    status: Status::Plain(&words.status),
+                    detail: words.detail.as_deref(),
                     availability: Availability::Enabled,
                     feedback: TileFeedback {
                         ripple: self.ripple(NIGHT_MODE_KEY),
@@ -397,8 +396,14 @@ impl MainPage<'_> {
     }
 }
 
-/// The night tile's title, its state word and the detail after it.
-fn night_words(intl: &Intl, night: NightTile<'_>) -> (String, String, Option<String>) {
+struct NightWords {
+    title: String,
+    status: String,
+    /// When its schedule switches it next.
+    detail: Option<String>,
+}
+
+fn night_words(intl: &Intl, night: NightTile<'_>) -> NightWords {
     let title = format_message!(
         intl,
         default_message: "Night Mode",
@@ -440,7 +445,11 @@ fn night_words(intl: &Intl, night: NightTile<'_>) -> (String, String, Option<Str
             values: { time: time },
         ),
     });
-    (title, status, detail)
+    NightWords {
+        title,
+        status,
+        detail,
+    }
 }
 
 /// A numbered setup step, with a quieter line under it.
