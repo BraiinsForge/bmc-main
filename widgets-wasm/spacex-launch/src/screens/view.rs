@@ -326,8 +326,8 @@ mod tests {
     }
 
     #[wasm_test]
-    fn every_frame_keeps_the_countdown_on_one_line() {
-        let countdown = typography::unbroken("0d 20h 28m 39s");
+    fn every_frame_shows_the_countdown() {
+        let countdown = "T-00:20:28:39".to_owned();
         for bucket in [
             SizeBucket::Full,
             SizeBucket::Large,
@@ -341,12 +341,9 @@ mod tests {
     }
 
     #[wasm_test]
-    fn a_launch_a_hundred_days_out_counts_down_without_seconds() {
+    fn a_launch_hundreds_of_days_out_keeps_its_seconds() {
         let texts = at(SizeBucket::Small, fixtures::widest_values);
-        assert!(
-            texts.contains(&typography::unbroken("888d 08h 08m")),
-            "{texts:?}"
-        );
+        assert!(texts.contains(&"T-888:08:08:08".to_owned()), "{texts:?}");
     }
 
     #[wasm_test]
@@ -362,11 +359,11 @@ mod tests {
 
     #[wasm_test]
     fn the_bmm101_frame_reads_top_down_as_designed() {
-        let countdown = typography::unbroken("0d 20h 28m 39s");
+        let countdown = "T-00:20:28:39";
         let booster = fmt!("3{} flown", typography::TIMES);
         let mut expected = bmm101_top("NROL-179");
         expected.extend(grid([
-            &countdown,
+            countdown,
             "Go for Launch",
             "Falcon 9 Block 5",
             "VSFB SLC-4E",
