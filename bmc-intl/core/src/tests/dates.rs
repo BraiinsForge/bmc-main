@@ -278,7 +278,7 @@ fn a_range_the_device_does_not_write_yet_is_none_never_a_placeholder() {
 #[test]
 fn a_range_icu4x_would_write_with_a_placeholder_writes_both_dates_whole() {
     let root = super::Root::new();
-    root.cldr("es-AR", &super::es_ar_blob());
+    root.cldr("es-AR", &super::fixture_blob("es-AR"));
     let (translations, report) = Translations::load(&[root.path()]);
     assert!(report.is_clean(), "{report}");
     let argentine = translations.formatter(Language::parse("es-AR").expect("BUG: a language tag"));
@@ -652,7 +652,7 @@ fn a_fixed_layout_writes_the_names_of_the_language_in_its_own_order() {
 #[test]
 fn a_month_named_within_a_date_takes_the_form_the_language_gives_it_there() {
     let root = super::Root::new();
-    root.cldr("cs", &super::cs_blob());
+    root.cldr("cs", &super::fixture_blob("cs"));
     let (translations, report) = Translations::load(&[root.path()]);
     assert!(report.is_clean(), "{report}");
     let czech = translations.formatter(Language::parse("cs").expect("BUG: a language tag"));
@@ -676,7 +676,7 @@ fn a_month_named_within_a_date_takes_the_form_the_language_gives_it_there() {
 fn a_fixed_layout_keeps_its_digits_in_a_language_that_counts_in_others() {
     // Below the loader, which refuses a language the device's fonts do not draw.
     let persian = Language::parse("fa").expect("BUG: a language tag");
-    let blob = BlobDataProvider::try_new_from_blob(super::fa_blob().into_boxed_slice())
+    let blob = BlobDataProvider::try_new_from_blob(super::fixture_blob("fa").into_boxed_slice())
         .expect("BUG: the fa fixture is a blob");
     let dates = DateTimeFormats::new(Arc::new(Data::with_packs(vec![(persian, blob)])), persian);
     let fixed = date::fixed(
@@ -696,7 +696,7 @@ fn a_fixed_layout_keeps_its_digits_in_a_language_that_counts_in_others() {
 #[test]
 fn a_fixed_layout_names_a_month_a_range_shares_once_after_its_marked_days() {
     let root = super::Root::new();
-    root.cldr("cs", &super::cs_blob());
+    root.cldr("cs", &super::fixture_blob("cs"));
     let (translations, report) = Translations::load(&[root.path()]);
     assert!(report.is_clean(), "{report}");
     let czech = translations.formatter(Language::parse("cs").expect("BUG: a language tag"));

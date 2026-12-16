@@ -33,7 +33,7 @@ use std::sync::{Arc, LazyLock, OnceLock};
 use bmc_intl_date::{DateShape, NameWidth, TimePart, TimePiece, TimePrecision};
 use bmc_shared_time::time::{DateFormat, TimeSystem};
 use bmc_shared_utils::typography::is_space_or_direction_mark;
-use chrono::{Datelike, NaiveDate, NaiveTime, Timelike};
+use chrono::{Datelike, NaiveDate};
 use icu_calendar::Gregorian;
 use icu_datetime::fieldsets::enums::{CalendarPeriodFieldSet, DateFieldSet};
 use icu_datetime::fieldsets::{E, ET, M, MD, MDE, T, Y, YM, YMD, YMDE};
@@ -85,18 +85,33 @@ fn is_numeric(shape: DateShape) -> bool {
     matches!(shape, DateShape::Numeric | DateShape::NumericDayMonth)
 }
 
-/// CLDR's short, medium and long patterns joining a date and a time.
-const GLUES: usize = 3;
+/// CLDR's lengths of the pattern joining a date and a time.
+#[derive(Clone, Copy, strum_macros::EnumCount)]
+enum GlueLength {
+    Short,
+    Medium,
+    Long,
+}
 
-/// The glue a date of `shape` at `width` takes, as ICU4X picks it by the date's length:
-/// short beside a numeric date, medium beside abbreviated names, long beside full ones.
-fn glue(shape: DateShape, width: NameWidth) -> (usize, &'static DataMarkerAttributes) {
-    if is_numeric(shape) {
-        return (0, PATTERN_SHORT_DT);
+impl GlueLength {
+    /// The glue a date of `shape` at `width` takes, as ICU4X picks it by the date's length:
+    /// short beside a numeric date, medium beside abbreviated names, long beside full ones.
+    fn of(shape: DateShape, width: NameWidth) -> Self {
+        if is_numeric(shape) {
+            return Self::Short;
+        }
+        match width {
+            NameWidth::Abbreviated => Self::Medium,
+            NameWidth::Full => Self::Long,
+        }
     }
-    match width {
-        NameWidth::Abbreviated => (1, PATTERN_MEDIUM_DT),
-        NameWidth::Full => (2, PATTERN_LONG_DT),
+
+    const fn attributes(self) -> &'static DataMarkerAttributes {
+        match self {
+            Self::Short => PATTERN_SHORT_DT,
+            Self::Medium => PATTERN_MEDIUM_DT,
+            Self::Long => PATTERN_LONG_DT,
+        }
     }
 }
 
@@ -179,10 +194,30 @@ pub(crate) struct Fixed {
     pattern: &'static str,
     month: Option<MonthNameLength>,
     weekday: Option<WeekdayNameLength>,
+    cell: FixedCell,
+}
+
+impl Fixed {
     /// Whether the pattern writes a day,
     /// which takes the language's day mark.
-    day: bool,
-    cell: FixedCell,
+    fn writes_day(self) -> bool {
+        match self.cell {
+            FixedCell::Day => true,
+            FixedCell::Names(shape, ..) => writes_day(shape),
+        }
+    }
+}
+
+fn writes_day(shape: DateShape) -> bool {
+    match shape {
+        DateShape::Numeric
+        | DateShape::NumericDayMonth
+        | DateShape::DayMonth
+        | DateShape::DayMonthYear
+        | DateShape::WeekdayDayMonth
+        | DateShape::WeekdayDayMonthYear => true,
+        DateShape::MonthYear | DateShape::Weekday | DateShape::Month | DateShape::Year => false,
+    }
 }
 
 /// Where a language keeps a fixed date once loaded.
@@ -199,7 +234,6 @@ pub(crate) fn fixed_day() -> Fixed {
         pattern: "d",
         month: None,
         weekday: None,
-        day: true,
         cell: FixedCell::Day,
     }
 }
@@ -243,17 +277,12 @@ pub(crate) fn fixed(shape: DateShape, width: NameWidth, order: NamesOrder) -> Op
         (S::Month,               A, _) => ("LLL",                Some(Lll),  None),
         (S::Month,               F, _) => ("LLLL",               Some(Llll), None),
     };
-    let with_day = matches!(
-        shape,
-        S::DayMonth | S::DayMonthYear | S::WeekdayDayMonth | S::WeekdayDayMonthYear
-    );
     // Without a day both orders write the same pattern, and share its names.
-    let order = if with_day { order } else { D };
+    let order = if writes_day(shape) { order } else { D };
     Some(Fixed {
         pattern,
         month,
         weekday,
-        day: with_day,
         cell: FixedCell::Names(shape, width, order),
     })
 }
@@ -333,7 +362,7 @@ pub(crate) struct DateTimeFormats {
     range_glue: Lazy<DataPayload<DatetimePatternsRangeGlueV1>>,
     times: ByClock<Lazy<NoCalendarFormatter<T>>>,
     weekday_times: ByWidth<ByClock<Lazy<FixedCalendarDateTimeFormatter<Gregorian, ET>>>>,
-    glues: [Lazy<DataPayload<DatetimePatternsGlueV1>>; GLUES],
+    glues: [Lazy<DataPayload<DatetimePatternsGlueV1>>; GlueLength::COUNT],
     fixed: ByShape<ByWidth<ByOrder<Lazy<Named>>>>,
     fixed_day: Lazy<Named>,
 }
@@ -435,7 +464,10 @@ impl DateTimeFormats {
         let glue = self
             .range_glue
             .get_or_init(|| {
-                self.or_warn("date range glue", self.data.date_range_glue(self.language))
+                self.or_warn(
+                    "date range glue",
+                    self.data.load(self.language, DataMarkerAttributes::empty()),
+                )
             })
             .as_ref()?;
         glued(
@@ -473,9 +505,7 @@ impl DateTimeFormats {
         // A fixed layout keeps the digits it always wrote,
         // whatever the language counts in.
         let mut prefs = self.preferences();
-        prefs.numbering_system = Some(
-            NumberingSystem::try_from(value!("latn")).expect("BUG: `latn` is a numbering system"),
-        );
+        prefs.numbering_system = Some(NumberingSystem::try_from(value!("latn")).ok()?);
         let mut names = self.or_warn(
             "date names",
             FixedCalendarDateTimeNames::try_new_unstable(&provider, prefs),
@@ -486,7 +516,7 @@ impl DateTimeFormats {
         if let Some(length) = fixed.weekday {
             self.or_warn("weekday names", names.load_weekday_names(&provider, length))?;
         }
-        let mark = if fixed.day {
+        let mark = if fixed.writes_day() {
             self.day_mark()
         } else {
             String::new()
@@ -498,7 +528,15 @@ impl DateTimeFormats {
             Cow::Owned(fixed.pattern.replacen('d', &day, 1))
         };
         let pattern = DateTimePattern::try_from_pattern_str(&pattern)
-            .expect("BUG: every fixed pattern is valid CLDR, its day mark quoted");
+            .inspect_err(|error| {
+                tracing::warn!(
+                    language = %self.language,
+                    %error,
+                    %pattern,
+                    "a fixed date pattern with this language's day mark does not parse",
+                );
+            })
+            .ok()?;
         Some(Named { names, pattern })
     }
 
@@ -586,15 +624,12 @@ impl DateTimeFormats {
         shape: DateShape,
         width: NameWidth,
     ) -> Option<String> {
-        let (cell, length) = glue(shape, width);
-        let glue = self
-            .glues
-            .get(cell)
-            .expect("BUG: a cell for every glue")
+        let length = GlueLength::of(shape, width);
+        let glue = self.glues[length as usize]
             .get_or_init(|| {
                 self.or_warn(
                     "date and time glue",
-                    self.data.date_time_glue(self.language, length),
+                    self.data.load(self.language, length.attributes()),
                 )
             })
             .as_ref()?;
@@ -663,15 +698,6 @@ pub(crate) fn gregorian(date: NaiveDate) -> Option<Date<Gregorian>> {
     let month = u8::try_from(date.month()).ok()?;
     let day = u8::try_from(date.day()).ok()?;
     Date::try_new_gregorian(date.year(), month, day).ok()
-}
-
-/// `time` to the second, the finest a time of day here shows.
-pub(crate) fn time_of_day(time: NaiveTime) -> Time {
-    let hour = u8::try_from(time.hour()).expect("BUG: an hour is below 24");
-    let minute = u8::try_from(time.minute()).expect("BUG: a minute is below 60");
-    let second = u8::try_from(time.second()).expect("BUG: a second is below 60");
-    Time::try_new(hour, minute, second, 0)
-        .expect("BUG: chrono's hour, minute and second are ICU4X's too")
 }
 
 /// The order a numeric date writes its fields in.
@@ -958,12 +984,12 @@ mod tests {
                     };
                     let pattern = fixed.pattern;
                     let context = format!("{shape:?} {width:?} {order:?}: {pattern}");
-                    let (month, weekday, other_month, other_weekday) = if fixed.day {
+                    let (month, weekday, other_month, other_weekday) = if fixed.writes_day() {
                         ('M', 'E', 'L', 'c')
                     } else {
                         ('L', 'c', 'M', 'E')
                     };
-                    let (month_length, weekday_length) = match (fixed.day, width) {
+                    let (month_length, weekday_length) = match (fixed.writes_day(), width) {
                         (true, A) => (MonthNameLength::Abbreviated, WeekdayNameLength::Abbreviated),
                         (true, F) => (MonthNameLength::Wide, WeekdayNameLength::Wide),
                         (false, A) => (

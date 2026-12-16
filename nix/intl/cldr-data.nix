@@ -20,8 +20,8 @@
 
 # Fails when a committed file cut from the pinned CLDR and Unicode data differs
 # from what the tooling writes now: the base blob and English's unit patterns
-# every binary embeds, each profile and test pack's blob and unit patterns,
-# the tests' `es-MX`, `es-AR`, `sv`, `cs` and `fa` blobs,
+# every binary embeds, the unit ids `CldrUnit` lists, each profile and test pack's
+# blob and unit patterns, each test blob under `bmc-intl/core/fixtures/`,
 # and the Unicode notice and marker list beside each,
 # the pseudo-locale pack's copies included.
 { lib, runCommand, delta, intl-cldr-blob, intl-tools, cldr-json }:
@@ -33,27 +33,14 @@ runCommand "intl-cldr-data"
     fileset = lib.fileset.unions [
       ../../assets/intl/cldr-base.postcard
       ../../assets/intl/units-base.postcard
+      ../../bmc-intl/figure/src/cldr_units.rs
       (lib.fileset.maybeMissing ../../assets/intl/LICENSE-unicode)
       (lib.fileset.maybeMissing ../../assets/intl/cldr.markers)
       (lib.fileset.maybeMissing ../../assets/intl/pseudo/en-XA/LICENSE-unicode)
       (lib.fileset.maybeMissing ../../assets/intl/pseudo/en-XA/cldr.markers)
       ../../assets/intl/profile-languages
       ../../assets/intl/test-languages
-      ../../bmc-intl/core/fixtures/es-MX/cldr.postcard
-      (lib.fileset.maybeMissing ../../bmc-intl/core/fixtures/es-MX/LICENSE-unicode)
-      (lib.fileset.maybeMissing ../../bmc-intl/core/fixtures/es-MX/cldr.markers)
-      ../../bmc-intl/core/fixtures/es-AR/cldr.postcard
-      (lib.fileset.maybeMissing ../../bmc-intl/core/fixtures/es-AR/LICENSE-unicode)
-      (lib.fileset.maybeMissing ../../bmc-intl/core/fixtures/es-AR/cldr.markers)
-      ../../bmc-intl/core/fixtures/sv/cldr.postcard
-      (lib.fileset.maybeMissing ../../bmc-intl/core/fixtures/sv/LICENSE-unicode)
-      (lib.fileset.maybeMissing ../../bmc-intl/core/fixtures/sv/cldr.markers)
-      ../../bmc-intl/core/fixtures/cs/cldr.postcard
-      (lib.fileset.maybeMissing ../../bmc-intl/core/fixtures/cs/LICENSE-unicode)
-      (lib.fileset.maybeMissing ../../bmc-intl/core/fixtures/cs/cldr.markers)
-      ../../bmc-intl/core/fixtures/fa/cldr.postcard
-      (lib.fileset.maybeMissing ../../bmc-intl/core/fixtures/fa/LICENSE-unicode)
-      (lib.fileset.maybeMissing ../../bmc-intl/core/fixtures/fa/cldr.markers)
+      ../../bmc-intl/core/fixtures
     ];
   };
   nativeBuildInputs = [ delta intl-cldr-blob intl-tools ];
@@ -113,10 +100,14 @@ runCommand "intl-cldr-data"
     quiet intl cldr-units en "$TMPDIR/base/units.postcard"
     compare assets/intl/units-base.postcard "$TMPDIR/base/units.postcard" cldr-data units_diff
 
-    for fixture in es-MX es-AR sv cs fa; do
-      quiet intl-cldr-blob "$fixture" "$TMPDIR/$fixture/cldr.postcard"
-      compare "bmc-intl/core/fixtures/$fixture/cldr.postcard" "$TMPDIR/$fixture/cldr.postcard" fixture-data
-      beside "bmc-intl/core/fixtures/$fixture" "$TMPDIR/$fixture" fixture-data
+    quiet intl cldr-unit-enum "$TMPDIR/base/cldr_units.rs"
+    compare bmc-intl/figure/src/cldr_units.rs "$TMPDIR/base/cldr_units.rs" cldr-data text_diff
+
+    for fixture in "$src"/bmc-intl/core/fixtures/*/; do
+      key="$(basename "$fixture")"
+      quiet intl-cldr-blob "$key" "$TMPDIR/$key/cldr.postcard"
+      compare "bmc-intl/core/fixtures/$key/cldr.postcard" "$TMPDIR/$key/cldr.postcard" fixture-data
+      beside "bmc-intl/core/fixtures/$key" "$TMPDIR/$key" fixture-data
     done
 
     for pack in "$src"/assets/intl/profile-languages/*/ "$src"/assets/intl/test-languages/*/; do

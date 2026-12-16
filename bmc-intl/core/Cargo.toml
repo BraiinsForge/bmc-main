@@ -13,6 +13,7 @@ workspace = true
 
 [dependencies]
 bmc-intl-date.workspace = true
+bmc-intl-figure.workspace = true
 bmc-intl-message.workspace = true
 bmc-intl-units.workspace = true
 bmc-shared-time.workspace = true
@@ -25,11 +26,13 @@ formatjs_icu_messageformat_parser.workspace = true
 formatjs_intl.workspace = true
 icu_calendar.workspace = true
 icu_casemap.workspace = true
-icu_datetime.workspace = true
+icu_datetime = { workspace = true, features = ["unstable_chrono_0_4"] }
 icu_decimal.workspace = true
 icu_experimental.workspace = true
+icu_list.workspace = true
 icu_locale.workspace = true
 icu_locale_core.workspace = true
+icu_pattern.workspace = true
 icu_plurals.workspace = true
 icu_properties.workspace = true
 icu_provider.workspace = true
@@ -45,3 +48,4 @@ writeable.workspace = true
 [dev-dependencies]
 bmc-intl-pseudo.workspace = true
 tempfile.workspace = true
+zerovec.workspace = true

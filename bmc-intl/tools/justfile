@@ -7,14 +7,11 @@ import '../../common.justfile'
 ROOT := source_directory() / "../.."
 BASE_BLOB := ROOT / "assets/intl/cldr-base.postcard"
 BASE_UNITS := ROOT / "assets/intl/units-base.postcard"
+CLDR_UNITS := ROOT / "bmc-intl/figure/src/cldr_units.rs"
 PROFILE_PACKS := ROOT / "assets/intl/profile-languages"
 TEST_PACKS := ROOT / "assets/intl/test-languages"
 PSEUDO_PACK := ROOT / "assets/intl/pseudo/en-XA"
-ES_MX_FIXTURE := ROOT / "bmc-intl/core/fixtures/es-MX/cldr.postcard"
-ES_AR_FIXTURE := ROOT / "bmc-intl/core/fixtures/es-AR/cldr.postcard"
-SV_FIXTURE := ROOT / "bmc-intl/core/fixtures/sv/cldr.postcard"
-CS_FIXTURE := ROOT / "bmc-intl/core/fixtures/cs/cldr.postcard"
-FA_FIXTURE := ROOT / "bmc-intl/core/fixtures/fa/cldr.postcard"
+FIXTURES := ROOT / "bmc-intl/core/fixtures"
 
 # The dev shell entered by the flake's own path, so a recipe runs from wherever it was called.
 DEV_SHELL := if env("IN_NIX_SHELL", "") == "" { "nix develop " + quote(ROOT) + " --command " } else { "" }
@@ -48,20 +45,17 @@ untranslated *ARGS:
 sweep *ARGS:
     cd {{ quote(ROOT) }} && PLAYWRIGHT_BROWSERS_PATH="$(just web-probe::browsers)" {{ DEV_SHELL }}uv run python -m intl_sweep "$@"
 
-# Write the CLDR and Unicode data every binary embeds, English's and root's, and the pseudo-locale pack's copy.
+# Write the CLDR and Unicode data every binary embeds, the pseudo-locale pack's copy, and the `CldrUnit` table.
 cldr-data:
     nix run {{ quote(ROOT) }}#intl-cldr-blob -- en {{ quote(BASE_BLOB) }}
     {{ INTL }} cldr-units en {{ quote(BASE_UNITS) }}
+    {{ INTL }} cldr-unit-enum {{ quote(CLDR_UNITS) }}
     cp {{ quote(BASE_BLOB) }} {{ quote(PSEUDO_PACK / "cldr.postcard") }}
     cp {{ quote(ROOT / "assets/intl/LICENSE-unicode") }} {{ quote(ROOT / "assets/intl/cldr.markers") }} {{ quote(PSEUDO_PACK) }}
 
-# Write the blobs `bmc-intl`'s tests read
+# Write the blobs `bmc-intl`'s tests read, one for the language each fixture directory is named after
 fixture-data:
-    nix run {{ quote(ROOT) }}#intl-cldr-blob -- es-MX {{ quote(ES_MX_FIXTURE) }}
-    nix run {{ quote(ROOT) }}#intl-cldr-blob -- es-AR {{ quote(ES_AR_FIXTURE) }}
-    nix run {{ quote(ROOT) }}#intl-cldr-blob -- sv {{ quote(SV_FIXTURE) }}
-    nix run {{ quote(ROOT) }}#intl-cldr-blob -- cs {{ quote(CS_FIXTURE) }}
-    nix run {{ quote(ROOT) }}#intl-cldr-blob -- fa {{ quote(FA_FIXTURE) }}
+    for fixture in {{ quote(FIXTURES) }}/*/; do nix run {{ quote(ROOT) }}#intl-cldr-blob -- "$(basename "$fixture")" "$fixture/cldr.postcard" || exit 1; done
 
 # Write a language pack's CLDR and Unicode data, unit patterns and compiled flag, for the language DIR is named after.
 [no-cd]

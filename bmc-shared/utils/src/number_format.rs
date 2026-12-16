@@ -32,6 +32,26 @@ pub enum NumberFormat {
     SpaceGroupDotDecimal, // 1 234 567.89
 }
 
+/// How the owner writes a number's digits: in one fixed format,
+/// or as the device language writes them.
+///
+/// Stored as a single name: `FollowLanguage`, or a fixed format's own.
+#[derive(Copy, Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum NumberStyle {
+    /// The language's digits, grouping and signs.
+    FollowLanguage,
+    /// The owner's fixed format: its grouping, its point and its rounding,
+    /// half away from zero, with a plain `-` and `+`.
+    #[serde(untagged)]
+    Fixed(NumberFormat),
+}
+
+impl Default for NumberStyle {
+    fn default() -> Self {
+        Self::Fixed(NumberFormat::default())
+    }
+}
+
 impl NumberFormat {
     #[expect(clippy::needless_pass_by_value)]
     pub fn format_number<T: Formato>(self, number: T, precision: usize) -> String {

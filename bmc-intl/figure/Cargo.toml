@@ -1,0 +1,16 @@
+[package]
+name = "bmc-intl-figure"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "A figure in no language, and the pieces a language writes it in"
+
+# Empty, but there: CI's `check-workspace-deps` (`tools/legacy/check-workspace-deps.sh` in `nix/ci-tools`)
+# reads each manifest's table with `tq 'dependencies'`, which fails on a manifest without one.
+[dependencies]
+
+[dev-dependencies]
+bmc-shared-utils.workspace = true
+
+[lints]
+workspace = true

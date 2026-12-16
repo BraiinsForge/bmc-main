@@ -27,14 +27,13 @@
 use std::sync::{Arc, LazyLock};
 
 use formatjs_intl::IntlContext;
-use icu_datetime::provider::range_patterns::DatetimePatternsRangeGlueV1;
-use icu_datetime::provider::semantic_skeletons::DatetimePatternsGlueV1;
 use icu_locale::{LocaleExpander, LocaleFallbacker};
 use icu_locale_core::LanguageIdentifier;
 use icu_locale_core::subtags::Language as LanguageSubtag;
 use icu_provider::buf::{AsDeserializingBufferProvider, BufferProvider};
+use icu_provider::prelude::yoke::Yokeable;
 use icu_provider::{
-    DataError, DataErrorKind, DataIdentifierBorrowed, DataLocale, DataMarkerAttributes,
+    DataError, DataErrorKind, DataIdentifierBorrowed, DataLocale, DataMarker, DataMarkerAttributes,
     DataMarkerInfo, DataPayload, DataProvider, DataRequest,
 };
 use icu_provider_adapters::fallback::LocaleFallbackProvider;
@@ -42,6 +41,7 @@ use icu_provider_adapters::filter::FilterDataProvider;
 use icu_provider_adapters::fork::MultiForkByErrorProvider;
 use icu_provider_adapters::fork::predicates::ForkByErrorPredicate;
 use icu_provider_blob::BlobDataProvider;
+use serde::Deserialize;
 
 use crate::{Language, units};
 
@@ -156,41 +156,24 @@ impl Data {
         LocaleFallbackProvider::new(&*self.blobs, builtin_fallbacker().clone())
     }
 
-    /// The pattern `language` joins a date and a time with at `length`,
-    /// one of the `*_DT` attributes, along CLDR's fallback chain.
-    pub(crate) fn date_time_glue(
+    /// `language`'s `M` at `attributes` as ICU4X's datagen cut it,
+    /// along CLDR's fallback chain, for a marker no ICU4X formatter loads for us.
+    pub(crate) fn load<M>(
         &self,
         language: Language,
-        length: &DataMarkerAttributes,
-    ) -> Result<DataPayload<DatetimePatternsGlueV1>, DataError> {
+        attributes: &DataMarkerAttributes,
+    ) -> Result<DataPayload<M>, DataError>
+    where
+        M: DataMarker,
+        for<'de> <M::DataStruct as Yokeable<'de>>::Output: Deserialize<'de>,
+    {
         let locale = DataLocale::from(&LanguageIdentifier::from(language));
         let request = DataRequest {
-            id: DataIdentifierBorrowed::for_marker_attributes_and_locale(length, &locale),
+            id: DataIdentifierBorrowed::for_marker_attributes_and_locale(attributes, &locale),
             ..DataRequest::default()
         };
-        DataProvider::<DatetimePatternsGlueV1>::load(
-            &self.fallback_provider().as_deserializing(),
-            request,
-        )
-        .map(|response| response.payload)
-    }
-
-    /// The pattern joining a range's two ends where `language`
-    /// has none for the range itself, along CLDR's fallback chain.
-    pub(crate) fn date_range_glue(
-        &self,
-        language: Language,
-    ) -> Result<DataPayload<DatetimePatternsRangeGlueV1>, DataError> {
-        let locale = DataLocale::from(&LanguageIdentifier::from(language));
-        let request = DataRequest {
-            id: DataIdentifierBorrowed::for_locale(&locale),
-            ..DataRequest::default()
-        };
-        DataProvider::<DatetimePatternsRangeGlueV1>::load(
-            &self.fallback_provider().as_deserializing(),
-            request,
-        )
-        .map(|response| response.payload)
+        DataProvider::<M>::load(&self.fallback_provider().as_deserializing(), request)
+            .map(|response| response.payload)
     }
 
     pub(crate) fn expander(&self) -> LocaleExpander {

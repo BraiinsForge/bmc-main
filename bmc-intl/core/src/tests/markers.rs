@@ -41,7 +41,7 @@ fn a_pack_not_listing_every_marker_is_refused_with_how_to_re_cut_it() {
         ),
     ] {
         let root = Root::new();
-        root.write_bytes("es-MX", "cldr.postcard", &es_mx_blob());
+        root.write_bytes("es-MX", "cldr.postcard", &fixture_blob("es-MX"));
         if let Some(markers) = markers {
             root.write("es-MX", "cldr.markers", markers);
         }
@@ -63,9 +63,9 @@ fn a_pack_not_listing_every_marker_is_refused_with_how_to_re_cut_it() {
 #[test]
 fn a_pack_stale_in_every_root_is_refused_naming_each_blob_once() {
     let (first, second) = (Root::new(), Root::new());
-    first.write_bytes("es-MX", "cldr.postcard", &es_mx_blob());
+    first.write_bytes("es-MX", "cldr.postcard", &fixture_blob("es-MX"));
     second
-        .write_bytes("es-MX", "cldr.postcard", &es_mx_blob())
+        .write_bytes("es-MX", "cldr.postcard", &fixture_blob("es-MX"))
         .write(
             "es-MX",
             "cldr.markers",
@@ -105,7 +105,7 @@ fn a_stale_pseudo_locale_pack_is_told_to_copy_englishs_data_again() {
 #[test]
 fn a_later_roots_stale_blob_is_passed_over_and_its_translations_still_taken() -> R {
     let current = Root::new();
-    current.cldr("es-MX", &es_mx_blob());
+    current.cldr("es-MX", &fixture_blob("es-MX"));
     // English's alone: were it taken, the load would refuse es-MX for formatting with root's data.
     let stale = Root::new();
     stale
@@ -137,7 +137,7 @@ fn a_later_roots_stale_blob_is_passed_over_and_its_translations_still_taken() ->
 #[test]
 fn a_pack_listing_more_markers_than_this_application_reads_is_taken() -> R {
     let root = Root::new();
-    root.write_bytes("es-MX", "cldr.postcard", &es_mx_blob())
+    root.write_bytes("es-MX", "cldr.postcard", &fixture_blob("es-MX"))
         .write(
             "es-MX",
             "cldr.markers",

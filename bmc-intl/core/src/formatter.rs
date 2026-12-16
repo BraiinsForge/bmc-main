@@ -24,14 +24,18 @@ use std::borrow::Cow;
 use std::fmt;
 use std::sync::Arc;
 
+use bmc_intl_figure::{Affixed, Figure, ListText};
 use bmc_shared_time::time::{DateFormat, TimeSystem};
+use bmc_shared_utils::number_format::{NumberFormat, NumberStyle};
 use bmc_shared_utils::typography::ENDASH;
 use bmc_ui::TextTransform;
 use chrono::{Datelike as _, NaiveDate, NaiveTime};
 use formatjs_icu_messageformat::Locale;
 use formatjs_intl::{IntlContext, MessageCatalog, MessageDescriptor, MessageDescriptorRef};
+use icu_datetime::input::Time;
 
 use crate::date::{self, DateTimeFormats, NamesOrder};
+use crate::figures;
 use crate::text_case;
 use crate::time::{Direction, QuantityFormats, TimeUnit, TimeWidth};
 use crate::{Clock, DateShape, NameWidth, Side, TimePiece, TimePrecision};
@@ -83,18 +87,21 @@ impl Intl {
         })
     }
 
-    /// `date` spelled as `shape` asks, or `None` past the years ICU4X's calendar holds: ±9999.
+    /// `date` spelled as `shape` asks.
+    /// `None` past the years ICU4X's calendar holds, ±9999,
+    /// and where neither this language's data nor English's writes it.
     #[must_use]
     pub fn date(&self, date: NaiveDate, shape: DateShape, width: NameWidth) -> Option<String> {
         let date = date::gregorian(date)?;
-        Some(self.by_date_times(|date_times| date_times.date(date, shape, width)))
+        self.by_date_times(|date_times| date_times.date(date, shape, width))
     }
 
     /// `date` as a fixed layout writes `shape` with names:
     /// day and month in `order`, with the language's names and its mark on the day.
     ///
-    /// `None` for a shape that writes no names, which a fixed layout
-    /// spells on its own, and past the years ICU4X's calendar holds: ±9999.
+    /// `None` for a shape that writes no names, which a fixed layout spells on its own,
+    /// past the years ICU4X's calendar holds, ±9999,
+    /// and where neither this language's data nor English's writes it.
     #[must_use]
     pub fn fixed_date(
         &self,
@@ -105,7 +112,7 @@ impl Intl {
     ) -> Option<String> {
         let fixed = date::fixed(shape, width, order)?;
         let date = date::gregorian(date)?;
-        Some(self.by_date_times(|date_times| date_times.fixed_date(date, fixed)))
+        self.by_date_times(|date_times| date_times.fixed_date(date, fixed))
     }
 
     /// From `start` to `end` spelled as `shape` asks,
@@ -123,7 +130,8 @@ impl Intl {
     /// A shape without the year still names none, so dates a year apart read `24 Dec – 24 Dec`.
     ///
     /// `None` for a range this device does not write yet, so the caller composes its own,
-    /// and past the years ICU4X's calendar holds: ±9999.
+    /// past the years ICU4X's calendar holds, ±9999,
+    /// and where neither this language's data nor English's writes it.
     #[must_use]
     pub fn date_range(
         &self,
@@ -136,7 +144,7 @@ impl Intl {
             return None;
         }
         let (start, end) = (date::gregorian(start)?, date::gregorian(end)?);
-        Some(self.by_date_times(|date_times| date_times.date_range(start, end, shape, width)))
+        self.by_date_times(|date_times| date_times.date_range(start, end, shape, width))
     }
 
     /// From `start` to `end` as a fixed layout writes `shape`
@@ -171,7 +179,7 @@ impl Intl {
         let opening =
             if shape == DateShape::DayMonth && order == NamesOrder::DayFirst && shares_month {
                 let start = date::gregorian(start)?;
-                self.by_date_times(|date_times| date_times.fixed_date(start, date::fixed_day()))
+                self.by_date_times(|date_times| date_times.fixed_date(start, date::fixed_day()))?
             } else {
                 self.fixed_date(start, shape, width, order)?
             };
@@ -187,8 +195,9 @@ impl Intl {
         system: TimeSystem,
         precision: TimePrecision,
     ) -> Vec<TimePiece> {
-        let time = date::time_of_day(time);
+        let time = Time::from(time);
         self.by_date_times(|date_times| date_times.time_parts(time, system, precision))
+            .unwrap_or_default()
     }
 
     /// [`Self::time_parts`] as one text: `9 PM`, `9:41:30 PM`, Chinese `下午9:41`.
@@ -212,13 +221,15 @@ impl Intl {
         width: NameWidth,
     ) -> String {
         self.by_date_times(|date_times| date_times.joined(date, time, shape, width))
+            .unwrap_or_default()
     }
 
     /// The weekday `date` falls on and `time` to `precision`
     /// on the owner's clock, in the language's own pattern
     /// for the two: `Wed, 9:41 PM`.
     ///
-    /// `None` past the years ICU4X's calendar holds: ±9999.
+    /// `None` past the years ICU4X's calendar holds, ±9999,
+    /// and where neither this language's data nor English's writes it.
     #[must_use]
     pub fn weekday_time(
         &self,
@@ -229,10 +240,10 @@ impl Intl {
         precision: TimePrecision,
     ) -> Option<String> {
         let date = date::gregorian(date)?;
-        let time = date::time_of_day(time);
-        Some(self.by_date_times(|date_times| {
+        let time = Time::from(time);
+        self.by_date_times(|date_times| {
             date_times.weekday_time(date, time, width, system, precision)
-        }))
+        })
     }
 
     /// [`Self::time_parts`] as digits and a day period,
@@ -258,17 +269,22 @@ impl Intl {
     #[must_use]
     pub fn legacy_date_format(&self) -> Option<DateFormat> {
         date::nearest_fixed(
-            self.by_date_times(DateTimeFormats::numeric_probe)
+            self.by_date_times(DateTimeFormats::numeric_probe)?
                 .layout()?,
         )
     }
 
+    /// The fixed number format that groups and points a number as this language does,
+    /// for whoever reads only those. `None` when none of them does.
+    #[must_use]
+    pub fn legacy_number_format(&self) -> Option<NumberFormat> {
+        figures::nearest_fixed(&self.quantities)
+    }
+
     /// By this language's date and time formatters,
     /// or English's where its blob does not open into one.
-    fn by_date_times<T>(&self, spell: impl Fn(&DateTimeFormats) -> Option<T>) -> T {
-        spell(&self.date_times)
-            .or_else(|| spell(&DateTimeFormats::english()))
-            .expect("BUG: the base data carries every date and time formatter the markers binary builds")
+    fn by_date_times<T>(&self, spell: impl Fn(&DateTimeFormats) -> Option<T>) -> Option<T> {
+        spell(&self.date_times).or_else(|| spell(&DateTimeFormats::english()))
     }
 
     /// `text` in `transform`'s letter case as the language of this copy writes it,
@@ -288,12 +304,14 @@ impl Intl {
         direction: Direction,
     ) -> String {
         self.by_quantities(|quantities| quantities.relative(count, unit, width, direction))
+            .unwrap_or_default()
     }
 
     /// The present moment, as relative times word it: "now", Chinese "现在".
     #[must_use]
     pub fn now(&self, width: TimeWidth) -> String {
         self.by_quantities(|quantities| quantities.now(width))
+            .unwrap_or_default()
     }
 
     /// `count` of `unit` alone, abbreviated: "30s".
@@ -301,15 +319,51 @@ impl Intl {
     #[must_use]
     pub fn time_count(&self, count: u64, unit: TimeUnit) -> String {
         self.by_quantities(|quantities| quantities.count(count, unit))
+            .unwrap_or_default()
+    }
+
+    /// `figure` as this language writes it, its digits and signs by `numbers`.
+    /// English's unit and range patterns stand in for missing ones, its currency patterns do not.
+    ///
+    /// A unit of several parts is composed of exactly those, so one CLDR names whole,
+    /// as `speed-kilometer-per-hour`, reads as CLDR has it only when asked for by that name.
+    ///
+    /// `None` for:
+    ///  - a value that is not finite
+    ///  - a unit, or the unit an own one is like, that CLDR does not name
+    ///  - a prefix CLDR has no pattern for
+    ///  - a unit of several parts whose text runs past 255 bytes
+    ///  - a currency the language has no usable pattern for, or a signed one across a range
+    ///  - digits or a sign the language's data cannot write when following it
+    #[must_use]
+    pub fn figure(&self, figure: &Figure, numbers: NumberStyle) -> Option<Affixed> {
+        let written = figures::write(
+            &self.quantities,
+            &QuantityFormats::english(),
+            figure,
+            numbers,
+        );
+        if written.is_none() {
+            tracing::debug!(language = %self.language, ?figure, "a figure not written");
+        }
+        written
+    }
+
+    /// What this language writes around the parts of one value,
+    /// each a figure already written, joining them as narrowly
+    /// as it joins units:
+    ///  - the spaces of `2d 3h 57m`
+    ///  - nothing in Chinese `2天3小时57分钟`
+    ///  - `, ` and ` eta ` in Basque `2 e., 3 h eta 57 min`
+    #[must_use]
+    pub fn unit_list(&self, parts: &[impl AsRef<str>]) -> ListText {
+        self.by_quantities(|quantities| figures::unit_list(quantities, parts))
+            .unwrap_or_default()
     }
 
     /// By this language's formatters for amounts, or English's where its data lacks one.
-    fn by_quantities<T>(&self, word: impl Fn(&QuantityFormats) -> Option<T>) -> T {
-        word(&self.quantities)
-            .or_else(|| word(&QuantityFormats::english()))
-            .expect(
-                "BUG: the base data carries every formatter for amounts the markers binary builds",
-            )
+    fn by_quantities<T>(&self, word: impl Fn(&QuantityFormats) -> Option<T>) -> Option<T> {
+        word(&self.quantities).or_else(|| word(&QuantityFormats::english()))
     }
 
     #[must_use]

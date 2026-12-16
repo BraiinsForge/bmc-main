@@ -125,6 +125,12 @@ enum Command {
         /// The file to write, such as `assets/intl/profile-languages/zh/units.postcard`.
         out: PathBuf,
     },
+    /// Write the table `CldrUnit` is built from:
+    /// every unit English's patterns place a number by in the pinned cldr-json.
+    CldrUnitEnum {
+        /// The file to write, `bmc-intl/figure/src/cldr_units.rs`.
+        out: PathBuf,
+    },
     /// Print unit patterns as JSON, to review what they hold.
     ShowUnits {
         /// A language with a profile pack, such as `zh`, else a pack's directory or a units file.
@@ -163,6 +169,7 @@ fn main() -> ExitCode {
             since,
         } => untranslated::run(surfaces, since.as_deref(), &repo),
         Command::CldrUnits { language, out } => cldr::cut(language, out),
+        Command::CldrUnitEnum { out } => cldr::unit_enum(out),
         Command::ShowUnits { pack } => cldr::show(pack, &repo),
         Command::BumpIcu4x { minor } => bump::icu4x(minor, &repo),
         Command::BumpFormatjs { version } => bump::formatjs(version, &repo),
@@ -211,6 +218,7 @@ mod tests {
                 "verify",
                 "untranslated",
                 "cldr-units",
+                "cldr-unit-enum",
                 "show-units",
                 "bump-icu4x",
                 "bump-formatjs"

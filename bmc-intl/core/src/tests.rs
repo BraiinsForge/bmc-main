@@ -24,7 +24,9 @@ use formatjs_icu_messageformat::Locale;
 
 use super::*;
 
+mod currency_patterns;
 mod dates;
+mod figures;
 mod markers;
 mod pseudo;
 mod text_case;
@@ -64,38 +66,15 @@ fn base_blob() -> Vec<u8> {
     .expect("BUG: the checkout's base blob")
 }
 
-const ES_MX_FIXTURE: &str = "fixtures/es-MX/cldr.postcard";
-
-/// `es-MX`'s own blob, for a chain of three; `just intl::bump-icu4x` re-cuts it.
-fn es_mx_blob() -> Vec<u8> {
-    std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(ES_MX_FIXTURE))
-        .expect("BUG: the checkout's es-MX fixture")
-}
-
-const ES_AR_FIXTURE: &str = "fixtures/es-AR/cldr.postcard";
-
-/// Argentine Spanish's own blob, whose range within a month
-/// writes the month in digits, where its single date names it.
-fn es_ar_blob() -> Vec<u8> {
-    std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(ES_AR_FIXTURE))
-        .expect("BUG: the checkout's es-AR fixture")
-}
-
-const CS_FIXTURE: &str = "fixtures/cs/cldr.postcard";
-
-/// Czech's own blob, whose month takes
-/// another form within a date than on its own.
-fn cs_blob() -> Vec<u8> {
-    std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(CS_FIXTURE))
-        .expect("BUG: the checkout's cs fixture")
-}
-
-const FA_FIXTURE: &str = "fixtures/fa/cldr.postcard";
-
-/// Persian's own blob, which counts in Persian digits.
-fn fa_blob() -> Vec<u8> {
-    std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(FA_FIXTURE))
-        .expect("BUG: the checkout's fa fixture")
+/// The blob of the language `fixtures/<tag>/` is named after;
+/// `just intl::fixture-data` re-cuts every one.
+fn fixture_blob(tag: &str) -> Vec<u8> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("fixtures")
+        .join(tag)
+        .join("cldr.postcard");
+    std::fs::read(&path)
+        .unwrap_or_else(|error| panic!("BUG: the checkout's {tag} fixture: {error}"))
 }
 
 /// What git leaves of a git-lfs file in a checkout that never pulled it.
@@ -158,6 +137,11 @@ fn translator_file(entries: &[(&str, &str, Option<&str>)]) -> String {
 /// What the load left out, one finding a line.
 fn skipped(report: &LoadReport) -> String {
     report.skipped.join("\n")
+}
+
+fn currency_pattern(text: &str) -> Box<icu_pattern::DoublePlaceholderPattern> {
+    icu_pattern::DoublePlaceholderPattern::try_from_str(text, icu_pattern::ParserOptions::default())
+        .expect("BUG: the test writes a pattern of at most two numbers")
 }
 
 #[test]
@@ -1020,7 +1004,7 @@ fn a_language_without_a_pack_words_time_in_english() -> R {
 #[test]
 fn a_pack_words_relative_time_by_its_own_patterns() -> R {
     let root = Root::new();
-    root.cldr("es-MX", &es_mx_blob());
+    root.cldr("es-MX", &fixture_blob("es-MX"));
     let (translations, report) = Translations::load(&[root.path()]);
     let es_mx = Language::parse("es-MX")?;
     assert!(
@@ -1196,13 +1180,12 @@ fn the_nearest_parent_translating_an_entry_wins() -> R {
         "system.json",
         &translator_file(&[("both", "Both", Some("es-419")), ("far", "Far", None)]),
     )
-    .cldr("es-MX", &es_mx_blob());
+    .cldr("es-MX", &fixture_blob("es-MX"));
     let (translations, report) = Translations::load(&[root.path()]);
     let es_mx = Language::parse("es-MX")?;
     assert!(
         translations.languages().contains(&es_mx),
-        "if the fixture was cut by another ICU4X, re-cut it with \
-         `nix run .#intl-cldr-blob -- es-MX bmc-intl/core/{ES_MX_FIXTURE}`: {report}"
+        "if the fixture was cut by another ICU4X, re-cut it with `just intl::fixture-data`: {report}"
     );
     let intl = translations.formatter(es_mx);
     let both = format_message!(intl, id: "both", default_message: "Both");

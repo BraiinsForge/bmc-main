@@ -905,6 +905,7 @@ name = "bmc-intl"
 version = "0.1.0"
 dependencies = [
  "bmc-intl-date",
+ "bmc-intl-figure",
  "bmc-intl-message",
  "bmc-intl-units",
  "bmc-shared-time",
@@ -920,8 +921,10 @@ dependencies = [
  "icu_datetime",
  "icu_decimal",
  "icu_experimental",
+ "icu_list",
  "icu_locale",
  "icu_locale_core",
+ "icu_pattern",
  "icu_plurals",
  "icu_properties",
  "icu_provider",
@@ -942,6 +945,10 @@ dependencies = [
  "strum",
  "strum_macros",
 ]
+
+[[package]]
+name = "bmc-intl-figure"
+version = "0.1.0"
 
 [[package]]
 name = "bmc-intl-message"
@@ -2710,6 +2717,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2214fb00f669ee96bee5bb29dfb1ddabe058b2bc426817efc79afa03c9bc55ae"
 dependencies = [
  "displaydoc",
+ "ryu",
  "smallvec",
  "writeable",
 ]
@@ -3764,6 +3772,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a68ffb801cc7acb8dcae62da7c692c47934698d2dd4f479ddee1eb442763dea1"
 dependencies = [
  "calendrical_calculations",
+ "chrono",
  "displaydoc",
  "icu_locale_core",
  "icu_provider",
@@ -3827,6 +3836,7 @@ version = "2.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3c338aa7ebff734470e216a4196fa84b123a366cc786c445741b6f5647412c3c"
 dependencies = [
+ "chrono",
  "displaydoc",
  "fixed_decimal",
  "icu_calendar",
@@ -4105,6 +4115,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "17d45ee651f21433b1c6352311f2ad9b5253c26be0e25d9a0869cb8247b8cfde"
 dependencies = [
  "calendrical_calculations",
+ "chrono",
+ "chrono-tz",
  "displaydoc",
  "icu_calendar",
  "icu_locale_core",

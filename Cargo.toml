@@ -234,6 +234,7 @@ bmc-grpc = { path = "bmc-grpc", default-features = false }
 bmc-intl = { path = "bmc-intl/core" }
 bmc-intl-console = { path = "bmc-intl/console" }
 bmc-intl-date = { path = "bmc-intl/date" }
+bmc-intl-figure = { path = "bmc-intl/figure" }
 bmc-intl-message = { path = "bmc-intl/message" }
 bmc-intl-pseudo = { path = "bmc-intl/pseudo" }
 bmc-intl-units = { path = "bmc-intl/units" }
@@ -330,7 +331,7 @@ strsim = "0.11.1"
 # each time a widget wakes (BDK-1011), so the fork stays until femtovg goes.
 femtovg = { git = "https://github.com/BraiinsForge/femtovg.git", rev = "45047b19d18b0b444aca195a3fd13b2fb83bc525" }
 file-rotate = "0.7.6"
-fixed_decimal = { version = "0.7.3", default-features = false }
+fixed_decimal = { version = "0.7.3", default-features = false, features = ["ryu"] }
 flate2 = { version = "1.0.30", default-features = false }
 flume = { version = "0.12.0", default-features = false }
 foldhash = { version = "0.2", default-features = false }

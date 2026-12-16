@@ -18,10 +18,11 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
-//! `intl cldr-units` and `intl show-units`: a language pack's `units.postcard`,
-//! cut from the pinned cldr-json, and a readable dump of it.
+//! `intl cldr-units`, `intl show-units` and `intl cldr-unit-enum`:
+//! a language pack's `units.postcard` cut from the pinned cldr-json,
+//! a readable dump of it, and the table `CldrUnit` is built from.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::LazyLock;
@@ -32,6 +33,7 @@ use bmc_intl_units::{
 use bmc_shared_utils::language::Language;
 use icu_locale::LocaleExpander;
 use icu_locale_core::LanguageIdentifier;
+use indoc::formatdoc;
 use serde::Deserialize;
 use serde::de::IntoDeserializer;
 use serde::de::value::{Error as ValueError, StrDeserializer};
@@ -63,8 +65,9 @@ pub fn cut(language: &str, out: &Path) -> Result<ExitCode, String> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// Print unit patterns as JSON,
-/// `pack` a language with a profile pack in `repo`, else a pack's directory or a units file.
+/// Print unit patterns as JSON, `pack` a language with
+/// a profile pack in `repo`, else a pack's directory
+/// or a units file.
 ///
 /// # Errors
 /// A file that cannot be read or is not units.
@@ -89,6 +92,106 @@ pub fn show(pack: &Path, repo: &Path) -> Result<ExitCode, String> {
         serde_json::to_string_pretty(&units).expect("BUG: units always serialize to JSON"),
     );
     Ok(ExitCode::SUCCESS)
+}
+
+/// Write the table `bmc-intl-figure` builds `CldrUnit` from:
+/// every unit English's short patterns place a number by.
+///
+/// The ids a host accepts are part of the figure protocol,
+/// so they move with the pinned CLDR alone and never one unit at a time.
+///
+/// # Errors
+/// No pinned cldr-json, CLDR not shaped as expected,
+/// or two ids that name one variant.
+pub fn unit_enum(out: &Path) -> Result<ExitCode, String> {
+    let root = pinned()?;
+    let source = unit_enum_source(&root)?;
+    std::fs::write(out, source).map_err(|error| console::at(out, error))?;
+    console::ok(&console::path(out));
+    Ok(ExitCode::SUCCESS)
+}
+
+/// The year the table's licence header names,
+/// fixed so a later cut writes the same bytes.
+const UNIT_ENUM_YEAR: &str = "2026";
+
+fn unit_enum_source(root: &Path) -> Result<String, String> {
+    let units = read_json(&root.join("cldr-units-full/main/en/units.json"))?;
+    let mut named = BTreeMap::new();
+    let mut rows = Vec::new();
+    for id in unit_ids(&units)? {
+        let variant = variant(&id);
+        if let Some(other) = named.insert(variant.clone(), id.clone()) {
+            return Err(format!(
+                "`{other}` and `{id}` both name the variant `{variant}`"
+            ));
+        }
+        rows.push(format!("    {variant} => \"{id}\",\n"));
+    }
+    let rows = rows.concat();
+    Ok(formatdoc! {"
+        // Copyright (C) {year}  Braiins Forge s.r.o.
+        //
+        // This program is free software: you can redistribute it and/or modify
+        // it under the terms of the GNU General Public License as published by
+        // the Free Software Foundation, either version 3 of the License, or
+        // (at your option) any later version.
+        //
+        // This program is distributed in the hope that it will be useful,
+        // but WITHOUT ANY WARRANTY; without even the implied warranty of
+        // MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+        // GNU General Public License for more details.
+        //
+        // You should have received a copy of the GNU General Public License
+        // along with this program.  If not, see <https://www.gnu.org/licenses/>.
+        //
+        // Braiins Systems s.r.o. and Braiins Forge s.r.o. each reserve the right
+        // to grant any party a license to this program, or any part thereof,
+        // under any terms, and such a grant shall be considered distinct from
+        // the grant above.
+
+        // Written by `just intl::cldr-data` from the pinned CLDR; do not edit.
+
+        cldr_units! {{
+        {rows}}}
+        ",
+        year = UNIT_ENUM_YEAR,
+    })
+}
+
+/// Every unit English's short patterns place a number by,
+/// each compass point as `coordinate-` and its name, as [`width`] keys them.
+fn unit_ids(units: &Value) -> Result<BTreeSet<String>, String> {
+    let keys = ["main", "en", "units", "short"];
+    let mut ids = BTreeSet::new();
+    for unit in object_at(units, &keys)?.keys() {
+        let entry = [keys.as_slice(), &[unit.as_str()]].concat();
+        for name in object_at(units, &entry)?.keys() {
+            match key(name)? {
+                Key::Unit(_) => drop(ids.insert(unit.clone())),
+                Key::Compass => drop(ids.insert(format!("coordinate-{name}"))),
+                Key::Power(_)
+                | Key::PerUnit
+                | Key::Prefix
+                | Key::Compound
+                | Key::PowerUncounted
+                | Key::Skipped => {}
+            }
+        }
+    }
+    Ok(ids)
+}
+
+/// `length-meter` as `LengthMeter`.
+fn variant(id: &str) -> String {
+    id.split('-')
+        .map(|word| {
+            let mut chars = word.chars();
+            chars.next().map_or_else(String::new, |first| {
+                first.to_uppercase().chain(chars).collect()
+            })
+        })
+        .collect()
 }
 
 /// The pinned cldr-json, which the dev shell names.
@@ -649,5 +752,31 @@ mod tests {
                 && refused.contains("text on both sides of its number"),
             "{refused}"
         );
+    }
+
+    #[test]
+    fn the_unit_ids_are_what_english_places_a_number_by_and_the_compass_points() {
+        let units = json!({ "main": { "en": { "units": { "short": {
+            "length-meter": { "displayName": "m", "unitPattern-count-other": "{0} m" },
+            "10p3": { "unitPrefixPattern": "k{0}" },
+            "per": { "compoundUnitPattern": "{0}/{1}" },
+            "power2": { "compoundUnitPattern1": "{0}²" },
+            "coordinateUnit": { "displayName": "dir", "north": "{0} N", "west": "{0} W" },
+        } } } } });
+        assert_eq!(
+            unit_ids(&units).expect("BUG: every key is one the cut knows"),
+            BTreeSet::from(
+                ["coordinate-north", "coordinate-west", "length-meter"].map(str::to_owned)
+            )
+        );
+    }
+
+    #[test]
+    fn a_unit_id_names_its_variant_by_each_word_capitalised() {
+        assert_eq!(
+            variant("concentr-milligram-ofglucose-per-deciliter"),
+            "ConcentrMilligramOfglucosePerDeciliter"
+        );
+        assert_eq!(variant("concentr-portion-per-1e9"), "ConcentrPortionPer1e9");
     }
 }

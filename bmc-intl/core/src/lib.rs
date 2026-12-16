@@ -52,6 +52,7 @@
 
 mod data;
 mod date;
+mod figures;
 mod formatter;
 mod localized;
 pub mod packs;
@@ -68,10 +69,12 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 pub use bmc_intl_date::{
     Clock, DateShape, DayPeriod, NameWidth, Side, TimePart, TimePiece, TimePrecision,
 };
+pub use bmc_intl_figure as figure;
 use bmc_intl_message::BOLD_MARKS;
 pub use bmc_intl_message::{Message, message_descriptor};
 pub use bmc_intl_units as units;
 pub use bmc_shared_utils::language::Language;
+pub use bmc_shared_utils::number_format::NumberStyle;
 pub use data::Data;
 use date::DateTimeFormats;
 pub use date::NamesOrder;
@@ -83,8 +86,12 @@ use formatjs_icu_messageformat_parser::{MessageFormatElement, message_arguments}
 use formatjs_intl::{IntlContext, MessageCatalog, MessageDescriptorRef};
 pub use formatjs_intl::{Messages, format_message};
 pub use formatter::Intl;
+use icu_experimental::dimension::provider::currency::essentials::{
+    CurrencyEssentials, CurrencyEssentialsV1,
+};
 use icu_locale::fallback::LocaleFallbackConfig;
 use icu_locale_core::LanguageIdentifier;
+use icu_provider::{DataMarkerAttributes, DataPayload};
 pub use localized::Localized;
 pub use packs::{LanguageInfo, LoadReport, TextDirection};
 pub use text_case::holds_first_letter;
@@ -461,7 +468,15 @@ fn load_pack(
         };
     }
     report.languages.push(language);
+    // Currency problems are named, not refused: the rest of the language still reads better
+    // than English, and only its money goes unwritten.
+    if let Some(problem) = currency_problem(&data, language) {
+        report.skipped.push(format!("{language}: {problem}"));
+    }
     let quantities = Arc::new(QuantityFormats::new(data, language, contents.units));
+    if let Some(problem) = figures::signed_currency_problem(&quantities) {
+        report.skipped.push(format!("{language}: {problem}"));
+    }
     Loaded {
         report,
         contents: Some(PackContents {
@@ -470,6 +485,61 @@ fn load_pack(
             widgets: contents.widgets,
         }),
     }
+}
+
+/// Why `language`'s currency patterns in `data`
+/// are no figure's to use, if they are not.
+fn currency_problem(data: &Data, language: Language) -> Option<String> {
+    match data.load::<CurrencyEssentialsV1>(language, DataMarkerAttributes::empty()) {
+        Ok(essentials) => essentials_problem(essentials.get()),
+        Err(error) => Some(format!("its CLDR data has no currency patterns: {error}")),
+    }
+}
+
+/// `essentials` while every pattern in them is a figure's to use, else no money at all:
+/// a pattern with a placeholder off its text's boundaries would trip ICU4X.
+pub(crate) fn usable_currency(
+    essentials: DataPayload<CurrencyEssentialsV1>,
+) -> Option<DataPayload<CurrencyEssentialsV1>> {
+    essentials_problem(essentials.get())
+        .is_none()
+        .then_some(essentials)
+}
+
+fn essentials_problem(essentials: &CurrencyEssentials<'_>) -> Option<String> {
+    type Shape = fn(&icu_pattern::DoublePlaceholderPattern) -> Result<(), &'static str>;
+    let indices = essentials.indices;
+    let positive: Shape = |pattern| {
+        units::readable_currency(pattern)?;
+        figures::currency_placed(pattern)
+            .map(drop)
+            .ok_or("a shape no figure can place")
+    };
+    let negative: Shape = units::readable_currency;
+    [
+        ("standard", Some(indices.standard), positive),
+        (
+            "alpha-next-to-number",
+            Some(indices.standard_alpha_next_to_number),
+            positive,
+        ),
+        ("negative", indices.standard_negative, negative),
+        (
+            "negative alpha-next-to-number",
+            indices.standard_alpha_next_to_number_negative,
+            negative,
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(name, index, shape)| Some((name, index?, shape)))
+    .find_map(|(name, index, shape)| {
+        let Some(pattern) = essentials.patterns.get(usize::from(index)) else {
+            return Some(format!("its {name} currency pattern is missing"));
+        };
+        shape(pattern)
+            .err()
+            .map(|why| format!("its {name} currency pattern: {why}"))
+    })
 }
 
 fn log_report(what: &str, report: &LoadReport) {

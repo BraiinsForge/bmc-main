@@ -42,17 +42,22 @@ struct Mappers {
     category: CodePointMapData<GeneralCategory>,
 }
 
-static MAPPERS: LazyLock<Mappers> = LazyLock::new(|| {
+/// `None` where the base blob lacks any of them: text then stands as written,
+/// and no character counts as a letter, not even beside a currency.
+static MAPPERS: LazyLock<Option<Mappers>> = LazyLock::new(|| {
     let data = Data::builtin();
     let provider = data.fallback_provider();
-    Mappers {
-        case: CaseMapper::try_new_with_buffer_provider(&provider)
-            .expect("BUG: the base blob carries the case data the markers binary links"),
-        title: TitlecaseMapper::try_new_with_buffer_provider(&provider)
-            .expect("BUG: the base blob carries the titlecasing data the markers binary links"),
-        category: CodePointMapData::try_new_with_buffer_provider(&provider)
-            .expect("BUG: the base blob carries the general categories titlecasing links"),
+    let mappers = (|| {
+        Some(Mappers {
+            case: CaseMapper::try_new_with_buffer_provider(&provider).ok()?,
+            title: TitlecaseMapper::try_new_with_buffer_provider(&provider).ok()?,
+            category: CodePointMapData::try_new_with_buffer_provider(&provider).ok()?,
+        })
+    })();
+    if mappers.is_none() {
+        tracing::warn!("the base blob lacks the case or general category data");
     }
+    mappers
 });
 
 /// Where [`LeadingAdjustment::Auto`] starts titlecasing, as `icu_casemap` 2.4 defines it.
@@ -66,21 +71,35 @@ const FIRST_LETTER_GROUPS: GeneralCategoryGroup = GeneralCategoryGroup::Letter
 /// A paragraph split into spans capitalises the span it would as one text.
 #[must_use]
 pub fn holds_first_letter(text: &str) -> bool {
-    let category = MAPPERS.category.as_borrowed();
+    let Some(mappers) = &*MAPPERS else {
+        return false;
+    };
+    let category = mappers.category.as_borrowed();
     text.chars()
         .any(|ch| FIRST_LETTER_GROUPS.contains(category.get(ch)))
 }
 
+/// Whether `ch` is a letter by its general category,
+/// as ICU4X's datagen judges a currency symbol for CLDR's alpha-next-to-number form.
+pub(crate) fn is_letter(ch: char) -> bool {
+    MAPPERS.as_ref().is_some_and(|mappers| {
+        GeneralCategoryGroup::Letter.contains(mappers.category.as_borrowed().get(ch))
+    })
+}
+
 /// `text` in `transform`'s case as `language` writes it, borrowed where nothing changes.
 pub(crate) fn cased(text: &str, transform: TextTransform, language: Language) -> Cow<'_, str> {
+    let Some(mappers) = &*MAPPERS else {
+        return Cow::Borrowed(text);
+    };
     let language = LanguageIdentifier::from(language);
     match transform {
         TextTransform::None => Cow::Borrowed(text),
-        TextTransform::Uppercase => MAPPERS
+        TextTransform::Uppercase => mappers
             .case
             .as_borrowed()
             .uppercase_to_string(text, &language),
-        TextTransform::Lowercase => MAPPERS
+        TextTransform::Lowercase => mappers
             .case
             .as_borrowed()
             .lowercase_to_string(text, &language),
@@ -89,7 +108,7 @@ pub(crate) fn cased(text: &str, transform: TextTransform, language: Language) ->
             let mut first_only = TitlecaseOptions::default();
             first_only.leading_adjustment = Some(LeadingAdjustment::Auto);
             first_only.trailing_case = Some(TrailingCase::Unchanged);
-            MAPPERS
+            mappers
                 .title
                 .as_borrowed()
                 .titlecase_segment_to_string(text, &language, first_only)
