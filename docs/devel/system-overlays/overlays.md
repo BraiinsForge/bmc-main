@@ -307,8 +307,8 @@ from the same `decide`, on the bare surface and on a 480×320 BMM101 backdrop.
 The swipe-from-top quick-settings panel: brightness and volume, night mode, and hold-to-confirm restart and WiFi
 reconfigure, beside the address and connection info. It is the only overlay that uses both vendored protocols.
 
-The viewport alone picks what it draws. 960 px and up, which only the Deck's 1280 reaches (`ui::offers_settings`), gets
-the Deck's pages, built from the Forge UI library (`bmc-forge-ui`): a main page of sliders and tiles, and Settings (see
+The viewport alone picks what it draws. 960 px and up, which only the Deck's 1280 reaches (`ui::TrayLayout`), gets the
+Deck's pages, built from the Forge UI library (`bmc-forge-ui`): a main page of sliders and tiles, and Settings (see
 below), where restart and reconfigure live. Below that, `ui::layout_for` picks one of two arrangements by shape:
 **compact** (the BMM101 rectangle) stacks an address table, a brightness slider and labeled buttons; **round** (the
 BFM100 disc) runs one column of bare buttons inside the chord-safe band. Those layout modules live under `ui/`, the

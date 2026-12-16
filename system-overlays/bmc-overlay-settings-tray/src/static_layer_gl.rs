@@ -363,7 +363,9 @@ fn a_slow_slider_drag_repaints_only_the_track() {
 fn moving_damage_on_the_tray_paints_as_a_full_paint_does() {
     let intl = bmc_intl::formatter(bmc_intl::Language::default());
     let viewport = OverlayViewport::rectangular(BMM101.0, BMM101.1);
-    let register = |renderer: &mut dyn Renderer| icons::register_icons(renderer, viewport);
+    let register = |renderer: &mut dyn Renderer| {
+        icons::register_icons(renderer, TrayLayout::from_viewport(viewport))
+    };
     let _ = assert_moving_damage_matches_full_paint(BMM101, register, |icons| {
         tray_tree(&view(FIRST_IP, 50, None), viewport, *icons, &intl, None)
     });

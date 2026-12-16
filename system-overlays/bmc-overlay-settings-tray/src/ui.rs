@@ -26,7 +26,7 @@ use std::time::Duration;
 
 use bmc_intl::Intl;
 use bmc_render::ui::{Color, Node, PropsData, SvgId, col};
-use bmc_system_overlay::DisplayShape;
+use bmc_system_overlay::{DisplayShape, OverlayViewport};
 
 mod compact;
 mod controls;
@@ -523,11 +523,25 @@ enum Layout {
     Round,
 }
 
-/// Whether a tray `width` wide draws the Deck's pages, Settings among them,
-/// rather than [`build_tree`]'s layouts: only the Deck has room for them.
-#[must_use]
-pub fn offers_settings(shape: DisplayShape, width: u32) -> bool {
-    shape == DisplayShape::Rectangular && width >= SETTINGS_MIN_WIDTH
+/// Which of its two designs the tray draws.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrayLayout {
+    /// The Deck's pages, Settings among them, which only the Deck has room for.
+    Deck,
+    /// One screen with every control, for the smaller rectangular and round panels.
+    Small,
+}
+
+impl TrayLayout {
+    /// The design a tray drawing into `viewport` gets.
+    #[must_use]
+    pub fn from_viewport(viewport: OverlayViewport) -> Self {
+        if viewport.shape == DisplayShape::Rectangular && viewport.width >= SETTINGS_MIN_WIDTH {
+            Self::Deck
+        } else {
+            Self::Small
+        }
+    }
 }
 
 fn layout_for(panel: &Panel) -> Layout {

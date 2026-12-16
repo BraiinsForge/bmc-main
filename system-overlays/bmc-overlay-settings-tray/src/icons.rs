@@ -24,14 +24,14 @@
 use bmc_render::include_svg;
 use bmc_render::renderer::Renderer;
 use bmc_render::ui::{Svg, SvgId};
-use bmc_system_overlay::{OverlayViewport, register_icon};
+use bmc_system_overlay::register_icon;
 
 use bmc_forge_ui::icons as forge;
 
 use crate::ui::main_page::MainIcons;
 use crate::ui::settings::ForgeIcons;
 use crate::ui::settings::system::SystemIcons;
-use crate::ui::{ControlIcons, WifiIcons};
+use crate::ui::{ControlIcons, TrayLayout, WifiIcons};
 
 const SOUND_LOW: Svg = include_svg!("assets/controls/sound-low.svg");
 const SOUND_HIGH: Svg = include_svg!("assets/controls/sound-high.svg");
@@ -59,33 +59,37 @@ pub struct TrayIcons {
     pub system: SystemIcons,
 }
 
-/// Registered icons, kept with the layout they were registered for,
-/// as the Deck's pages draw another set than the compact and round layouts.
+/// Registered icons, kept with the layout they were registered for, as each draws its own set.
 #[derive(Debug, Clone, Copy, Default)]
-pub(crate) struct IconCache(Option<(bool, TrayIcons)>);
+pub(crate) struct IconCache(Option<CachedIcons>);
+
+#[derive(Debug, Clone, Copy)]
+struct CachedIcons {
+    layout: TrayLayout,
+    icons: TrayIcons,
+}
 
 impl IconCache {
-    /// The icons for a tray that does or does not draw the Deck's pages,
-    /// registered by `register` the first time that layout asks.
+    /// The icons `layout` draws, registered by `register` the first time that layout asks.
     pub(crate) fn get(
         &mut self,
-        deck_pages: bool,
+        layout: TrayLayout,
         register: impl FnOnce() -> TrayIcons,
     ) -> TrayIcons {
         match self.0 {
-            Some((registered_for, icons)) if registered_for == deck_pages => icons,
+            Some(cached) if cached.layout == layout => cached.icons,
             Some(_) | None => {
                 let icons = register();
-                self.0 = Some((deck_pages, icons));
+                self.0 = Some(CachedIcons { layout, icons });
                 icons
             }
         }
     }
 }
 
-/// The icons a tray at `viewport` draws: the Forge ones only where the Deck's pages show.
+/// Registers the icons `layout` draws and leaves the other layout's unset.
 #[must_use]
-pub fn register_icons(renderer: &mut dyn Renderer, viewport: OverlayViewport) -> TrayIcons {
+pub fn register_icons(renderer: &mut dyn Renderer, layout: TrayLayout) -> TrayIcons {
     // include_svg! compiles the SVG XML into the binary form register_svg
     // consumes at build time; here we only hand the pre-compiled bytes to the
     // renderer. Registration returning None (parse failure or ID exhaustion)
@@ -95,8 +99,7 @@ pub fn register_icons(renderer: &mut dyn Renderer, viewport: OverlayViewport) ->
             renderer.register_svg(icon.name, icon.source.data())
         })
     };
-    let deck_pages = crate::ui::offers_settings(viewport.shape, viewport.width);
-    let (main, forge, system) = if deck_pages {
+    let (main, forge, system) = if layout == TrayLayout::Deck {
         let forge = ForgeIcons {
             add: reg(&forge::PLUS),
             alarm: reg(&forge::ALARM),
@@ -126,30 +129,32 @@ pub fn register_icons(renderer: &mut dyn Renderer, viewport: OverlayViewport) ->
     } else {
         Default::default()
     };
-    // The compact and round layouts' own icons, which the Deck's pages never draw.
-    let mut bmm = |icon: &Svg| if deck_pages { None } else { reg(icon) };
+    let mut small = |icon: &Svg| match layout {
+        TrayLayout::Deck => None,
+        TrayLayout::Small => reg(icon),
+    };
     TrayIcons {
         main,
         forge,
         wifi: WifiIcons {
-            problem: bmm(&WIFI_SIGNAL_PROBLEM),
-            low: bmm(&WIFI_SIGNAL_LOW),
-            fair: bmm(&WIFI_SIGNAL_FAIR),
-            strong: bmm(&WIFI_SIGNAL_STRONG),
-            cable: bmm(&ETHERNET),
+            problem: small(&WIFI_SIGNAL_PROBLEM),
+            low: small(&WIFI_SIGNAL_LOW),
+            fair: small(&WIFI_SIGNAL_FAIR),
+            strong: small(&WIFI_SIGNAL_STRONG),
+            cable: small(&ETHERNET),
         },
         controls: ControlIcons {
-            sound_low: bmm(&SOUND_LOW),
-            sound_high: bmm(&SOUND_HIGH),
-            brightness_low: bmm(&BRIGHTNESS_LOW),
-            brightness_high: bmm(&BRIGHTNESS_HIGH),
-            night_mode: bmm(&NIGHT_MODE),
+            sound_low: small(&SOUND_LOW),
+            sound_high: small(&SOUND_HIGH),
+            brightness_low: small(&BRIGHTNESS_LOW),
+            brightness_high: small(&BRIGHTNESS_HIGH),
+            night_mode: small(&NIGHT_MODE),
             night_mode_aspect: {
                 let (w, h) = NIGHT_MODE.viewbox();
                 w / h
             },
-            restart: bmm(&RESTART),
-            close: bmm(&CLOSE),
+            restart: small(&RESTART),
+            close: small(&CLOSE),
         },
         system,
     }
@@ -157,14 +162,14 @@ pub fn register_icons(renderer: &mut dyn Renderer, viewport: OverlayViewport) ->
 
 #[cfg(test)]
 mod tests {
-    use super::{IconCache, TrayIcons};
+    use super::{IconCache, TrayIcons, TrayLayout};
 
     #[test]
     fn a_layout_change_registers_that_layouts_icons() {
         let mut cache = IconCache::default();
         let mut registered = 0;
-        for deck_pages in [false, false, true] {
-            let _ = cache.get(deck_pages, || {
+        for layout in [TrayLayout::Small, TrayLayout::Small, TrayLayout::Deck] {
+            let _ = cache.get(layout, || {
                 registered += 1;
                 TrayIcons::default()
             });

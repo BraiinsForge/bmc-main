@@ -63,11 +63,11 @@ use crate::motion::{
 use crate::slide::{Slide, TouchTrack};
 use crate::slider_value::SliderValue;
 pub use crate::tree::render_settings_tray;
-use crate::ui::WifiView;
 use crate::ui::settings::alarms::editor::EditorView;
 use crate::ui::settings::alarms::{AlarmData, AlarmListView};
 use crate::ui::settings::system::{RestartHint, SystemView};
 use crate::ui::settings::{Category, ReconfigureHint, Screen};
+use crate::ui::{TrayLayout, WifiView};
 
 /// Idle wake cadence for re-reading the connectivity snapshot while up.
 const NETWORK_REFRESH: Duration = Duration::from_secs(2);
@@ -440,8 +440,8 @@ pub struct SettingsTrayOverlay {
     restart_motion: HoldMotion,
     /// The Restart hint the last frame drew, so a tick sees when it is out of date.
     drawn_restart: RestartHint,
-    /// Whether the last frame drew the Deck's pages, which paint every pixel of the screen.
-    drawn_deck_pages: bool,
+    /// The layout the last frame drew, `None` before the first one.
+    drawn_layout: Option<TrayLayout>,
 
     env: Box<dyn Env>,
 }
@@ -494,7 +494,7 @@ impl SettingsTrayOverlay {
             drawn_night_pending: false,
             restart_motion: HoldMotion::default(),
             drawn_restart: RestartHint::Rest,
-            drawn_deck_pages: false,
+            drawn_layout: None,
             env: Box::new(OsEnv),
         }
     }
@@ -1067,10 +1067,10 @@ impl SystemOverlay for SettingsTrayOverlay {
         true
     }
 
-    /// Widgets need not render under the Deck's pages.
+    /// Widgets need not render under the Deck's pages, which paint every pixel of the screen.
     /// The compositor counts the cover only once the slide leaves no gap at the screen's edge.
     fn covers_scene(&self) -> bool {
-        self.drawn_deck_pages
+        self.drawn_layout == Some(TrayLayout::Deck)
     }
 
     fn uses_platform(&self) -> bool {
@@ -1393,12 +1393,12 @@ impl SystemOverlay for SettingsTrayOverlay {
             self.pending_alarm_requests.extend(request);
             self.ask_draft_ring(now);
         }
-        self.drawn_deck_pages = ui::offers_settings(viewport.shape, viewport.width);
-        if self.drawn_deck_pages {
-            self.advance_motion(&touches, now);
-        } else {
-            self.drop_motion();
+        let layout = TrayLayout::from_viewport(viewport);
+        match layout {
+            TrayLayout::Deck => self.advance_motion(&touches, now),
+            TrayLayout::Small => self.drop_motion(),
         }
+        self.drawn_layout = Some(layout);
         let view = self.view(now, intl);
         self.drawn_reconfigure = self.reconfigure_hint(now);
         self.drawn_night_pending = view.night_pending;

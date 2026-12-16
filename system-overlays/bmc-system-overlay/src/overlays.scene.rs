@@ -43,7 +43,9 @@ use bmc_overlay_device_info::{
 };
 use bmc_overlay_offline::{Connectivity, OfflineView, Status, decide, render_offline};
 use bmc_overlay_settings_tray::ui::settings::clock::HourFormat;
-use bmc_overlay_settings_tray::ui::{Action, BRIGHTNESS_UP_KEY, Hold, Phase, Status as TrayStatus};
+use bmc_overlay_settings_tray::ui::{
+    Action, BRIGHTNESS_UP_KEY, Hold, Phase, Status as TrayStatus, TrayLayout,
+};
 use bmc_overlay_settings_tray::{
     NightModeView, SettingsTrayRenderState, SettingsTrayView, render_settings_tray,
 };
@@ -2139,7 +2141,7 @@ fn settings_tray_screens(ctx: &mut SceneCtx, ui: &mut Ui, stage: TrayStage) {
             &TRAY_OFFLINE,
         ),
     ]);
-    if bmc_overlay_settings_tray::ui::offers_settings(shape, stage.viewport.width) {
+    if TrayLayout::from_viewport(stage.viewport) == TrayLayout::Deck {
         cards.extend(settings_cards(stage, caps));
     }
 

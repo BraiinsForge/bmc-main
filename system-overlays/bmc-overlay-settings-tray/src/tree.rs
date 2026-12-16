@@ -27,7 +27,7 @@ use crate::ui::settings::system::{RestartHint, SystemView};
 use crate::ui::settings::{
     Category, Connection, NetworkPage, ReconfigureHint, Screen, SettingsScreen,
 };
-use crate::ui::{Panel, WifiView};
+use crate::ui::{Panel, TrayLayout, WifiView};
 use crate::{SettingsTrayRenderState, SettingsTrayView, icons, ui, wifi_view};
 
 const PRESSABLE: [&str; 7] = [
@@ -48,7 +48,7 @@ pub(crate) fn tray_tree(
     intl: &Intl,
     pressed: Option<&str>,
 ) -> bmc_render::tree::Node {
-    if ui::offers_settings(viewport.shape, viewport.width) {
+    if TrayLayout::from_viewport(viewport) == TrayLayout::Deck {
         let theme = Theme::default();
         return match view.screen {
             Screen::Main => main_tree(view, viewport, icons, intl, &theme),
@@ -197,10 +197,10 @@ pub fn render_settings_tray(
     intl: &Intl,
     frame: OverlayFrame,
 ) -> RenderOutcome {
-    let deck_pages = crate::ui::offers_settings(viewport.shape, viewport.width);
+    let layout = TrayLayout::from_viewport(viewport);
     let icons = state
         .icons
-        .get(deck_pages, || icons::register_icons(renderer, viewport));
+        .get(layout, || icons::register_icons(renderer, layout));
 
     let pressed = view
         .pressed_key
