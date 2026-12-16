@@ -106,7 +106,7 @@ pub fn public(reported: Reported, price: PriceMove) -> PublicData {
         PriceMove::NoHistory => (6.25, 0.0, 0),
     };
     PublicData {
-        btc_price: Availability::Available(Money::new(101_754.0, Currency::Usd)),
+        btc_price: Availability::Available(Money::new(101_754.0, Currency::UsDollar)),
         btc_change_24h: Availability::Available(Ratio::from_percent(change)),
         prev_diff_adjust: Availability::Available(Ratio::from_fraction(-0.021)),
         est_diff_adjust: Availability::Available(Ratio::from_fraction(-0.045)),

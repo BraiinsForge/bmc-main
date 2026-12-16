@@ -20,6 +20,8 @@
 
 //! Hand-picked fixture summaries for the gallery screens.
 
+use core::time::Duration;
+
 use bmc_wasm_sdk::types::{ElectricPower, Hashrate, MiningEfficiency, Temperature};
 
 use crate::device::DeviceFamily;
@@ -305,7 +307,7 @@ fn device_detail_fixture(
         nominal_hashrate: Some(Hashrate::from_terahashes_per_second(16.52)),
         power: delivering.then(|| ElectricPower::from_watts(60.0)),
         efficiency: delivering.then(|| MiningEfficiency::from_joules_per_terahash(2.01)),
-        uptime_hours: delivering.then_some(12),
+        uptime: delivering.then_some(Duration::from_hours(12)),
         temperature,
     }
 }

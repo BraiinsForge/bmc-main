@@ -20,423 +20,323 @@
 
 use core::time::Duration;
 
-use bmc_wasm_sdk::types::{ElectricPower, Hashrate, Hashvalue, MiningEfficiency, Ratio};
+use bmc_wasm_sdk::figure::{Affixed, Amount, Figure, Joined, NonEmptyText, SignAt, Signed, Unit};
+use bmc_wasm_sdk::format::Change;
+use bmc_wasm_sdk::prelude::*;
+use bmc_wasm_sdk::types::{CurrencyDisplay, Hashvalue, Money, Ratio};
+use bmc_wasm_sdk::{IntoSpanStyle, Span, span};
 
-use crate::model::{Availability, Money, TemperatureRange};
+use crate::model::{Availability, TemperatureRange};
 
 pub const NOT_AVAILABLE: &str = "N/A";
 
-#[must_use]
-pub(crate) fn unavailable() -> String {
-    NOT_AVAILABLE.to_owned()
+/// Marks a reading as an estimate, ahead of the whole figure.
+const APPROXIMATE: &str = "~ ";
+
+/// Hashvalue drops its fraction where it rounds whole: `70 sat/TH/d`, `70.25 sat/TH/d`.
+const HASHVALUE_DECIMALS: usize = 2;
+
+/// A reading as the faces draw it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Reading {
+    /// Written by the device language, its unit styled apart.
+    Figure(Affixed),
+    /// Figures the device language joins as one value,
+    /// each unit styled apart.
+    Joined(Joined),
+    /// Drawn whole, as `N/A` is.
+    Text(String),
 }
 
-/// A value and the unit it reads in, kept apart
-/// so a face can size the two differently.
-#[derive(Debug)]
-pub struct Rendered {
-    pub value: String,
-    pub unit: Option<&'static str>,
-}
-
-impl From<String> for Rendered {
-    fn from(value: String) -> Self {
-        Self { value, unit: None }
+impl Reading {
+    #[must_use]
+    pub fn missing() -> Self {
+        Self::Text(NOT_AVAILABLE.to_owned())
     }
-}
 
-/// What these faces need of a quantity in order to render it:
-/// the number to print and the unit to print after it.
-///
-/// The SDK quantities each expose their own `as_*` accessor rather
-/// than a common trait, so this names the one the faces read.
-///
-/// `magnitude` is the value *as displayed*,
-/// which is why [`Ratio`] answers in percent.
-pub trait Measured: Copy {
-    const UNIT: &'static str;
-    fn magnitude(self) -> f64;
-}
-
-impl Measured for Hashrate {
-    const UNIT: &'static str = Self::UNIT;
-    fn magnitude(self) -> f64 {
-        self.as_terahashes_per_second()
+    /// The reading drawn whole, its unit styled as its number.
+    #[must_use]
+    pub fn whole(self) -> Self {
+        Self::Text(self.into_text())
     }
-}
 
-impl Measured for ElectricPower {
-    const UNIT: &'static str = Self::UNIT;
-    fn magnitude(self) -> f64 {
-        self.as_watts()
-    }
-}
-
-impl Measured for MiningEfficiency {
-    const UNIT: &'static str = Self::UNIT;
-    fn magnitude(self) -> f64 {
-        self.as_joules_per_terahash()
-    }
-}
-
-impl Measured for Ratio {
-    const UNIT: &'static str = Self::UNIT;
-    fn magnitude(self) -> f64 {
-        self.as_percent()
-    }
-}
-
-impl Measured for Hashvalue {
-    const UNIT: &'static str = Self::UNIT;
-    fn magnitude(self) -> f64 {
-        self.as_satoshis_per_terahash_day()
-    }
-}
-
-pub(crate) fn push_int(out: &mut String, value: u64) {
-    if value >= 10 {
-        push_int(out, value.div_euclid(10));
-    }
-    out.push(char::from(
-        b'0' + u8::try_from(value.rem_euclid(10)).expect("BUG: decimal digit fits u8"),
-    ));
-}
-
-pub(crate) fn push_fixed_abs(out: &mut String, value: f64, decimals: u32) {
-    let scale = 10_u64.pow(decimals);
-    #[expect(
-        clippy::cast_precision_loss,
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "fixed-point formatting of bounded, non-negative miner values"
-    )]
-    let scaled = (value.abs() * scale as f64).round() as u64;
-    push_int(out, scaled.div_euclid(scale));
-    if decimals == 0 {
-        return;
-    }
-    out.push('.');
-    let frac = scaled.rem_euclid(scale);
-    let mut divisor = scale.div_euclid(10);
-    while divisor > 0 {
-        out.push(char::from(
-            b'0' + u8::try_from(frac.div_euclid(divisor).rem_euclid(10))
-                .expect("BUG: decimal digit fits u8"),
-        ));
-        divisor = divisor.div_euclid(10);
-    }
-}
-
-/// Digit grouping and decimal mark as the operator configured them.
-#[must_use]
-pub(crate) fn group(magnitude: f64, decimals: u32) -> String {
-    bmc_wasm_sdk::format_number!(magnitude, decimals)
-}
-
-#[must_use]
-pub(crate) fn fixed<Q: Measured>(value: Availability<Q>, decimals: u32) -> Rendered {
-    match value {
-        Availability::Available(value) => {
-            let value = value.magnitude();
-            let mut out = String::new();
-            if value < 0.0 {
-                out.push('-');
-            }
-            out.push_str(&group(value.abs(), decimals));
-            Rendered {
-                value: out,
-                unit: Some(Q::UNIT),
-            }
+    #[must_use]
+    pub fn into_text(self) -> String {
+        match self {
+            Self::Figure(written) => written.text(),
+            Self::Joined(joined) => joined.text(),
+            Self::Text(text) => text,
         }
-        // A number has nothing to say about why it is missing;
-        // a screen that wants to distinguish the two reads the state, not this string.
-        Availability::Unavailable | Availability::Failed => unavailable().into(),
+    }
+
+    /// The spans of one paragraph, a text drawn whole taking `number`.
+    #[must_use]
+    pub fn spans(
+        self,
+        number: impl IntoSpanStyle + Copy,
+        unit: impl IntoSpanStyle + Copy,
+    ) -> Vec<Span> {
+        match self {
+            Self::Figure(written) => written.spans(number, unit),
+            Self::Joined(joined) => joined.spans(number, unit),
+            Self::Text(text) => vec![span(text, number)],
+        }
     }
 }
 
+/// `value` as `figure` asks for it,
+/// or `N/A` where there is none or the language cannot write it.
 #[must_use]
-pub(crate) fn fixed_strip_zero_fraction<Q: Measured>(
+pub(crate) fn reading<Q: Copy>(
     value: Availability<Q>,
-    decimals: u32,
-) -> Rendered {
-    let mut out = fixed(value, decimals);
-    if decimals == 0 || out.value == NOT_AVAILABLE {
-        return out;
-    }
-    if out.value.ends_with(&"0".repeat(decimals as usize)) {
-        out.value.truncate(out.value.len() - decimals as usize);
-        out.value.pop();
-    }
-    out
+    figure: impl FnOnce(Q) -> Figure,
+) -> Reading {
+    value
+        .as_option()
+        .and_then(|value| figure(*value).format())
+        .map_or_else(Reading::missing, Reading::Figure)
 }
 
-/// Scale the miner reports board and chip temperature in.
-/// The pair renders as one `61-74 °C` reading, so the unit
-/// is appended once rather than read off either half.
-const UNIT_CELSIUS: &str = "°C";
-
+/// A change, a rise shown with its plus: `+1.82%`.
 #[must_use]
-pub(crate) fn approx_fixed<Q: Measured>(value: Availability<Q>, decimals: u32) -> Rendered {
-    match value {
-        Availability::Available(_) => {
-            let mut out = String::from("~ ");
-            out.push_str(&fixed(value, decimals).value);
-            Rendered {
-                value: out,
-                unit: Some(Q::UNIT),
-            }
-        }
-        Availability::Unavailable | Availability::Failed => unavailable().into(),
-    }
+pub(crate) fn signed_percent(value: Availability<Ratio>, decimals: usize) -> Reading {
+    signed_change(value, decimals)
+        .map_or_else(Reading::missing, |change| Reading::Figure(change.written))
 }
 
+/// [`signed_percent`] with which way it reads,
+/// `None` where there is none or the language cannot write it.
 #[must_use]
-pub(crate) fn signed_percent<Q: Measured>(value: Availability<Q>, decimals: u32) -> Rendered {
-    match value {
-        Availability::Available(value) => {
-            let value = value.magnitude();
-            let mut out = String::new();
-            out.push(if value >= 0.0 { '+' } else { '-' });
-            out.push_str(&group(value.abs(), decimals));
-            Rendered {
-                value: out,
-                unit: Some(Q::UNIT),
-            }
-        }
-        Availability::Unavailable | Availability::Failed => unavailable().into(),
+pub(crate) fn signed_change(value: Availability<Ratio>, decimals: usize) -> Option<Change> {
+    value
+        .as_option()
+        .and_then(|ratio| ratio.figure(decimals).format_change())
+}
+
+/// An estimated share: `~ 0.1%`.
+#[must_use]
+pub(crate) fn approximate_percent(value: Availability<Ratio>, decimals: usize) -> Reading {
+    match reading(value, |ratio| ratio.figure(decimals)) {
+        Reading::Figure(written) => Reading::Figure(approximated(written)),
+        other @ (Reading::Joined(_) | Reading::Text(_)) => other,
     }
 }
 
+/// `written` marked as an estimate, where its sign would lead it.
+fn approximated(written: Affixed) -> Affixed {
+    let mut text = APPROXIMATE.to_owned();
+    if let Some(sign) = &written.sign {
+        text.push_str(sign.text.as_str());
+    }
+    Affixed {
+        sign: NonEmptyText::new(text).map(|text| Signed {
+            text,
+            at: SignAt::Figure,
+        }),
+        ..written
+    }
+}
+
+/// Whole where the digits as written round to it,
+/// as the formatter rounds the decimal a reading reads as, not its binary value.
 #[must_use]
-pub(crate) fn signed_percent_unit<Q: Measured>(value: Availability<Q>, decimals: u32) -> String {
-    let Availability::Available(_) = value else {
-        return unavailable();
+pub(crate) fn hashvalue(value: Availability<Hashvalue>) -> Reading {
+    let precise = reading(value, |hashvalue| hashvalue.figure(HASHVALUE_DECIMALS));
+    let Reading::Figure(written) = &precise else {
+        return precise;
     };
-    let mut out = signed_percent(value, decimals).value;
-    out.push('%');
-    out
-}
-
-#[must_use]
-pub(crate) fn temperature(value: Availability<TemperatureRange>) -> Rendered {
-    match value {
-        Availability::Available(value) => {
-            let mut out = String::new();
-            push_fixed_abs(&mut out, value.board.as_celsius(), 0);
-            out.push('-');
-            push_fixed_abs(&mut out, value.chip.as_celsius(), 0);
-            Rendered {
-                value: out,
-                unit: Some(UNIT_CELSIUS),
-            }
+    let zero = Figure::new(0.0, Unit::None, 0).format();
+    let fraction = zero.map(|zero| zero.digits.repeat(HASHVALUE_DECIMALS));
+    match fraction {
+        Some(fraction) if written.digits.ends_with(&fraction) => {
+            reading(value, |hashvalue| hashvalue.figure(0))
         }
-        Availability::Unavailable | Availability::Failed => unavailable().into(),
+        _ => precise,
     }
 }
 
+/// Board to chip, in Celsius as the miner reports them: `61–74°C`.
 #[must_use]
-pub(crate) fn chip_temperature(value: Availability<TemperatureRange>) -> Rendered {
-    match value {
-        Availability::Available(value) => {
-            let mut out = String::new();
-            push_fixed_abs(&mut out, value.chip.as_celsius(), 0);
-            Rendered {
-                value: out,
-                unit: Some(UNIT_CELSIUS),
-            }
-        }
-        Availability::Unavailable | Availability::Failed => unavailable().into(),
-    }
+pub(crate) fn temperature(value: Availability<TemperatureRange>) -> Reading {
+    reading(value, |range| Figure {
+        amount: Amount::Range {
+            start: range.board.as_celsius(),
+            end: range.chip.as_celsius(),
+        },
+        ..range.board.figure_celsius(0)
+    })
 }
 
 #[must_use]
-pub(crate) fn money(value: Availability<Money>, decimals: u32) -> Rendered {
-    match value {
-        Availability::Available(money) => {
-            let mut out = String::from(money.currency.symbol());
-            out.push(' ');
-            out.push_str(&group(money.amount.abs(), decimals));
-            out.into()
-        }
-        Availability::Unavailable | Availability::Failed => unavailable().into(),
-    }
+pub(crate) fn chip_temperature(value: Availability<TemperatureRange>) -> Reading {
+    reading(value, |range| range.chip.figure_celsius(0))
 }
 
-// Currency symbol on its own, for layouts that render the symbol at a smaller
-// size than the amount (round clusters). `None` when the value is unavailable,
-// so the caller omits the symbol element entirely.
+/// Whole units behind the currency's sign: `$104,250`.
 #[must_use]
-pub(crate) fn money_symbol(value: Availability<Money>) -> Option<&'static str> {
-    match value {
-        Availability::Available(money) => Some(money.currency.symbol()),
-        Availability::Unavailable | Availability::Failed => None,
-    }
-}
-
-// The grouped amount without the currency symbol, the companion to `money_symbol`.
-#[must_use]
-pub(crate) fn money_amount(value: Availability<Money>, decimals: u32) -> String {
-    match value {
-        Availability::Available(money) => group(money.amount.abs(), decimals),
-        Availability::Unavailable | Availability::Failed => unavailable(),
-    }
+pub(crate) fn money(value: Availability<Money>) -> Reading {
+    reading(value, |money| money.figure(CurrencyDisplay::Symbol, 0))
 }
 
 #[must_use]
-pub(crate) fn public_integer(value: Availability<u64>) -> Rendered {
-    match value {
-        Availability::Available(value) => {
-            #[expect(
-                clippy::cast_precision_loss,
-                reason = "block height stays well within f64's exact integer range"
-            )]
-            let magnitude = value as f64;
-            group(magnitude, 0).into()
-        }
-        Availability::Unavailable | Availability::Failed => unavailable().into(),
-    }
+pub(crate) fn count(value: Availability<u64>) -> Reading {
+    reading(value, |count| {
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "block height stays well within f64's exact integer range"
+        )]
+        let count = count as f64;
+        Figure::new(count, Unit::None, 0)
+    })
 }
 
 #[must_use]
-pub(crate) fn uptime(value: Availability<Duration>) -> Rendered {
-    let Availability::Available(total) = value else {
-        return unavailable().into();
-    };
-    let total = total.as_secs();
-    let days = total / 86_400;
-    let hours = (total % 86_400) / 3_600;
-    let minutes = (total % 3_600) / 60;
-    let mut out = String::new();
-    if days > 0 {
-        push_int(&mut out, days);
-        out.push_str("d ");
-        push_int(&mut out, hours);
-        out.push_str("h ");
-        push_int(&mut out, minutes);
-        out.push('m');
-    } else if hours > 0 {
-        push_int(&mut out, hours);
-        out.push_str("h ");
-        push_int(&mut out, minutes);
-        out.push('m');
-    } else {
-        push_int(&mut out, minutes);
-        out.push('m');
-    }
-    out.into()
+pub(crate) fn uptime(value: Availability<Duration>) -> Reading {
+    value
+        .as_option()
+        .and_then(|uptime| uptime.format_joined(Width::Narrow))
+        .map_or_else(Reading::missing, Reading::Joined)
 }
 
 #[cfg(test)]
 mod tests {
+    use bmc_wasm_sdk::types::{Currency, Temperature};
+    use bmc_wasm_sdk::typography::{ENDASH, NBSP};
     use bmc_wasm_sdk::wasm_test;
 
     use super::*;
-    use bmc_wasm_sdk::types::Temperature;
-    use bmc_wasm_sdk::typography::NBSP;
+
+    fn text(reading: Reading) -> String {
+        reading.into_text()
+    }
 
     #[wasm_test]
-    fn formats_temperature_range_like_boser() {
+    fn a_temperature_range_reads_board_to_chip() {
         let range = TemperatureRange {
             board: Temperature::from_celsius(61.2),
             chip: Temperature::from_celsius(74.4),
         };
-        assert_eq!(temperature(Availability::Available(range)).value, "61-74");
-    }
-
-    #[wasm_test]
-    fn formats_chip_temperature_as_single_value() {
-        let range = TemperatureRange {
-            board: Temperature::from_celsius(61.2),
-            chip: Temperature::from_celsius(74.4),
-        };
-        assert_eq!(chip_temperature(Availability::Available(range)).value, "74");
-        assert_eq!(chip_temperature(Availability::Unavailable).value, "N/A");
-    }
-
-    #[wasm_test]
-    fn formats_signed_percent_with_explicit_sign() {
         assert_eq!(
-            signed_percent(Availability::Available(Ratio::from_percent(1.82)), 2).value,
-            "+1,82"
+            text(temperature(Availability::Available(range))),
+            format!("61{ENDASH}74°C")
         );
         assert_eq!(
-            signed_percent(Availability::Available(Ratio::from_percent(-0.77)), 2).value,
-            "-0,77"
+            text(chip_temperature(Availability::Available(range))),
+            "74°C"
         );
     }
 
     #[wasm_test]
-    fn signed_percent_unit_omits_percent_when_unavailable() {
+    fn a_change_shows_its_sign_either_way() {
         assert_eq!(
-            signed_percent_unit(Availability::Available(Ratio::from_percent(1.82)), 2),
+            text(signed_percent(
+                Availability::Available(Ratio::from_percent(1.82)),
+                2
+            )),
             "+1,82%"
         );
         assert_eq!(
-            signed_percent_unit(Availability::<Ratio>::Unavailable, 2),
-            "N/A"
+            text(signed_percent(
+                Availability::Available(Ratio::from_percent(-0.77)),
+                2
+            )),
+            "-0,77%"
         );
     }
 
     #[wasm_test]
-    fn formats_uptime_compactly() {
+    fn an_estimate_is_marked_ahead_of_its_figure() {
         assert_eq!(
-            uptime(Availability::Available(
-                Duration::from_hours(51) + Duration::from_mins(57)
-            ))
-            .value,
-            "2d 3h 57m"
-        );
-        assert_eq!(uptime(Availability::Unavailable).value, "N/A");
-    }
-
-    #[wasm_test]
-    fn formats_currency_symbol() {
-        let usd = Money::new(104_250.4, crate::model::Currency::Usd);
-        assert_eq!(
-            money(Availability::Available(usd), 0).value,
-            format!("$ 104{NBSP}250")
+            text(approximate_percent(
+                Availability::Available(Ratio::from_percent(0.1234)),
+                1
+            )),
+            "~ 0,1%"
         );
     }
 
     #[wasm_test]
-    fn splits_money_into_symbol_and_amount() {
-        let usd = Money::new(104_250.4, crate::model::Currency::Usd);
-        assert_eq!(money_symbol(Availability::Available(usd)), Some("$"));
+    fn hashvalue_drops_a_fraction_that_rounds_whole() {
+        let hashvalue = |sats| {
+            text(self::hashvalue(Availability::Available(
+                Hashvalue::from_satoshis_per_terahash_day(sats),
+            )))
+        };
+        assert_eq!(hashvalue(70.001), format!("70{NBSP}sat/TH/d"));
+        assert_eq!(hashvalue(70.25), format!("70,25{NBSP}sat/TH/d"));
+        assert_eq!(hashvalue(69.996), format!("70{NBSP}sat/TH/d"));
         assert_eq!(
-            money_amount(Availability::Available(usd), 0),
-            format!("104{NBSP}250")
-        );
-        assert_eq!(money_symbol(Availability::Unavailable), None);
-        assert_eq!(money_amount(Availability::Unavailable, 0), "N/A");
-    }
-
-    #[wasm_test]
-    fn formats_approximate_fixed_value_like_boser() {
-        assert_eq!(
-            approx_fixed(Availability::Available(Ratio::from_percent(0.1234)), 3).value,
-            "~ 0,123"
-        );
-        assert_eq!(
-            approx_fixed(Availability::<Ratio>::Unavailable, 3).value,
-            "N/A"
+            hashvalue(9.995),
+            format!("10{NBSP}sat/TH/d"),
+            "the digits round whole where the binary value falls short of it"
         );
     }
 
+    /// As a language writing the unit first, such as Basque, puts a percent.
     #[wasm_test]
-    fn unavailable_public_integer_reads_not_available() {
+    fn an_estimate_leads_a_unit_written_first() {
+        let percent_first = Affixed {
+            sign: None,
+            digits: "0,1".to_owned(),
+            before: Some(bmc_wasm_sdk::figure::Affix {
+                text: NonEmptyText::new("%").expect("BUG: a sample's text is never empty"),
+                gap: NBSP.to_owned(),
+            }),
+            after: None,
+        };
         assert_eq!(
-            public_integer(Availability::Available(870_123)).value,
+            text(Reading::Figure(approximated(percent_first))),
+            format!("~ %{NBSP}0,1")
+        );
+    }
+
+    #[wasm_test]
+    fn money_wears_its_currencys_sign() {
+        let usd = Money::new(104_250.4, Currency::UsDollar);
+        assert_eq!(
+            text(money(Availability::Available(usd))),
+            format!("$104{NBSP}250")
+        );
+    }
+
+    #[wasm_test]
+    fn a_count_is_grouped_without_a_unit() {
+        assert_eq!(
+            text(count(Availability::Available(870_123))),
             format!("870{NBSP}123")
         );
-        assert_eq!(public_integer(Availability::Unavailable).value, "N/A");
     }
 
     #[wasm_test]
-    fn temperature_range_unit_is_celsius() {
-        let range = TemperatureRange {
-            board: Temperature::from_celsius(61.0),
-            chip: Temperature::from_celsius(74.0),
-        };
-        assert_eq!(temperature(Availability::Available(range)).unit, Some("°C"));
+    fn uptime_is_written_as_tightly_as_the_language_writes_it() {
+        assert_eq!(
+            text(uptime(Availability::Available(
+                Duration::from_hours(51) + Duration::from_mins(57)
+            ))),
+            format!("2d{NBSP}3h")
+        );
+    }
+
+    #[wasm_test]
+    fn uptime_styles_its_units_apart() {
+        const UNIT_SIZE: u32 = 12;
+        let uptime = uptime(Availability::Available(Duration::from_hours(51)));
+        let units: Vec<_> = uptime
+            .spans((), bmc_wasm_sdk::style!(size: UNIT_SIZE))
+            .into_iter()
+            .filter(|span| span.size == Some(UNIT_SIZE))
+            .map(|span| span.text)
+            .collect();
+        assert_eq!(units, ["d", NBSP, "h"]);
+    }
+
+    #[wasm_test]
+    fn a_missing_reading_is_not_available_alone() {
+        assert_eq!(
+            reading(Availability::<Ratio>::Unavailable, |ratio| ratio.figure(1)),
+            Reading::missing()
+        );
+        assert_eq!(text(uptime(Availability::Failed)), NOT_AVAILABLE);
+        assert_eq!(text(money(Availability::Unavailable)), NOT_AVAILABLE);
     }
 }

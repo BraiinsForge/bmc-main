@@ -21,7 +21,6 @@
 //! Grid view on BMM101: fleet status and efficiency over a full-bleed hashrate chart.
 //! Power and temperatures stay Deck-only; the panel has no room for them.
 
-use bmc_wasm_sdk::types::MiningEfficiency;
 use bmc_wasm_sdk::*;
 
 use crate::screens::bmm101::{
@@ -30,13 +29,17 @@ use crate::screens::bmm101::{
 };
 use crate::screens::dashboard::DashboardViewData;
 use crate::screens::parts::{
-    CountSlot, CountStyle, LABEL, UNAVAILABLE, auth_failures, scaled_area_chart, status_count_font,
+    CountSlot, CountStyle, LABEL, auth_failures, scaled_area_chart, status_count_font,
     status_counts,
 };
+use crate::screens::reading;
 
 const TILES_H: f32 = 100.0;
 const STATUS_W: f32 = 262.0;
 const STATUS_ICON: f32 = 22.0;
+/// Four grouped digits in each of the three counts,
+/// `8,888`, still clear the card's edges.
+const STATUS_STEPPED_FONT: u32 = 16;
 
 #[must_use]
 pub fn dashboard_view(m: Bmm101, data: &DashboardViewData) -> Node {
@@ -71,7 +74,7 @@ fn fleet_status(m: Bmm101, data: &DashboardViewData) -> Node {
                     data.degraded,
                     data.off,
                     VALUE_FONT,
-                    18,
+                    STATUS_STEPPED_FONT,
                 )),
                 weight: FontWeight::SEMIBOLD,
                 slot: CountSlot::Fit,
@@ -94,13 +97,7 @@ fn efficiency(m: Bmm101, data: &DashboardViewData) -> Node {
         m.px(TILES_H),
         vec![
             tile_label(m, "Efficiency"),
-            value_row(
-                m,
-                &data
-                    .efficiency
-                    .map_or_else(|| UNAVAILABLE.to_owned(), |e| e.format_value(2)),
-                data.efficiency.map_or("", |_| MiningEfficiency::UNIT),
-            ),
+            value_row(m, &reading::efficiency(data.efficiency, 2)),
         ],
     )
 }
@@ -120,8 +117,7 @@ fn hashrate(m: Bmm101, data: &DashboardViewData) -> Node {
     draws.push(Draw::text(
         w / 2.0,
         h * 0.72,
-        data.hashrate
-            .map_or_else(|| UNAVAILABLE.to_owned(), |h| h.format_si(3)),
+        reading::hashrate(data.hashrate).text(),
         style!(size: m.font(VALUE_FONT), weight: FontWeight::SEMIBOLD, color: WHITE, align: TextAlign::Center, valign: VerticalAlign::Center),
     ));
     canvas(props!(width: w, height: h), draws)

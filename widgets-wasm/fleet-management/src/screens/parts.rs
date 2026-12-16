@@ -26,7 +26,7 @@ use bmc_wasm_sdk::types::Hashrate;
 use bmc_wasm_sdk::*;
 
 use crate::history::{ChartPoint, ChartWindow};
-use crate::screens::icons;
+use crate::screens::{icons, reading};
 use crate::summary::DeviceStatus;
 use crate::view::{PageTurn, PagerScope, ViewMode, pager_click_id, view_click_id};
 
@@ -50,13 +50,6 @@ pub const METRIC_ICON: f32 = 20.0;
 /// Shown in a metric slot the device has no reading for
 /// — never a zero, which reads as a real measurement.
 pub const UNAVAILABLE: &str = typography::EMDASH;
-
-/// A quantity's `format_si_parts` value and unit, or the marker and no unit when
-/// the reading is absent — the one place the value/unit split renders "no data".
-#[must_use]
-pub fn si_parts_or_dash(parts: Option<(String, String)>) -> (String, String) {
-    parts.unwrap_or_else(|| (UNAVAILABLE.to_owned(), String::new()))
-}
 const AXIS_FONT: u32 = 16;
 // Page count is a secondary control, sized below the row text.
 const PAGER_FONT: u32 = 16;
@@ -168,7 +161,7 @@ pub fn header(title: &str, count: usize, list_active: bool) -> Node {
                 style!(size: TITLE_FONT, weight: FontWeight::BOLD, color: WHITE),
             ),
             text(
-                fmt!("{count} Devices"),
+                fmt!("{} Devices", reading::count(count).as_str()),
                 style!(size: LABEL_FONT, color: LABEL),
             ),
             col(props!(flex: 1.0), Vec::<Node>::new()),
@@ -268,7 +261,7 @@ pub fn auth_failures(count: usize, icon_px: f32, font: u32) -> Node {
         [
             icon(&icons::UNLINK, icon_px, ERROR),
             text(
-                fmt!("{count} Auth failures"),
+                fmt!("{} Auth failures", reading::count(count).as_str()),
                 style!(size: font, color: ERROR),
             ),
         ],
@@ -321,7 +314,7 @@ pub fn status_item(svg: &Svg, count: usize, color: Color, style: CountStyle) -> 
         [
             icon(svg, style.icon, color),
             text(
-                count_str(count),
+                reading::count(count),
                 style!(size: style.font, weight: style.weight, color: WHITE),
             ),
         ],
@@ -394,7 +387,8 @@ pub fn scaled_area_chart(
             labels.push(Draw::text(
                 w - GAP,
                 y,
-                Hashrate::from_terahashes_per_second(f64::from(level)).format_si(3),
+                reading::hashrate(Some(Hashrate::from_terahashes_per_second(f64::from(level))))
+                    .text(),
                 style!(size: AXIS_FONT, color: LABEL, align: TextAlign::Right, valign: VerticalAlign::Center),
             ));
         }
@@ -616,13 +610,6 @@ fn cubic_bezier(
         w0 * p0.0 + w1 * c1.0 + w2 * c2.0 + w3 * p1.0,
         w0 * p0.1 + w1 * c1.1 + w2 * c2.1 + w3 * p1.1,
     )
-}
-
-#[must_use]
-pub fn count_str(count: usize) -> String {
-    let mut out = String::new();
-    units::format::push_int(&mut out, count as u64);
-    out
 }
 
 #[derive(Clone, Copy, Debug)]

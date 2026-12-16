@@ -13,7 +13,7 @@ Add the widget once per miner to watch several at a time.
 
 - The widget shows current hashrate (TH/s), temperature (°C), power consumption (W), MCR (%), fan speed (%), and the
   miner's IP address.
-- Temperature reads as a board-to-chip range (e.g. *61-74*), matching the BOSer miner screen.
+- Temperature reads as a board-to-chip range (e.g. *61–74°C*), matching the BOSer miner screen.
 - Rows fill the height of the display rather than packing at the top. On the BMM101 they sit under the widget's icon and
   name with hairlines between, at the frame's size.
 

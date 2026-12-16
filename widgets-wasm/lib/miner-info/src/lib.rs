@@ -23,14 +23,11 @@
 //! `model` holds the two data bags the faces render from; `api` and `public`
 //! build the BOS and Braiins public-API requests and fold their replies into
 //! those bags; `format` and `layout` turn the values and the viewport into the
-//! strings and metrics `face` draws with.
+//! readings and metrics `face` draws with.
 //!
-//! Every dimensional quantity comes from [`bmc_wasm_sdk::types`],
+//! Every quantity and amount of money comes from [`bmc_wasm_sdk::types`],
 //! which also carries [`bmc_wasm_sdk::types::Availability`]:
 //! the "no value yet" state a quantity cannot express.
-//! `money` holds the fiat figures, which are not dimensional
-//! — there is no canonical currency and no rate-free conversion —
-//! so they carry their currency as data instead.
 //!
 //! `engine` is the crate's one `wasm32`-gated module: it owns the poll loop
 //! and the live `fetch`. Everything else is host-pure and unit-tested.
@@ -46,6 +43,5 @@ pub mod fixtures;
 pub mod format;
 pub mod layout;
 pub mod model;
-pub mod money;
 #[cfg(any(target_arch = "wasm32", test))]
 pub mod public;

@@ -18,10 +18,11 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
+use bmc_wasm_sdk::format::Trend;
 use bmc_wasm_sdk::types::Ratio;
 use bmc_wasm_sdk::*;
 
-use crate::format;
+use crate::format::{self, Reading};
 use crate::layout::{self, Panel};
 use crate::model::{Availability, MinerData, PublicData};
 use prices::chart;
@@ -81,10 +82,6 @@ fn with_horizontal_padding(node: Node, padding: f32) -> Node {
     )
 }
 
-fn unit_visible(value: &str) -> bool {
-    value != format::NOT_AVAILABLE
-}
-
 fn title_row(icon: &Svg, label: &str) -> Node {
     row(
         props!(cross_align: CrossAlign::Center, gap: TITLE_GAP),
@@ -131,31 +128,20 @@ fn titled_lines(panel: Panel, icon: &Svg, title: &str, lines: Vec<Node>) -> Node
     )
 }
 
-// One paragraph, so the unit sits on the value's baseline.
 fn value_with_unit(
-    value: format::Rendered,
+    value: Reading,
     sizes: layout::TextSizes,
     align: TextAlign,
     value_color: Color,
     weight: FontWeight,
 ) -> Node {
-    let show_unit = unit_visible(&value.value);
-    let mut spans = vec![span(value.value, style!(color: value_color))];
-    if let Some(unit) = value.unit
-        && show_unit
-    {
-        spans.push(span(
-            bmc_wasm_sdk::fmt!("  {unit}"),
-            style!(size: sizes.unit, color: UNIT),
-        ));
-    }
     paragraph(
         style!(size: sizes.value, weight: weight, color: value_color, align: align),
-        spans,
+        value.spans((), style!(size: sizes.unit, color: UNIT)),
     )
 }
 
-fn text_line(name: &'static str, value: format::Rendered, sizes: layout::TextSizes) -> Node {
+fn text_line(name: &'static str, value: Reading, sizes: layout::TextSizes) -> Node {
     row(
         props!(cross_align: CrossAlign::Center),
         [
@@ -175,8 +161,7 @@ fn ip_line(miner: &MinerData, sizes: layout::TextSizes) -> Node {
             .ip_address
             .as_option()
             .cloned()
-            .unwrap_or_else(format::unavailable)
-            .into(),
+            .map_or_else(Reading::missing, Reading::Text),
         sizes,
     )
 }
@@ -205,22 +190,42 @@ fn vertical_lines(lines: Vec<Node>) -> Node {
 
 #[must_use]
 pub fn mining(miner: &MinerData) -> Node {
-    let sizes = layout::mining_layout().text;
-    vertical_lines(vec![
-        text_line("Current Hashrate", format::fixed(miner.hashrate, 2), sizes),
+    vertical_lines(mining_lines(miner, layout::mining_layout().text))
+}
+
+/// The six readings the Mining face lists.
+fn mining_lines(miner: &MinerData, sizes: layout::TextSizes) -> Vec<Node> {
+    vec![
+        text_line("Current Hashrate", hashrate(miner), sizes),
         text_line("Temperature", format::temperature(miner.temperature), sizes),
-        text_line("Power Consumption", format::fixed(miner.power, 0), sizes),
-        text_line("MCR", format::fixed(miner.mcr, 1), sizes),
-        text_line("Fan Speed", format::fixed(miner.fan_speed, 0), sizes),
+        text_line("Power Consumption", power(miner), sizes),
+        text_line(
+            "MCR",
+            format::reading(miner.mcr, |mcr| mcr.figure(1)),
+            sizes,
+        ),
+        text_line(
+            "Fan Speed",
+            format::reading(miner.fan_speed, |speed| speed.figure(0)),
+            sizes,
+        ),
         ip_line(miner, sizes),
-    ])
+    ]
+}
+
+fn hashrate(miner: &MinerData) -> Reading {
+    format::reading(miner.hashrate, |hashrate| hashrate.figure(2))
+}
+
+fn power(miner: &MinerData) -> Reading {
+    format::reading(miner.power, |power| power.figure(0))
 }
 
 const BTC_PRICE_SIZE: u32 = 28;
 
 fn block(
     name: &'static str,
-    value: format::Rendered,
+    value: Reading,
     metrics: layout::BlockLayout,
     value_color: Color,
     value_weight: FontWeight,
@@ -243,7 +248,7 @@ fn block(
     )
 }
 
-fn text_block(name: &'static str, value: format::Rendered, metrics: layout::BlockLayout) -> Node {
+fn text_block(name: &'static str, value: Reading, metrics: layout::BlockLayout) -> Node {
     block(name, value, metrics, VALUE, FontWeight::REGULAR)
 }
 
@@ -272,12 +277,19 @@ fn space_between_rows(rows: Vec<Node>, metrics: layout::BlockLayout) -> Node {
     col(props!(background: BACKGROUND, flex: 1.0), children)
 }
 
-fn change_color(change: Availability<Ratio>) -> Color {
-    match change {
-        Availability::Available(value) if value.as_percent() >= 0.0 => GREEN_50,
-        Availability::Available(_) => RED_60,
-        Availability::Unavailable | Availability::Failed => TITLE,
-    }
+/// Bitcoin's 24 h change, coloured as its text reads.
+fn bitcoin_change(change: Availability<Ratio>, metrics: layout::BlockLayout) -> Node {
+    let (value, color) = match format::signed_change(change, 2) {
+        Some(change) => (
+            Reading::Figure(change.written).whole(),
+            match change.trend {
+                Trend::Rises | Trend::Flat => GREEN_50,
+                Trend::Falls => RED_60,
+            },
+        ),
+        None => (Reading::missing(), TITLE),
+    };
+    block("Bitcoin (24h)", value, metrics, color, FontWeight::BOLD)
 }
 
 // The header sparkline. Returns an empty fixed-width column when the series has
@@ -310,13 +322,7 @@ fn info_overload_header(
     show_price_graph: bool,
     metrics: layout::BlockLayout,
 ) -> Node {
-    let mut blocks = vec![block(
-        "Bitcoin (24h)",
-        format::signed_percent_unit(public.btc_change_24h, 2).into(),
-        metrics,
-        change_color(public.btc_change_24h),
-        FontWeight::BOLD,
-    )];
+    let mut blocks = vec![bitcoin_change(public.btc_change_24h, metrics)];
     if show_price_graph {
         blocks.push(price_chart(
             &public.btc_price_history,
@@ -325,7 +331,7 @@ fn info_overload_header(
         ));
     }
     blocks.push(text(
-        format::money(public.btc_price, 0).value,
+        format::money(public.btc_price).into_text(),
         style!(
             size: BTC_PRICE_SIZE,
             weight: FontWeight::BOLD,
@@ -351,13 +357,13 @@ fn info_overload_primary_row(
     metrics: layout::BlockLayout,
 ) -> Node {
     let mut blocks = vec![
-        text_block("Hashrate", format::fixed(miner.hashrate, 2), metrics),
-        text_block("Power Consump.", format::fixed(miner.power, 0), metrics),
+        text_block("Hashrate", hashrate(miner), metrics),
+        text_block("Power Consump.", power(miner), metrics),
     ];
     if fields.grid_columns > 2 {
         blocks.push(text_block(
             "Block Height",
-            format::public_integer(public.block_height),
+            format::count(public.block_height),
             metrics,
         ));
     }
@@ -377,11 +383,7 @@ fn info_overload_difficulty_row(public: &PublicData, metrics: layout::BlockLayou
                 format::signed_percent(public.prev_diff_adjust, 2),
                 metrics,
             ),
-            text_block(
-                "Epoch Progress",
-                format::fixed(public.epoch_progress, 0),
-                metrics,
-            ),
+            text_block("Epoch Progress", epoch_progress(public), metrics),
         ],
         metrics,
     )
@@ -399,16 +401,12 @@ fn info_overload_bottom_row(
         metrics,
     )];
     if fields.show_fee_percent {
-        blocks.push(text_block(
-            "Fees (144 Blocks)",
-            format::approx_fixed(public.avg_fee_share, 1),
-            metrics,
-        ));
+        blocks.push(text_block("Fees (144 Blocks)", fees(public), metrics));
     }
     if fields.show_hashvalue {
         blocks.push(text_block(
             "Hashvalue",
-            format::fixed_strip_zero_fraction(public.hashvalue, 2),
+            format::hashvalue(public.hashvalue),
             metrics,
         ));
     }
@@ -419,11 +417,19 @@ fn info_overload_bottom_row(
     if fields.grid_columns <= 2 {
         blocks.push(text_block(
             "Block Height",
-            format::public_integer(public.block_height),
+            format::count(public.block_height),
             metrics,
         ));
     }
     block_row(blocks, metrics)
+}
+
+fn epoch_progress(public: &PublicData) -> Reading {
+    format::reading(public.epoch_progress, |progress| progress.figure(0))
+}
+
+fn fees(public: &PublicData) -> Reading {
+    format::approximate_percent(public.avg_fee_share, 1)
 }
 
 #[must_use]
@@ -443,6 +449,50 @@ pub fn info_overload(miner: &MinerData, public: &PublicData) -> Node {
             space_between_rows(rows, metrics),
         ],
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use bmc_wasm_sdk::wasm_test;
+
+    use super::*;
+
+    /// The change's text and the colour it is drawn in.
+    fn drawn(change: Availability<Ratio>) -> (String, Color) {
+        let block = bitcoin_change(change, layout::info_overload_layout(Panel::Small));
+        let Node::Column(_, parts) = block else {
+            panic!("BUG: a block is a column");
+        };
+        let Some(Node::Paragraph {
+            base_style, spans, ..
+        }) = parts.get(1)
+        else {
+            panic!("BUG: a block's value follows its name");
+        };
+        let text = spans.iter().map(|span| span.text.as_str()).collect();
+        (text, base_style.color)
+    }
+
+    fn percent(value: f64) -> Availability<Ratio> {
+        Availability::Available(Ratio::from_percent(value))
+    }
+
+    #[wasm_test]
+    fn a_loss_that_rounds_to_zero_is_drawn_as_zero_is() {
+        assert_eq!(drawn(percent(-0.003)), drawn(percent(0.0)));
+    }
+
+    #[wasm_test]
+    fn a_change_is_coloured_as_it_reads() {
+        assert_eq!(drawn(percent(1.82)).1, GREEN_50);
+        assert_eq!(drawn(percent(-0.77)).1, RED_60);
+        assert_eq!(drawn(Availability::Unavailable).1, TITLE);
+    }
+
+    #[wasm_test]
+    fn a_change_the_language_cannot_write_is_drawn_as_a_missing_one() {
+        assert_eq!(drawn(percent(f64::NAN)), drawn(Availability::Unavailable));
+    }
 }
 
 #[cfg(test)]

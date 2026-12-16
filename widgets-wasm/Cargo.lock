@@ -666,7 +666,6 @@ dependencies = [
  "bincode",
  "bmc-wasm-sdk",
  "mining",
- "units",
 ]
 
 [[package]]

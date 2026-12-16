@@ -83,7 +83,6 @@ pub(crate) fn parse_difficulty_stats(json: &impl JsonLookup) -> ParseResult<Diff
     let block_epoch = json
         .f64("/block_epoch")
         .filter(|epoch| (0.0..=BLOCKS_PER_EPOCH).contains(epoch));
-    // Both adjustments are quoted as fractions, which is what `Ratio` stores.
     let data = DifficultyStats {
         prev_diff_adjust: json.f64("/previous_adjustment").map(Ratio::from_fraction),
         est_diff_adjust: json.f64("/estimated_adjustment").map(Ratio::from_fraction),
@@ -113,11 +112,16 @@ pub(crate) fn parse_hashrate_stats(json: &impl JsonLookup) -> ParseResult<Hashra
     }
 }
 
+/// The code the API takes, in lower case: `usd`.
+fn query(currency: Currency) -> String {
+    currency.code().to_ascii_lowercase()
+}
+
 #[must_use]
 pub(crate) fn price_stats_url(currency: Currency) -> String {
     bmc_wasm_sdk::fmt!(
         "https://public-api.braiins.com/v1/price-stats?currency={}",
-        currency.code()
+        query(currency).as_str()
     )
 }
 
@@ -125,7 +129,7 @@ pub(crate) fn price_stats_url(currency: Currency) -> String {
 pub(crate) fn block_url(currency: Currency) -> String {
     bmc_wasm_sdk::fmt!(
         "https://public-api.braiins.com/v2/blocks?limit=1&currency={}",
-        currency.code()
+        query(currency).as_str()
     )
 }
 
@@ -133,7 +137,7 @@ pub(crate) fn block_url(currency: Currency) -> String {
 pub(crate) fn difficulty_url(currency: Currency) -> String {
     bmc_wasm_sdk::fmt!(
         "https://public-api.braiins.com/v1/difficulty-stats?currency={}",
-        currency.code()
+        query(currency).as_str()
     )
 }
 
@@ -141,7 +145,7 @@ pub(crate) fn difficulty_url(currency: Currency) -> String {
 pub(crate) fn hashrate_url(currency: Currency) -> String {
     bmc_wasm_sdk::fmt!(
         "https://public-api.braiins.com/v2/hashrate-stats?currency={}",
-        currency.code()
+        query(currency).as_str()
     )
 }
 
@@ -210,14 +214,14 @@ mod tests {
     #[wasm_test]
     fn the_query_carries_the_currency_code() {
         for url in [price_stats_url, block_url, difficulty_url, hashrate_url] {
-            assert!(url(Currency::Usd).ends_with("currency=usd"));
+            assert!(url(Currency::UsDollar).ends_with("currency=usd"));
         }
     }
 
     /// The sparkline is normalised, so the history has no currency to carry.
     #[wasm_test]
     fn the_history_query_names_no_currency() {
-        assert!(!price_history_url(Currency::Usd).contains("currency"));
+        assert!(!price_history_url(Currency::UsDollar).contains("currency"));
     }
 
     #[wasm_test]
@@ -229,14 +233,16 @@ mod tests {
 
     /// The endpoint quotes the 24h change as a percent
     /// and both difficulty adjustments as fractions.
-    /// `Ratio` stores fractions, so only the first is scaled
-    /// — mixing the two up is a silent hundredfold error,
-    /// and this is what catches it.
+    /// Building either with the other's constructor
+    /// is a silent hundredfold error, and this is what catches it.
     #[wasm_test]
     fn percent_and_fraction_fields_land_on_the_same_scale() {
         let mut price = MapJson::default();
         price.floats.insert("/percent_change_24h", 6.25);
-        let Some(change) = parse_price_stats(&price, Currency::Usd).data.btc_change_24h else {
+        let Some(change) = parse_price_stats(&price, Currency::UsDollar)
+            .data
+            .btc_change_24h
+        else {
             panic!("BUG: the 24h change should be available");
         };
         assert!(approx(change.as_percent(), 6.25));
@@ -304,10 +310,10 @@ mod tests {
     fn fiat_figures_carry_the_currency_they_were_fetched_in() {
         let mut json = MapJson::default();
         json.floats.insert("/price", 101_754.0);
-        let Some(price) = parse_price_stats(&json, Currency::Usd).data.btc_price else {
+        let Some(price) = parse_price_stats(&json, Currency::UsDollar).data.btc_price else {
             panic!("BUG: BTC price should be available");
         };
-        assert_eq!(price.currency, Currency::Usd);
+        assert_eq!(price.currency, Currency::UsDollar);
     }
 
     #[wasm_test]
@@ -328,7 +334,7 @@ mod tests {
     fn a_shapeless_body_is_unusable_wherever_the_endpoint_must_report_something() {
         let empty = MapJson::default();
         assert_eq!(
-            parse_price_stats(&empty, Currency::Usd).verdict,
+            parse_price_stats(&empty, Currency::UsDollar).verdict,
             Verdict::Unusable
         );
         assert_eq!(parse_block(&empty).verdict, Verdict::Unusable);
@@ -374,7 +380,7 @@ mod tests {
     #[wasm_test]
     fn reset_price_stats_clears_only_its_own_fields() {
         let mut data = PublicData {
-            btc_price: Availability::Available(Money::new(104_250.0, Currency::Usd)),
+            btc_price: Availability::Available(Money::new(104_250.0, Currency::UsDollar)),
             btc_change_24h: Availability::Available(Ratio::from_percent(1.82)),
             block_height: Availability::Available(900_123),
             ..PublicData::default()
@@ -390,7 +396,7 @@ mod tests {
         let mut data = PublicData {
             avg_fee_share: Availability::Available(Ratio::from_percent(1.4)),
             hashvalue: Availability::Available(Hashvalue::from_satoshis_per_terahash_day(5.02)),
-            btc_price: Availability::Available(Money::new(104_250.0, Currency::Usd)),
+            btc_price: Availability::Available(Money::new(104_250.0, Currency::UsDollar)),
             ..PublicData::default()
         };
         reset_hashrate_stats(&mut data);

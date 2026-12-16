@@ -29,18 +29,20 @@ use crate::history::{ChartPoint, ChartWindow};
 use crate::screens::icons;
 use crate::screens::parts::{
     Cell, Column, CountSlot, CountStyle, DECK_PAGER, DECK_TABLE, DEGRADED, FRAME_H, FRAME_W, Fit,
-    GAP, LABEL_FONT, OFF, OK, PAD, ROW_FONT, TABLE_MAX_W, UNAVAILABLE, area_chart, column_table,
-    head_label, header, pager, si_parts_or_dash, status_item,
+    GAP, LABEL_FONT, OFF, OK, PAD, ROW_FONT, TABLE_MAX_W, area_chart, column_table, head_label,
+    header, pager, status_item,
 };
+use crate::screens::reading::{self, Reading};
 use crate::view::{PagerScope, model_detail_click_id};
 
 // The figure columns, balanced against the Figma "Braiins DECK" list frame:
-// the sparkline at the design's ~83px, each value column wide enough for its figure.
+// the sparkline at the design's ~83px, each value column wide enough for its figure
+// as the widest language writes it, Chinese's `99.9焦耳/TH`.
 // Model takes what they and the status counts leave.
 const COL_HASHRATE: f32 = 127.0;
 const COL_SPARK: f32 = 100.0;
 const COL_POWER: f32 = 106.0;
-const COL_EFF: f32 = 118.0;
+const COL_EFF: f32 = 132.0;
 const COL_AVG: f32 = 91.0;
 const SPARK_W: f32 = COL_SPARK - 16.0;
 
@@ -95,34 +97,16 @@ pub fn table_view(data: &TableViewData) -> Node {
         |r: &ModelRow| Cell::Node(status_item(&icons::PERF_LOW, r.degraded, DEGRADED, count));
     let off = |r: &ModelRow| Cell::Node(status_item(&icons::PERF_OFF, r.off, OFF, count));
     let states: [&dyn Fn(&ModelRow) -> Cell; 3] = [&ok, &degraded, &off];
-    let hashrate = |r: &ModelRow| {
-        let (v, u) = si_parts_or_dash(r.hashrate.map(|h| h.format_si_parts(3)));
-        value(&v, &u)
-    };
+    let hashrate = |r: &ModelRow| value(&reading::hashrate(r.hashrate));
     let spark = |r: &ModelRow| {
         Cell::Node(canvas(
             props!(width: SPARK_W, height: 32.0),
             area_chart(&r.series, data.window, SPARK_W, 32.0, 0.15),
         ))
     };
-    let power = |r: &ModelRow| {
-        let (v, u) = si_parts_or_dash(r.power.map(|p| p.format_si_parts(3)));
-        value(&v, &u)
-    };
-    let efficiency = |r: &ModelRow| {
-        value(
-            &r.efficiency
-                .map_or_else(|| UNAVAILABLE.to_owned(), |e| e.format_value(1)),
-            r.efficiency.map_or("", |_| MiningEfficiency::UNIT),
-        )
-    };
-    let avg = |r: &ModelRow| {
-        value(
-            &r.avg_temp
-                .map_or_else(|| UNAVAILABLE.to_owned(), |t| t.format_value(0)),
-            r.avg_temp.map_or("", |_| "°C"),
-        )
-    };
+    let power = |r: &ModelRow| value(&reading::power(r.power));
+    let efficiency = |r: &ModelRow| value(&reading::efficiency(r.efficiency, 1));
+    let avg = |r: &ModelRow| value(&reading::temperature(r.avg_temp));
     let head = |label| head_label(label, LABEL_FONT);
     let columns = vec![
         Column::single(head("Model"), Fit::Grow, &model),
@@ -160,9 +144,6 @@ pub fn table_view(data: &TableViewData) -> Node {
     )
 }
 
-fn value(number: &str, unit: &str) -> Cell {
-    Cell::Node(text(
-        fmt!("{number} {unit}"),
-        style!(size: ROW_FONT, color: WHITE),
-    ))
+fn value(reading: &Reading) -> Cell {
+    Cell::Node(text(reading.text(), style!(size: ROW_FONT, color: WHITE)))
 }

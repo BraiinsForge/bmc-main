@@ -28,6 +28,7 @@ use crate::screens::SEARCHING_HINT;
 use crate::screens::parts::{
     BORDER, CARD_BG, LABEL, PagerSize, TableMetrics, area_chart, back_button, head_label, toggle,
 };
+use crate::screens::reading::{self, Reading};
 
 pub mod dashboard;
 pub mod device_detail;
@@ -190,7 +191,7 @@ fn title_text(m: Bmm101, title: &str, max_width: f32) -> Node {
 
 fn count_text(m: Bmm101, count: usize) -> Node {
     text(
-        typography::unbroken(fmt!("{count} Devices")),
+        typography::unbroken(fmt!("{} Devices", reading::count(count).as_str())),
         style!(size: m.font(TITLE_FONT), color: LABEL),
     )
 }
@@ -212,16 +213,14 @@ fn tile_label(m: Bmm101, label: &str) -> Node {
     text(label, style!(size: m.font(LABEL_FONT), color: LABEL))
 }
 
-fn value_row(m: Bmm101, value: &str, unit: &str) -> Node {
-    row(
-        props!(gap: m.px(4.0), cross_align: CrossAlign::Center),
-        [
-            text(
-                value,
-                style!(size: m.font(VALUE_FONT), weight: FontWeight::SEMIBOLD, color: WHITE),
-            ),
-            text(unit, style!(size: m.font(UNIT_FONT), color: LABEL)),
-        ],
+/// One paragraph, so the unit sits on the number's baseline.
+fn value_row(m: Bmm101, value: &Reading) -> Node {
+    paragraph(
+        style!(size: m.font(VALUE_FONT), color: WHITE),
+        value.spans(
+            style!(weight: FontWeight::SEMIBOLD),
+            style!(size: m.font(UNIT_FONT), color: LABEL),
+        ),
     )
 }
 
@@ -267,12 +266,8 @@ fn name_text(m: Bmm101, name: &str, weight: FontWeight) -> Node {
     )
 }
 
-// A figure with its unit, never broken over two lines.
-fn value_text(m: Bmm101, number: &str, unit: &str) -> Node {
-    text(
-        typography::unbroken(fmt!("{number} {unit}")),
-        style!(size: m.font(ROW_FONT), color: WHITE),
-    )
+fn value_text(m: Bmm101, reading: &Reading) -> Node {
+    text(reading.text(), style!(size: m.font(ROW_FONT), color: WHITE))
 }
 
 fn sparkline(m: Bmm101, series: &[Vec<ChartPoint>], window: ChartWindow) -> Node {

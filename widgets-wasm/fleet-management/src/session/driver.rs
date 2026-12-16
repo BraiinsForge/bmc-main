@@ -26,7 +26,7 @@ use std::time::Duration;
 use bmc_wasm_sdk::profile;
 use bmc_wasm_sdk::ufmt;
 use bmc_wasm_sdk::{
-    FetchRequest, FetchRequestId, HostClock as _, SystemTime, credentials, fmt, format_number,
+    FetchRequest, FetchRequestId, HostClock as _, SystemTime, credentials, fmt, format_f64_fixed,
     log_debug, log_info, log_warn,
 };
 
@@ -689,14 +689,17 @@ fn log_fetch(
 fn telemetry_summary(reading: &TelemetryReading) -> String {
     let mut parts: Vec<String> = Vec::new();
     if let Some(v) = reading.current_hashrate_ths {
-        parts.push(fmt!("{} TH/s", format_number!(f64::from(v), 2)));
+        parts.push(fmt!("{} TH/s", format_f64_fixed(f64::from(v), 2).as_str()));
     }
     if let Some(v) = reading.power_w {
-        parts.push(fmt!("{} W", format_number!(f64::from(v), 0)));
+        parts.push(fmt!("{} W", format_f64_fixed(f64::from(v), 0).as_str()));
     }
     if let Some(temp) = reading.temperature {
         let (_, avg, _) = temp.as_range();
-        parts.push(fmt!("{} °C", format_number!(avg.as_celsius(), 1)));
+        parts.push(fmt!(
+            "{} °C",
+            format_f64_fixed(avg.as_celsius(), 1).as_str()
+        ));
     }
     if let Some(v) = reading.uptime_s {
         parts.push(fmt!("{} s uptime", v));

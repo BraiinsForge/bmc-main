@@ -96,3 +96,163 @@ frames = 4
 [shot.knobs]
 Face = "Info Overload"
 Price = "No history"
+
+# Figures following the language on BMM101 and every small panel,
+# in Chinese, which the profile ships, and in Basque, a test pack
+# that writes them unlike the profile's languages.
+
+[[shot]]
+name = "mining-bmm101-zh"
+scene = "bmc_gallery::miner_info::Bmm101"
+frames = 4
+
+[shot.knobs]
+Data = "Populated"
+Face = "Mining"
+Numbers = "Follow the language"
+
+[shot.globals]
+Language = "zh"
+
+[[shot]]
+name = "mining-small-zh"
+scene = "bmc_gallery::miner_info::Rectangular"
+frames = 4
+
+[shot.knobs]
+Data = "Populated"
+Face = "Mining"
+Numbers = "Follow the language"
+
+[shot.globals]
+Language = "zh"
+
+[[shot]]
+name = "geek-bmm101-zh"
+scene = "bmc_gallery::miner_info::Bmm101"
+frames = 4
+
+[shot.knobs]
+Data = "Populated"
+Face = "Geek"
+Numbers = "Follow the language"
+
+[shot.globals]
+Language = "zh"
+
+[[shot]]
+name = "geek-small-zh"
+scene = "bmc_gallery::miner_info::Rectangular"
+frames = 4
+
+[shot.knobs]
+Data = "Populated"
+Face = "Geek"
+Numbers = "Follow the language"
+
+[shot.globals]
+Language = "zh"
+
+[[shot]]
+name = "overload-bmm101-zh"
+scene = "bmc_gallery::miner_info::Bmm101"
+frames = 4
+
+[shot.knobs]
+Face = "Info Overload"
+Price = "Up"
+Numbers = "Follow the language"
+
+[shot.globals]
+Language = "zh"
+
+[[shot]]
+name = "overload-small-zh"
+scene = "bmc_gallery::miner_info::Rectangular"
+frames = 4
+
+[shot.knobs]
+Face = "Info Overload"
+Price = "Up"
+Numbers = "Follow the language"
+
+[shot.globals]
+Language = "zh"
+
+[[shot]]
+name = "mining-bmm101-eu"
+scene = "bmc_gallery::miner_info::Bmm101"
+frames = 4
+
+[shot.knobs]
+Data = "Populated"
+Face = "Mining"
+Numbers = "Follow the language"
+
+[shot.globals]
+Language = "eu"
+
+[[shot]]
+name = "mining-small-eu"
+scene = "bmc_gallery::miner_info::Rectangular"
+frames = 4
+
+[shot.knobs]
+Data = "Populated"
+Face = "Mining"
+Numbers = "Follow the language"
+
+[shot.globals]
+Language = "eu"
+
+[[shot]]
+name = "geek-bmm101-eu"
+scene = "bmc_gallery::miner_info::Bmm101"
+frames = 4
+
+[shot.knobs]
+Data = "Populated"
+Face = "Geek"
+Numbers = "Follow the language"
+
+[shot.globals]
+Language = "eu"
+
+[[shot]]
+name = "geek-small-eu"
+scene = "bmc_gallery::miner_info::Rectangular"
+frames = 4
+
+[shot.knobs]
+Data = "Populated"
+Face = "Geek"
+Numbers = "Follow the language"
+
+[shot.globals]
+Language = "eu"
+
+[[shot]]
+name = "overload-bmm101-eu"
+scene = "bmc_gallery::miner_info::Bmm101"
+frames = 4
+
+[shot.knobs]
+Face = "Info Overload"
+Price = "Up"
+Numbers = "Follow the language"
+
+[shot.globals]
+Language = "eu"
+
+[[shot]]
+name = "overload-small-eu"
+scene = "bmc_gallery::miner_info::Rectangular"
+frames = 4
+
+[shot.knobs]
+Face = "Info Overload"
+Price = "Up"
+Numbers = "Follow the language"
+
+[shot.globals]
+Language = "eu"

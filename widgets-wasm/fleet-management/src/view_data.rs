@@ -21,6 +21,8 @@
 //! Build the redesigned screens' view data from the live fleet summary
 //! and its recorded hashrate history.
 
+use core::time::Duration;
+
 use bmc_wasm_sdk::types::Hashrate;
 
 use crate::device::{DeviceId, KnownDevice};
@@ -158,12 +160,6 @@ impl ModelDetailViewData {
     }
 }
 
-/// Whole hours from a second count, for the uptime tile.
-#[expect(clippy::integer_division, reason = "uptime is shown in whole hours")]
-fn seconds_to_hours(seconds: u64) -> u64 {
-    seconds / 3600
-}
-
 impl DeviceDetailData {
     /// One device's detail: the fold-of-one group gives hashrate/power/efficiency,
     /// the raw reading gives MAC/uptime/nominal/temperature. Live measurements are
@@ -197,10 +193,10 @@ impl DeviceDetailData {
                 .map(|n| Hashrate::from_terahashes_per_second(f64::from(n))),
             power: delivering.then_some(group.power).flatten(),
             efficiency: delivering.then_some(group.efficiency).flatten(),
-            uptime_hours: delivering
+            uptime: delivering
                 .then(|| reading.and_then(|r| r.uptime_s))
                 .flatten()
-                .map(seconds_to_hours),
+                .map(Duration::from_secs),
             temperature: delivering
                 .then(|| reading.and_then(|r| r.temperature))
                 .flatten(),
@@ -210,7 +206,7 @@ impl DeviceDetailData {
 
 #[cfg(test)]
 mod tests {
-    use bmc_wasm_sdk::wasm_test;
+    use bmc_wasm_sdk::{fmt, ufmt, wasm_test};
 
     use super::*;
     use crate::device::{DeviceFamily, DeviceId, DeviceIdentity};
@@ -260,13 +256,7 @@ mod tests {
 
     #[wasm_test]
     fn table_paginates_and_clamps_the_page() {
-        let groups: Vec<GroupSummary> = (0..9_u64)
-            .map(|i| {
-                let mut label = String::from("m");
-                units::format::push_int(&mut label, i);
-                grp(&label, 1, 1, 0)
-            })
-            .collect();
+        let groups: Vec<GroupSummary> = (0..9_u64).map(|i| grp(&fmt!("m{}", i), 1, 1, 0)).collect();
         let summary = FleetSummary {
             total: grp("Total", 9, 9, 0),
             groups,
@@ -285,8 +275,7 @@ mod tests {
     fn model_detail_paginates_devices_and_maps_the_click_id() {
         let rows: Vec<(DeviceId, GroupSummary, DeviceStatus)> = (0..6_u64)
             .map(|i| {
-                let mut name = String::from("dev-");
-                units::format::push_int(&mut name, i);
+                let name = fmt!("dev-{}", i);
                 (
                     DeviceId::new(name.clone()),
                     grp(&name, 1, 1, 0),
@@ -357,7 +346,7 @@ mod tests {
             DeviceStatus::Ok,
             "reachable and above 20% of nominal"
         );
-        assert_eq!(data.uptime_hours, Some(12), "43200 s / 3600");
+        assert_eq!(data.uptime, Some(Duration::from_hours(12)), "43200 s");
         assert_eq!(
             data.nominal_hashrate,
             Some(Hashrate::from_terahashes_per_second(16.0))
@@ -395,7 +384,7 @@ mod tests {
         assert_eq!(data.mac, None);
         // Live measurements read absent — never a fabricated zero —
         // off a non-delivering device.
-        assert_eq!(data.uptime_hours, None);
+        assert_eq!(data.uptime, None);
         assert_eq!(data.temperature, None);
         assert_eq!(data.hashrate, None);
         assert_eq!(data.power, None);
