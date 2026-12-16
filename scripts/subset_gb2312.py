@@ -42,6 +42,11 @@ from tyro.conf import Positional, arg
 
 SHIPPED = Path(__file__).resolve().parent.parent / 'assets/fonts/NotoSansSC-GB2312.otf'
 
+# OS/2 fsSelection bit 7: line metrics come from the sTypo values rather than hhea.
+USE_TYPO_METRICS = 1 << 7
+# The OS/2 version that defines USE_TYPO_METRICS, laid out as version 3 is.
+TYPO_METRICS_OS2_VERSION = 4
+
 
 def main(
     source: Annotated[Positional[Path], arg(metavar='SOURCE')],
@@ -50,6 +55,10 @@ def main(
     """Cut a Noto Sans SC face to the code points of assets/fonts/NotoSansSC-GB2312.otf,
     so every weight covers the same characters.
     Layout features, the BASE table and every name record are kept.
+
+    The cut face takes its line metrics from sTypo (880/120), which spans the ideographs,
+    rather than hhea (1160/288), whose extra head room sinks a line that falls back to it
+    below the Latin text around it.
 
     Args:
         source: a noto-cjk 2.004 `SubsetOTF/SC` face
@@ -68,6 +77,9 @@ def main(
     subsetter = subset.Subsetter(options)
     subsetter.populate(unicodes=TTFont(SHIPPED).getBestCmap())  # pyright: ignore[reportUnknownMemberType]
     subsetter.subset(font)  # pyright: ignore[reportUnknownMemberType]
+    os2 = font['OS/2']
+    os2.version = max(os2.version, TYPO_METRICS_OS2_VERSION)
+    os2.fsSelection |= USE_TYPO_METRICS  # pyright: ignore[reportAttributeAccessIssue, reportUnknownMemberType]
     font.save(output)
 
 
