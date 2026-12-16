@@ -32,8 +32,13 @@ pub(crate) trait Wire: Sized {
     fn take(bytes: &mut Reader<'_>) -> Option<Self>;
 }
 
-/// What `put` writes, or `None` where a count
-/// or a length is past what its prefix carries.
+/// `None` where a count or a length is past what its prefix carries.
+pub(crate) fn encode<T: Wire>(value: &T) -> Option<Vec<u8>> {
+    encode_with(|out| value.put(out))
+}
+
+/// [`encode`] for what `put` writes,
+/// such as a slice no `Wire` impl takes.
 pub(crate) fn encode_with(put: impl FnOnce(&mut Writer<'_>)) -> Option<Vec<u8>> {
     let mut bytes = Vec::new();
     let mut out = Writer::new(&mut bytes);

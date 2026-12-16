@@ -25,6 +25,7 @@
 pub mod assets;
 pub mod date_text;
 pub mod fetch;
+pub mod figure;
 pub mod ids;
 pub mod image_meta;
 pub mod json;

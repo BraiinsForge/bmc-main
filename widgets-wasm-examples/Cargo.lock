@@ -249,6 +249,7 @@ version = "0.1.0"
 dependencies = [
  "bmc-intl",
  "bmc-intl-date",
+ "bmc-intl-figure",
  "bmc-shared-time",
  "bmc-shared-utils",
  "bmc-ui",

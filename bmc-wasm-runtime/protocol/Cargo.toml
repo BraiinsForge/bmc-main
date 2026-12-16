@@ -7,6 +7,7 @@ license = "GPL-3.0-or-later"
 [dependencies]
 bmc-intl = { workspace = true, optional = true }
 bmc-intl-date = { workspace = true }
+bmc-intl-figure = { workspace = true }
 bmc-shared-time = { workspace = true, optional = true }
 bmc-shared-utils = { workspace = true, optional = true }
 bmc-ui = { workspace = true }

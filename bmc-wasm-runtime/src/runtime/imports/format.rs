@@ -18,12 +18,16 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
-//! Guest imports that write dates and figures as the owner and the language ask.
+//! Guest imports that write dates, figures and units as the owner and the language ask.
 
 use anyhow::Result;
 use bmc_wasm_protocol::date_text::{
     DateLayout, DateShape, NameWidth, TimePrecision, encode_time_parts, write_date,
     write_date_range, write_date_time, write_time_parts,
+};
+use bmc_wasm_protocol::figure::{
+    FIGURE_REQUEST_MAX_LEN, UNIT_LIST_MAX_LEN, decode_figure, decode_unit_list, encode_affixed,
+    encode_list_text,
 };
 use bmc_wasm_protocol::system::{NumberFormat, TemperatureUnit, UnitSystem};
 use bmc_wasm_protocol::time::{CalendarDate, LocalDateTime};
@@ -31,11 +35,13 @@ use wasmi::{Caller, Linker};
 
 use crate::host_api::HostState;
 
-use super::super::memory::{write_bytes_to_wasm, write_to_wasm};
+use super::super::memory::{read_bytes, write_bytes_to_wasm, write_to_wasm};
 use super::super::time::format_number_with_prefs;
 
 pub(super) fn register(linker: &mut Linker<HostState>) -> Result<()> {
     register_date_shape_imports(linker)?;
+    register_figure_import(linker)?;
+    register_unit_list_import(linker)?;
     register_number_format_import(linker)?;
     register_speed_format_import(linker)?;
     register_distance_format_import(linker)?;
@@ -233,6 +239,74 @@ fn fixed_number_format(state: &HostState) -> NumberFormat {
         .snapshot()
         .settings
         .fixed_number_format(&state.host_intl)
+}
+
+fn register_figure_import(linker: &mut Linker<HostState>) -> Result<()> {
+    linker.func_wrap(
+        "env",
+        "host_format_figure",
+        |mut caller: Caller<'_, HostState>,
+         figure_ptr: u32,
+         figure_len: u32,
+         out_ptr: u32,
+         out_len: u32|
+         -> i32 {
+            match figure(&caller, figure_ptr, figure_len) {
+                Some(affixed) => write_bytes_to_wasm(&mut caller, &affixed, out_ptr, out_len),
+                None => -1,
+            }
+        },
+    )?;
+
+    Ok(())
+}
+
+/// The encoded answer to the encoded figure at `ptr`,
+/// in the language the runtime holds and by the owner's number style.
+/// `None` for a figure longer than the host reads or bytes outside the guest's memory,
+/// bytes that are no figure, a figure the language does not write,
+/// and an answer longer than its layout carries.
+fn figure(caller: &Caller<'_, HostState>, ptr: u32, len: u32) -> Option<Vec<u8>> {
+    // Refused before the copy: the guest names the length.
+    if usize::try_from(len).map_or(true, |len| len > FIGURE_REQUEST_MAX_LEN) {
+        return None;
+    }
+    let asked = decode_figure(&read_bytes(caller, ptr, len)?)?;
+    let state = caller.data();
+    let numbers = state.system.snapshot().settings.number_format.into();
+    encode_affixed(&state.host_intl.figure(&asked, numbers)?)
+}
+
+fn register_unit_list_import(linker: &mut Linker<HostState>) -> Result<()> {
+    linker.func_wrap(
+        "env",
+        "host_format_unit_list",
+        |mut caller: Caller<'_, HostState>,
+         units_ptr: u32,
+         units_len: u32,
+         out_ptr: u32,
+         out_len: u32|
+         -> i32 {
+            match unit_list(&caller, units_ptr, units_len) {
+                Some(text) => write_bytes_to_wasm(&mut caller, &text, out_ptr, out_len),
+                None => -1,
+            }
+        },
+    )?;
+
+    Ok(())
+}
+
+/// What the language the runtime holds writes around the encoded units at `ptr`, encoded.
+/// `None` for a length no list has or bytes outside the guest's memory,
+/// bytes that are no list, and text longer than its layout carries.
+fn unit_list(caller: &Caller<'_, HostState>, ptr: u32, len: u32) -> Option<Vec<u8>> {
+    // Refused before the copy: the guest names the length, and no list is longer.
+    if usize::try_from(len).map_or(true, |len| len > UNIT_LIST_MAX_LEN) {
+        return None;
+    }
+    let units = decode_unit_list(&read_bytes(caller, ptr, len)?)?;
+    encode_list_text(&caller.data().host_intl.unit_list(&units.0))
 }
 
 fn register_number_format_import(linker: &mut Linker<HostState>) -> Result<()> {
