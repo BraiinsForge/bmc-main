@@ -118,7 +118,9 @@ fn main_tree(
                 pending: view.night_pending,
                 next_switch: night.until.as_deref(),
             }),
-        alarms: view.offers_alarms.then_some(alarms_line.as_deref()),
+        alarms: view.offers_alarms.then_some(ui::main_page::AlarmsTile {
+            detail: alarms_line.as_deref(),
+        }),
         connection: connection(view),
         ip: view.ip.as_deref(),
         hostname: view.hostname.as_deref(),

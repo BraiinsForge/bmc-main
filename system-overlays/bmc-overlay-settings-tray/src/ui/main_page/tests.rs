@@ -21,7 +21,7 @@
 use bmc_forge_ui::{Theme, Toggle};
 use bmc_render::ui::Node;
 
-use super::{ALARMS_KEY, MainIcons, MainPage, NightTile, QR_SIZE, VOLUME_SLIDER_KEY};
+use super::{ALARMS_KEY, AlarmsTile, MainIcons, MainPage, NightTile, QR_SIZE, VOLUME_SLIDER_KEY};
 use crate::ui::settings::Connection;
 use crate::ui::test_support::{answers, children, english, shows, texts};
 use crate::ui::{BRIGHTNESS_SLIDER_KEY, CLOSE_KEY, NIGHT_MODE_KEY};
@@ -47,7 +47,9 @@ fn page(edit: impl FnOnce(&mut MainPage<'_>)) -> Node {
         brightness: Some(70),
         dragging: None,
         night: Some(night(Toggle::On, false)),
-        alarms: Some(Some("Next: Tue 07:00")),
+        alarms: Some(AlarmsTile {
+            detail: Some("Next: Tue 07:00"),
+        }),
         connection: Connection::Wifi(Some("Home")),
         ip: Some("192.168.1.42"),
         hostname: Some("braiins-deck"),

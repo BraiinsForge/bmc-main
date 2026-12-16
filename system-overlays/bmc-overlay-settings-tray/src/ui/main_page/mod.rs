@@ -88,6 +88,13 @@ pub struct NightTile<'a> {
     pub next_switch: Option<&'a str>,
 }
 
+/// The tile that opens the alarm list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AlarmsTile<'a> {
+    /// The second line, such as when the next alarm rings.
+    pub detail: Option<&'a str>,
+}
+
 /// The icons the main page draws.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct MainIcons {
@@ -113,9 +120,8 @@ pub struct MainPage<'a> {
     /// The slider under the finger.
     pub dragging: Option<MainSlider>,
     pub night: Option<NightTile<'a>>,
-    /// The Alarms tile, `None` where the compositor lists no alarms,
-    /// with its second line while there is one to say.
-    pub alarms: Option<Option<&'a str>>,
+    /// `None` on a device without alarms.
+    pub alarms: Option<AlarmsTile<'a>>,
     pub connection: Connection<'a>,
     pub ip: Option<&'a str>,
     pub hostname: Option<&'a str>,
@@ -216,13 +222,13 @@ impl MainPage<'_> {
             default_message: "Alarms",
             description: "Settings tray main page, the title of the tile that opens the alarm list",
         );
-        if let Some(subtitle) = self.alarms {
+        if let Some(alarms) = self.alarms {
             tiles.push(
                 NavTile {
                     icon: self.icons.forge.alarm,
                     chevron: self.icons.chevron,
                     title: &alarms_title,
-                    supporting: subtitle,
+                    supporting: alarms.detail,
                     ripple: self.ripple(ALARMS_KEY),
                     key: ALARMS_KEY,
                     width: CELL_WIDTH,
