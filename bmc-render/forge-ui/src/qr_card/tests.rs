@@ -22,7 +22,7 @@ use bmc_ui::{Draw, Fill, PathPaint};
 use qrcodegen::QrCode;
 
 use super::{
-    BRACKET_WIDTH, ECC, EYE_RADIUS, Grid, QUIET_ZONE_MODULES, QrCard, SKELETON_MODULES,
+    BRACKET_WIDTH, ECC, EYE_RADIUS, Grid, HostQrCard, QUIET_ZONE_MODULES, QrCard, SKELETON_MODULES,
     modules_per_side,
 };
 use crate::Theme;
@@ -240,6 +240,90 @@ fn modules_per_side_agree_with_the_encoder_from_short_to_long_payloads() {
             i32::from(modules_per_side(&code)),
             code.size(),
             "{length} characters"
+        );
+    }
+}
+
+fn host_draws() -> Vec<Draw> {
+    HostQrCard {
+        payload: URL,
+        size: SIZE,
+    }
+    .draws(&Theme::default())
+}
+
+fn bracket_points(draws: &[Draw]) -> Vec<(f32, f32)> {
+    let brackets: Vec<_> = draws
+        .iter()
+        .filter_map(|draw| {
+            if let Draw::Path { points, .. } = draw {
+                Some(points)
+            } else {
+                None
+            }
+        })
+        .collect();
+    assert_eq!(brackets.len(), 4, "the card draws a bracket at each corner");
+    brackets.into_iter().flatten().copied().collect()
+}
+
+/// The host's code: its top-left corner, its side and its quiet zone in modules.
+fn host_code(draws: &[Draw]) -> (f32, f32, u8) {
+    draws
+        .iter()
+        .find_map(|draw| {
+            let Draw::Qr {
+                x,
+                y,
+                size,
+                style,
+                text,
+            } = draw
+            else {
+                return None;
+            };
+            assert_eq!(x, y, "the code is square in a square card");
+            (text == URL).then_some((*x, *size, style.quiet_zone))
+        })
+        .expect("BUG: the host card hands its payload to the host to encode")
+}
+
+#[test]
+fn the_host_code_keeps_the_standards_quiet_zone() {
+    let (_, _, quiet_zone) = host_code(&host_draws());
+
+    assert!(
+        quiet_zone >= 4,
+        "a quiet zone of {quiet_zone} modules is under the standard's four"
+    );
+}
+
+#[test]
+fn the_host_brackets_stay_clear_of_the_code() {
+    let draws = host_draws();
+    let (origin, side, quiet_zone) = host_code(&draws);
+    let code = QrCode::encode_text(URL, ECC).expect("BUG: the payload encodes");
+    let quiet_zone = f32::from(quiet_zone);
+    let inset = side * quiet_zone / (f32::from(modules_per_side(&code)) + 2.0 * quiet_zone);
+    let (start, end) = (origin + inset, origin + side - inset);
+    let clear = |at: f32| at < start - BRACKET_WIDTH || at > end + BRACKET_WIDTH;
+
+    for (x, y) in bracket_points(&draws) {
+        assert!(
+            clear(x) || clear(y),
+            "the bracket at ({x}, {y}) runs into the modules at {start}..{end}"
+        );
+    }
+}
+
+#[test]
+fn the_host_brackets_leave_a_stroke_of_room_at_the_cards_edge() {
+    let clear = BRACKET_WIDTH - 0.01..=SIZE - BRACKET_WIDTH + 0.01;
+
+    for (x, y) in bracket_points(&host_draws()) {
+        assert!(
+            clear.contains(&x) && clear.contains(&y),
+            "the bracket at ({x}, {y}) comes within a stroke of the card's edge"
         );
     }
 }

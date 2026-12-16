@@ -67,7 +67,7 @@ pub use motion::{Ripple, RippleSample};
 pub use nav_tile::NavTile;
 pub use pager::Pager;
 pub use pill_button::PillButton;
-pub use qr_card::QrCard;
+pub use qr_card::{HostQrCard, QrCard};
 pub use slider::Slider;
 pub use state::{Availability, Toggle};
 pub use switch::Switch;

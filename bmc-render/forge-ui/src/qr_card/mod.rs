@@ -21,13 +21,16 @@
 //! A QR code drawn inverted, light modules straight on the surface, with rounded eyes
 //! and accent brackets around it, their radii concentric with the eyes'.
 //!
-//! The code is encoded here rather than by the host's `Draw::Qr`, which neither rounds
-//! the eyes nor tells how many modules it drew, and the brackets are placed by the modules.
+//! [`QrCard`] encodes the code itself rather than through the host's `Draw::Qr`,
+//! which neither rounds the eyes nor tells how many modules it drew,
+//! and the brackets are placed by the modules.
+//! With nothing to encode, it keeps its place as a skeleton: its brackets and its eyes, greyed.
 //!
-//! With nothing to encode, the card keeps its place as a skeleton:
-//! its brackets and its eyes, greyed.
+//! [`HostQrCard`] leaves the code to the host's `Draw::Qr`, so a widget spends no fuel encoding it.
+//! Its eyes are square, and the code spans the card,
+//! so the brackets cross its quiet zone as [`QrCard`]'s do.
 
-use bmc_ui::{Color, Draw, Fill, Interpolation, Node, PathPaint, canvas, props};
+use bmc_ui::{Color, Draw, Fill, Interpolation, Node, PathPaint, QrStyle, canvas, props};
 use qrcodegen::{QrCode, QrCodeEcc};
 
 use crate::Theme;
@@ -84,6 +87,40 @@ impl QrCard<'_> {
         let mut draws = modules(&code, &grid, light);
         draws.extend(eyes(&grid, light, scheme.surface));
         draws.extend(brackets(&grid, theme.accent.primary_container));
+        draws
+    }
+}
+
+/// The card around a code the host encodes with `Draw::qr`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HostQrCard<'a> {
+    pub payload: &'a str,
+    /// The card's side, brackets included.
+    pub size: f32,
+}
+
+impl HostQrCard<'_> {
+    #[must_use]
+    pub fn view(&self, theme: &Theme) -> Node {
+        canvas(
+            props!(width: self.size, height: self.size),
+            self.draws(theme),
+        )
+    }
+
+    fn draws(&self, theme: &Theme) -> Vec<Draw> {
+        let scheme = &theme.scheme;
+        let style = QrStyle {
+            dark: scheme.on_surface,
+            light: scheme.surface,
+            quiet_zone: QUIET_ZONE_MODULES,
+        };
+        let mut draws = vec![Draw::qr(0.0, 0.0, self.size, self.payload, style)];
+        draws.extend(brackets_around(
+            BRACKET_WIDTH,
+            self.size - 2.0 * BRACKET_WIDTH,
+            theme.accent.primary_container,
+        ));
         draws
     }
 }
@@ -218,8 +255,15 @@ fn eyes(grid: &Grid, light: Color, surface: Color) -> Vec<Draw> {
 
 /// An L at each corner, `BRACKET_GAP` out from the modules, its rounding concentric with the eyes'.
 fn brackets(grid: &Grid, color: Color) -> Vec<Draw> {
-    let near = grid.origin - BRACKET_GAP;
-    let side = grid.side + 2.0 * BRACKET_GAP;
+    brackets_around(
+        grid.origin - BRACKET_GAP,
+        grid.side + 2.0 * BRACKET_GAP,
+        color,
+    )
+}
+
+/// An L at each corner of the square `side` wide whose top-left corner is at (`near`, `near`).
+fn brackets_around(near: f32, side: f32, color: Color) -> Vec<Draw> {
     let arm = BRACKET_ARM.max(RADIUS_LARGE);
     corners((near, near), side, side, Radii::new(RADIUS_LARGE))
         .into_iter()

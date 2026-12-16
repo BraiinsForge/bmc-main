@@ -18,10 +18,11 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
-//! The QR card for the device's page and for a long setup-network payload, at two sizes.
+//! The QR card for the device's page and for a long setup-network payload, at two sizes,
+//! and the card around a code the host encodes.
 
 use bmc_forge_ui::spacing::{BLOCK_GAP, GAP_SMALL, SCREEN_MARGIN};
-use bmc_forge_ui::{QrCard, Theme, TypeRole};
+use bmc_forge_ui::{HostQrCard, QrCard, Theme, TypeRole};
 use bmc_gallery::prelude::*;
 
 scene_meta! { title: "Forge UI / QR Card" }
@@ -53,6 +54,33 @@ fn qr_card(ctx: &mut SceneCtx, ui: &mut Ui) {
                 card("setup network, 240", Some(SETUP), 240.0),
                 card("device page, 320", Some(URL), 320.0),
                 card("no address yet, 240", None, 240.0),
+            ],
+        )
+    });
+}
+
+#[scene("Host QR Card")]
+fn host_qr_card(ctx: &mut SceneCtx, ui: &mut Ui) {
+    let theme = Theme::default();
+    ctx.node_stage(ui, Full, move || {
+        let card = |label, size| {
+            col(
+                props!(gap: GAP_SMALL),
+                [
+                    text(
+                        label,
+                        TypeRole::CAPTION_SMALL.style(theme.scheme.on_surface_variant),
+                    ),
+                    HostQrCard { payload: URL, size }.view(&theme),
+                ],
+            )
+        };
+        row(
+            props!(padding: SCREEN_MARGIN, gap: 2.0 * BLOCK_GAP, background: theme.scheme.surface, flex: 1),
+            [
+                card("device page, 232", 232.0),
+                card("device page, 190", 190.0),
+                card("device page, 176", 176.0),
             ],
         )
     });

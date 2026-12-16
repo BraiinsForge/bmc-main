@@ -867,6 +867,9 @@ accent's corner brackets (see [Nested corners](#nested-corners)). With nothing t
 same size: brackets and eyes in `surface_container_highest`, no modules, on the grid of a LAN address so the code that
 arrives later lands its eyes in the same place.
 
+A widget leaves encoding the code to the host instead of spending its own fuel on it. The host draws the eyes square,
+and its code spans the card, so the brackets cross the quiet zone at the card's edge rather than 16 px off the code.
+
 ### Dialog
 
 A centred question or a small form over the caller's own viewport. The page beneath sinks under the `scrim`, which takes
