@@ -108,6 +108,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bmc-forge-ui"
+version = "0.1.0"
+dependencies = [
+ "bmc-render-macros",
+ "bmc-ui",
+ "palette",
+ "qrcodegen",
+]
+
+[[package]]
 name = "bmc-led"
 version = "0.1.0"
 
@@ -412,6 +422,14 @@ name = "data-url"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "be1e0bca6c3637f992fc1cc7cbc52a78c1ef6db076dbf1059c4323d6a2048376"
+
+[[package]]
+name = "deck-info"
+version = "0.1.0"
+dependencies = [
+ "bmc-forge-ui",
+ "bmc-wasm-sdk",
+]
 
 [[package]]
 name = "digest"
@@ -1089,6 +1107,12 @@ checksum = "7f6d64c71eb498fe9eae14ce4ec935c555749aef511cca85b5568910d6e48001"
 dependencies = [
  "bytemuck",
 ]
+
+[[package]]
+name = "qrcodegen"
+version = "1.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4339fc7a1021c9c1621d87f5e3505f2805c8c105420ba2f2a4df86814590c142"
 
 [[package]]
 name = "quick-error"

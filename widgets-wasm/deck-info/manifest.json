@@ -1,0 +1,46 @@
+{
+  "$schema": "../../bmc-widget-manifest/manifest.schema.json",
+  "uid": "98421990-39c5-4731-9957-fb8c30fbe98f",
+  "version": "0.1.0",
+  "name": "Deck Info",
+  "description": "Where to set up your widgets, and how to reach the Deck's controls",
+  "author": {
+    "name": "Braiins Forge",
+    "url": "https://braiinsforge.com"
+  },
+  "binary": "bin/deck-info",
+  "icon": "assets/icon.svg",
+  "category": "utility",
+  "settings": [],
+  "supported_viewports": [
+    {
+      "type": "rectangular",
+      "min_width": 317,
+      "max_width": 317,
+      "min_height": 238,
+      "max_height": 238
+    },
+    {
+      "type": "rectangular",
+      "min_width": 638,
+      "max_width": 638,
+      "min_height": 238,
+      "max_height": 238
+    },
+    {
+      "type": "rectangular",
+      "min_width": 638,
+      "max_width": 638,
+      "min_height": 480,
+      "max_height": 480
+    },
+    {
+      "type": "rectangular",
+      "min_width": 1280,
+      "max_width": 1280,
+      "min_height": 480,
+      "max_height": 480
+    }
+  ],
+  "params": {}
+}

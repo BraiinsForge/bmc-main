@@ -17,6 +17,7 @@ members = [
     "blockheight",
     "braiins-pool",
     "clock",
+    "deck-info",
     "fleet-management",
     "formula-1",
     "halving-countdown",

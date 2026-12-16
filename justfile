@@ -54,7 +54,7 @@ validate: format clippy python
     # Both runs above enable `host`; this one builds `hermetic-host` without it.
     cargo clippy --profile fast -p bmc-wasm-runtime --all-targets --features hermetic-host -- -D warnings
     # The wasm32 side of the SDK and of Forge UI: the widget run below lints its own members,
-    # not the SDK they depend on, and no widget depends on Forge UI.
+    # not the SDK or Forge UI they depend on.
     cargo clippy --profile fast -p bmc-wasm-sdk -p bmc-forge-ui --target wasm32-unknown-unknown --all-targets --all-features -- -D warnings
     (cd widgets-wasm && cargo clippy --profile fast --target wasm32-unknown-unknown --workspace --all-targets -- -D warnings)
 

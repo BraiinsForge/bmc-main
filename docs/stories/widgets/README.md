@@ -32,6 +32,12 @@ A clock widget with an analog (round or rectangular) or digital face, optional d
 configurable numeral weight, and a next-alarm indicator. Renders at all four widget sizes on BMC100 and in its own
 digital layout on BMM101, scales to fit the BMM100 and BFM100 panels, and recolours for night mode.
 
+### [Deck Info Widget](deck-info.md)
+
+Where the Deck's web app is, as its address and a QR code to open it, and the swipe down that opens the controls, such
+as alarms. Follows the Deck's address and asks for Wi-Fi while it has none. Renders at all four widget sizes on BMC100
+only.
+
 ### [Fleet Management Widget](fleet-management.md)
 
 An at-a-glance view of every Bitcoin miner on the local network. Discovers BOS, Forge Firmware, and AxeOS (Bitaxe /

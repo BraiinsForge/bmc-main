@@ -123,6 +123,8 @@ fn every_example_manifest_validates_against_schema_and_parser() {
 
 /// Manifests that fit the Deck's widget sizes but are kept off the BMM screens on purpose.
 const DECK_ONLY: &[&str] = &[
+    // Its copy is about the Deck and its alarms, which the BMMs do not have.
+    "widgets-wasm/deck-info/manifest.json",
     // The reading tile's tall layout runs off BMM101's 480x320 screen.
     "widgets-wasm/home-assistant-tile/manifest.json",
 ];

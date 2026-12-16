@@ -352,8 +352,7 @@ in
   });
 
   # The wasm32 side of the SDK and of Forge UI, linted from the root workspace:
-  # the widget workspace builds the SDK only as a dependency, which clippy does not lint,
-  # and no widget depends on Forge UI.
+  # the widget workspace builds them only as dependencies, which clippy does not lint.
   clippy-wasm-sdk = profiles.ci.clippy.overrideAttrs (old: {
     buildPhase =
       let
