@@ -55,7 +55,8 @@ use bmc_render::renderer::AssetTagState;
 use bmc_render::renderer::prelude::*;
 use bmc_ui::{PackageAssetId, PackageAssetKind, PackageAssetRef, SvgId};
 use bmc_wasm_protocol::system::{
-    DateFormat, NumberFormat, TemperatureUnit, TimeFormat, UnitSystem, Weekday,
+    DateFormat, DateLayout, NumberFormat, NumberStyle, TemperatureUnit, TimeFormat, UnitSystem,
+    Weekday,
 };
 use bmc_wasm_runtime::{
     CredentialView, DiskCache, NextAlarm, PackageAssetStore, RenderStatus, RuntimeConfig,
@@ -998,7 +999,7 @@ fn protocol_version_constant_matches_fixture_assumption() {
     let (major, minor, patch) = WasmWidgetRuntime::host_protocol_version();
     let packed = u64::from(major) | (u64::from(minor) << 16) | (u64::from(patch) << 32);
     assert_eq!(
-        packed, 786_432,
+        packed, 851_968,
         "host protocol version drifted to ({major}, {minor}, {patch}); \
          bumping `PROTOCOL_VERSION` means updating this pinned literal."
     );
@@ -1216,11 +1217,12 @@ fn sample_system_snapshot() -> SystemSnapshot {
         settings: SystemSettings {
             timezone: "Europe/Bratislava".into(),
             time_format: TimeFormat::Hour12,
-            date_format: DateFormat::YyyyMmDdDot,
-            number_format: NumberFormat::CommaGroupDotDecimal,
+            date_format: DateLayout::Fixed(DateFormat::YyyyMmDdDot),
+            number_format: NumberStyle::Fixed(NumberFormat::CommaGroupDotDecimal),
             first_day_of_week: Weekday::Sunday,
             temperature_unit: TemperatureUnit::Fahrenheit,
             unit_system: UnitSystem::Imperial,
+            language: bmc_intl::Language::EN_US,
         },
         next_alarm: Some(NextAlarm {
             fire_at_utc_ms: 1_700_000_000_000,
@@ -1274,7 +1276,7 @@ fn deliver_system_update_fires_on_system_update_hook_and_advances_version() {
     let (mut runtime, _renderer) = build_runtime(system_probe_widget_wat(), &gl, BTreeMap::new());
 
     let first_delivery = sample_system_snapshot();
-    let hook_ran = runtime.deliver_system_update(first_delivery);
+    let hook_ran = runtime.deliver_system_update(first_delivery).hook_ran;
     assert!(
         hook_ran,
         "deliver_system_update must invoke the on_system_update hook"
@@ -1300,7 +1302,7 @@ fn deliver_system_update_fires_on_system_update_hook_and_advances_version() {
     // A second delivery must fire the hook again with a distinct version.
     let mut second_delivery = sample_system_snapshot();
     second_delivery.settings.timezone = "America/Los_Angeles".into();
-    let hook_ran2 = runtime.deliver_system_update(second_delivery);
+    let hook_ran2 = runtime.deliver_system_update(second_delivery).hook_ran;
     assert!(hook_ran2);
     assert_eq!(runtime.call_export_i32("update_count"), Some(2));
 
@@ -1322,11 +1324,13 @@ fn host_system_snapshot_traps_on_oob_out_ptr() {
     let (mut runtime, _renderer) =
         build_runtime(oob_system_snapshot_traps_wat(), &gl, BTreeMap::new());
 
-    let hook_ran = runtime.deliver_system_update(sample_system_snapshot());
+    let hook_ran = runtime
+        .deliver_system_update(sample_system_snapshot())
+        .hook_ran;
     assert!(
         !hook_ran,
         "host_system_snapshot with an OOB out_ptr must trap the ABI violation, \
-         which surfaces as `deliver_system_update` returning false"
+         which surfaces as `hook_ran` false"
     );
 }
 
@@ -1361,7 +1365,9 @@ fn deliver_system_update_does_not_fire_on_params_update_hook() {
 
     let (mut runtime, _renderer) = build_runtime(dual_probe_widget_wat(), &gl, BTreeMap::new());
 
-    let hook_ran = runtime.deliver_system_update(sample_system_snapshot());
+    let hook_ran = runtime
+        .deliver_system_update(sample_system_snapshot())
+        .hook_ran;
 
     assert!(hook_ran, "on_system_update must fire on a system delivery");
     assert_eq!(runtime.call_export_i32("system_count"), Some(1));

@@ -142,16 +142,19 @@ pub extern "C" fn on_system_update() {
     let cur = system::current();
     let prev = system::previous();
     let mut changed: Vec<&'static str> = Vec::new();
+    if cur.language() != prev.language() {
+        changed.push("language");
+    }
     if cur.timezone() != prev.timezone() {
         changed.push("timezone");
     }
     if cur.time_format() != prev.time_format() {
         changed.push("time_format");
     }
-    if cur.date_format() != prev.date_format() {
+    if cur.date_layout() != prev.date_layout() {
         changed.push("date_format");
     }
-    if cur.number_format() != prev.number_format() {
+    if cur.number_style() != prev.number_style() {
         changed.push("number_format");
     }
     if cur.first_day_of_week() != prev.first_day_of_week() {
@@ -344,7 +347,7 @@ fn render_compact(w: u32, h: u32, p: &Params, sizes: &Sizes) {
 }
 
 /// Two-pane compact layout for the Medium / Large variants.
-/// Left pane: every param; right pane: the full 8-field system snapshot.
+/// Left pane: every param; right pane: the system snapshot.
 /// `Sizes` controls scale so the same shape works at MEDIUM (cramped)
 /// and LARGE (breathing room).
 fn render_two_pane(w: u32, h: u32, p: &Params, sizes: &Sizes) {
@@ -470,18 +473,19 @@ fn link_text(link: &manifest_params::LinksItem) -> String {
     }
 }
 
-/// 8-row system-snapshot list for the right pane of [`render_two_pane`].
-/// One `kv_line` per `SystemSnapshot` field; the `next_alarm` cell
-/// renders the active alarm (or `(none)`).
+/// The system-snapshot list for the right pane of [`render_two_pane`],
+/// one `kv_line` per setting `on_system_update` compares;
+/// the `next_alarm` cell renders the active alarm (or `(none)`).
 fn system_rows(sizes: &Sizes) -> Vec<Node> {
     let sys = system::current();
     vec![
+        kv_line("language", sys.language().unwrap_or(MISSING_LABEL), sizes),
         kv_line("timezone", sys.timezone().unwrap_or(MISSING_LABEL), sizes),
         kv_line("time_format", time_format_label(sys.time_format()), sizes),
-        kv_line("date_format", date_format_label(sys.date_format()), sizes),
+        kv_line("date_format", date_format_label(sys.date_layout()), sizes),
         kv_line(
             "number_format",
-            number_format_label(sys.number_format()),
+            number_format_label(sys.number_style()),
             sizes,
         ),
         kv_line(
@@ -500,9 +504,9 @@ fn system_rows(sizes: &Sizes) -> Vec<Node> {
 }
 
 /// Two `kv_line` rows reporting the SDK's current viewport and display geometry.
-/// Shared by the compact, two-pane, and grid layouts so the same readout
-/// appears regardless of widget size, making the BFM round/BMC rectangular
-/// distinction visible in every variant.
+/// Shared by the compact and two-pane layouts; the grid writes the same cells
+/// under its Geometry header, so the BFM round/BMC rectangular distinction
+/// shows in every variant.
 fn geometry_rows(sizes: &Sizes) -> Vec<Node> {
     vec![
         kv_line("viewport", viewport_text(widget_viewport()), sizes),
@@ -784,12 +788,18 @@ fn render_grid(w: u32, h: u32, p: &Params, sizes: &Sizes) {
 
     // Third column for the deck-wide system snapshot
     // — separates conceptual groups so the Required and Optional columns
-    //   aren't crowded out by the 8 system entries.
+    //   aren't crowded out by the system entries.
     let sys = system::current();
     let system_col = col(
         props!(flex: 1.0, gap: sizes.cell_gap, background: PANE_BG, padding: sizes.col_padding),
         [
             section_header("System (deck-wide)", sizes),
+            kv(
+                "language",
+                "BCP 47 tag",
+                sys.language().unwrap_or(MISSING_LABEL),
+                sizes,
+            ),
             kv(
                 "timezone",
                 "IANA identifier",
@@ -805,13 +815,13 @@ fn render_grid(w: u32, h: u32, p: &Params, sizes: &Sizes) {
             kv(
                 "date_format",
                 "layout / separators",
-                date_format_label(sys.date_format()),
+                date_format_label(sys.date_layout()),
                 sizes,
             ),
             kv(
                 "number_format",
                 "thousands / decimal",
-                number_format_label(sys.number_format()),
+                number_format_label(sys.number_style()),
                 sizes,
             ),
             kv(
@@ -838,18 +848,21 @@ fn render_grid(w: u32, h: u32, p: &Params, sizes: &Sizes) {
                 format_next_alarm(&sys),
                 sizes,
             ),
-            kv(
-                "viewport",
-                "widget rect",
-                viewport_text(widget_viewport()),
-                sizes,
-            ),
-            kv("display", "panel rect", display_text(display_info()), sizes),
         ],
     );
 
     let mut list_cells = vec![section_header("Lists (array params)", sizes)];
     list_cells.extend(list_entries(p).map(|(key, hint, value)| kv(key, hint, value, sizes)));
+    list_cells.extend([
+        section_header("Geometry", sizes),
+        kv(
+            "viewport",
+            "widget rect",
+            viewport_text(widget_viewport()),
+            sizes,
+        ),
+        kv("display", "panel rect", display_text(display_info()), sizes),
+    ]);
     let lists = col(
         props!(flex: 1.0, gap: sizes.cell_gap, background: PANE_BG, padding: sizes.col_padding),
         list_cells,
@@ -927,28 +940,30 @@ fn time_format_label(t: Option<system::TimeFormat>) -> &'static str {
     }
 }
 
-fn date_format_label(d: Option<system::DateFormat>) -> &'static str {
-    use system::DateFormat;
+fn date_format_label(d: Option<system::DateLayout>) -> &'static str {
+    use system::{DateFormat, DateLayout};
     match d {
-        Some(DateFormat::DdMmYyyyDot) => "DD.MM.YYYY",
-        Some(DateFormat::DdMmYyyySlash) => "DD/MM/YYYY",
-        Some(DateFormat::DMYyyySlash) => "D/M/YYYY",
-        Some(DateFormat::MDYyyySlash) => "M/D/YYYY",
-        Some(DateFormat::DdMmYyyyDash) => "DD-MM-YYYY",
-        Some(DateFormat::YyyyMDSlash) => "YYYY/M/D",
-        Some(DateFormat::YyyyMmDdDot) => "YYYY.MM.DD",
-        Some(DateFormat::YyyyMmDdDash) => "YYYY-MM-DD",
+        Some(DateLayout::FollowLanguage) => "Follow the language",
+        Some(DateLayout::Fixed(DateFormat::DdMmYyyyDot)) => "DD.MM.YYYY",
+        Some(DateLayout::Fixed(DateFormat::DdMmYyyySlash)) => "DD/MM/YYYY",
+        Some(DateLayout::Fixed(DateFormat::DMYyyySlash)) => "D/M/YYYY",
+        Some(DateLayout::Fixed(DateFormat::MDYyyySlash)) => "M/D/YYYY",
+        Some(DateLayout::Fixed(DateFormat::DdMmYyyyDash)) => "DD-MM-YYYY",
+        Some(DateLayout::Fixed(DateFormat::YyyyMDSlash)) => "YYYY/M/D",
+        Some(DateLayout::Fixed(DateFormat::YyyyMmDdDot)) => "YYYY.MM.DD",
+        Some(DateLayout::Fixed(DateFormat::YyyyMmDdDash)) => "YYYY-MM-DD",
         None => MISSING_LABEL,
     }
 }
 
-fn number_format_label(n: Option<system::NumberFormat>) -> &'static str {
-    use system::NumberFormat;
+fn number_format_label(n: Option<system::NumberStyle>) -> &'static str {
+    use system::{NumberFormat, NumberStyle};
     match n {
-        Some(NumberFormat::SpaceGroupCommaDecimal) => "1 234 567,89",
-        Some(NumberFormat::CommaGroupDotDecimal) => "1,234,567.89",
-        Some(NumberFormat::DotGroupCommaDecimal) => "1.234.567,89",
-        Some(NumberFormat::SpaceGroupDotDecimal) => "1 234 567.89",
+        Some(NumberStyle::FollowLanguage) => "Follow the language",
+        Some(NumberStyle::Fixed(NumberFormat::SpaceGroupCommaDecimal)) => "1 234 567,89",
+        Some(NumberStyle::Fixed(NumberFormat::CommaGroupDotDecimal)) => "1,234,567.89",
+        Some(NumberStyle::Fixed(NumberFormat::DotGroupCommaDecimal)) => "1.234.567,89",
+        Some(NumberStyle::Fixed(NumberFormat::SpaceGroupDotDecimal)) => "1 234 567.89",
         None => MISSING_LABEL,
     }
 }

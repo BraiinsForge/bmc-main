@@ -31,7 +31,7 @@
 /// - Host function signatures (names, parameter types, return types)
 /// - Binary tree serialization format (node types, field layout)
 /// - Host-side behavioral contracts (e.g. button click reporting)
-pub const PROTOCOL_VERSION: (u16, u16, u16) = (0, 12, 0);
+pub const PROTOCOL_VERSION: (u16, u16, u16) = (0, 13, 0);
 
 /// The first protocol whose widgets read the host's closes of a WebSocket as events of their own.
 /// The host closes an older widget's sockets with a close code instead,
@@ -41,6 +41,10 @@ pub const WS_HOST_CLOSE_PROTOCOL: (u16, u16, u16) = (0, 10, 0);
 /// The first protocol whose widgets take a WebSocket message the host has checked is UTF-8
 /// without checking it again inside the widget's fuel budget.
 pub const WS_CHECKED_TEXT_PROTOCOL: (u16, u16, u16) = (0, 10, 0);
+
+/// The first protocol whose widgets read the follow-the-language tag of dates and numbers.
+/// An older widget is sent the fixed layout and format nearest the device language instead.
+pub const FOLLOW_LANGUAGE_PROTOCOL: (u16, u16, u16) = (0, 13, 0);
 
 /// The instantiation-handshake export: returns the version, installs the hook.
 pub const SDK_INIT_EXPORT: &str = "__bmc_sdk_init";

@@ -25,7 +25,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use bmc_intl_figure::{Affixed, Figure, ListText};
-use bmc_shared_time::time::{DateFormat, TimeSystem};
+use bmc_shared_time::time::{DateFormat, DateLayout, TimeSystem};
 use bmc_shared_utils::number_format::{NumberFormat, NumberStyle};
 use bmc_shared_utils::typography::ENDASH;
 use bmc_ui::TextTransform;
@@ -279,6 +279,26 @@ impl Intl {
     #[must_use]
     pub fn legacy_number_format(&self) -> Option<NumberFormat> {
         figures::nearest_fixed(&self.quantities)
+    }
+
+    /// `layout` for whoever reads only fixed layouts: under Follow,
+    /// the one nearest this language, or the default where none is.
+    #[must_use]
+    pub fn fixed_date_format(&self, layout: DateLayout) -> DateFormat {
+        match layout {
+            DateLayout::Fixed(format) => format,
+            DateLayout::FollowLanguage => self.legacy_date_format().unwrap_or_default(),
+        }
+    }
+
+    /// `style` for whoever reads only fixed formats: under Follow,
+    /// the one nearest this language, or the default where none is.
+    #[must_use]
+    pub fn fixed_number_format(&self, style: NumberStyle) -> NumberFormat {
+        match style {
+            NumberStyle::Fixed(format) => format,
+            NumberStyle::FollowLanguage => self.legacy_number_format().unwrap_or_default(),
+        }
     }
 
     /// By this language's date and time formatters,

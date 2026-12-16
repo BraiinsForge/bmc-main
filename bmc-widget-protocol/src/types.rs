@@ -22,8 +22,8 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use bmc_shared_time::time::{DateFormat, TimeSystem, WeekDay};
-use bmc_shared_utils::number_format::NumberFormat;
+use bmc_shared_time::time::{DateLayout, TimeSystem, WeekDay};
+use bmc_shared_utils::number_format::NumberStyle;
 use bmc_shared_utils::temperature::TemperatureUnit;
 use bmc_shared_utils::unit_system::UnitSystem;
 use serde::{Deserialize, Serialize};
@@ -353,9 +353,9 @@ impl From<crate::client::deck_widget_surface_v2::ViewportShape> for ViewportShap
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Localization {
-    pub date_format: DateFormat,
+    pub date_format: DateLayout,
     pub time_format: TimeSystem,
-    pub number_format: NumberFormat,
+    pub number_format: NumberStyle,
     pub temperature_unit: TemperatureUnit,
     pub first_day_of_week: WeekDay,
     pub unit_system: UnitSystem,
@@ -399,9 +399,9 @@ pub struct Settings {
 pub enum SettingUpdate {
     Timezone(String),
     NightMode(bool),
-    DateFormat(DateFormat),
+    DateFormat(DateLayout),
     TimeFormat(TimeSystem),
-    NumberFormat(NumberFormat),
+    NumberFormat(NumberStyle),
     TemperatureUnit(TemperatureUnit),
     FirstDayOfWeek(WeekDay),
     UnitSystem(UnitSystem),
@@ -731,9 +731,9 @@ mod tests {
     #[test]
     fn localization_uses_camel_case() {
         let loc = Localization {
-            date_format: DateFormat::DdMmYyyyDot,
+            date_format: DateLayout::FollowLanguage,
             time_format: TimeSystem::Hour24,
-            number_format: NumberFormat::SpaceGroupCommaDecimal,
+            number_format: NumberStyle::Fixed(crate::NumberFormat::SpaceGroupCommaDecimal),
             temperature_unit: TemperatureUnit::Celsius,
             first_day_of_week: WeekDay::Monday,
             unit_system: UnitSystem::Metric,

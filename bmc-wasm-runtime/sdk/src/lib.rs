@@ -187,6 +187,7 @@
 //! state (timezone, formats, next-alarm, night-mode, …) and needs to
 //! react to mid-life changes rather than just re-reading
 //! [`system::current`] on every `render`.
+//! That includes the device language, [`system::Snapshot::language`].
 //!
 //! ### `on_credentials_update`
 //!

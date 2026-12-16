@@ -33,7 +33,8 @@
 //! Mirrors the slide-pending-capture-forward debounce from [`crate::params_ui`].
 
 use bmc_wasm_protocol::system::{
-    DateFormat, NumberFormat, TemperatureUnit, TimeFormat, UnitSystem, Weekday,
+    DateFormat, DateLayout, NumberFormat, NumberStyle, TemperatureUnit, TimeFormat, UnitSystem,
+    Weekday,
 };
 use bmc_wasm_runtime::unified_fixture::UnifiedEvent;
 use bmc_wasm_runtime::{NextAlarm, SystemSnapshot};
@@ -99,15 +100,15 @@ impl TestbedApp {
                     grid,
                     "date_format",
                     &mut working.settings.date_format,
-                    DATE_FORMAT_VARIANTS,
-                    date_format_label,
+                    DATE_LAYOUT_CHOICES,
+                    date_layout_label,
                 );
                 changed |= paint_enum_row(
                     grid,
                     "number_format",
                     &mut working.settings.number_format,
-                    NUMBER_FORMAT_VARIANTS,
-                    number_format_label,
+                    NUMBER_STYLE_CHOICES,
+                    number_style_label,
                 );
                 changed |= paint_enum_row(
                     grid,
@@ -309,43 +310,47 @@ fn time_format_label(t: TimeFormat) -> &'static str {
     }
 }
 
-const DATE_FORMAT_VARIANTS: &[DateFormat] = &[
-    DateFormat::DdMmYyyyDot,
-    DateFormat::DdMmYyyySlash,
-    DateFormat::DMYyyySlash,
-    DateFormat::MDYyyySlash,
-    DateFormat::DdMmYyyyDash,
-    DateFormat::YyyyMDSlash,
-    DateFormat::YyyyMmDdDot,
-    DateFormat::YyyyMmDdDash,
+const DATE_LAYOUT_CHOICES: &[DateLayout] = &[
+    DateLayout::FollowLanguage,
+    DateLayout::Fixed(DateFormat::DdMmYyyyDot),
+    DateLayout::Fixed(DateFormat::DdMmYyyySlash),
+    DateLayout::Fixed(DateFormat::DMYyyySlash),
+    DateLayout::Fixed(DateFormat::MDYyyySlash),
+    DateLayout::Fixed(DateFormat::DdMmYyyyDash),
+    DateLayout::Fixed(DateFormat::YyyyMDSlash),
+    DateLayout::Fixed(DateFormat::YyyyMmDdDot),
+    DateLayout::Fixed(DateFormat::YyyyMmDdDash),
 ];
 
-fn date_format_label(d: DateFormat) -> &'static str {
-    match d {
-        DateFormat::DdMmYyyyDot => "DD.MM.YYYY",
-        DateFormat::DdMmYyyySlash => "DD/MM/YYYY",
-        DateFormat::DMYyyySlash => "D/M/YYYY",
-        DateFormat::MDYyyySlash => "M/D/YYYY",
-        DateFormat::DdMmYyyyDash => "DD-MM-YYYY",
-        DateFormat::YyyyMDSlash => "YYYY/M/D",
-        DateFormat::YyyyMmDdDot => "YYYY.MM.DD",
-        DateFormat::YyyyMmDdDash => "YYYY-MM-DD",
+fn date_layout_label(choice: DateLayout) -> &'static str {
+    match choice {
+        DateLayout::FollowLanguage => "Follow the language",
+        DateLayout::Fixed(DateFormat::DdMmYyyyDot) => "DD.MM.YYYY",
+        DateLayout::Fixed(DateFormat::DdMmYyyySlash) => "DD/MM/YYYY",
+        DateLayout::Fixed(DateFormat::DMYyyySlash) => "D/M/YYYY",
+        DateLayout::Fixed(DateFormat::MDYyyySlash) => "M/D/YYYY",
+        DateLayout::Fixed(DateFormat::DdMmYyyyDash) => "DD-MM-YYYY",
+        DateLayout::Fixed(DateFormat::YyyyMDSlash) => "YYYY/M/D",
+        DateLayout::Fixed(DateFormat::YyyyMmDdDot) => "YYYY.MM.DD",
+        DateLayout::Fixed(DateFormat::YyyyMmDdDash) => "YYYY-MM-DD",
     }
 }
 
-const NUMBER_FORMAT_VARIANTS: &[NumberFormat] = &[
-    NumberFormat::SpaceGroupCommaDecimal,
-    NumberFormat::CommaGroupDotDecimal,
-    NumberFormat::DotGroupCommaDecimal,
-    NumberFormat::SpaceGroupDotDecimal,
+const NUMBER_STYLE_CHOICES: &[NumberStyle] = &[
+    NumberStyle::FollowLanguage,
+    NumberStyle::Fixed(NumberFormat::SpaceGroupCommaDecimal),
+    NumberStyle::Fixed(NumberFormat::CommaGroupDotDecimal),
+    NumberStyle::Fixed(NumberFormat::DotGroupCommaDecimal),
+    NumberStyle::Fixed(NumberFormat::SpaceGroupDotDecimal),
 ];
 
-fn number_format_label(n: NumberFormat) -> &'static str {
-    match n {
-        NumberFormat::SpaceGroupCommaDecimal => "1 234 567,89",
-        NumberFormat::CommaGroupDotDecimal => "1,234,567.89",
-        NumberFormat::DotGroupCommaDecimal => "1.234.567,89",
-        NumberFormat::SpaceGroupDotDecimal => "1 234 567.89",
+fn number_style_label(choice: NumberStyle) -> &'static str {
+    match choice {
+        NumberStyle::FollowLanguage => "Follow the language",
+        NumberStyle::Fixed(NumberFormat::SpaceGroupCommaDecimal) => "1 234 567,89",
+        NumberStyle::Fixed(NumberFormat::CommaGroupDotDecimal) => "1,234,567.89",
+        NumberStyle::Fixed(NumberFormat::DotGroupCommaDecimal) => "1.234.567,89",
+        NumberStyle::Fixed(NumberFormat::SpaceGroupDotDecimal) => "1 234 567.89",
     }
 }
 

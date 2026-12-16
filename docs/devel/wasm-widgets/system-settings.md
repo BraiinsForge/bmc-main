@@ -14,13 +14,16 @@ The SDK exposes these fields on `system::Snapshot`:
 | --------------------- | ----------------------------------- | ------------------------------------------------------ |
 | `timezone()`          | `Option<&str>`                      | IANA timezone identifier, for example `Europe/Prague`. |
 | `time_format()`       | `Option<system::TimeFormat>`        | `Hour12` or `Hour24`.                                  |
-| `date_format()`       | `Option<system::DateFormat>`        | Operator-selected date display format.                 |
-| `number_format()`     | `Option<system::NumberFormat>`      | Digit grouping and decimal separator format.           |
+| `date_layout()`       | `Option<system::DateLayout>`        | A fixed date layout, or `FollowLanguage`.              |
+| `number_style()`      | `Option<system::NumberStyle>`       | A fixed digit format, or `FollowLanguage`.             |
 | `first_day_of_week()` | `Option<system::Weekday>`           | First day used by calendar-like widgets.               |
 | `temperature_unit()`  | `Option<system::TemperatureUnit>`   | `Celsius` or `Fahrenheit`.                             |
 | `unit_system()`       | `Option<system::UnitSystem>`        | `Metric` or `Imperial` for non-temperature units.      |
 | `next_alarm()`        | `Option<system::NextAlarmView<'_>>` | Host-resolved next-to-fire alarm, if any.              |
 | `night_mode()`        | `Option<bool>`                      | Resolved deck-wide night-mode state.                   |
+| `language()`          | `Option<&str>`                      | Device language, a BCP 47 tag such as `en-GB`.         |
+
+`date_format()` and `number_format()` answer the fixed value only, and `None` under Follow.
 
 Except for `next_alarm()`, these are expected to be present on a real device after the initial host delivery. They
 return `Option` because the SDK decodes a host-provided byte snapshot defensively: a native test may have an empty
@@ -32,6 +35,14 @@ milliseconds since the Unix epoch; pair it with `timezone()` when rendering loca
 
 `night_mode()` is already resolved by the host from the operator settings and the wall clock. Widgets only see the
 active/inactive boolean.
+
+## The Device Language
+
+The language is a field of the snapshot like the others: compare `system::previous().language()` with
+`system::current().language()` in `on_system_update` to react to a change.
+
+A widget built against an SDK older than protocol 0.13 cannot read Follow. The host hands it the fixed layout and format
+nearest the device language instead, and hands them again when the language changes.
 
 ## Read Settings In A Widget
 
@@ -136,8 +147,8 @@ The panel contains controls for the fixed system snapshot:
 
 - `timezone`
 - `time_format`
-- `date_format`
-- `number_format`
+- `date_format`, with "Follow the language" ahead of the fixed layouts
+- `number_format`, with "Follow the language" ahead of the fixed formats
 - `first_day_of_week`
 - `temperature_unit`
 - `unit_system`

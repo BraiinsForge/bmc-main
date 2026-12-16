@@ -1238,6 +1238,7 @@ dependencies = [
  "bmc-button",
  "bmc-field-schema",
  "bmc-gpio",
+ "bmc-intl",
  "bmc-kobject",
  "bmc-led",
  "bmc-log",
@@ -1825,6 +1826,7 @@ dependencies = [
 name = "bmc-wasm-sdk"
 version = "0.2.0"
 dependencies = [
+ "bmc-intl",
  "bmc-led",
  "bmc-render-macros",
  "bmc-shared-utils",

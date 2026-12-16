@@ -37,6 +37,15 @@ pub(super) fn register(linker: &mut Linker<HostState>) -> Result<()> {
     Ok(())
 }
 
+/// The fixed number format for the imports that take only those.
+fn fixed_number_format(state: &HostState) -> NumberFormat {
+    state
+        .system
+        .snapshot()
+        .settings
+        .fixed_number_format(&state.host_intl)
+}
+
 fn register_number_format_import(linker: &mut Linker<HostState>) -> Result<()> {
     linker.func_wrap(
         "env",
@@ -47,7 +56,7 @@ fn register_number_format_import(linker: &mut Linker<HostState>) -> Result<()> {
          out_ptr: u32,
          out_len: u32|
          -> i32 {
-            let number_format = caller.data().system.snapshot().settings.number_format;
+            let number_format = fixed_number_format(caller.data());
             let formatted = format_number_with_prefs(number_format, value, decimals);
             write_to_wasm(&mut caller, &formatted, out_ptr, out_len)
         },
@@ -104,10 +113,10 @@ fn register_speed_format_import(linker: &mut Linker<HostState>) -> Result<()> {
             // Pull the two `Copy` enums out into locals so the snapshot borrow
             // drops before `format_number_with_prefs` allocates — avoids cloning
             // the timezone String on every speed-format call.
-            let (number_format, unit_system) = {
-                let s = caller.data().system.snapshot();
-                (s.settings.number_format, s.settings.unit_system)
-            };
+            let (number_format, unit_system) = (
+                fixed_number_format(caller.data()),
+                caller.data().system.snapshot().settings.unit_system,
+            );
             let formatted = format_speed_with_prefs(
                 number_format,
                 unit_system,
@@ -195,10 +204,10 @@ fn register_distance_format_import(linker: &mut Linker<HostState>) -> Result<()>
          out_ptr: u32,
          out_len: u32|
          -> i32 {
-            let (number_format, unit_system) = {
-                let s = caller.data().system.snapshot();
-                (s.settings.number_format, s.settings.unit_system)
-            };
+            let (number_format, unit_system) = (
+                fixed_number_format(caller.data()),
+                caller.data().system.snapshot().settings.unit_system,
+            );
             let formatted = format_distance_with_prefs(number_format, unit_system, value, decimals);
             write_to_wasm(&mut caller, &formatted, out_ptr, out_len)
         },
@@ -261,10 +270,10 @@ fn register_temperature_format_import(linker: &mut Linker<HostState>) -> Result<
          out_ptr: u32,
          out_len: u32|
          -> i32 {
-            let (number_format, temperature_unit) = {
-                let s = caller.data().system.snapshot();
-                (s.settings.number_format, s.settings.temperature_unit)
-            };
+            let (number_format, temperature_unit) = (
+                fixed_number_format(caller.data()),
+                caller.data().system.snapshot().settings.temperature_unit,
+            );
             let formatted = format_temperature_with_prefs(
                 number_format,
                 temperature_unit,

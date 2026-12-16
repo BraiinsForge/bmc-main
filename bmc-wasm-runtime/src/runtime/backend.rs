@@ -27,7 +27,6 @@ use std::ptr::NonNull;
 use std::time::Instant;
 
 use anyhow::{Result, bail, ensure};
-use bmc_intl::Language;
 use bmc_ui::{BLACK, BitmapId, Color, MeshId, SVG_RESERVED_MIN, SvgId};
 use bmc_wasm_protocol::{ON_TIMER_EXPORT, PROTOCOL_VERSION, SDK_INIT_EXPORT, version_unpack};
 use chrono::{DateTime, FixedOffset};
@@ -225,9 +224,21 @@ pub enum EntryPolicy {
     /// A widget: `render` is required, and `init` runs before the first frame.
     Widget,
     /// A test binary: `init` does not run, nothing renders,
-    /// and the test-only imports `host_test_panic` and `host_test_install_system` are offered.
+    /// and the test-only imports (`host_test_*`) are offered.
     #[cfg(any(test, feature = "hermetic-host"))]
     TestModule,
+}
+
+/// What [`WasmWidgetRuntime::deliver_system_update`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SystemDelivered {
+    /// Whether the guest's `on_system_update` ran.
+    pub hook_ran: bool,
+    /// Whether the formatter changed, by language or by any reload of the packs.
+    /// What the host drew itself, such as relative times, the stopped-widget banner
+    /// and text cased by the language, then needs a redraw the widget may not ask for.
+    /// That frame replays the cached tree, unless the widget's hook asked to render.
+    pub host_text_stale: bool,
 }
 
 /// How a runtime was entered, with the `render` export each entry guarantees.
@@ -1105,6 +1116,7 @@ impl WasmWidgetRuntime {
         state.rng_state = rng_seed;
         state.led_request_sender = led_request_sender;
         state.frame_schedule.animation_frame_delay_ms = animation_frame_delay_ms;
+        state.set_language(system.settings.language);
         // Stage the initial snapshots before `init` runs so the guest's
         // first `params::current()` / `system::current()` calls observe
         // operator-configured values, not defaults.
@@ -1643,28 +1655,24 @@ impl WasmWidgetRuntime {
     ///
     /// Use this for every system delivery **after** the initial one (initial
     /// deliveries belong in [`RuntimeConfig::system`] so they're observable
-    /// from `init`). Returns whether the guest's hook actually ran — most
-    /// callers ignore it.
-    pub fn deliver_system_update(&mut self, snapshot: SystemSnapshot) -> bool {
-        self.store.data_mut().system.replace(snapshot);
-        self.fire_update_hook(
+    /// from `init`).
+    ///
+    /// The snapshot's language also swaps the host's formatter,
+    /// as [`SystemDelivered::host_text_stale`] reports.
+    pub fn deliver_system_update(&mut self, snapshot: SystemSnapshot) -> SystemDelivered {
+        let state = self.store.data_mut();
+        let host_text_stale = state.set_language(snapshot.settings.language);
+        state.frame_schedule.host_text_stale |= host_text_stale;
+        state.system.replace(snapshot);
+        let hook_ran = self.fire_update_hook(
             self.on_system_update_func,
             "on_system_update",
             Lifecycle::SystemUpdate,
-        )
-    }
-
-    /// Set the device language, which words the host's own text, such as the stopped-widget banner,
-    /// and cases the widget text that asks to be cased.
-    /// Fires no hook: widgets do not see the language.
-    /// Whether the formatter changed, by language or by any reload of the packs,
-    /// which leaves what the host drew on screen stale.
-    pub fn set_language(&mut self, language: Language) -> bool {
-        let formatter = bmc_intl::shared_formatter(language);
-        let host_intl = &mut self.store.data_mut().host_intl;
-        let changed = !std::sync::Arc::ptr_eq(host_intl, &formatter);
-        *host_intl = formatter;
-        changed
+        );
+        SystemDelivered {
+            hook_ran,
+            host_text_stale,
+        }
     }
 
     /// Set the Deck's network info for the `host_network_info` getter.
@@ -2810,7 +2818,11 @@ mod tests {
     }
 
     fn runtime_from_wat(wat: &str) -> WasmWidgetRuntime {
-        let wasm = wat::parse_str(wat).expect("BUG: test WAT must parse");
+        runtime_from(wat, RuntimeConfig::default())
+    }
+
+    fn runtime_from(wat: &str, config: RuntimeConfig) -> WasmWidgetRuntime {
+        let wasm = wat::parse_str(wat).expect("BUG: a test WAT must parse");
         WasmWidgetRuntime::new(
             &wasm,
             480,
@@ -2823,9 +2835,99 @@ mod tests {
                 dpi: 42,
             },
             chrono::Local::now().fixed_offset(),
-            RuntimeConfig::default(),
+            config,
         )
-        .expect("BUG: runtime should construct from the minimal fixture")
+        .expect("BUG: runtime should construct from a test fixture")
+    }
+
+    /// A widget of `protocol` that reads the system snapshot
+    /// and answers the date and number tags at their offsets under an empty timezone.
+    fn snapshot_tags_wat(protocol: (u16, u16, u16)) -> String {
+        format!(
+            r#"
+        (module
+          (import "env" "host_system_snapshot" (func $snapshot (param i32 i32) (result i32)))
+          (memory (export "memory") 1)
+          (func (export "__bmc_sdk_init") (result i64)
+            i64.const {})
+          (func (export "init"))
+          (func (export "render") (param i32))
+          (func (export "date_tag") (result i32)
+            (drop (call $snapshot (i32.const 0) (i32.const 4096)))
+            (i32.load8_u (i32.const 10)))
+          (func (export "number_tag") (result i32)
+            (drop (call $snapshot (i32.const 0) (i32.const 4096)))
+            (i32.load8_u (i32.const 12))))
+        "#,
+            bmc_wasm_protocol::version_pack(protocol)
+        )
+    }
+
+    fn snapshot_tags_under_follow(protocol: (u16, u16, u16)) -> (Option<i32>, Option<i32>) {
+        let mut runtime = runtime_from(
+            &snapshot_tags_wat(protocol),
+            RuntimeConfig {
+                system: SystemSnapshot {
+                    settings: crate::system::SystemSettings {
+                        date_format: bmc_wasm_protocol::system::DateLayout::FollowLanguage,
+                        number_format: bmc_wasm_protocol::system::NumberStyle::FollowLanguage,
+                        language: bmc_intl::Language::EN_US,
+                        ..crate::system::SystemSettings::default()
+                    },
+                    ..SystemSnapshot::default()
+                },
+                ..RuntimeConfig::default()
+            },
+        );
+        (
+            runtime.call_export_i32("date_tag"),
+            runtime.call_export_i32("number_tag"),
+        )
+    }
+
+    #[test]
+    fn a_widget_that_reads_follow_is_handed_follow() {
+        assert_eq!(
+            snapshot_tags_under_follow(bmc_wasm_protocol::FOLLOW_LANGUAGE_PROTOCOL),
+            (Some(8), Some(4))
+        );
+    }
+
+    #[test]
+    fn an_older_widget_is_handed_the_fixed_layout_and_format_nearest_the_language() {
+        assert_eq!(
+            snapshot_tags_under_follow((0, 12, 0)),
+            (
+                Some(i32::from(
+                    bmc_wasm_protocol::system::DateFormat::MDYyyySlash as u8
+                )),
+                Some(i32::from(
+                    bmc_wasm_protocol::system::NumberFormat::CommaGroupDotDecimal as u8
+                ))
+            ),
+            "en-US writes 12/24/2026 and 1,234.5"
+        );
+    }
+
+    #[test]
+    fn the_host_speaks_the_language_of_the_initial_snapshot() {
+        let runtime = runtime_from(
+            &minimal_wat(),
+            RuntimeConfig {
+                system: SystemSnapshot {
+                    settings: crate::system::SystemSettings {
+                        language: bmc_intl::Language::ZH,
+                        ..crate::system::SystemSettings::default()
+                    },
+                    ..SystemSnapshot::default()
+                },
+                ..RuntimeConfig::default()
+            },
+        );
+        assert_eq!(
+            runtime.store.data().host_intl.language(),
+            bmc_intl::Language::ZH
+        );
     }
 
     #[test]
@@ -3441,14 +3543,104 @@ mod tests {
         );
     }
 
+    /// Held by a test that installs translations or compares formatters:
+    /// an install renews every cached formatter.
+    static TRANSLATIONS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    #[test]
+    fn a_system_delivery_reports_the_hosts_text_stale_only_for_a_new_language() {
+        let _translations = TRANSLATIONS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        #[cfg(feature = "fixtures")]
+        std::sync::LazyLock::force(&crate::fixture_languages::FIXTURE_LANGUAGES);
+        let mut runtime = minimal_runtime();
+        let mut deliver = |language| {
+            let mut snapshot = SystemSnapshot::default();
+            snapshot.settings.language = language;
+            runtime.deliver_system_update(snapshot).host_text_stale
+        };
+
+        assert!(
+            deliver(bmc_intl::Language::ZH),
+            "a new language rewords the host's text"
+        );
+        assert!(
+            !deliver(bmc_intl::Language::ZH),
+            "the same language again leaves it as drawn"
+        );
+    }
+
+    /// A still widget with a cached tree; `render` counts its entries,
+    /// and `on_system_update` runs `hook_body`.
+    fn language_fixture(hook_body: &str) -> WasmWidgetRuntime {
+        let mut runtime = runtime_from_wat(&format!(
+            r#"
+        (module
+          (import "env" "host_request_frame" (func $request_frame))
+          (memory (export "memory") 1)
+          (global $entries (export "entries") (mut i32) (i32.const 0))
+          (func (export "__bmc_sdk_init") (result i64) i64.const {version})
+          (func (export "render") (param i32)
+            (global.set $entries (i32.add (global.get $entries) (i32.const 1))))
+          (func (export "on_system_update")
+            {hook_body}))
+        "#,
+            version = bmc_wasm_protocol::version_pack(bmc_wasm_protocol::PROTOCOL_VERSION)
+        ));
+        runtime.store.data_mut().cached_tree = Some(crate::host_api::CachedTree::keyed(
+            bmc_render::tree::Node::Spacer { flex: 1.0 },
+            480.0,
+            480.0,
+        ));
+        runtime
+    }
+
+    fn renders_after_a_new_language(mut runtime: WasmWidgetRuntime) -> Option<i32> {
+        let _translations = TRANSLATIONS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        #[cfg(feature = "fixtures")]
+        std::sync::LazyLock::force(&crate::fixture_languages::FIXTURE_LANGUAGES);
+        let mut snapshot = SystemSnapshot::default();
+        snapshot.settings.language = bmc_intl::Language::ZH;
+        assert!(runtime.deliver_system_update(snapshot).host_text_stale);
+        let status = render_once(&mut runtime).expect("BUG: the language fixture renders");
+        assert!(matches!(status, crate::RenderStatus::Ok), "{status:?}");
+        runtime.exported_global_i32("entries")
+    }
+
+    #[test]
+    fn a_new_language_rewords_a_still_widget_without_running_it() {
+        assert_eq!(
+            renders_after_a_new_language(language_fixture("")),
+            Some(0),
+            "the host's own text re-words in a replay of the cached tree"
+        );
+    }
+
+    #[test]
+    fn a_widget_asking_to_render_on_a_new_language_runs() {
+        assert_eq!(
+            renders_after_a_new_language(language_fixture("call $request_frame")),
+            Some(1),
+            "the widget's own text is the widget's to re-word"
+        );
+    }
+
     #[test]
     fn a_stopped_widget_is_announced_in_the_language_it_was_handed() {
+        let _translations = TRANSLATIONS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let profile = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../assets/intl/profile-languages");
         bmc_intl::Translations::install(bmc_intl::Translations::load(&[profile]).0);
         let drawn_in = |language| {
             let mut runtime = minimal_runtime();
-            runtime.set_language(language);
+            let mut snapshot = SystemSnapshot::default();
+            snapshot.settings.language = language;
+            runtime.deliver_system_update(snapshot);
             runtime.guest_trap = Some(anyhow::anyhow!("a trap"));
             let mut renderer =
                 bmc_render::renderer::test_support::ShapingRecorder::new(480.0, 480.0);
@@ -3914,20 +4106,29 @@ mod tests {
         SystemSnapshot {
             settings: SystemSettings {
                 timezone: "Europe/Bratislava".into(),
+                language: bmc_intl::Language::ZH,
                 ..SystemSettings::default()
             },
             ..SystemSnapshot::default()
         }
     }
 
+    fn wat_data(bytes: &[u8]) -> String {
+        bytes.iter().fold(String::new(), |mut data, byte| {
+            write!(data, "\\{byte:02x}").expect("BUG: writing to a String cannot fail");
+            data
+        })
+    }
+
     /// A test binary in miniature: no `render`, an `init` that traps if it runs,
     /// and one export per behaviour of the test entry.
     fn test_module_wat() -> String {
         let system = crate::system::encode(&installed_system());
-        let system_data = system.iter().fold(String::new(), |mut data, byte| {
-            write!(data, "\\{byte:02x}").expect("BUG: writing to a String cannot fail");
-            data
-        });
+        let system_data = wat_data(&system);
+        let lowercase = bmc_wasm_protocol::system::SnapshotBuilder::new()
+            .language("en-gb")
+            .build_bytes();
+        let lowercase_data = wat_data(&lowercase);
         format!(
             r#"
         (module
@@ -3938,6 +4139,7 @@ mod tests {
           (data (i32.const 16) "boom")
           (data (i32.const 32) "src/lib.rs")
           (data (i32.const 64) "careful")
+          (data (i32.const 512) "{lowercase_data}")
           (data (i32.const 1024) "{system_data}")
           (func (export "__bmc_sdk_init") (result i64)
             i64.const {version})
@@ -3963,10 +4165,15 @@ mod tests {
           (func (export "installs_system")
             i32.const 1024
             i32.const {system_len}
+            call $install)
+          (func (export "installs_a_lowercase_language")
+            i32.const 512
+            i32.const {lowercase_len}
             call $install))
         "#,
             version = bmc_wasm_protocol::version_pack(bmc_wasm_protocol::PROTOCOL_VERSION),
             system_len = system.len(),
+            lowercase_len = lowercase.len(),
         )
     }
 
@@ -4094,6 +4301,31 @@ mod tests {
             .expect("BUG: installing a snapshot returns normally");
 
         assert_eq!(runtime.store.data().system.snapshot(), &installed_system());
+    }
+
+    #[test]
+    fn a_test_installs_the_language_with_the_system_snapshot() {
+        let mut runtime = test_module(RuntimeConfig::default());
+        runtime
+            .call_test_export("installs_system")
+            .expect("BUG: installing a canonical tag returns normally");
+
+        assert_eq!(
+            runtime.store.data().host_intl.language(),
+            bmc_intl::Language::ZH
+        );
+    }
+
+    #[test]
+    fn a_test_cannot_install_a_tag_that_is_not_canonical() {
+        let outcome =
+            test_module(RuntimeConfig::default()).call_test_export("installs_a_lowercase_language");
+
+        assert!(
+            matches!(&outcome, Err(TestExportError::Trap(error))
+                if error.to_string().contains(r#"install "en-GB""#)),
+            "the refusal must name the canonical form: {outcome:?}"
+        );
     }
 
     #[test]

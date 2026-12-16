@@ -804,3 +804,18 @@ fn each_shipped_language_has_the_fixed_layout_nearest_its_numeric_date() {
         );
     }
 }
+
+#[test]
+fn a_reader_of_fixed_layouts_gets_the_owners_or_under_follow_the_nearest() {
+    use bmc_shared_time::time::DateLayout;
+    let american = formatter(Language::EN_US);
+    assert_eq!(
+        american.fixed_date_format(DateLayout::Fixed(DateFormat::YyyyMmDdDash)),
+        DateFormat::YyyyMmDdDash,
+        "a fixed layout passes as the owner picked it"
+    );
+    assert_eq!(
+        american.fixed_date_format(DateLayout::FollowLanguage),
+        DateFormat::MDYyyySlash
+    );
+}

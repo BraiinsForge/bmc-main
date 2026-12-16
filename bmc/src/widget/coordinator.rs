@@ -22,7 +22,8 @@
 use bmc_shared_time::time::Timezone;
 use bmc_widget_manifest::{Manifest, ParamDefinition, ParamKey, ParamValue};
 use bmc_widget_protocol::{
-    Localization, NextAlarm, SettingUpdate, ViewportShape, WidgetInitialConfig,
+    DateLayout, Localization, NextAlarm, NumberStyle, SettingUpdate, ViewportShape,
+    WidgetInitialConfig,
 };
 use futures::StreamExt;
 use futures::future::join_all;
@@ -2037,9 +2038,9 @@ impl Coordinator {
 
     fn build_localization(config: &LocalizationConfig) -> Localization {
         Localization {
-            date_format: config.date_format,
+            date_format: DateLayout::Fixed(config.date_format),
             time_format: config.time_system,
-            number_format: config.number_format,
+            number_format: NumberStyle::Fixed(config.number_format),
             temperature_unit: config.temperature_unit,
             first_day_of_week: config.first_day_of_week,
             unit_system: config.unit_system,

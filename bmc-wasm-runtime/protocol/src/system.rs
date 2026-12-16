@@ -48,8 +48,8 @@
 //!   variant payload:
 //!     Timezone        → u16 len, utf-8 bytes
 //!     TimeFormat      → u8 wire tag
-//!     DateFormat      → u8 wire tag
-//!     NumberFormat    → u8 wire tag
+//!     DateFormat      → u8 wire tag of a [`DateLayout`]
+//!     NumberFormat    → u8 wire tag of a [`NumberStyle`]
 //!     FirstDayOfWeek  → u8 wire tag
 //!     TemperatureUnit → u8 wire tag
 //!     UnitSystem      → u8 wire tag
@@ -57,7 +57,12 @@
 //!                       if present, i64 LE fire_at_utc_ms + u16 LE
 //!                       name_len + utf-8 bytes
 //!     NightMode       → u8 active (0 = inactive, 1 = active)
+//!     Language        → u16 len, utf-8 BCP 47 tag
 //! ```
+//!
+//! A widget built before Follow reads its tag as no value
+//! at all, so the host gives such a widget the fixed layout
+//! or format nearest the language instead.
 
 /// Per-field discriminator tagging each entry in the `system` wire snapshot.
 ///
@@ -80,6 +85,7 @@ pub enum SystemFieldKind {
     UnitSystem = 6,
     NextAlarm = 7,
     NightMode = 8,
+    Language = 9,
 }
 
 impl TryFrom<u8> for SystemFieldKind {
@@ -98,6 +104,7 @@ impl TryFrom<u8> for SystemFieldKind {
             6 => Ok(Self::UnitSystem),
             7 => Ok(Self::NextAlarm),
             8 => Ok(Self::NightMode),
+            9 => Ok(Self::Language),
             _ => Err(tag),
         }
     }
@@ -197,6 +204,92 @@ impl TryFrom<u8> for NumberFormat {
     }
 }
 
+/// How the owner lays dates out: in one fixed layout,
+/// or as the device language writes them.
+///
+/// Wasmi-wire mirror of `bmc_shared_time::DateLayout`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum DateLayout {
+    FollowLanguage,
+    #[cfg_attr(feature = "serde", serde(untagged))]
+    Fixed(DateFormat),
+}
+
+impl Default for DateLayout {
+    fn default() -> Self {
+        Self::Fixed(DateFormat::default())
+    }
+}
+
+impl DateLayout {
+    /// Past every fixed layout's tag.
+    const FOLLOW_LANGUAGE_TAG: u8 = 8;
+
+    #[must_use]
+    pub fn tag(self) -> u8 {
+        match self {
+            Self::FollowLanguage => Self::FOLLOW_LANGUAGE_TAG,
+            Self::Fixed(format) => format as u8,
+        }
+    }
+}
+
+impl TryFrom<u8> for DateLayout {
+    type Error = u8;
+
+    fn try_from(tag: u8) -> Result<Self, Self::Error> {
+        match tag {
+            Self::FOLLOW_LANGUAGE_TAG => Ok(Self::FollowLanguage),
+            fixed => DateFormat::try_from(fixed).map(Self::Fixed),
+        }
+    }
+}
+
+/// How the owner writes a number's digits: in one fixed format,
+/// or as the device language does.
+///
+/// Wasmi-wire mirror of `bmc_shared_utils::NumberStyle`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum NumberStyle {
+    FollowLanguage,
+    #[cfg_attr(feature = "serde", serde(untagged))]
+    Fixed(NumberFormat),
+}
+
+impl Default for NumberStyle {
+    fn default() -> Self {
+        Self::Fixed(NumberFormat::default())
+    }
+}
+
+impl NumberStyle {
+    /// Past every fixed format's tag.
+    const FOLLOW_LANGUAGE_TAG: u8 = 4;
+
+    #[must_use]
+    pub fn tag(self) -> u8 {
+        match self {
+            Self::FollowLanguage => Self::FOLLOW_LANGUAGE_TAG,
+            Self::Fixed(format) => format as u8,
+        }
+    }
+}
+
+impl TryFrom<u8> for NumberStyle {
+    type Error = u8;
+
+    fn try_from(tag: u8) -> Result<Self, Self::Error> {
+        match tag {
+            Self::FOLLOW_LANGUAGE_TAG => Ok(Self::FollowLanguage),
+            fixed => NumberFormat::try_from(fixed).map(Self::Fixed),
+        }
+    }
+}
+
 /// First day of the week for calendar widgets.
 /// Wasmi-wire mirror of `bmc_shared_time::WeekDay`.
 ///
@@ -285,7 +378,64 @@ impl TryFrom<u8> for UnitSystem {
     }
 }
 
-// Wire → domain conversions, feature-gated so the wasm SDK path stays formato-free.
+// Conversions to and from the domain types,
+// feature-gated so the wasm SDK path stays formato-free.
+#[cfg(feature = "host")]
+impl From<bmc_shared_time::time::DateFormat> for DateFormat {
+    fn from(value: bmc_shared_time::time::DateFormat) -> Self {
+        use bmc_shared_time::time::DateFormat as Domain;
+        match value {
+            Domain::DdMmYyyyDot => Self::DdMmYyyyDot,
+            Domain::DdMmYyyySlash => Self::DdMmYyyySlash,
+            Domain::DMYyyySlash => Self::DMYyyySlash,
+            Domain::MDYyyySlash => Self::MDYyyySlash,
+            Domain::DdMmYyyyDash => Self::DdMmYyyyDash,
+            Domain::YyyyMDSlash => Self::YyyyMDSlash,
+            Domain::YyyyMmDdDot => Self::YyyyMmDdDot,
+            Domain::YyyyMmDdDash => Self::YyyyMmDdDash,
+        }
+    }
+}
+
+#[cfg(feature = "host")]
+impl From<DateFormat> for bmc_shared_time::time::DateFormat {
+    fn from(value: DateFormat) -> Self {
+        match value {
+            DateFormat::DdMmYyyyDot => Self::DdMmYyyyDot,
+            DateFormat::DdMmYyyySlash => Self::DdMmYyyySlash,
+            DateFormat::DMYyyySlash => Self::DMYyyySlash,
+            DateFormat::MDYyyySlash => Self::MDYyyySlash,
+            DateFormat::DdMmYyyyDash => Self::DdMmYyyyDash,
+            DateFormat::YyyyMDSlash => Self::YyyyMDSlash,
+            DateFormat::YyyyMmDdDot => Self::YyyyMmDdDot,
+            DateFormat::YyyyMmDdDash => Self::YyyyMmDdDash,
+        }
+    }
+}
+
+#[cfg(feature = "host")]
+impl From<TimeFormat> for bmc_shared_time::time::TimeSystem {
+    fn from(value: TimeFormat) -> Self {
+        match value {
+            TimeFormat::Hour12 => Self::Hour12,
+            TimeFormat::Hour24 => Self::Hour24,
+        }
+    }
+}
+
+#[cfg(feature = "host")]
+impl From<bmc_shared_utils::number_format::NumberFormat> for NumberFormat {
+    fn from(value: bmc_shared_utils::number_format::NumberFormat) -> Self {
+        use bmc_shared_utils::number_format::NumberFormat as Domain;
+        match value {
+            Domain::SpaceGroupCommaDecimal => Self::SpaceGroupCommaDecimal,
+            Domain::CommaGroupDotDecimal => Self::CommaGroupDotDecimal,
+            Domain::DotGroupCommaDecimal => Self::DotGroupCommaDecimal,
+            Domain::SpaceGroupDotDecimal => Self::SpaceGroupDotDecimal,
+        }
+    }
+}
+
 #[cfg(feature = "host")]
 impl From<NumberFormat> for bmc_shared_utils::number_format::NumberFormat {
     fn from(value: NumberFormat) -> Self {
@@ -294,6 +444,48 @@ impl From<NumberFormat> for bmc_shared_utils::number_format::NumberFormat {
             NumberFormat::CommaGroupDotDecimal => Self::CommaGroupDotDecimal,
             NumberFormat::DotGroupCommaDecimal => Self::DotGroupCommaDecimal,
             NumberFormat::SpaceGroupDotDecimal => Self::SpaceGroupDotDecimal,
+        }
+    }
+}
+
+#[cfg(feature = "host")]
+impl From<bmc_shared_time::time::DateLayout> for DateLayout {
+    fn from(value: bmc_shared_time::time::DateLayout) -> Self {
+        use bmc_shared_time::time::DateLayout as Domain;
+        match value {
+            Domain::FollowLanguage => Self::FollowLanguage,
+            Domain::Fixed(format) => Self::Fixed(format.into()),
+        }
+    }
+}
+
+#[cfg(feature = "host")]
+impl From<DateLayout> for bmc_shared_time::time::DateLayout {
+    fn from(value: DateLayout) -> Self {
+        match value {
+            DateLayout::FollowLanguage => Self::FollowLanguage,
+            DateLayout::Fixed(format) => Self::Fixed(format.into()),
+        }
+    }
+}
+
+#[cfg(feature = "host")]
+impl From<bmc_shared_utils::number_format::NumberStyle> for NumberStyle {
+    fn from(value: bmc_shared_utils::number_format::NumberStyle) -> Self {
+        use bmc_shared_utils::number_format::NumberStyle as Domain;
+        match value {
+            Domain::FollowLanguage => Self::FollowLanguage,
+            Domain::Fixed(format) => Self::Fixed(format.into()),
+        }
+    }
+}
+
+#[cfg(feature = "host")]
+impl From<NumberStyle> for bmc_shared_utils::number_format::NumberStyle {
+    fn from(value: NumberStyle) -> Self {
+        match value {
+            NumberStyle::FollowLanguage => Self::FollowLanguage,
+            NumberStyle::Fixed(format) => Self::Fixed(format.into()),
         }
     }
 }
@@ -382,17 +574,42 @@ impl Snapshot {
     }
 
     #[must_use]
-    pub fn date_format(&self) -> Option<DateFormat> {
+    pub fn date_layout(&self) -> Option<DateLayout> {
         self.find(SystemFieldKind::DateFormat)
             .and_then(read_u8_tag)
-            .and_then(|t| DateFormat::try_from(t).ok())
+            .and_then(|t| DateLayout::try_from(t).ok())
+    }
+
+    /// `None` under Follow as well.
+    #[must_use]
+    pub fn date_format(&self) -> Option<DateFormat> {
+        match self.date_layout()? {
+            DateLayout::Fixed(format) => Some(format),
+            DateLayout::FollowLanguage => None,
+        }
     }
 
     #[must_use]
-    pub fn number_format(&self) -> Option<NumberFormat> {
+    pub fn number_style(&self) -> Option<NumberStyle> {
         self.find(SystemFieldKind::NumberFormat)
             .and_then(read_u8_tag)
-            .and_then(|t| NumberFormat::try_from(t).ok())
+            .and_then(|t| NumberStyle::try_from(t).ok())
+    }
+
+    /// `None` under Follow as well.
+    #[must_use]
+    pub fn number_format(&self) -> Option<NumberFormat> {
+        match self.number_style()? {
+            NumberStyle::Fixed(format) => Some(format),
+            NumberStyle::FollowLanguage => None,
+        }
+    }
+
+    /// The device language as a canonical BCP 47 tag: `zh`, `en-GB`.
+    #[must_use]
+    pub fn language(&self) -> Option<&str> {
+        self.find(SystemFieldKind::Language)
+            .and_then(|payload| read_str(payload))
     }
 
     #[must_use]
@@ -487,7 +704,7 @@ impl Snapshot {
 /// Reads from `bytes` starting at `offset`. Returns `None` on truncation.
 fn entry_payload_len(bytes: &[u8], offset: usize, kind: SystemFieldKind) -> Option<usize> {
     match kind {
-        SystemFieldKind::Timezone => {
+        SystemFieldKind::Timezone | SystemFieldKind::Language => {
             let len = u16::from_le_bytes(*bytes.get(offset..)?.first_chunk::<2>()?) as usize;
             Some(2 + len)
         }
@@ -560,19 +777,29 @@ impl SnapshotBuilder {
     }
 
     #[must_use]
-    pub fn date_format(mut self, d: DateFormat) -> Self {
+    pub fn date_layout(mut self, layout: DateLayout) -> Self {
         self.count += 1;
         self.out.push(SystemFieldKind::DateFormat as u8);
-        self.out.push(d as u8);
+        self.out.push(layout.tag());
         self
     }
 
     #[must_use]
-    pub fn number_format(mut self, n: NumberFormat) -> Self {
+    pub fn date_format(self, d: DateFormat) -> Self {
+        self.date_layout(DateLayout::Fixed(d))
+    }
+
+    #[must_use]
+    pub fn number_style(mut self, style: NumberStyle) -> Self {
         self.count += 1;
         self.out.push(SystemFieldKind::NumberFormat as u8);
-        self.out.push(n as u8);
+        self.out.push(style.tag());
         self
+    }
+
+    #[must_use]
+    pub fn number_format(self, n: NumberFormat) -> Self {
+        self.number_style(NumberStyle::Fixed(n))
     }
 
     #[must_use]
@@ -624,6 +851,17 @@ impl SnapshotBuilder {
         self.count += 1;
         self.out.push(SystemFieldKind::NightMode as u8);
         self.out.push(u8::from(active));
+        self
+    }
+
+    /// Takes a canonical BCP 47 tag: `zh`, `en-GB`.
+    #[must_use]
+    pub fn language(mut self, tag: &str) -> Self {
+        self.count += 1;
+        self.out.push(SystemFieldKind::Language as u8);
+        let len = u16::try_from(tag.len()).expect("BUG: a language tag fits in u16");
+        self.out.extend_from_slice(&len.to_le_bytes());
+        self.out.extend_from_slice(tag.as_bytes());
         self
     }
 

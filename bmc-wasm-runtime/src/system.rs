@@ -38,14 +38,15 @@
 //!  entries… each:
 //!   u8 kind = SystemFieldKind::Timezone        → u16 len, utf-8 bytes
 //!   u8 kind = SystemFieldKind::TimeFormat      → u8 wire tag
-//!   u8 kind = SystemFieldKind::DateFormat      → u8 wire tag
-//!   u8 kind = SystemFieldKind::NumberFormat    → u8 wire tag
+//!   u8 kind = SystemFieldKind::DateFormat      → u8 wire tag, or the follow-the-language tag
+//!   u8 kind = SystemFieldKind::NumberFormat    → u8 wire tag, or the follow-the-language tag
 //!   u8 kind = SystemFieldKind::FirstDayOfWeek  → u8 wire tag
 //!   u8 kind = SystemFieldKind::TemperatureUnit → u8 wire tag
 //!   u8 kind = SystemFieldKind::UnitSystem      → u8 wire tag
 //!   u8 kind = SystemFieldKind::NextAlarm       → u8 present (0 = None, 1 = Some),
 //!                                                if present followed by i64 LE fire_at_utc_ms + u16 LE name_len + utf-8 bytes
 //!   u8 kind = SystemFieldKind::NightMode       → u8 active (0 = inactive, 1 = active)
+//!   u8 kind = SystemFieldKind::Language        → u16 len, utf-8 BCP 47 tag
 //! ```
 //!
 //! Per-field kind-tagging keeps wire layout extensible:
@@ -55,9 +56,10 @@
 //! still sees every field that precedes them and falls back to defaults for the rest
 //! rather than refusing the snapshot.
 
+use bmc_intl::Language;
 use bmc_wasm_protocol::system::{
-    DateFormat, NumberFormat, Snapshot, SystemFieldKind, TemperatureUnit, TimeFormat, UnitSystem,
-    Weekday,
+    DateFormat, DateLayout, NumberFormat, NumberStyle, Snapshot, SystemFieldKind, TemperatureUnit,
+    TimeFormat, UnitSystem, Weekday,
 };
 use bmc_wasm_protocol::versioned_snapshot::WireEncode;
 
@@ -100,15 +102,44 @@ pub struct SystemSettings {
     #[serde(default)]
     pub time_format: TimeFormat,
     #[serde(default)]
-    pub date_format: DateFormat,
+    pub date_format: DateLayout,
     #[serde(default)]
-    pub number_format: NumberFormat,
+    pub number_format: NumberStyle,
     #[serde(default)]
     pub first_day_of_week: Weekday,
     #[serde(default)]
     pub temperature_unit: TemperatureUnit,
     #[serde(default)]
     pub unit_system: UnitSystem,
+    #[serde(default)]
+    pub language: Language,
+}
+
+impl SystemSettings {
+    /// These settings with each follow-the-language choice replaced by the fixed one
+    /// nearest `intl`'s language, for a widget that reads only the fixed ones.
+    #[must_use]
+    pub fn with_nearest_fixed(&self, intl: &bmc_intl::Intl) -> Self {
+        Self {
+            date_format: DateLayout::Fixed(self.fixed_date_format(intl)),
+            number_format: NumberStyle::Fixed(self.fixed_number_format(intl)),
+            ..self.clone()
+        }
+    }
+
+    /// The fixed date layout, or the one
+    /// nearest `intl`'s language under Follow.
+    #[must_use]
+    pub fn fixed_date_format(&self, intl: &bmc_intl::Intl) -> DateFormat {
+        intl.fixed_date_format(self.date_format.into()).into()
+    }
+
+    /// The fixed number format, or the one
+    /// nearest `intl`'s language under Follow.
+    #[must_use]
+    pub fn fixed_number_format(&self, intl: &bmc_intl::Intl) -> NumberFormat {
+        intl.fixed_number_format(self.number_format.into()).into()
+    }
 }
 
 /// Resolved soonest upcoming alarm.
@@ -146,11 +177,11 @@ pub fn encode(snapshot: &SystemSnapshot) -> Vec<u8> {
     count += 1;
 
     push_kind(&mut out, SystemFieldKind::DateFormat);
-    out.push(snapshot.settings.date_format as u8);
+    out.push(snapshot.settings.date_format.tag());
     count += 1;
 
     push_kind(&mut out, SystemFieldKind::NumberFormat);
-    out.push(snapshot.settings.number_format as u8);
+    out.push(snapshot.settings.number_format.tag());
     count += 1;
 
     push_kind(&mut out, SystemFieldKind::FirstDayOfWeek);
@@ -180,6 +211,10 @@ pub fn encode(snapshot: &SystemSnapshot) -> Vec<u8> {
     out.push(u8::from(snapshot.night_mode));
     count += 1;
 
+    push_kind(&mut out, SystemFieldKind::Language);
+    push_str(&mut out, &snapshot.settings.language.tag());
+    count += 1;
+
     out[0..4].copy_from_slice(&count.to_le_bytes());
     out
 }
@@ -198,11 +233,15 @@ impl From<&Snapshot> for SystemSnapshot {
             settings: SystemSettings {
                 timezone: snapshot.timezone().unwrap_or_default().to_owned(),
                 time_format: snapshot.time_format().unwrap_or_default(),
-                date_format: snapshot.date_format().unwrap_or_default(),
-                number_format: snapshot.number_format().unwrap_or_default(),
+                date_format: snapshot.date_layout().unwrap_or_default(),
+                number_format: snapshot.number_style().unwrap_or_default(),
                 first_day_of_week: snapshot.first_day_of_week().unwrap_or_default(),
                 temperature_unit: snapshot.temperature_unit().unwrap_or_default(),
                 unit_system: snapshot.unit_system().unwrap_or_default(),
+                language: snapshot
+                    .language()
+                    .and_then(|tag| Language::parse(tag).ok())
+                    .unwrap_or_default(),
             },
             next_alarm: snapshot.next_alarm().map(|next| NextAlarm {
                 fire_at_utc_ms: next.fire_at_utc_ms,
@@ -241,6 +280,10 @@ fn push_str(out: &mut Vec<u8>, s: &str) {
     out.extend_from_slice(&s.as_bytes()[..len]);
 }
 
+/// Language tags are at most a few dozen bytes;
+/// an estimate only sizes the first allocation.
+const LANGUAGE_TAG_ESTIMATE: usize = 16;
+
 fn estimate_size(snapshot: &SystemSnapshot) -> usize {
     // 4-byte count header
     // + per-field framing: 1 kind byte + payload
@@ -248,7 +291,17 @@ fn estimate_size(snapshot: &SystemSnapshot) -> usize {
     //   six enums  : 1 + 1 = 2 each, six times
     //   next_alarm : 1 + 1 [+ 8 + 2 + name_len when Some]
     //   night_mode : 1 + 1
-    let mut total = 4 + 1 + 2 + snapshot.settings.timezone.len() + 6 * 2 + 2 + 2;
+    //   language   : 1 + 2 + len
+    let mut total = 4
+        + 1
+        + 2
+        + snapshot.settings.timezone.len()
+        + 6 * 2
+        + 2
+        + 2
+        + 1
+        + 2
+        + LANGUAGE_TAG_ESTIMATE;
     if let Some(next) = &snapshot.next_alarm {
         total += 8 + 2 + next.name.len();
     }
@@ -264,11 +317,12 @@ mod tests {
             settings: SystemSettings {
                 timezone: "Europe/Bratislava".into(),
                 time_format: TimeFormat::Hour12,
-                date_format: DateFormat::YyyyMmDdDot,
-                number_format: NumberFormat::CommaGroupDotDecimal,
+                date_format: DateLayout::Fixed(DateFormat::YyyyMmDdDot),
+                number_format: NumberStyle::Fixed(NumberFormat::CommaGroupDotDecimal),
                 first_day_of_week: Weekday::Sunday,
                 temperature_unit: TemperatureUnit::Fahrenheit,
                 unit_system: UnitSystem::Imperial,
+                language: Language::ZH,
             },
             next_alarm: Some(NextAlarm {
                 fire_at_utc_ms: 1_700_000_000_000,
@@ -281,8 +335,8 @@ mod tests {
     #[test]
     fn encode_emits_correct_count_header_and_kind_bytes() {
         let bytes = encode(&sample());
-        // count = 9 (timezone + 6 enums + next_alarm + night_mode)
-        assert_eq!(&bytes[0..4], &9_u32.to_le_bytes());
+        // count = 10 (timezone + 6 enums + next_alarm + night_mode + language)
+        assert_eq!(&bytes[0..4], &10_u32.to_le_bytes());
 
         // First entry's kind byte is `Timezone`.
         assert_eq!(bytes[4], SystemFieldKind::Timezone as u8);
@@ -295,7 +349,7 @@ mod tests {
         let snap = sample();
         let bytes = encode(&snap);
         let count = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
-        assert_eq!(count, 9);
+        assert_eq!(count, 10);
 
         let mut offset = 4;
         // Timezone
@@ -344,6 +398,17 @@ mod tests {
         offset += 1;
         assert_eq!(bytes[offset], 1, "night_mode active");
         offset += 1;
+
+        // Language: last, after every kind an older SDK reads.
+        assert_eq!(bytes[offset], SystemFieldKind::Language as u8);
+        offset += 1;
+        let tag_len = u16::from_le_bytes([bytes[offset], bytes[offset + 1]]) as usize;
+        offset += 2;
+        assert_eq!(
+            std::str::from_utf8(&bytes[offset..offset + tag_len]),
+            Ok("zh")
+        );
+        offset += tag_len;
         assert_eq!(offset, bytes.len());
     }
 
@@ -355,29 +420,14 @@ mod tests {
             night_mode: false,
         };
         let bytes = encode(&snap);
-        // Trailing layout: NextAlarm + 0 (None), then NightMode + 0 (inactive).
-        assert_eq!(bytes[bytes.len() - 4], SystemFieldKind::NextAlarm as u8);
-        assert_eq!(bytes[bytes.len() - 3], 0);
-        assert_eq!(bytes[bytes.len() - 2], SystemFieldKind::NightMode as u8);
-        assert_eq!(bytes[bytes.len() - 1], 0);
+        // Night mode reads right only if the absent alarm took exactly one byte.
+        assert_eq!(first_payload_byte(&bytes, SystemFieldKind::NextAlarm), 0);
+        assert_eq!(first_payload_byte(&bytes, SystemFieldKind::NightMode), 0);
     }
 
-    #[test]
-    fn encode_emits_night_mode_active_when_set() {
-        let snap = SystemSnapshot {
-            settings: SystemSettings::default(),
-            next_alarm: None,
-            night_mode: true,
-        };
-        let bytes = encode(&snap);
-        assert_eq!(bytes[bytes.len() - 2], SystemFieldKind::NightMode as u8);
-        assert_eq!(bytes[bytes.len() - 1], 1);
-    }
-
-    /// Walk the encoded stream and return the single-byte payload
-    /// of the entry tagged with `kind`.
-    /// Only meaningful for the six `u8`-tagged enums — panics otherwise.
-    fn enum_tag_byte(bytes: &[u8], kind: SystemFieldKind) -> u8 {
+    /// Walk the encoded stream and return the first payload byte of the entry tagged with `kind`:
+    /// an enum's tag, the alarm's present flag or a yes/no flag.
+    fn first_payload_byte(bytes: &[u8], kind: SystemFieldKind) -> u8 {
         let mut offset = 4; // skip count header
         while offset < bytes.len() {
             let entry_kind = SystemFieldKind::try_from(bytes[offset])
@@ -387,7 +437,7 @@ mod tests {
                 return bytes[offset];
             }
             offset += match entry_kind {
-                SystemFieldKind::Timezone => {
+                SystemFieldKind::Timezone | SystemFieldKind::Language => {
                     let len = u16::from_le_bytes([bytes[offset], bytes[offset + 1]]) as usize;
                     2 + len
                 }
@@ -415,6 +465,54 @@ mod tests {
     }
 
     #[test]
+    fn encode_writes_each_date_layout_and_number_style_with_its_tag() {
+        for (df, tag) in [
+            (DateLayout::Fixed(DateFormat::DdMmYyyyDot), 0),
+            (DateLayout::Fixed(DateFormat::DdMmYyyySlash), 1),
+            (DateLayout::Fixed(DateFormat::DMYyyySlash), 2),
+            (DateLayout::Fixed(DateFormat::MDYyyySlash), 3),
+            (DateLayout::Fixed(DateFormat::DdMmYyyyDash), 4),
+            (DateLayout::Fixed(DateFormat::YyyyMDSlash), 5),
+            (DateLayout::Fixed(DateFormat::YyyyMmDdDot), 6),
+            (DateLayout::Fixed(DateFormat::YyyyMmDdDash), 7),
+            (DateLayout::FollowLanguage, 8),
+        ] {
+            let snap = SystemSnapshot {
+                settings: SystemSettings {
+                    date_format: df,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            assert_eq!(
+                first_payload_byte(&encode(&snap), SystemFieldKind::DateFormat),
+                tag,
+                "{df:?}"
+            );
+        }
+        for (nf, tag) in [
+            (NumberStyle::Fixed(NumberFormat::SpaceGroupCommaDecimal), 0),
+            (NumberStyle::Fixed(NumberFormat::CommaGroupDotDecimal), 1),
+            (NumberStyle::Fixed(NumberFormat::DotGroupCommaDecimal), 2),
+            (NumberStyle::Fixed(NumberFormat::SpaceGroupDotDecimal), 3),
+            (NumberStyle::FollowLanguage, 4),
+        ] {
+            let snap = SystemSnapshot {
+                settings: SystemSettings {
+                    number_format: nf,
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            assert_eq!(
+                first_payload_byte(&encode(&snap), SystemFieldKind::NumberFormat),
+                tag,
+                "{nf:?}"
+            );
+        }
+    }
+
+    #[test]
     fn encode_uses_each_enum_variant_with_expected_tag() {
         // One snapshot per enum variant for every multi-variant enum;
         // the payload byte for that entry must match `variant as u8`.
@@ -428,48 +526,8 @@ mod tests {
                 ..Default::default()
             };
             assert_eq!(
-                enum_tag_byte(&encode(&snap), SystemFieldKind::TimeFormat),
+                first_payload_byte(&encode(&snap), SystemFieldKind::TimeFormat),
                 tf as u8
-            );
-        }
-        for df in [
-            DateFormat::DdMmYyyyDot,
-            DateFormat::DdMmYyyySlash,
-            DateFormat::DMYyyySlash,
-            DateFormat::MDYyyySlash,
-            DateFormat::DdMmYyyyDash,
-            DateFormat::YyyyMDSlash,
-            DateFormat::YyyyMmDdDot,
-            DateFormat::YyyyMmDdDash,
-        ] {
-            let snap = SystemSnapshot {
-                settings: SystemSettings {
-                    date_format: df,
-                    ..Default::default()
-                },
-                ..Default::default()
-            };
-            assert_eq!(
-                enum_tag_byte(&encode(&snap), SystemFieldKind::DateFormat),
-                df as u8
-            );
-        }
-        for nf in [
-            NumberFormat::SpaceGroupCommaDecimal,
-            NumberFormat::CommaGroupDotDecimal,
-            NumberFormat::DotGroupCommaDecimal,
-            NumberFormat::SpaceGroupDotDecimal,
-        ] {
-            let snap = SystemSnapshot {
-                settings: SystemSettings {
-                    number_format: nf,
-                    ..Default::default()
-                },
-                ..Default::default()
-            };
-            assert_eq!(
-                enum_tag_byte(&encode(&snap), SystemFieldKind::NumberFormat),
-                nf as u8
             );
         }
         for wd in [
@@ -489,7 +547,7 @@ mod tests {
                 ..Default::default()
             };
             assert_eq!(
-                enum_tag_byte(&encode(&snap), SystemFieldKind::FirstDayOfWeek),
+                first_payload_byte(&encode(&snap), SystemFieldKind::FirstDayOfWeek),
                 wd as u8
             );
         }
@@ -502,7 +560,7 @@ mod tests {
                 ..Default::default()
             };
             assert_eq!(
-                enum_tag_byte(&encode(&snap), SystemFieldKind::TemperatureUnit),
+                first_payload_byte(&encode(&snap), SystemFieldKind::TemperatureUnit),
                 tu as u8
             );
         }
@@ -515,7 +573,7 @@ mod tests {
                 ..Default::default()
             };
             assert_eq!(
-                enum_tag_byte(&encode(&snap), SystemFieldKind::UnitSystem),
+                first_payload_byte(&encode(&snap), SystemFieldKind::UnitSystem),
                 us as u8
             );
         }
@@ -545,61 +603,64 @@ mod tests {
                         (time_format, date_format, number_format, first_day_of_week),
                         (temperature_unit, unit_system),
                         (fire_at_utc_ms, name): (i64, &str),
-                        night_mode| SystemSnapshot {
-            settings: SystemSettings {
-                timezone: timezone.into(),
-                time_format,
-                date_format,
-                number_format,
-                first_day_of_week,
-                temperature_unit,
-                unit_system,
-            },
-            next_alarm: Some(NextAlarm {
-                fire_at_utc_ms,
-                name: name.into(),
-            }),
-            night_mode,
+                        (night_mode, language)| {
+            SystemSnapshot {
+                settings: SystemSettings {
+                    timezone: timezone.into(),
+                    time_format,
+                    date_format,
+                    number_format,
+                    first_day_of_week,
+                    temperature_unit,
+                    unit_system,
+                    language,
+                },
+                next_alarm: Some(NextAlarm {
+                    fire_at_utc_ms,
+                    name: name.into(),
+                }),
+                night_mode,
+            }
         };
-        // The two-valued fields take the patterns 001, 010, 100 and 011 across the three,
-        // apart from each other and from the nonzero bytes `night_mode` would misread as true.
-        // The other fields change too, so a reader that ignores its entry fails.
+        // Every field changes between the snapshots, so a reader
+        // that ignores its entry fails; dates and numbers each
+        // take Follow once and a fixed value otherwise.
         let snapshots = [
             snapshot(
                 "Europe/Bratislava",
                 (
                     TimeFormat::Hour12,
-                    DateFormat::YyyyMmDdDot,
-                    NumberFormat::SpaceGroupDotDecimal,
+                    DateLayout::FollowLanguage,
+                    NumberStyle::Fixed(NumberFormat::SpaceGroupDotDecimal),
                     Weekday::Sunday,
                 ),
                 (TemperatureUnit::Celsius, UnitSystem::Imperial),
                 (1_700_000_000_000, "Wake up"),
-                false,
+                (false, Language::ZH),
             ),
             snapshot(
                 "America/New_York",
                 (
                     TimeFormat::Hour12,
-                    DateFormat::DdMmYyyyDash,
-                    NumberFormat::DotGroupCommaDecimal,
+                    DateLayout::Fixed(DateFormat::DdMmYyyyDash),
+                    NumberStyle::FollowLanguage,
                     Weekday::Friday,
                 ),
                 (TemperatureUnit::Fahrenheit, UnitSystem::Metric),
                 (1_800_000_000_000, "Stand-up"),
-                true,
+                (true, Language::EN_US),
             ),
             snapshot(
                 "Asia/Tokyo",
                 (
                     TimeFormat::Hour24,
-                    DateFormat::YyyyMDSlash,
-                    NumberFormat::SpaceGroupDotDecimal,
+                    DateLayout::Fixed(DateFormat::YyyyMDSlash),
+                    NumberStyle::Fixed(NumberFormat::DotGroupCommaDecimal),
                     Weekday::Saturday,
                 ),
                 (TemperatureUnit::Celsius, UnitSystem::Metric),
                 (1_900_000_000_000, "Lunch"),
-                true,
+                (true, Language::EN_GB),
             ),
         ];
         for snap in snapshots {
@@ -607,8 +668,8 @@ mod tests {
             let settings = &snap.settings;
             assert_eq!(decoded.timezone(), Some(settings.timezone.as_str()));
             assert_eq!(decoded.time_format(), Some(settings.time_format));
-            assert_eq!(decoded.date_format(), Some(settings.date_format));
-            assert_eq!(decoded.number_format(), Some(settings.number_format));
+            assert_eq!(decoded.date_layout(), Some(settings.date_format));
+            assert_eq!(decoded.number_style(), Some(settings.number_format));
             assert_eq!(
                 decoded.first_day_of_week(),
                 Some(settings.first_day_of_week)
@@ -625,6 +686,7 @@ mod tests {
                 (alarm.fire_at_utc_ms, alarm.name.as_str())
             );
             assert_eq!(decoded.night_mode(), Some(snap.night_mode));
+            assert_eq!(decoded.language(), Some(settings.language.tag().as_str()));
         }
     }
 
@@ -645,11 +707,32 @@ mod tests {
 
     #[test]
     fn decoded_snapshot_converts_back_to_the_encoded_one() {
-        let snap = sample();
-        assert_eq!(
-            SystemSnapshot::from(&Snapshot::from_bytes(encode(&snap))),
-            snap
-        );
+        // Follow on one side at a time, so neither
+        // can be read from the other's entry.
+        for (date_format, number_format) in [
+            (
+                DateLayout::FollowLanguage,
+                NumberStyle::Fixed(NumberFormat::DotGroupCommaDecimal),
+            ),
+            (
+                DateLayout::Fixed(DateFormat::MDYyyySlash),
+                NumberStyle::FollowLanguage,
+            ),
+        ] {
+            let sample = sample();
+            let snap = SystemSnapshot {
+                settings: SystemSettings {
+                    date_format,
+                    number_format,
+                    ..sample.settings
+                },
+                ..sample
+            };
+            assert_eq!(
+                SystemSnapshot::from(&Snapshot::from_bytes(encode(&snap))),
+                snap
+            );
+        }
     }
 
     #[test]
@@ -750,5 +833,44 @@ mod tests {
         assert_eq!(s["first_day_of_week"], "sunday");
         assert_eq!(s["temperature_unit"], "fahrenheit");
         assert_eq!(s["unit_system"], "imperial");
+        assert_eq!(s["language"], "zh");
+
+        let following = SystemSnapshot {
+            settings: SystemSettings {
+                date_format: DateLayout::FollowLanguage,
+                number_format: NumberStyle::FollowLanguage,
+                ..SystemSettings::default()
+            },
+            ..SystemSnapshot::default()
+        };
+        let v = serde_json::to_value(&following).expect("BUG: serialize");
+        assert_eq!(v["settings"]["date_format"], "follow_language");
+        assert_eq!(v["settings"]["number_format"], "follow_language");
+    }
+
+    #[test]
+    fn nearest_fixed_replaces_follow_by_the_language_s_own_layout_and_format() {
+        let following = SystemSettings {
+            date_format: DateLayout::FollowLanguage,
+            number_format: NumberStyle::FollowLanguage,
+            ..SystemSettings::default()
+        };
+        let fixed = following.with_nearest_fixed(&bmc_intl::shared_formatter(Language::EN_US));
+        assert_eq!(
+            (fixed.date_format, fixed.number_format),
+            (
+                DateLayout::Fixed(DateFormat::MDYyyySlash),
+                NumberStyle::Fixed(NumberFormat::CommaGroupDotDecimal)
+            )
+        );
+    }
+
+    #[test]
+    fn nearest_fixed_keeps_a_fixed_choice() {
+        let settings = sample().settings;
+        assert_eq!(
+            settings.with_nearest_fixed(&bmc_intl::shared_formatter(Language::EN_US)),
+            settings
+        );
     }
 }

@@ -32,6 +32,7 @@ fn system_field_kind_round_trips_every_tag() {
         (6, SystemFieldKind::UnitSystem),
         (7, SystemFieldKind::NextAlarm),
         (8, SystemFieldKind::NightMode),
+        (9, SystemFieldKind::Language),
     ];
     for (tag, variant) in expected {
         assert_eq!(
@@ -41,8 +42,46 @@ fn system_field_kind_round_trips_every_tag() {
         );
         assert_eq!(variant as u8, tag);
     }
-    assert_eq!(SystemFieldKind::try_from(9), Err(9));
+    assert_eq!(SystemFieldKind::try_from(10), Err(10));
     assert_eq!(SystemFieldKind::try_from(255), Err(255));
+}
+
+#[cfg(feature = "host")]
+#[test]
+fn a_domain_date_layout_becomes_the_wire_layout_of_its_name() {
+    use bmc_shared_time::time::DateFormat as Domain;
+    for domain in [
+        Domain::DdMmYyyyDot,
+        Domain::DdMmYyyySlash,
+        Domain::DMYyyySlash,
+        Domain::MDYyyySlash,
+        Domain::DdMmYyyyDash,
+        Domain::YyyyMDSlash,
+        Domain::YyyyMmDdDot,
+        Domain::YyyyMmDdDash,
+    ] {
+        assert_eq!(
+            format!("{:?}", DateFormat::from(domain)),
+            format!("{domain:?}")
+        );
+    }
+}
+
+#[cfg(feature = "host")]
+#[test]
+fn a_domain_number_format_becomes_the_wire_format_of_its_name() {
+    use bmc_shared_utils::number_format::NumberFormat as Domain;
+    for domain in [
+        Domain::SpaceGroupCommaDecimal,
+        Domain::CommaGroupDotDecimal,
+        Domain::DotGroupCommaDecimal,
+        Domain::SpaceGroupDotDecimal,
+    ] {
+        assert_eq!(
+            format!("{:?}", NumberFormat::from(domain)),
+            format!("{domain:?}")
+        );
+    }
 }
 
 #[test]
@@ -156,13 +195,63 @@ fn default_snapshot_yields_none_on_every_field() {
     let s = Snapshot::default();
     assert_eq!(s.timezone(), None);
     assert_eq!(s.time_format(), None);
-    assert_eq!(s.date_format(), None);
-    assert_eq!(s.number_format(), None);
+    assert_eq!(s.date_layout(), None);
+    assert_eq!(s.number_style(), None);
     assert_eq!(s.first_day_of_week(), None);
     assert_eq!(s.temperature_unit(), None);
     assert_eq!(s.unit_system(), None);
     assert_eq!(s.next_alarm(), None);
     assert_eq!(s.night_mode(), None);
+    assert_eq!(s.language(), None);
+}
+
+#[test]
+fn follow_reads_apart_from_every_fixed_layout_and_format() {
+    let follows = SnapshotBuilder::new()
+        .date_layout(DateLayout::FollowLanguage)
+        .number_style(NumberStyle::FollowLanguage)
+        .build();
+    assert_eq!(follows.date_layout(), Some(DateLayout::FollowLanguage));
+    assert_eq!(follows.number_style(), Some(NumberStyle::FollowLanguage));
+
+    for tag in 0..=7 {
+        let fixed = DateFormat::try_from(tag).expect("BUG: 0 to 7 are the fixed layouts");
+        assert_ne!(
+            DateLayout::Fixed(fixed).tag(),
+            DateLayout::FollowLanguage.tag()
+        );
+    }
+    for tag in 0..=3 {
+        let fixed = NumberFormat::try_from(tag).expect("BUG: 0 to 3 are the fixed formats");
+        assert_ne!(
+            NumberStyle::Fixed(fixed).tag(),
+            NumberStyle::FollowLanguage.tag()
+        );
+    }
+}
+
+#[test]
+fn the_fixed_only_accessors_read_follow_as_no_fixed_value() {
+    let follows = SnapshotBuilder::new()
+        .date_layout(DateLayout::FollowLanguage)
+        .number_style(NumberStyle::FollowLanguage)
+        .build();
+    assert_eq!(
+        (follows.date_format(), follows.number_format()),
+        (None, None)
+    );
+
+    let fixed = SnapshotBuilder::new()
+        .date_format(DateFormat::MDYyyySlash)
+        .number_format(NumberFormat::DotGroupCommaDecimal)
+        .build();
+    assert_eq!(
+        (fixed.date_format(), fixed.number_format()),
+        (
+            Some(DateFormat::MDYyyySlash),
+            Some(NumberFormat::DotGroupCommaDecimal)
+        )
+    );
 }
 
 #[test]
@@ -170,69 +259,61 @@ fn each_field_decodes_its_own_entry() {
     struct Fields {
         timezone: &'static str,
         time: TimeFormat,
-        date: DateFormat,
-        number: NumberFormat,
+        date: DateLayout,
+        number: NumberStyle,
         weekday: Weekday,
         temperature: TemperatureUnit,
         units: UnitSystem,
         alarm: (i64, &'static str),
         night: bool,
+        language: &'static str,
     }
 
-    // The two-valued fields take the patterns 001, 010, 100 and 011 across the three,
-    // apart from each other and from the nonzero bytes `night_mode` would misread as true.
-    // The other fields change too, so a reader that ignores its entry fails.
+    // Every field changes from one snapshot to the next,
+    // so a reader that ignores its entry fails.
     let snapshots = [
         Fields {
             timezone: "Europe/Bratislava",
             time: TimeFormat::Hour12,
-            date: DateFormat::YyyyMmDdDot,
-            number: NumberFormat::SpaceGroupDotDecimal,
+            date: DateLayout::FollowLanguage,
+            number: NumberStyle::Fixed(NumberFormat::SpaceGroupDotDecimal),
             weekday: Weekday::Sunday,
             temperature: TemperatureUnit::Celsius,
             units: UnitSystem::Imperial,
             alarm: (1_700_000_000_000, "Wake up"),
             night: false,
+            language: "zh",
         },
         Fields {
             timezone: "America/New_York",
-            time: TimeFormat::Hour12,
-            date: DateFormat::DdMmYyyyDash,
-            number: NumberFormat::DotGroupCommaDecimal,
+            time: TimeFormat::Hour24,
+            date: DateLayout::Fixed(DateFormat::DdMmYyyyDash),
+            number: NumberStyle::FollowLanguage,
             weekday: Weekday::Friday,
             temperature: TemperatureUnit::Fahrenheit,
             units: UnitSystem::Metric,
             alarm: (1_800_000_000_000, "Stand-up"),
             night: true,
-        },
-        Fields {
-            timezone: "Asia/Tokyo",
-            time: TimeFormat::Hour24,
-            date: DateFormat::YyyyMDSlash,
-            number: NumberFormat::SpaceGroupDotDecimal,
-            weekday: Weekday::Saturday,
-            temperature: TemperatureUnit::Celsius,
-            units: UnitSystem::Metric,
-            alarm: (1_900_000_000_000, "Lunch"),
-            night: true,
+            language: "en-US",
         },
     ];
     for fields in snapshots {
         let s = SnapshotBuilder::new()
             .timezone(fields.timezone)
             .time_format(fields.time)
-            .date_format(fields.date)
-            .number_format(fields.number)
+            .date_layout(fields.date)
+            .number_style(fields.number)
             .first_day_of_week(fields.weekday)
             .temperature_unit(fields.temperature)
             .unit_system(fields.units)
             .next_alarm_some(fields.alarm.0, fields.alarm.1)
             .night_mode(fields.night)
+            .language(fields.language)
             .build();
         assert_eq!(s.timezone(), Some(fields.timezone));
         assert_eq!(s.time_format(), Some(fields.time));
-        assert_eq!(s.date_format(), Some(fields.date));
-        assert_eq!(s.number_format(), Some(fields.number));
+        assert_eq!(s.date_layout(), Some(fields.date));
+        assert_eq!(s.number_style(), Some(fields.number));
         assert_eq!(s.first_day_of_week(), Some(fields.weekday));
         assert_eq!(s.temperature_unit(), Some(fields.temperature));
         assert_eq!(s.unit_system(), Some(fields.units));
@@ -241,6 +322,7 @@ fn each_field_decodes_its_own_entry() {
             .expect("BUG: every snapshot here encodes an alarm");
         assert_eq!((next.fire_at_utc_ms, next.name), fields.alarm);
         assert_eq!(s.night_mode(), Some(fields.night));
+        assert_eq!(s.language(), Some(fields.language));
     }
 }
 

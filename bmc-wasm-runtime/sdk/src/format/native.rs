@@ -28,10 +28,8 @@ use super::{FormatTextProvider, FormatZoneOffsetProvider};
 use crate::tz::Tz;
 
 fn number_format() -> NumberFormat {
-    crate::system::current()
-        .number_format()
-        .map(NumberFormat::from)
-        .unwrap_or_default()
+    let style = crate::system::current().number_style().unwrap_or_default();
+    intl().fixed_number_format(style.into())
 }
 
 fn temperature_unit() -> TemperatureUnit {
@@ -76,6 +74,15 @@ impl FormatTextProvider for Host {
     fn strftime(timestamp: i64, format: &str) -> String {
         bmc_wasm_protocol::time::strftime_utc(timestamp, format).unwrap_or_default()
     }
+}
+
+/// The device language's formatter, as the host holds it.
+fn intl() -> std::sync::Arc<bmc_intl::Intl> {
+    let language = crate::system::current()
+        .language()
+        .and_then(|tag| bmc_intl::Language::parse(tag).ok())
+        .unwrap_or_default();
+    bmc_intl::shared_formatter(language)
 }
 
 impl FormatZoneOffsetProvider for Host {

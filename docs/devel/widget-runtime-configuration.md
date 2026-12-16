@@ -59,8 +59,12 @@ credentials(fd, size) / credential_secrets(fd, size)
 timezone / night_mode / date_format / time_format /
   number_format / temperature_unit / first_day_of_week /
   unit_system / next_alarm
+language, from version 2
 configure_done
 ```
+
+From version 4, `date_format` and `number_format` can carry `follow_language`. A surface bound below it gets the fixed
+layout and format nearest the device language instead, sent again after each `language`.
 
 The JSON payloads travel as a sealed memfd plus its byte length rather than a string argument. libwayland caps a message
 at 4096 bytes, header included, so a string argument holds at most 4083 bytes. A larger event is not dropped: the server

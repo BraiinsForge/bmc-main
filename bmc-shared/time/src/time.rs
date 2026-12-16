@@ -311,6 +311,23 @@ impl DateFormat {
     }
 }
 
+/// How the owner lays dates out: in one fixed layout,
+/// or as the device language writes them.
+///
+/// Stored as a single name: `FollowLanguage`, or a fixed layout's own.
+#[derive(Copy, Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum DateLayout {
+    FollowLanguage,
+    #[serde(untagged)]
+    Fixed(DateFormat),
+}
+
+impl Default for DateLayout {
+    fn default() -> Self {
+        Self::Fixed(DateFormat::default())
+    }
+}
+
 /// The derived order follows the declaration, which follows the
 /// discriminants — so an ordered set of days iterates as a calendar week
 /// and its numbers come out ascending.

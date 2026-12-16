@@ -154,6 +154,23 @@ fn each_shipped_language_has_the_fixed_number_format_nearest_its_digits() {
 }
 
 #[test]
+fn a_reader_of_fixed_formats_gets_the_owners_or_under_follow_the_nearest() {
+    use bmc_shared_utils::number_format::NumberStyle;
+    let root = super::Root::new();
+    root.cldr("sv", &super::fixture_blob("sv"));
+    let swedish = swedish(&root);
+    assert_eq!(
+        swedish.fixed_number_format(NumberStyle::Fixed(NumberFormat::CommaGroupDotDecimal)),
+        NumberFormat::CommaGroupDotDecimal,
+        "a fixed format passes as the owner picked it"
+    );
+    assert_eq!(
+        swedish.fixed_number_format(NumberStyle::FollowLanguage),
+        NumberFormat::SpaceGroupCommaDecimal
+    );
+}
+
+#[test]
 fn a_fixed_number_format_is_matched_by_its_grouping_and_point() {
     for (written, format) in [
         (
