@@ -1836,7 +1836,7 @@ mod tests {
         assert_eq!(overlay.product_name, None);
     }
 
-    /// A device without languages announces none, which must not hold these back.
+    /// The time settings need no language to reach an overlay.
     #[test]
     fn the_time_settings_reach_an_overlay_without_a_language() {
         let mut overlay = RecordingPlatformOverlay::default();

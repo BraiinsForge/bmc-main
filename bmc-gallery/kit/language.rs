@@ -88,11 +88,11 @@ pub fn language() -> Option<Language> {
     (selected != *NO_LANGUAGES).then_some(selected)
 }
 
-/// The formatter for the language the switcher shows,
-/// the default one for a device that offers no languages.
+/// The formatter for the language the scenes are drawn in:
+/// the selected one, and [`Language::WITHOUT_LANGUAGES`] for a device that offers none.
 #[must_use]
 pub fn intl() -> Arc<Intl> {
-    bmc_intl::shared_formatter(language().unwrap_or_default())
+    bmc_intl::shared_formatter(language().unwrap_or(Language::WITHOUT_LANGUAGES))
 }
 
 #[cfg(test)]

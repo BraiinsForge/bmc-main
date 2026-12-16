@@ -390,8 +390,8 @@
         Null when the device no longer offers the language its setting carries:
         it then speaks English.
         A widget falls back to English on a tag it does not know.
-        Sent on connect and whenever the language changes,
-        only by a compositor of a device that offers its languages.
+        Sent on connect and whenever the language changes.
+        A device that offers no languages sends "en-US".
       </description>
       <arg name="value" type="string" allow-null="true" summary="BCP-47 language tag"/>
     </event>

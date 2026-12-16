@@ -612,7 +612,7 @@ mod tests {
         assert_eq!(compositor.localization.take_request(), None);
     }
 
-    /// What bmc broadcasts on a device without the i18n marker, where no language is announced.
+    /// The time settings alone, with no language announced beside them.
     fn announce_time_settings(compositor: &mut CompositorState) {
         for setting in [
             SettingUpdate::TimeFormat(TimeSystem::Hour12),

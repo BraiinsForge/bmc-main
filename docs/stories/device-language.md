@@ -61,9 +61,9 @@ The language the device speaks, for its display and its web UI.
 
 > As a device owner, I want my choice to stay, so that I do not pick it again.
 
-- The language survives reboots and upgrades; a fresh device starts in British English.
-- A device upgraded from a BMC application stack without the setting stays in English: American if its date layout was
-  M/D/YYYY, British otherwise.
+- The language survives reboots and upgrades; a fresh device offering languages starts in British English.
+- A device offering languages, upgraded from a BMC application stack without the setting, stays in English: American if
+  its date layout was M/D/YYYY, British otherwise.
 - A device set to a language it no longer ships, as when an upgrade leaves out its pack, speaks English. The web UI's
   language pickers mark the setting as no longer available and the device's own switch shows none selected, until
   another language is picked.
@@ -71,7 +71,8 @@ The language the device speaks, for its display and its web UI.
 ## Constraints
 
 - The languages sit behind the marker file `/etc/bmc/i18n`, which no device has by default. Without it the device and
-  its web UI speak English as before, though the web UI still writes dates, times and figures by the device's settings.
+  its web UI speak American English as before, though the web UI still writes dates, times and figures by the device's
+  settings.
 - The web UI follows the marker at once, the device's screens after the device's application restarts.
 - A widget's own text stays as the widget writes it; only the relative times the device draws for it follow the
   language.

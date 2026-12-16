@@ -2005,18 +2005,25 @@ impl Coordinator {
         scene_to_layout_with_registry(&self.widget_registry, &self.hardware_capabilities, scene)
     }
 
-    /// The display's view of `config`, with the languages only on a device that `offered` them:
-    /// without them the display hears what it always has.
+    /// The display's view of `config`, listing the languages
+    /// only on a device that `offered` them.
+    ///
+    /// Without them the display hears [`bmc_intl::Language::WITHOUT_LANGUAGES`].
     fn localization_updates(
         config: &LocalizationConfig,
         offered: Option<Vec<bmc_intl::Language>>,
     ) -> Vec<SettingUpdate> {
         let mut updates =
             SettingUpdate::from_localization(&Self::build_localization(config)).to_vec();
-        if let Some(offered) = offered {
-            let language = crate::i18n::listed(&offered, config.language());
-            updates.push(SettingUpdate::Languages(offered));
-            updates.push(SettingUpdate::Language(language));
+        match offered {
+            Some(offered) => {
+                let language = crate::i18n::listed(&offered, config.language());
+                updates.push(SettingUpdate::Languages(offered));
+                updates.push(SettingUpdate::Language(language));
+            }
+            None => updates.push(SettingUpdate::Language(Some(
+                bmc_intl::Language::WITHOUT_LANGUAGES,
+            ))),
         }
         updates
     }
@@ -2142,44 +2149,8 @@ mod tests {
     use bmc_widget_manifest::ViewportShape;
     use indoc::formatdoc;
     use std::time::Duration;
+    mod display_settings;
     mod params_migration;
-
-    #[test]
-    fn the_display_hears_the_languages_only_from_a_device_that_offers_them() {
-        let config = LocalizationConfig::default();
-        let before = Coordinator::localization_updates(&config, None);
-        assert!(
-            !before.iter().any(|update| matches!(
-                update,
-                SettingUpdate::Language(_) | SettingUpdate::Languages(_)
-            )),
-            "{before:?}"
-        );
-        let offered = vec![bmc_intl::Language::EN_GB, bmc_intl::Language::ZH];
-        let updates = Coordinator::localization_updates(&config, Some(offered.clone()));
-        assert_eq!(updates[..before.len()], before[..]);
-        assert_eq!(
-            updates[before.len()..],
-            [
-                SettingUpdate::Languages(offered),
-                SettingUpdate::Language(Some(bmc_intl::Language::EN_GB)),
-            ],
-            "the offered languages come before the language"
-        );
-    }
-
-    #[test]
-    fn a_stored_language_the_device_no_longer_offers_reaches_the_display_as_none() {
-        let mut stored = serde_json::to_value(LocalizationConfig::default())
-            .expect("BUG: the default section serialises");
-        stored["language"] = serde_json::json!("zh");
-        let config: LocalizationConfig =
-            serde_json::from_value(stored).expect("BUG: a stored zh section parses");
-        assert_eq!(config.language(), bmc_intl::Language::ZH);
-        let offered = vec![bmc_intl::Language::EN_GB, bmc_intl::Language::EN_US];
-        let updates = Coordinator::localization_updates(&config, Some(offered));
-        assert_eq!(updates.last(), Some(&SettingUpdate::Language(None)));
-    }
 
     fn bmc100_capabilities() -> HardwareCapabilities {
         HardwareCapabilities {
