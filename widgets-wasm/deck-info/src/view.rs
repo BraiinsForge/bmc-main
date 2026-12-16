@@ -26,17 +26,22 @@ use bmc_forge_ui::{HostQrCard, Theme, TypeRole};
 use bmc_wasm_sdk::network::NetworkInfo;
 use bmc_wasm_sdk::*;
 
-pub const HEADLINE: &str = "Make the Deck yours!";
-pub const LEAD: &str = "Choose what it shows from your phone or computer";
-pub const NO_ADDRESS: &str = "Connect the Deck to Wi-Fi to choose what it shows";
-pub const ALARM_QUESTION: &str = "Need to set up an alarm? ";
+// No-break spaces keep short words off the end of a line, as Czech typesetting asks,
+// and hold the bold gesture together where its line has room.
+const HEADLINE: &str = "Přizpůsobte si Deck!";
+const LEAD: &str = "Co na něm uvidíte, vyberete v\u{a0}telefonu nebo počítači:";
+const NO_ADDRESS: &str = "Připojte Deck k\u{a0}Wi-Fi a\u{a0}vyberte si, co na něm uvidíte.";
+const ALARM_QUESTION: &str = "Chcete si nastavit budík? ";
 /// Bold, as on the hint after each boot, which leads into the same gesture.
-pub const SWIPE: &str = "Swipe\u{a0}down";
-pub const SWIPE_FROM: &str = " from the top of the screen to open the controls.";
-/// For Medium, where the full line runs past the bottom.
-pub const SWIPE_FROM_SCREEN_TOP: &str = " from the top of the screen.";
-/// For Small, where even that one does.
-pub const SWIPE_FROM_TOP: &str = " from the top.";
+const SWIPE: &str = "Přejeďte\u{a0}dolů";
+const SWIPE_FROM: &str = " od horního okraje obrazovky a\u{a0}otevře se\u{a0}ovládání.";
+/// For Medium and Small, where the full line runs past the bottom; on Medium kept
+/// without an address too, so its wording does not change when one arrives.
+/// It may break after "Přejeďte": held whole, beside the QR it takes a third line.
+const SWIPE_FROM_TOP: &str = "Přejeďte shora\u{a0}dolů";
+const TO_CONTROLS: &str = " a\u{a0}otevře se\u{a0}ovládání.";
+/// Small ends with the gesture, as even the brief line runs past the bottom there.
+const FULL_STOP: &str = ".";
 
 /// The braiinsforge.com photo of a Deck on a sideboard, faded to the surface colour on the left.
 /// Drawn at its own size, which is Fullscreen's, so smaller frames show mostly its dark side.
@@ -91,7 +96,8 @@ struct Block {
     width: f32,
     alignment: Alignment,
     density: Density,
-    swipe_from: &'static str,
+    /// The bold gesture and the rest of its line.
+    swipe: (&'static str, &'static str),
 }
 
 /// The headline, the way to the web app and the swipe hint.
@@ -122,10 +128,10 @@ fn text_block(block: Block, url: Option<&str>, theme: &Theme) -> Node {
         [
             span(ALARM_QUESTION, ()),
             span(
-                SWIPE,
+                block.swipe.0,
                 style!(weight: FontWeight::BOLD, color: scheme.on_surface),
             ),
-            span(block.swipe_from, ()),
+            span(block.swipe.1, ()),
         ],
     ));
     col(
@@ -162,16 +168,16 @@ pub fn deck_info_view(size: WidgetSize, url: Option<&str>) -> Node {
         SizeVariant::Full | SizeVariant::Large => Density::Roomy,
         SizeVariant::Medium | SizeVariant::Small => Density::Compact,
     };
-    let swipe_from = match size.variant {
-        SizeVariant::Full | SizeVariant::Large => SWIPE_FROM,
-        SizeVariant::Medium => SWIPE_FROM_SCREEN_TOP,
-        SizeVariant::Small => SWIPE_FROM_TOP,
+    let swipe = match size.variant {
+        SizeVariant::Full | SizeVariant::Large => (SWIPE, SWIPE_FROM),
+        SizeVariant::Medium => (SWIPE_FROM_TOP, TO_CONTROLS),
+        SizeVariant::Small => (SWIPE_FROM_TOP, FULL_STOP),
     };
     let centred = |width: f32, density: Density| Block {
         width,
         alignment: Alignment::Centred,
         density,
-        swipe_from,
+        swipe,
     };
 
     let content = match (url, size.variant) {
@@ -184,7 +190,7 @@ pub fn deck_info_view(size: WidgetSize, url: Option<&str>) -> Node {
                 width: (content_width - qr_side - QR_GAP).min(TEXT_BESIDE_WIDTH),
                 alignment: Alignment::Leading,
                 density,
-                swipe_from,
+                swipe,
             };
             row(
                 props!(gap: QR_GAP, cross_align: CrossAlign::Center),
@@ -244,7 +250,7 @@ mod tests {
     use bmc_wasm_sdk::*;
 
     use super::{
-        ALARM_QUESTION, HEADLINE, LEAD, NO_ADDRESS, SWIPE, SWIPE_FROM, SWIPE_FROM_TOP,
+        ALARM_QUESTION, FULL_STOP, HEADLINE, LEAD, NO_ADDRESS, SWIPE, SWIPE_FROM, SWIPE_FROM_TOP,
         deck_info_view, web_app_url,
     };
 
@@ -355,7 +361,7 @@ mod tests {
                     HEADLINE.to_owned(),
                     LEAD.to_owned(),
                     URL.to_owned(),
-                    [ALARM_QUESTION, SWIPE, SWIPE_FROM_TOP].concat(),
+                    [ALARM_QUESTION, SWIPE_FROM_TOP, FULL_STOP].concat(),
                 ],
             )
         );
@@ -386,7 +392,22 @@ mod tests {
             let texts = texts(&view_at(size, Some(URL)));
             let swipe = texts.last().expect("BUG: the swipe hint closes every view");
 
-            assert!(swipe.contains(" from the top"), "{size:?}: {swipe}");
+            assert!(
+                ["od horního okraje", "shora"]
+                    .iter()
+                    .any(|top| swipe.contains(top)),
+                "{size:?}: {swipe}"
+            );
+        }
+    }
+
+    #[wasm_test]
+    fn where_the_frame_has_room_the_swipe_says_it_opens_the_controls() {
+        for size in QR_SIZES {
+            let texts = texts(&view_at(size, Some(URL)));
+            let swipe = texts.last().expect("BUG: the swipe hint closes every view");
+
+            assert!(swipe.contains("ovládání"), "{size:?}: {swipe}");
         }
     }
 
@@ -406,6 +427,6 @@ mod tests {
             .map(|span| span.text.as_str())
             .collect();
 
-        assert_eq!(bold, [SWIPE]);
+        assert_eq!(bold, [SWIPE_FROM_TOP]);
     }
 }
