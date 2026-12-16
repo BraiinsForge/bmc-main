@@ -18,7 +18,7 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
-import { dateLayout, localTimeFormat, timeLayout } from '@/lib/time';
+import { dateLayout, localTimeFormat, timeOfDay } from '@/lib/time';
 import type { Timestamp as PbTimestamp } from '@/proto';
 import { useStore } from '@/store';
 
@@ -37,11 +37,20 @@ export interface DatetimeProps {
 export function Datetime(props: DatetimeProps) {
     const { value, format, placeholder = '---', tzname, className, ...rest } = props;
     const formats = useStore(x => x.formats);
-    const $format = format || `${dateLayout(formats.date, formats.language)} ${timeLayout(formats.time)}`;
 
     let res: ReactNode = placeholder;
-    if (value != null) res = localTimeFormat(value, $format, tzname, FAULT_MARKER);
+    if (value != null) res = format ? localTimeFormat(value, format, tzname, FAULT_MARKER) : written(value);
     if (res === FAULT_MARKER) res = placeholder;
+
+    function written(value: Timestamp | PbTimestamp | bigint | Date): string {
+        const date = localTimeFormat(value, dateLayout(formats.date, formats.language), tzname, FAULT_MARKER);
+        if (date === FAULT_MARKER) return FAULT_MARKER;
+        try {
+            return `${date} ${timeOfDay(value, formats.language, formats.time, tzname)}`;
+        } catch {
+            return FAULT_MARKER;
+        }
+    }
 
     return <span {...rest} className={className} children={res} />;
 }

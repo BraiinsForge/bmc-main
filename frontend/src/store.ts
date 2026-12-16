@@ -49,7 +49,7 @@ export interface Formats {
     time: pb.TimeFormat;
     number: pb.NumberFormat;
     firstDay: pb.Weekday;
-    // The language the device speaks, which writes dates and figures under Follow.
+    // The language the device speaks: it writes the time of day, and dates and figures under Follow.
     language: string;
 }
 

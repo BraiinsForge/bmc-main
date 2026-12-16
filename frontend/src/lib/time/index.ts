@@ -170,11 +170,23 @@ export function dateLayoutHint(layout: string): string {
 }
 
 /**
- * The device clock's layout (`TimeSystem` in `bmc-shared/time`), the hour padded in both forms.
- * The alarm form keeps its unpadded `h:MM AM`, the shape people type a time in.
+ * The time of day as the device writes it:
+ * in `language`, by the owner's 12 or 24 hours.
+ * Throws when `Intl` refuses its arguments.
  */
-export function timeLayout(format: TimeFormat): string {
-    return format === TimeFormat.TIME_FORMAT_12_HOUR ? '%I:%M %p' : '%H:%M';
+export function timeOfDay(
+    value: Date | Timestamp | PbTimestamp | bigint,
+    language: string,
+    format: TimeFormat,
+    tzname?: Maybe<string>,
+): string {
+    // The short style keeps the language's own 24-hour hour, padded or not,
+    // but pads some languages' 12-hour one (en-GB `09:05 am`) that the device writes bare.
+    const time: Intl.DateTimeFormatOptions =
+        format === TimeFormat.TIME_FORMAT_12_HOUR
+            ? { hour: 'numeric', minute: '2-digit', hourCycle: 'h12' }
+            : { timeStyle: 'short', hourCycle: 'h23' };
+    return new Intl.DateTimeFormat(language, { ...time, timeZone: tzname || 'UTC' }).format(toTimestamp(value) * 1e3);
 }
 
 type GetTimestamp = (offset?: null | number, date?: Date | number) => number;

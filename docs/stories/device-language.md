@@ -105,7 +105,8 @@ The web UI's file sizes keep one form in every language, *1,5 kB*.
 - The web UI follows the marker at once, the device's screens after the device's application restarts.
 - A widget's own text stays as the widget writes it; only the relative times the device draws for it follow the
   language.
-- The AM/PM marks stay in English, on the device and in the web UI.
+- The AM/PM marks stay in English on the device.
+- The web UI's alarm pages write a time as *9:41 PM* or *09:41* in every language, the shapes people type a time in.
 - Other errors the device reports stay in English.
 - Chinese is drawn at the sizes Latin text uses.
 - The Chinese typeface covers GB2312, the Simplified Chinese set: a Wi-Fi name in Korean, or with Traditional characters
