@@ -878,8 +878,13 @@ name = "bmc-intl-markers"
 version = "0.1.0"
 dependencies = [
  "formatjs_intl",
+ "icu_calendar",
+ "icu_casemap",
+ "icu_datetime",
  "icu_experimental",
+ "icu_list",
  "icu_locale",
+ "icu_provider",
  "icu_provider_blob",
 ]
 
@@ -916,6 +921,7 @@ dependencies = [
  "formatjs_icu_messageformat_parser",
  "icu_locale",
  "icu_locale_core",
+ "indoc",
  "prettyplease",
  "proc-macro2",
  "quote",
@@ -934,6 +940,7 @@ name = "bmc-intl-units"
 version = "0.1.0"
 dependencies = [
  "bmc-shared-utils",
+ "icu_pattern",
  "postcard",
  "serde",
  "yoke",

@@ -110,12 +110,13 @@
         formatjs-cli = pkgs.callPackage ./nix/intl/formatjs-cli.nix { };
         icu4x-datagen = pkgs.callPackage ./nix/intl/icu4x-datagen.nix { };
         cldr-json = pkgs.callPackage ./nix/intl/cldr-json.nix { };
+        unicode-rscd = pkgs.callPackage ./nix/intl/unicode-rscd.nix { };
 
         # Optimised, as shipped code is: `--markers-for-bin` counts every marker the binary still holds,
         # and an unoptimised one keeps formatter paths `bmc-intl` never reaches, timezone names among them.
         intl-markers = workspace.bmc.profiles.x86_64-debug.buildCrate workspace.bmc.crates.bmc-intl-markers { };
         intl-cldr-blob = pkgs.callPackage ./nix/intl/cldr-blob.nix {
-          inherit icu4x-datagen cldr-json intl-markers;
+          inherit icu4x-datagen cldr-json unicode-rscd intl-markers;
         };
 
         # `checks.nix` directly, not `nixlib.braiinschk.<system>`: that output bakes

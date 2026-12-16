@@ -33,7 +33,7 @@ use serde::Deserialize;
 use crate::console;
 use crate::translator::{ByLanguage, read_entries};
 
-/// The firmware's own language packs, one `<key>/` directory per language.
+/// The BMC application's own language packs, one `<key>/` directory per language.
 pub const PROFILE_PACKS: &str = "assets/intl/profile-languages";
 
 /// The pseudo-locale's pack, whose translator files `intl extract` writes whole.

@@ -365,11 +365,17 @@ humantime-serde = "1.1.1"
 hyper = "1.6.0"
 hyper-util = { version = "0.1", features = ["tokio"] }
 iana-time-zone = "0.1.63"
+icu_calendar = { version = "~2.4.0", default-features = false, features = ["serde"] }
+icu_casemap = { version = "~2.4.0", default-features = false, features = ["serde"] }
+# `unstable` for its `range` module
+icu_datetime = { version = "~2.4.0", default-features = false, features = ["serde", "unstable"] }
 icu_decimal = { version = "~2.4.0", default-features = false, features = ["serde"] }
 # The release built against ICU4X 2.4: the two minors move together.
 icu_experimental = { version = "~0.7.0", default-features = false, features = ["serde"] }
+icu_list = { version = "~2.4.0", default-features = false, features = ["alloc", "serde"] }
 icu_locale = { version = "~2.4.0", default-features = false, features = ["serde"] }
 icu_locale_core = { version = "~2.4.0", default-features = false, features = ["alloc"] }
+icu_pattern = { version = "~0.5.1", default-features = false, features = ["alloc"] }
 icu_plurals = { version = "~2.4.0", default-features = false, features = ["serde"] }
 icu_provider = { version = "~2.4.0", default-features = false, features = ["sync"] }
 icu_provider_adapters = { version = "~2.4.0", default-features = false, features = ["serde"] }

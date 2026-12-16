@@ -320,6 +320,9 @@ impl fmt::Debug for Translations {
 struct Pack {
     dirs: Vec<PathBuf>,
     layers: Vec<PathBuf>,
+    /// Those of `dirs` whose blob is not known to hold
+    /// all the data this BMC application reads.
+    stale_blobs: BTreeSet<PathBuf>,
     loaded: OnceLock<Loaded>,
     #[cfg(test)]
     loads: std::sync::atomic::AtomicUsize,
@@ -360,10 +363,11 @@ impl Formatting {
 }
 
 impl Pack {
-    fn new(dirs: Vec<PathBuf>, layers: Vec<PathBuf>) -> Self {
+    fn new(dirs: Vec<PathBuf>, layers: Vec<PathBuf>, stale_blobs: BTreeSet<PathBuf>) -> Self {
         Self {
             dirs,
             layers,
+            stale_blobs,
             loaded: OnceLock::new(),
             #[cfg(test)]
             loads: std::sync::atomic::AtomicUsize::new(0),
@@ -375,7 +379,7 @@ impl Pack {
         self.loaded.get_or_init(|| {
             #[cfg(test)]
             self.loads.fetch_add(1, Ordering::Relaxed);
-            let loaded = load_pack(language, &self.layers, &self.dirs);
+            let loaded = load_pack(language, &self.layers, &self.dirs, &self.stale_blobs);
             if log {
                 log_report(&format!("language pack {language} loaded"), &loaded.report);
             }
@@ -392,9 +396,14 @@ impl Pack {
 }
 
 /// Refused when its CLDR data lacks its own locale, as it would format with root data.
-fn load_pack(language: Language, layers: &[PathBuf], dirs: &[PathBuf]) -> Loaded {
+fn load_pack(
+    language: Language,
+    layers: &[PathBuf],
+    dirs: &[PathBuf],
+    stale_blobs: &BTreeSet<PathBuf>,
+) -> Loaded {
     let mut report = LoadReport::default();
-    let contents = packs::read_contents(layers, dirs, &mut report);
+    let contents = packs::read_contents(layers, dirs, stale_blobs, &mut report);
     // Over the base data and this pack's blob alone:
     // a pack carries its own language's data, as it must on a device that holds no other pack.
     let data = Arc::new(Data::with_packs(
@@ -407,11 +416,13 @@ fn load_pack(language: Language, layers: &[PathBuf], dirs: &[PathBuf]) -> Loaded
     let context = data.context();
 
     let mut catalog = MessageCatalog::new();
-    let checked = catalog
+    let refusal = catalog
         .insert(language.tag(), contents.system)
-        .and_then(|()| context.check_catalog(&catalog));
-    if let Err(error) = checked {
-        report.refused.push((language, error.to_string()));
+        .and_then(|()| context.check_catalog(&catalog))
+        .err()
+        .map(|error| error.to_string());
+    if let Some(reason) = refusal {
+        report.refused.push((language, reason));
         for file in &contents.own_files {
             report
                 .skipped
@@ -470,7 +481,14 @@ impl Translations {
                 .map(|(&language, dirs)| {
                     (
                         language,
-                        Pack::new(dirs.clone(), layers(&facts.text_dirs, language)),
+                        Pack::new(
+                            dirs.clone(),
+                            layers(&facts.text_dirs, language),
+                            dirs.iter()
+                                .filter(|dir| facts.stale_blobs.contains(*dir))
+                                .cloned()
+                                .collect(),
+                        ),
                     )
                 })
                 .collect(),

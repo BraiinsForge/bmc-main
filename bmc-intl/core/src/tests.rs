@@ -24,11 +24,12 @@ use formatjs_icu_messageformat::Locale;
 
 use super::*;
 
+mod markers;
 mod pseudo;
 
 type R<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
-/// The firmware's own packs: Chinese, with its CLDR data and no translations yet.
+/// The BMC application's own packs: Chinese, with its CLDR data and no translations yet.
 fn profile() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/intl/profile-languages")
 }
@@ -95,6 +96,13 @@ impl Root {
             .expect("BUG: a writable temporary directory");
         std::fs::write(path, contents).expect("BUG: a writable temporary directory");
         self
+    }
+
+    /// `blob` as the pack `key`'s CLDR data, listed
+    /// as holding all this BMC application reads.
+    fn cldr(&self, key: &str, blob: &[u8]) -> &Self {
+        self.write_bytes(key, "cldr.postcard", blob)
+            .write(key, "cldr.markers", packs::MARKERS)
     }
 
     /// A pack directory with nothing in it.
@@ -439,7 +447,7 @@ fn every_built_in_english_flag_is_drawable() -> R {
 #[test]
 fn a_pack_without_cldr_data_for_its_language_is_refused() {
     let root = Root::new();
-    root.write_bytes("cs", "cldr.postcard", &base_blob());
+    root.cldr("cs", &base_blob());
     let (translations, report) = Translations::load(&[root.path()]);
     assert_eq!(report.refused.len(), 1, "{report}");
     assert_eq!(report.refused[0].0.tag(), "cs");
@@ -479,7 +487,7 @@ fn a_pack_is_named_by_its_pack_language_which_is_neither_a_built_in_english_nor_
         .language("en-AU")
         .language("und")
         .language("und-Latn")
-        .write_bytes("en-AU", "cldr.postcard", &base_blob());
+        .cldr("en-AU", &base_blob());
     let (_, report) = Translations::load(&[root.path()]);
     let skipped = skipped(&report);
     assert!(skipped.contains("zh-Hans: name it `zh`"), "{report}");
@@ -876,7 +884,7 @@ fn pack_with_broken_contents(root: &Root) {
         .write("cs", "web.json", "[")
         .write("cs", "widgets/clock.json", "x")
         .write("cs", units::FILE, "x")
-        .write("cs", "cldr.postcard", "not a blob");
+        .cldr("cs", b"not a blob");
 }
 
 #[test]
@@ -918,7 +926,7 @@ fn reading_the_facts_passes_over_contents_that_cannot_be_opened() -> R {
     let root = Root::new();
     root.write("cs", "info.json", r#"{ "name": "Čeština" }"#)
         .write("cs", "system.json", "{}")
-        .write("cs", "cldr.postcard", "");
+        .cldr("cs", b"");
     for file in ["system.json", "cldr.postcard"] {
         std::fs::set_permissions(
             root.path().join("cs").join(file),
@@ -984,7 +992,7 @@ fn a_language_without_a_pack_words_time_in_english() -> R {
 #[test]
 fn a_pack_words_relative_time_by_its_own_patterns() -> R {
     let root = Root::new();
-    root.write_bytes("es-MX", "cldr.postcard", &es_mx_blob());
+    root.cldr("es-MX", &es_mx_blob());
     let (translations, report) = Translations::load(&[root.path()]);
     let es_mx = Language::parse("es-MX")?;
     assert!(
@@ -1026,7 +1034,7 @@ fn a_pack_writes_units_of_its_own() {
 #[test]
 fn a_pack_that_fails_to_load_gives_way_to_the_next_along_the_fallback_chain() -> R {
     let root = Root::new();
-    root.write_bytes("zh-SG", "cldr.postcard", &base_blob())
+    root.cldr("zh-SG", &base_blob())
         .write("zh-SG", "info.json", r#"{ "name": "新加坡华语" }"#)
         .write(
             "zh",
@@ -1107,7 +1115,7 @@ fn regional_over_parent() -> Root {
         "web.json",
         &translator_file(&[("web", "Web", Some("网"))]),
     )
-    .write_bytes("zh-SG", "cldr.postcard", &profile_zh("cldr.postcard"))
+    .cldr("zh-SG", &profile_zh("cldr.postcard"))
     .write(
         "zh-SG",
         "system.json",
@@ -1160,7 +1168,7 @@ fn the_nearest_parent_translating_an_entry_wins() -> R {
         "system.json",
         &translator_file(&[("both", "Both", Some("es-419")), ("far", "Far", None)]),
     )
-    .write_bytes("es-MX", "cldr.postcard", &es_mx_blob());
+    .cldr("es-MX", &es_mx_blob());
     let (translations, report) = Translations::load(&[root.path()]);
     let es_mx = Language::parse("es-MX")?;
     assert!(
@@ -1179,12 +1187,11 @@ fn the_nearest_parent_translating_an_entry_wins() -> R {
 #[test]
 fn a_refused_regional_pack_names_only_its_own_files_as_left_out() {
     let root = regional_over_parent();
-    root.write_bytes("zh-SG", "cldr.postcard", &base_blob())
-        .write(
-            "zh-SG",
-            "widgets/clock.json",
-            &translator_file(&[("clock", "Clock", Some("钟"))]),
-        );
+    root.cldr("zh-SG", &base_blob()).write(
+        "zh-SG",
+        "widgets/clock.json",
+        &translator_file(&[("clock", "Clock", Some("钟"))]),
+    );
     let (_, report) = Translations::load(&[profile(), root.path()]);
     assert!(
         report
@@ -1326,7 +1333,7 @@ fn a_later_roots_units_stand_over_earlier_ones_and_a_broken_one_stands_over_none
 #[test]
 fn a_later_roots_blob_that_does_not_open_leaves_the_earlier_one_standing() {
     let root = Root::new();
-    root.write("zh", "cldr.postcard", LFS_POINTER_FILE);
+    root.cldr("zh", LFS_POINTER_FILE.as_bytes());
     let (translations, report) = Translations::load(&[profile(), root.path()]);
     assert!(
         skipped(&report).contains("cldr.postcard: not an ICU4X blob: a git-lfs pointer"),

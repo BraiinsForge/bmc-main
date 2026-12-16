@@ -40,7 +40,7 @@ validate: format clippy python
 
     # One flake evaluation for every nix gate, each failing check reported.
     # The gates read the tree, so they build for this host; the checks build for the system checks run on:
-    # the pinned CLDR cut, dependency policy (host and wasm), the public widget assets, the SDK docs.
+    # the pinned CLDR and Unicode cut, dependency policy (host and wasm), the public widget assets, the SDK docs.
     mkdir -p .tmp/validate
     nix build {{ NIX_LOG }} --keep-going --out-link .tmp/validate/gates ".#validate-gates" ".#packages.{{ NIX_SYSTEM }}.validate-checks"
     .tmp/validate/gates/bin/braiinschk

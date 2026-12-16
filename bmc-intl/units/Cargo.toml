@@ -6,13 +6,12 @@ license = "GPL-3.0-or-later"
 description = "A language's unit patterns cut from CLDR, read in place from the bytes of its `units.postcard`"
 
 [dependencies]
+bmc-shared-utils.workspace = true
+icu_pattern.workspace = true
 postcard.workspace = true
 serde = { workspace = true, features = ["derive"] }
 yoke.workspace = true
 zerovec.workspace = true
-
-[dev-dependencies]
-bmc-shared-utils.workspace = true
 
 [lints]
 workspace = true

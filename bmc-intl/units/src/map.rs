@@ -61,7 +61,7 @@ impl Map<'_> {
         self.values.get(self.keys.binary_search(key).ok()?)
     }
 
-    fn iter(&self) -> impl Iterator<Item = (&str, &str)> {
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (&str, &str)> {
         self.keys.iter().zip(self.values.iter())
     }
 
@@ -144,6 +144,15 @@ impl Map2d<'_> {
     fn row_entries(&self, index: usize) -> impl Iterator<Item = (Plural, &str)> {
         self.row(index)
             .map_while(|at| Some((self.keys1.get(at)?, self.values.get(at)?)))
+    }
+
+    pub(crate) fn rows(
+        &self,
+    ) -> impl Iterator<Item = (&str, impl Iterator<Item = (Plural, &str)>)> {
+        self.keys0
+            .iter()
+            .enumerate()
+            .map(|(index, key0)| (key0, self.row_entries(index)))
     }
 
     /// Why a lookup into this map could miss what it holds, if it could.

@@ -87,7 +87,7 @@ fn pack(language: Language, blob: BlobDataProvider) -> Layer {
 }
 
 /// Falls through to the next blob whether this one lacks the locale or the marker:
-/// a pack made against another firmware can miss a marker altogether.
+/// a pack made for another BMC application can miss a marker altogether.
 #[derive(Debug)]
 struct MissingData;
 
