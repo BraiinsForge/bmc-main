@@ -605,8 +605,9 @@ impl<S: SlotSurface> WidgetSlot<S> {
                 continue;
             }
             match event {
-                // Unlike the other settings, the host words what this changes:
-                // its relative times and banner, which no widget hook re-renders.
+                // Unlike the other settings, the host draws what this changes:
+                // its relative times and banner, and text cased by the language,
+                // which no widget hook re-renders.
                 WidgetEvent::Setting(SettingUpdate::Language(language)) => {
                     if self.runtime.set_language(language.unwrap_or_default()) {
                         self.surface.mark_needs_render();

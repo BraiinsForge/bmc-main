@@ -54,6 +54,7 @@ mod data;
 mod formatter;
 mod localized;
 pub mod packs;
+mod text_case;
 mod time;
 
 use std::borrow::Cow;
@@ -80,6 +81,7 @@ use icu_locale::fallback::LocaleFallbackConfig;
 use icu_locale_core::LanguageIdentifier;
 pub use localized::Localized;
 pub use packs::{LanguageInfo, LoadReport, TextDirection};
+pub use text_case::holds_first_letter;
 use time::TimeFormats;
 pub use time::{Direction, TimeUnit, TimeWidth};
 
@@ -663,7 +665,15 @@ impl Translations {
 
     #[must_use]
     pub fn formatter(&self, language: Language) -> Intl {
-        let formatting = self.contents_for(language).map_or_else(
+        let contents = self.contents_for(language);
+        // A language without a pack words its copy in English,
+        // so its letter case is English's too.
+        let written = if contents.is_some() || built_in_english(language).is_some() {
+            language
+        } else {
+            Language::EN
+        };
+        let formatting = contents.map_or_else(
             || {
                 self.english.get_or_init(|| {
                     Formatting::new(
@@ -678,6 +688,7 @@ impl Translations {
         // FormatJS's third refusal, a poisoned cache, takes a precompiled catalog; none here is.
         Intl::over(
             language,
+            written,
             self.version,
             formatting.catalog.clone(),
             &formatting.context,

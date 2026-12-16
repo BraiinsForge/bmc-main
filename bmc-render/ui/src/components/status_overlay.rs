@@ -25,12 +25,12 @@
 use crate::colors::{Color, ORANGE_40, RED_50};
 use crate::components::relative_time::relative_time_live;
 use crate::components::tag::tag;
-use crate::components::text::{StyleResult, text};
+use crate::components::text::text;
 use crate::display::ViewportShape;
 use crate::nodes::TagKind;
 use crate::props;
 use crate::relative_time::{RelTimeClamp, RelTimeFormat, RelTimeLength, RelTimeSegments};
-use crate::text::{CrossAlign, PropsData, TextStyle};
+use crate::text::{CrossAlign, TextStyle};
 use crate::time::SystemTime;
 use crate::tree::{Node, TagIcon, row, spacer};
 
@@ -56,10 +56,7 @@ pub fn stale_tag(anchor: SystemTime) -> Node {
         row(
             props!(cross_align: CrossAlign::Center),
             [
-                text(
-                    "Last refresh ",
-                    StyleResult(label_style(ORANGE_40), PropsData::default(), None),
-                ),
+                text("Last refresh ", label_style(ORANGE_40)),
                 relative_time_live(
                     anchor,
                     RelTimeFormat {
@@ -81,10 +78,7 @@ pub fn error_tag(reason: &str) -> Node {
     tag(
         TagKind::Error,
         TagIcon::Default,
-        text(
-            reason,
-            StyleResult(label_style(RED_50), PropsData::default(), None),
-        ),
+        text(reason, label_style(RED_50)),
     )
 }
 
@@ -127,6 +121,7 @@ pub fn with_error_overlay(root: Node, reason: &str, shape: ViewportShape) -> Nod
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::text::PropsData;
     use crate::tree::{col, row};
 
     #[test]

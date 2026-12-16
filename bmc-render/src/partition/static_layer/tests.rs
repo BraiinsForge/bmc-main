@@ -27,6 +27,7 @@ use crate::renderer::LayerOwner;
 use crate::renderer::prelude::*;
 use crate::renderer::test_support::ShapingRecorder;
 use crate::tree::{Node, StaticLayer};
+use bmc_intl::Language;
 use bmc_ui::{Color, PropsData};
 
 fn owner() -> LayerOwner {
@@ -40,6 +41,7 @@ fn key(static_hash: u64) -> LayerKey {
         static_hash: StaticHash(static_hash),
         layout: LayoutKey(0),
         assets: AssetGeneration::Unchanging,
+        wording: (Language::EN_GB, 0),
     }
 }
 
@@ -457,7 +459,7 @@ fn a_new_key_patches_a_layer_held_with_its_nodes() {
 }
 
 #[test]
-fn a_patch_needs_nodes_the_same_size_and_assets_and_no_scroll() {
+fn a_patch_needs_nodes_the_same_size_assets_and_wording_and_no_scroll() {
     let mut r = layers();
     let mut without_nodes = captured(MissPolicy::Release, &mut r, key(1));
     assert_eq!(
@@ -473,9 +475,19 @@ fn a_patch_needs_nodes_the_same_size_and_assets_and_no_scroll() {
         assets: AssetGeneration::Ledger(7),
         ..key(2)
     };
+    let other_language = LayerKey {
+        wording: (Language::ZH, 0),
+        ..key(2)
+    };
+    let reloaded_pack = LayerKey {
+        wording: (Language::EN_GB, 1),
+        ..key(2)
+    };
     for (tree, why) in [
         (patchable(other_size), "another size"),
         (patchable(other_assets), "other assets"),
+        (patchable(other_language), "another language"),
+        (patchable(reloaded_pack), "a reloaded pack"),
         (
             FrameTree {
                 scrolling: true,

@@ -26,6 +26,7 @@ use super::*;
 
 mod markers;
 mod pseudo;
+mod text_case;
 
 type R<T = ()> = Result<T, Box<dyn std::error::Error>>;
 

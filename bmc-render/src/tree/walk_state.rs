@@ -142,8 +142,9 @@ impl WalkState {
         intl: &bmc_intl::Intl,
     ) -> FrameTree {
         let host = self.paint_state();
+        let wording = intl.wording();
         let key = static_bytes
-            .map(|bytes| LayerKey::new(node, bytes, &host, size, assets, now_unix_secs, intl));
+            .map(|bytes| LayerKey::new(node, bytes, &host, wording, size, assets, now_unix_secs));
         FrameTree::new(node, key, self.dragging(), fresh)
     }
 

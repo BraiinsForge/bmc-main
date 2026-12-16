@@ -60,6 +60,7 @@ pub mod proc_mem;
 pub mod profile;
 pub mod renderer;
 pub mod repaint;
+mod text_case;
 pub mod tree;
 
 /// Maximum image size, in RGBA pixels, the host will decode.

@@ -1081,6 +1081,7 @@ impl<'a> Reader<'a> {
             italic: flags.italic,
             underline: flags.underline,
             strikethrough: flags.strikethrough,
+            text_transform: flags.text_transform,
         })
     }
 
@@ -1772,7 +1773,7 @@ mod tests {
     use crate::fill::FILL_LINEAR;
     use crate::nodes::{BUTTON_SIZE_NORMAL, DROP_SHADOW_BLUR_MAX, TagKind};
     use crate::relative_time::{RelTimeLength, RelTimeSegments};
-    use crate::text::FontWeight;
+    use crate::text::{FontWeight, TextTransform};
     use crate::tree::{DropShadow, canvas, col, dimmed, make_button, row, spacer};
 
     fn draw_only(bytes: &[u8]) -> Result<Draw, DecodeError> {
@@ -2165,6 +2166,10 @@ mod tests {
             "a span that never announced a size must not be handed one"
         );
         assert_eq!(
+            span.text_transform, None,
+            "an old widget's span takes its paragraph's case"
+        );
+        assert_eq!(
             reader.u32().expect("BUG: the next record follows the span"),
             NEXT_RECORD,
             "the reader ran past the span's record into the next one"
@@ -2501,6 +2506,7 @@ mod tests {
                             italic: true,
                             underline: true,
                             strikethrough: true,
+                            text_transform: Some(TextTransform::Uppercase),
                         },
                     ],
                 },

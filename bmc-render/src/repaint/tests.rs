@@ -256,6 +256,7 @@ fn key() -> crate::partition::static_layer::LayerKey {
         static_hash: crate::partition::StaticHash(1),
         layout: crate::partition::LayoutKey(0),
         assets: AssetGeneration::Unchanging,
+        wording: (bmc_intl::Language::EN_GB, 0),
     }
 }
 

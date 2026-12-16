@@ -284,8 +284,11 @@ macro_rules! number_input {
 ///  - line_height
 ///  - align
 ///  - max_width
-///  - text_overflow: `TextOverflow::Clip` or `TextOverflow::Ellipsis`
-///    cut a line instead of wrapping it; see [`TextOverflow`](crate::TextOverflow)
+///  - text_overflow: `TextOverflow::Clip` or `TextOverflow::Ellipsis` cut a line
+///    instead of wrapping it; see [`TextOverflow`](crate::TextOverflow)
+///  - text_transform: `FirstLetter`, `Uppercase` or `Lowercase`, applied by the host
+///    as the language the device words its copy in writes it; see [`TextTransform`](crate::TextTransform).
+///    `None` keeps a span as written; leaving the field out takes its paragraph's case.
 ///  - outline_color, outline_width
 ///
 /// Layout fields: padding, margin, gap, flex, width, height, background
@@ -306,38 +309,41 @@ macro_rules! style {
         $crate::StyleResult(
             $crate::TextStyle::default(),
             $crate::PropsData::default(),
-            ::core::option::Option::None,
+            $crate::SpanOverrides::default(),
         )
     };
     ($($field:ident: $value:expr),* $(,)?) => {{
         let mut ts = $crate::TextStyle::default();
         let mut p = $crate::PropsData::default();
-        // A span has to tell a size it was given from one it inherits, and the
-        // style cannot say which — so the `size:` arm hands the value out here.
+        // A span has to tell a size or case it was given from one it inherits,
+        // and the style cannot say which, so those arms hand the value out here.
         // Threaded through shadowed bindings rather than assigned: an arm that
         // never runs leaves nothing for `unused_assignments` to flag.
-        let span_size: ::core::option::Option<u32> = ::core::option::Option::None;
-        $(let span_size = $crate::style!(@route ts, p, span_size, $field: $value);)*
+        let overrides = $crate::SpanOverrides::default();
+        $(let overrides = $crate::style!(@route ts, p, overrides, $field: $value);)*
         // `unused_mut` fires on whichever of the two a call leaves alone,
         // and `#[expect]` would fire on the one it touches — neither attribute
         // survives every expansion, so the borrow settles the lint instead.
         let _ = (&mut ts, &mut p);
-        $crate::StyleResult(ts, p, span_size)
+        $crate::StyleResult(ts, p, overrides)
     }};
-    // Every arm yields the running span size, so the `size:` arm can replace it
-    // and every other arm passes it along. Each reads it, the replacing arm
-    // included, so no field order leaves a binding for `unused_variables`.
+    // Every arm yields the running overrides: `size:` and `text_transform:`
+    // with their own field set, every other arm as they came.
     (@route $ts:expr, $p:expr, $s:expr, size: $v:expr) => {{
-        let _superseded: ::core::option::Option<u32> = $s;
         let size = $v;
         $ts.size = size;
-        ::core::option::Option::Some(size)
+        $crate::SpanOverrides { size: ::core::option::Option::Some(size), ..$s }
     }};
     (@route $ts:expr, $p:expr, $s:expr, weight: $v:expr) => {{ $ts.weight = $v; $s }};
     (@route $ts:expr, $p:expr, $s:expr, family: $v:expr) => {{ $ts.family = $v; $s }};
     (@route $ts:expr, $p:expr, $s:expr, italic: $v:expr) => {{ $ts.italic = $v; $s }};
     (@route $ts:expr, $p:expr, $s:expr, underline: $v:expr) => {{ $ts.underline = $v; $s }};
     (@route $ts:expr, $p:expr, $s:expr, strikethrough: $v:expr) => {{ $ts.strikethrough = $v; $s }};
+    (@route $ts:expr, $p:expr, $s:expr, text_transform: $v:expr) => {{
+        let text_transform = $v;
+        $ts.text_transform = text_transform;
+        $crate::SpanOverrides { text_transform: ::core::option::Option::Some(text_transform), ..$s }
+    }};
     (@route $ts:expr, $p:expr, $s:expr, line_height: $v:expr) => {{ $ts.line_height = $v; $s }};
     (@route $ts:expr, $p:expr, $s:expr, align: $v:expr) => {{ $ts.align = $v; $s }};
     (@route $ts:expr, $p:expr, $s:expr, valign: $v:expr) => {{ $ts.vertical_align = $v; $s }};

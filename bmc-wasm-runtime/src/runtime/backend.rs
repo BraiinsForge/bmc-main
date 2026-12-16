@@ -1654,10 +1654,11 @@ impl WasmWidgetRuntime {
         )
     }
 
-    /// Set the device language the host words its own text in, such as the stopped-widget banner.
+    /// Set the device language, which words the host's own text, such as the stopped-widget banner,
+    /// and cases the widget text that asks to be cased.
     /// Fires no hook: widgets do not see the language.
-    /// Whether the formatter changed, by language or by a pack reloaded for it,
-    /// which leaves the host's text on screen stale.
+    /// Whether the formatter changed, by language or by any reload of the packs,
+    /// which leaves what the host drew on screen stale.
     pub fn set_language(&mut self, language: Language) -> bool {
         let formatter = bmc_intl::shared_formatter(language);
         let host_intl = &mut self.store.data_mut().host_intl;

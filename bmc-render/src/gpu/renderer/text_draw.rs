@@ -419,6 +419,7 @@ impl RenderText for FemtoVgRenderer {
             italic: false,
             underline: false,
             strikethrough: false,
+            text_transform: None,
         }];
 
         let (lower, upper) = autofit_bounds(

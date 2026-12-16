@@ -2239,6 +2239,7 @@ mod tests {
                 static_hash: StaticHash(1),
                 layout: LayoutKey(0),
                 assets: AssetGeneration::Unchanging,
+                wording: (bmc_intl::Language::EN_GB, 0),
             }),
             has_static_content: true,
             scrolling: false,

@@ -345,6 +345,48 @@ pub enum FontFamily {
     DeckSans = 1,
 }
 
+/// The letter case the host draws a text in, by the rules
+/// of the language the device words its copy in.
+/// The text itself stays as written.
+/// A script without case is left alone.
+///
+/// A paragraph's upper or lower case applies to each span on its own,
+/// so keep a word in one span: `ΟΣ` split in two lowers to `οσ`, not `ος`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[repr(u8)]
+pub enum TextTransform {
+    #[default]
+    None = 0,
+    /// The first letter, as a label starts: `úterý` reads `Úterý`.
+    /// A number or symbol before it takes its place: `24. prosince` stays as written.
+    FirstLetter = 1,
+    /// Every letter: `bez sítě` reads `BEZ SÍTĚ`.
+    Uppercase = 2,
+    /// Every letter: `BEZ SÍTĚ` reads `bez sítě`.
+    Lowercase = 3,
+}
+
+impl TextTransform {
+    /// Its number on the wire.
+    #[must_use]
+    pub fn bits(self) -> u8 {
+        self as u8
+    }
+
+    /// From its number on the wire,
+    /// none for a number no case has.
+    #[must_use]
+    pub fn from_bits(bits: u32) -> Option<Self> {
+        match bits {
+            0 => Some(Self::None),
+            1 => Some(Self::FirstLetter),
+            2 => Some(Self::Uppercase),
+            3 => Some(Self::Lowercase),
+            _ => None,
+        }
+    }
+}
+
 /// The flag words of a text span's wire encoding, packed and unpacked
 /// in one place so the writer and the reader cannot drift apart.
 ///
@@ -361,6 +403,8 @@ pub enum FontFamily {
 ///             15   underline
 /// extra:u8    0    strikethrough
 ///             1    a size follows the colour
+///             2-4  the span's own letter case: 0 the paragraph's,
+///                  1 none, 2 first letter, 3 upper case, 4 lower case
 /// ```
 #[expect(
     clippy::struct_excessive_bools,
@@ -375,6 +419,8 @@ pub struct SpanFlags {
     pub italic: bool,
     pub underline: bool,
     pub strikethrough: bool,
+    /// `None` takes the paragraph's.
+    pub text_transform: Option<TextTransform>,
 }
 
 impl SpanFlags {
@@ -386,6 +432,8 @@ impl SpanFlags {
     const UNDERLINE: u16 = 1 << 15;
     const STRIKETHROUGH: u8 = 1 << 0;
     const HAS_SIZE: u8 = 1 << 1;
+    const TEXT_TRANSFORM_SHIFT: u8 = 2;
+    const TEXT_TRANSFORM_MASK: u8 = 0x7;
 
     #[must_use]
     pub fn pack(self) -> (u16, u8) {
@@ -410,6 +458,8 @@ impl SpanFlags {
         if self.has_size {
             extra |= Self::HAS_SIZE;
         }
+        let text_transform = self.text_transform.map_or(0, |case| case.bits() + 1);
+        extra |= text_transform << Self::TEXT_TRANSFORM_SHIFT;
 
         (flags, extra)
     }
@@ -424,6 +474,11 @@ impl SpanFlags {
             italic: flags & Self::ITALIC != 0,
             underline: flags & Self::UNDERLINE != 0,
             strikethrough: extra & Self::STRIKETHROUGH != 0,
+            text_transform: u32::from(
+                (extra >> Self::TEXT_TRANSFORM_SHIFT) & Self::TEXT_TRANSFORM_MASK,
+            )
+            .checked_sub(1)
+            .and_then(TextTransform::from_bits),
         }
     }
 }
@@ -445,6 +500,7 @@ pub struct TextStyle {
     pub outline_width: f32,            // default: 0.0 (no outline)
     pub vertical_align: VerticalAlign, // default: Top
     pub family: FontFamily,            // default: Sans
+    pub text_transform: TextTransform, // default: None
 }
 
 impl Default for TextStyle {
@@ -464,6 +520,7 @@ impl Default for TextStyle {
             outline_width: 0.0,
             vertical_align: VerticalAlign::Top,
             family: FontFamily::Sans,
+            text_transform: TextTransform::None,
         }
     }
 }
@@ -484,7 +541,8 @@ impl TextStyle {
     /// flags2 bits:
     ///   0-1:   vertical_align (0=top, 1=center, 2=bottom, 3=baseline)
     ///   2-3:   family (0=sans, 1=deck-sans)
-    ///   4-31:  reserved
+    ///   4-5:   text_transform (0=none, 1=first letter, 2=uppercase, 3=lowercase)
+    ///   6-31:  reserved
     #[must_use]
     pub fn to_bytes(&self) -> [u8; Self::SIZE] {
         let weight_bits = u32::from(self.weight.0) & 0xFFF;
@@ -505,7 +563,9 @@ impl TextStyle {
             | strike_bit
             | align_bits
             | overflow_bits;
-        let flags2 = (self.vertical_align as u32 & 0x3) | ((self.family as u32 & 0x3) << 2);
+        let flags2 = (self.vertical_align as u32 & 0x3)
+            | ((self.family as u32 & 0x3) << 2)
+            | (u32::from(self.text_transform.bits()) << 4);
 
         let mut buf = [0_u8; Self::SIZE];
         let mut p = 0;
@@ -561,6 +621,7 @@ impl TextStyle {
             1 => FontFamily::DeckSans,
             _ => FontFamily::Sans,
         };
+        let text_transform = TextTransform::from_bits((flags2 >> 4) & 0x3).unwrap_or_default();
 
         Some(Self {
             size,
@@ -577,6 +638,7 @@ impl TextStyle {
             outline_width,
             vertical_align,
             family,
+            text_transform,
         })
     }
 }

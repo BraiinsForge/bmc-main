@@ -42,6 +42,7 @@ fn span(text: &str) -> Span {
         italic: false,
         underline: false,
         strikethrough: false,
+        text_transform: None,
     }
 }
 
@@ -61,47 +62,8 @@ fn sized(width: f32) -> PropsData {
 }
 
 /// Lay `tree` out in a fresh frame, returning every paragraph drawn.
-///
-/// The frame's root takes the whole frame whatever its props say,
-/// so `tree` goes under one for its own width to hold.
 fn render(tree: &Node) -> Vec<DrawnParagraph> {
-    let root = Node::Column(PropsData::default(), vec![tree.clone()]);
-    let mut recorder = ShapingRecorder::new(FRAME_W, FRAME_H);
-    let mut interaction = InteractionState::new();
-    let (mut modal_states, mut scroll_states) = (HashMap::new(), HashMap::new());
-    let (mut animation_states, mut transition_states) = (HashMap::new(), HashMap::new());
-    let mut taffy = TaffyTree::new();
-    let mut ctx = ProcessContext {
-        interaction: &mut interaction,
-        modal_states: &mut modal_states,
-        scroll_states: &mut scroll_states,
-        animation_states: &mut animation_states,
-        transition_states: &mut transition_states,
-        taffy: &mut taffy,
-        frame_counter: 1,
-        delta_ms: 16,
-        now_unix_secs: 0,
-        intl: &bmc_intl::formatter(bmc_intl::Language::default()),
-        rel_time: &crate::components::RelTimeWords::new(),
-        emit: EmitMode::All,
-        static_layer: LayerUse::Ignore,
-        layout_outlines: false,
-        stroke_outlines: false,
-        target: crate::tree::WalkTarget::Cleared,
-        node_hashes: None,
-        layout_cache: crate::tree::LayoutCache::Off,
-    };
-    let mut timings = FrameTimings::default();
-    layout_and_render(
-        &root,
-        FRAME_W,
-        FRAME_H,
-        &mut recorder,
-        &mut timings,
-        &mut ctx,
-    )
-    .expect("BUG: laying out a text row must succeed");
-    recorder.paragraphs
+    record(tree, FRAME_W, FRAME_H).paragraphs
 }
 
 fn natural_width(base_style: TextStyle, text: &str) -> f32 {

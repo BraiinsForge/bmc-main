@@ -41,6 +41,7 @@ fn span(text: &str, underline: bool) -> Span {
         italic: false,
         underline,
         strikethrough: false,
+        text_transform: None,
     }
 }
 

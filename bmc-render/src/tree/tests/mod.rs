@@ -45,6 +45,7 @@ mod intrinsic_size;
 mod layer_nodes;
 mod layout_cache;
 mod modal;
+mod text_case;
 mod text_overflow_layout;
 
 /// The owner of every static layer these tests capture.
@@ -494,6 +495,44 @@ fn render_once(
     let (result, _) = layout_and_render(tree, 100.0, 100.0, renderer, &mut timings, &mut ctx)
         .expect("BUG: layout_and_render must succeed for a modal tree");
     result
+}
+
+/// Lay `tree` out in a fresh `width`×`height` frame through
+/// the production shaper, recording every draw.
+///
+/// The frame's root takes the whole frame whatever its props say,
+/// so `tree` goes under one for its own width to hold.
+fn record(tree: &Node, width: f32, height: f32) -> crate::renderer::test_support::ShapingRecorder {
+    let root = Node::Column(PropsData::default(), vec![tree.clone()]);
+    let mut recorder = crate::renderer::test_support::ShapingRecorder::new(width, height);
+    let mut interaction = InteractionState::new();
+    let (mut modal_states, mut scroll_states) = (HashMap::new(), HashMap::new());
+    let (mut animation_states, mut transition_states) = (HashMap::new(), HashMap::new());
+    let mut taffy = TaffyTree::new();
+    let mut ctx = ProcessContext {
+        interaction: &mut interaction,
+        modal_states: &mut modal_states,
+        scroll_states: &mut scroll_states,
+        animation_states: &mut animation_states,
+        transition_states: &mut transition_states,
+        taffy: &mut taffy,
+        frame_counter: 1,
+        delta_ms: 16,
+        now_unix_secs: 0,
+        intl: &bmc_intl::formatter(bmc_intl::Language::default()),
+        rel_time: &crate::components::RelTimeWords::new(),
+        emit: EmitMode::All,
+        static_layer: LayerUse::Ignore,
+        layout_outlines: false,
+        stroke_outlines: false,
+        target: crate::tree::WalkTarget::Cleared,
+        node_hashes: None,
+        layout_cache: crate::tree::LayoutCache::Off,
+    };
+    let mut timings = FrameTimings::default();
+    layout_and_render(&root, width, height, &mut recorder, &mut timings, &mut ctx)
+        .expect("BUG: laying out a recorded tree must succeed");
+    recorder
 }
 
 fn assert_close(actual: f32, expected: f32) {

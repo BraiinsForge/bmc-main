@@ -291,7 +291,11 @@ fn build_taffy_node_inner(
                     bg_nine_patch: bg_np_from_props(props),
                     paragraph: Some(ParagraphData {
                         base_style: *base_style,
-                        spans: spans.clone(),
+                        spans: crate::text_case::cased_spans(
+                            spans,
+                            base_style.text_transform,
+                            intl,
+                        ),
                     }),
                     ..Default::default()
                 }),
@@ -320,7 +324,7 @@ fn build_taffy_node_inner(
                     self_dynamic: false,
                     paragraph: Some(ParagraphData {
                         base_style: *style,
-                        spans: vec![Span::plain(text)],
+                        spans: vec![Span::plain(intl.cased(&text, style.text_transform))],
                     }),
                     ..Default::default()
                 }),

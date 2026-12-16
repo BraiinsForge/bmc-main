@@ -20,12 +20,15 @@
 
 //! The formatter every Rust surface words its copy through.
 
+use std::borrow::Cow;
 use std::fmt;
 use std::sync::Arc;
 
+use bmc_ui::TextTransform;
 use formatjs_icu_messageformat::Locale;
 use formatjs_intl::{IntlContext, MessageCatalog, MessageDescriptor, MessageDescriptorRef};
 
+use crate::text_case;
 use crate::time::{Direction, TimeFormats, TimeUnit, TimeWidth};
 use crate::{DEFAULT_LOCALE, Language, Values};
 
@@ -34,6 +37,10 @@ use crate::{DEFAULT_LOCALE, Language, Values};
 /// The methods are those `format_message!` expands to, so the macro works on this as on the original.
 pub struct Intl {
     language: Language,
+    /// The language its letter case follows: `language`,
+    /// or English where no pack, its own or a parent's, words it.
+    /// The built-in Englishes need none.
+    written: Language,
     version: u64,
     inner: formatjs_intl::Intl,
     time: Arc<TimeFormats>,
@@ -45,6 +52,7 @@ impl Intl {
     /// `time` the time formatters of the language the catalog speaks.
     pub(crate) fn over(
         language: Language,
+        written: Language,
         version: u64,
         catalog: Arc<MessageCatalog>,
         context: &IntlContext,
@@ -52,6 +60,7 @@ impl Intl {
     ) -> Result<Self, formatjs_intl::Error> {
         Ok(Self {
             language,
+            written,
             version,
             inner: formatjs_intl::Intl::try_new_with_context(
                 [language.tag()],
@@ -61,6 +70,13 @@ impl Intl {
             )?,
             time,
         })
+    }
+
+    /// `text` in `transform`'s letter case as the language of this copy writes it,
+    /// borrowed where nothing changes and as written in a script without case.
+    #[must_use]
+    pub fn cased<'a>(&self, text: &'a str, transform: TextTransform) -> Cow<'a, str> {
+        text_case::cased(text, transform, self.written)
     }
 
     /// `count` units behind or ahead of now: "5 hours ago", Czech "před 5 hodinami".

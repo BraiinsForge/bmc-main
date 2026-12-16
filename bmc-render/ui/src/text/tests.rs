@@ -27,7 +27,17 @@ use super::*;
 #[test]
 fn span_flags_round_trip_through_every_combination() {
     let weights = [None, Some(FontWeight::REGULAR), Some(FontWeight::BOLD)];
-    for weight in weights {
+    let text_transforms = [
+        None,
+        Some(TextTransform::None),
+        Some(TextTransform::FirstLetter),
+        Some(TextTransform::Uppercase),
+        Some(TextTransform::Lowercase),
+    ];
+    let styles = weights
+        .into_iter()
+        .flat_map(|weight| text_transforms.map(|text_transform| (weight, text_transform)));
+    for (weight, text_transform) in styles {
         for bits in 0..(1_u8 << 5) {
             let flags = SpanFlags {
                 weight,
@@ -36,6 +46,7 @@ fn span_flags_round_trip_through_every_combination() {
                 italic: bits & 4 != 0,
                 underline: bits & 8 != 0,
                 strikethrough: bits & 16 != 0,
+                text_transform,
             };
             let (packed, extra) = flags.pack();
             assert_eq!(
@@ -65,6 +76,7 @@ fn the_flag_words_keep_the_layout_shipped_widgets_wrote() {
         italic: true,
         underline: true,
         strikethrough: true,
+        text_transform: None,
     };
     assert_eq!(every_bit.pack(), (EVERY_OLD_FLAG, EXTRA_WITH_SIZE));
     assert_eq!(
@@ -87,7 +99,32 @@ fn the_flag_words_keep_the_layout_shipped_widgets_wrote() {
             italic: false,
             underline: true,
             strikethrough: true,
+            text_transform: None,
         }
+    );
+}
+
+/// The bits by value: a widget that predates the field
+/// writes zeros there, which must read as the paragraph's letter case.
+#[test]
+fn a_spans_letter_case_sits_in_bits_two_to_four_of_the_extra_byte() {
+    let extra = |text_transform| {
+        SpanFlags {
+            text_transform,
+            ..SpanFlags::default()
+        }
+        .pack()
+        .1
+    };
+    assert_eq!(
+        [
+            extra(None),
+            extra(Some(TextTransform::None)),
+            extra(Some(TextTransform::FirstLetter)),
+            extra(Some(TextTransform::Uppercase)),
+            extra(Some(TextTransform::Lowercase)),
+        ],
+        [0, 1 << 2, 2 << 2, 3 << 2, 4 << 2]
     );
 }
 
@@ -290,6 +327,59 @@ fn text_style_round_trips_every_family() {
         let back = TextStyle::from_bytes(&bytes).expect("full-size buffer decodes");
         assert_eq!(back.family, variant);
     }
+}
+
+#[test]
+fn text_style_round_trips_every_letter_case_beside_the_other_flags2_fields() {
+    for text_transform in [
+        TextTransform::None,
+        TextTransform::FirstLetter,
+        TextTransform::Uppercase,
+        TextTransform::Lowercase,
+    ] {
+        let s = TextStyle {
+            text_transform,
+            family: FontFamily::DeckSans,
+            vertical_align: VerticalAlign::Baseline,
+            ..TextStyle::default()
+        };
+        let back = TextStyle::from_bytes(&s.to_bytes()).expect("full-size buffer decodes");
+        assert_eq!(
+            (back.text_transform, back.family, back.vertical_align),
+            (
+                text_transform,
+                FontFamily::DeckSans,
+                VerticalAlign::Baseline
+            )
+        );
+    }
+}
+
+/// A widget that predates the field writes zeros in bits 4–5 of `flags2`, which read as none.
+#[test]
+fn a_text_styles_letter_case_sits_in_bits_four_and_five_of_flags2() {
+    let flags2 = |text_transform| {
+        let bytes = TextStyle {
+            text_transform,
+            ..TextStyle::default()
+        }
+        .to_bytes();
+        let at = TextStyle::SIZE - 4;
+        u32::from_le_bytes(
+            bytes[at..]
+                .try_into()
+                .expect("BUG: flags2 is the last four bytes"),
+        )
+    };
+    assert_eq!(
+        [
+            flags2(TextTransform::None),
+            flags2(TextTransform::FirstLetter),
+            flags2(TextTransform::Uppercase),
+            flags2(TextTransform::Lowercase),
+        ],
+        [0, 1 << 4, 2 << 4, 3 << 4]
+    );
 }
 
 #[test]

@@ -31,6 +31,7 @@ use super::{
 };
 use crate::renderer::{LayerOwner, Renderer};
 use crate::tree::{LayerUse, Node, StaticLayer};
+use bmc_intl::Language;
 
 /// The state of a caller's asset registrations when a layer is keyed.
 ///
@@ -53,27 +54,39 @@ pub struct LayerKey {
     pub static_hash: StaticHash,
     pub layout: LayoutKey,
     pub assets: AssetGeneration,
+    /// `Intl::wording`: the language and pack the host words its labels in,
+    /// which also decide how it cases the text that asks to be cased.
+    ///
+    /// The node hashes a patch compares don't show it, so a new wording captures.
+    pub wording: (Language, u64),
 }
 
 impl LayerKey {
     /// The key of `node`, whose wire bytes key as `static_bytes`, laid out at `size`,
-    /// painted as `host` paints it and worded by `intl`.
+    /// painted as `host` paints it and worded by `wording`.
     #[must_use]
     pub fn new(
         node: &Node,
         static_bytes: StaticBytesKey,
         host: &HostPaintState<'_>,
+        wording: (Language, u64),
         size: (u32, u32),
         assets: AssetGeneration,
         now_unix_secs: i64,
-        intl: &bmc_intl::Intl,
     ) -> Self {
         Self {
             size,
             static_hash: static_hash(static_bytes, host),
-            layout: host_layout_key(node, now_unix_secs, intl),
+            layout: host_layout_key(node, now_unix_secs),
             assets,
+            wording,
         }
+    }
+
+    /// Whether a layer held under `self` can be patched into one keyed `new`:
+    /// nothing differs that the node hashes would miss.
+    fn patches_into(&self, new: &Self) -> bool {
+        self.size == new.size && self.assets == new.assets && self.wording == new.wording
     }
 }
 
@@ -254,11 +267,7 @@ impl StaticLayerCache {
         let patchable = tree.patchable && !tree.scrolling && self.nodes.is_some();
         match self.state {
             State::Held(held) if held == key && !tree.scrolling => LayerPlan::Reuse(key),
-            State::Held(held)
-                if patchable && held.size == key.size && held.assets == key.assets =>
-            {
-                LayerPlan::Patch(key)
-            }
+            State::Held(held) if patchable && held.patches_into(&key) => LayerPlan::Patch(key),
             State::Off | State::Pending | State::Held(_) | State::Stopped => {
                 LayerPlan::Capture(key)
             }
