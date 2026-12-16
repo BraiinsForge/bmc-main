@@ -152,8 +152,9 @@ let first_day = system::current()
 The WASM testbed always shows a System panel in the right sidebar. It is below the Params panel and applies to every
 previewed size because system settings are global.
 
-The panel contains controls for the fixed system snapshot:
+The panel contains controls for the fixed system snapshot, and for the device language beside it:
 
+- `language`, from the profile's packs and the pseudo-locale's
 - `timezone`
 - `time_format`
 - `date_format`, with "Follow the language" ahead of the fixed layouts

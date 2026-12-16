@@ -17,6 +17,7 @@ include = [
 [dependencies]
 anyhow.workspace = true
 bmc-intl.workspace = true
+bmc-intl-pseudo = { workspace = true, optional = true }
 bmc-led.workspace = true
 bmc-platform.workspace = true
 bmc-render = { path = "../bmc-render" }
@@ -117,7 +118,7 @@ audio = ["rodio"]
 host = ["glutin", "glutin-winit", "raw-window-handle", "tracing-subscriber", "winit"]
 prepared-widget = ["bmc-wasm-assets", "tempfile"]
 hermetic-host = ["prepared-widget", "bmc-wasm-thin-protocol"]
-fixtures = ["host", "prepared-widget", "base64", "flate2", "owo-colors", "toml", "toml_edit"]
+fixtures = ["host", "prepared-widget", "base64", "bmc-intl-pseudo", "flate2", "owo-colors", "toml", "toml_edit"]
 testbed = ["host", "perf-overlay", "notify", "fixtures", "audio", "binpack2d", "egui", "egui_autocomplete", "egui_glow", "egui_sgr", "resvg", "clap", "bmc-led/apa102_spi", "bmc-ui/egui"]
 capture = ["host", "askama", "base64", "clap", "console", "khronos-egl", "libc", "fixtures", "rayon", "sevenz-rust2", "tempfile", "wasm-encoder"]
 

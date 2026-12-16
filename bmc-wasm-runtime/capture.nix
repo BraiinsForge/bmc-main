@@ -33,10 +33,21 @@ let
     binName = "capture";
   };
 
+  languages = lib.fileset.toSource {
+    root = ../.;
+    fileset = lib.fileset.unions [
+      ../assets/intl/profile-languages
+      ../assets/intl/pseudo
+    ];
+  };
+
   unwrapped = profiles.ci-optimised.buildCrate crate {
     features = [ "capture" ];
     # The checkout is gone by the time a capture runs.
-    env.BMC_FONTS_DIR = "${fonts}";
+    env = {
+      BMC_FONTS_DIR = "${fonts}";
+      BMC_FIXTURE_LANGUAGES_ROOT = "${languages}";
+    };
   };
 
   # Shell wrapper that bundles runtime dependencies and forces software

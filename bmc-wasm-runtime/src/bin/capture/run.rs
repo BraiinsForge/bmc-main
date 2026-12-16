@@ -49,6 +49,7 @@ use bmc_render::interaction::TouchEvent;
 use bmc_render::renderer::prelude::*;
 use bmc_wasm_protocol::{MdnsBrowseId, SocketId, SsdpSearchId, UdpBroadcastId, WebsocketId};
 use bmc_wasm_runtime::capture_config::CaptureConfig;
+use bmc_wasm_runtime::fixture_languages::{FIXTURE_LANGUAGES, validate_languages};
 use bmc_wasm_runtime::platform_catalog::{DisplayShape, Target, manifest_viewport_shape};
 use bmc_wasm_runtime::unified_fixture::{
     FixtureHeader, TimelineEvent, UnifiedEvent, UnifiedFixture, load_unified_fixture,
@@ -490,6 +491,8 @@ fn run_unified_capture(
     source_label: &str,
 ) -> Result<()> {
     validate_fixture(fixture)?;
+    // Also installs the packs, which the widget's first frame already needs.
+    validate_languages(fixture, &FIXTURE_LANGUAGES)?;
 
     let widget_name = ctx
         .wasm_path
@@ -1008,7 +1011,12 @@ fn run_unified_capture(
                 // `on_system_update` hook (channel-isolated sibling
                 // of `on_params_update`).
                 UnifiedEvent::SystemDelivery { system } => {
-                    runtime.deliver_system_update(system.clone());
+                    if runtime
+                        .deliver_system_update(system.clone())
+                        .host_text_stale
+                    {
+                        gate.invalidate();
+                    }
                 }
                 // Operator bound or unbound an account.
                 // Paired with empty secrets: a fixture never carries them,
@@ -1269,6 +1277,12 @@ impl FrameGate {
                 Some(monotonic_ms + u64::from(runtime.next_frame_delay().unwrap_or(0)));
         }
         due
+    }
+
+    /// Render at the next opportunity: the host's own text changed under the widget,
+    /// which the testbed and a device redraw whatever the widget's hook asks for.
+    fn invalidate(&mut self) {
+        self.next_render_at_ms = Some(0);
     }
 
     /// Render one frame, flush it, and arm the next deadline

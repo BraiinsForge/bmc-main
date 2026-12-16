@@ -1764,6 +1764,7 @@ dependencies = [
  "base64 0.22.1",
  "binpack2d",
  "bmc-intl",
+ "bmc-intl-pseudo",
  "bmc-led",
  "bmc-platform",
  "bmc-render",

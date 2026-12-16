@@ -1505,6 +1505,11 @@ impl TestbedApp {
             Some(hot::spawn(root.clone(), workspace, &hot_status))
         });
 
+        let packs = &bmc_wasm_runtime::fixture_languages::FIXTURE_LANGUAGES.report;
+        if !packs.is_clean() {
+            tracing::error!("the language packs did not load cleanly\n{packs}");
+        }
+
         // A non-empty timezone, so the demo cells are not blank on first paint;
         // the device fills this from the wayland `SettingUpdate` stream instead.
         let pending_system = SystemSnapshot {

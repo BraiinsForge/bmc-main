@@ -121,6 +121,9 @@ struct ViewSched {
     next_render_at_ms: Option<u64>,
     /// A touch landed since the last render; forces the next tick to render.
     pending_interaction: bool,
+    /// The host's own text changed language: forces the next tick to render,
+    /// as a device redraws it whatever the widget's hook asks for.
+    host_text_stale: bool,
     /// What the widget was last told about being off-scene, compared against
     /// the tick's level to fire each edge once. Starts awake: `build_runtime`
     /// has already queued the wake that leaves the born-dormant start.
@@ -326,13 +329,13 @@ impl ViewCore {
             return;
         };
         match command {
-            // The deliver_* calls report whether anything changed; the view
-            // renders on its own schedule either way.
+            // The view renders on its own schedule whether a hook ran,
+            // and redraws early only for the host's own stale text.
             ViewCommand::Deliver(Delivery::Params(params)) => {
                 let _ = rt.deliver_params_update(params);
             }
             ViewCommand::Deliver(Delivery::System(system)) => {
-                let _ = rt.deliver_system_update(*system);
+                self.sched.host_text_stale |= rt.deliver_system_update(*system).host_text_stale;
             }
             ViewCommand::Deliver(Delivery::Credentials { view, secrets }) => {
                 let _ = rt.deliver_credentials_update(*view, *secrets);
@@ -851,6 +854,7 @@ impl ViewCore {
         let due = !self.sched.ever_rendered
             || outlines_owed
             || self.sched.pending_interaction
+            || self.sched.host_text_stale
             || self
                 .sched
                 .next_render_at_ms
@@ -863,6 +867,7 @@ impl ViewCore {
             };
         }
         self.sched.pending_interaction = false;
+        self.sched.host_text_stale = false;
 
         // Must be read before `arm_next_deadline` below overwrites it.
         // Only a render that passed its own deadline counts as slipped;

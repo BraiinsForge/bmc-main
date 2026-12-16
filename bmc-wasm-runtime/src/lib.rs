@@ -130,6 +130,8 @@ pub use package_assets::{PackageAssetError, PackageAssetStore};
 #[cfg(feature = "fixtures")]
 pub mod capture_config;
 #[cfg(feature = "fixtures")]
+pub mod fixture_languages;
+#[cfg(feature = "fixtures")]
 pub mod fixtures;
 #[cfg(feature = "hermetic-host")]
 pub mod hermetic_host;
