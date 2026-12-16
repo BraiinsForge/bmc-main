@@ -22,8 +22,7 @@
 use bmc_shared_time::time::Timezone;
 use bmc_widget_manifest::{Manifest, ParamDefinition, ParamKey, ParamValue};
 use bmc_widget_protocol::{
-    DateLayout, Localization, NextAlarm, NumberStyle, SettingUpdate, ViewportShape,
-    WidgetInitialConfig,
+    Localization, NextAlarm, SettingUpdate, ViewportShape, WidgetInitialConfig,
 };
 use futures::StreamExt;
 use futures::future::join_all;
@@ -47,6 +46,7 @@ use crate::config::LocalizationConfig;
 use crate::credential;
 use crate::data::{Account, AccountId};
 use crate::file_token::FileTokenCache;
+use crate::i18n::Languages;
 use crate::scene::{Scene, SceneId, Widget, WidgetPosition};
 use crate::secret_store::SecretStoreHandle;
 use crate::uploads::UploadStore;
@@ -740,7 +740,7 @@ impl Coordinator {
                     res = localization_rx.recv() => match res {
                         Ok(config) => {
                             let updates =
-                                Self::localization_updates(&config, Self::offered_languages(&*compositor));
+                                Self::localization_updates(&config, crate::i18n::offered_by(&*compositor));
                             for update in updates {
                                 if let Err(e) = compositor.broadcast_setting(update.clone()) {
                                     warn!(error = %e, "failed to broadcast {update:?} to widgets");
@@ -1037,7 +1037,7 @@ impl Coordinator {
             .compositor
             .broadcast_setting(SettingUpdate::NextAlarm(next_alarm));
         for setting in
-            Self::localization_updates(localization, Self::offered_languages(&*self.compositor))
+            Self::localization_updates(localization, crate::i18n::offered_by(&*self.compositor))
         {
             let _ = self.compositor.broadcast_setting(setting);
         }
@@ -2015,7 +2015,8 @@ impl Coordinator {
         offered: Option<Vec<bmc_intl::Language>>,
     ) -> Vec<SettingUpdate> {
         let mut updates =
-            SettingUpdate::from_localization(&Self::build_localization(config)).to_vec();
+            SettingUpdate::from_localization(&Self::build_localization(config, offered.as_deref()))
+                .to_vec();
         match offered {
             Some(offered) => {
                 let language = crate::i18n::listed(&offered, config.language());
@@ -2029,18 +2030,19 @@ impl Coordinator {
         updates
     }
 
-    /// The languages bmc put in effect, on a device that offers them.
-    fn offered_languages(compositor: &dyn Compositor) -> Option<Vec<bmc_intl::Language>> {
-        compositor
-            .offers_languages()
-            .then(|| bmc_intl::Translations::shared().languages())
-    }
-
-    fn build_localization(config: &LocalizationConfig) -> Localization {
+    fn build_localization(
+        config: &LocalizationConfig,
+        offered: Option<&[bmc_intl::Language]>,
+    ) -> Localization {
+        let languages = match offered {
+            Some(_) => Languages::Offered,
+            None => Languages::Off,
+        };
+        let (date_format, number_format) = config.formats(languages);
         Localization {
-            date_format: DateLayout::Fixed(config.date_format),
+            date_format,
             time_format: config.time_system,
-            number_format: NumberStyle::Fixed(config.number_format),
+            number_format,
             temperature_unit: config.temperature_unit,
             first_day_of_week: config.first_day_of_week,
             unit_system: config.unit_system,
@@ -2285,11 +2287,7 @@ mod tests {
     ) -> Arc<RwLock<ConfigHandle>> {
         let (mut config, _accounts) = ConfigHandle::init(
             temp.path().join("settings.json"),
-            50,
-            50,
-            50,
-            50,
-            bmc_platform::Product::Bmc100,
+            crate::config::ConfigDefaults::for_tests(bmc_platform::Product::Bmc100),
         )
         .await;
         config.scenes_mut().clear();

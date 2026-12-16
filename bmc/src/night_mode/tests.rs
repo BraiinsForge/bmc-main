@@ -43,11 +43,7 @@ impl Fixture {
         let temp = tempfile::tempdir().expect("BUG: create night mode test directory");
         let (mut config_handle, _) = ConfigHandle::init(
             temp.path().join("bmc-config.json"),
-            50,
-            50,
-            50,
-            50,
-            bmc_platform::Product::Bmc100,
+            crate::config::ConfigDefaults::for_tests(bmc_platform::Product::Bmc100),
         )
         .await;
         config_handle.set_night_mode_enabled(true);

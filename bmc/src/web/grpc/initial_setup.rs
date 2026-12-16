@@ -19,17 +19,19 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
+use super::configuration_service::{map_date_layout_to_proto, map_number_style_to_proto};
 use super::intl::intl;
 use super::language::save_language;
 use super::system::into_grpc_timezone;
 use crate::config::ConfigHandle;
+use crate::i18n::{I18nMarker, Languages};
 use crate::initial_setup::{DeviceSetupError, WifiSetupError};
 use crate::web::grpc::network::{
     into_network_config, parse_network_config, scan_wifi_response, try_into_wifi_network_config,
 };
 use crate::web::grpc::shared::{
     StatusExt as _, ToStatus, bad_request, internal_error, missing_value, require_state,
-    try_from_number_format, violation,
+    try_from_number_style, violation,
 };
 use crate::wifi_setup::SetupJoin;
 use crate::{
@@ -39,9 +41,9 @@ use crate::{
 };
 use bmc_grpc::google::rpc::bad_request::FieldViolation;
 use bmc_grpc::web::{
-    DateFormat, InitialSetupService as GrpcInitialSetupService, NumberFormat, PoolConfig,
-    ScanWifiResponse, SetLanguageRequest, SetWifiRequest, SettingsDataResponse, SettingsRequest,
-    TemperatureUnit, TimeFormat, UnitSystem,
+    DateFormat, InitialSetupService as GrpcInitialSetupService, PoolConfig, ScanWifiResponse,
+    SetLanguageRequest, SetWifiRequest, SettingsDataResponse, SettingsRequest, TemperatureUnit,
+    TimeFormat, UnitSystem,
 };
 use bmc_intl::{Intl, format_message};
 use bmc_net_types::network::HostnameError;
@@ -51,7 +53,7 @@ use buffa_types::google::protobuf::{BoolValue, Empty};
 use connectrpc::{ConnectError, RequestContext, Response, ServiceRequest, ServiceResult};
 
 const SOLO_POOL_URL: &str = "stratum+tcp://solo.stratum.braiins.com:3333";
-use bmc_shared_time::time::{TimeSystem, Timezone};
+use bmc_shared_time::time::{DateLayout, TimeSystem, Timezone};
 use bmc_shared_utils::temperature::TemperatureUnit as ConfigTemperatureUnit;
 use bmc_shared_utils::unit_system::UnitSystem as ConfigUnitSystem;
 use bmc_upgrade::firmware::FirmwareIndex;
@@ -67,6 +69,7 @@ where
     manager: Arc<T>,
     product_setup: Arc<dyn ProductSetup>,
     config_handle: Arc<RwLock<ConfigHandle>>,
+    i18n: I18nMarker,
 }
 
 impl<T> InitialSetupService<T>
@@ -76,6 +79,7 @@ where
     pub(crate) fn new<F: FirmwareIndex>(
         manager: Arc<T>,
         initial_setup: InitialSetup<T, F>,
+        i18n: I18nMarker,
     ) -> Self {
         let mining_supported = HardwareProfile::for_product(manager.platform().product())
             .capabilities()
@@ -90,6 +94,7 @@ where
             manager,
             product_setup,
             config_handle,
+            i18n,
         }
     }
 
@@ -215,6 +220,12 @@ where
         }
 
         let timezones = Timezone::list().iter().map(into_grpc_timezone).collect();
+        let (date_format, number_format) = self
+            .config_handle
+            .read()
+            .await
+            .localization_config()
+            .formats(self.i18n.languages());
         let hostname = self.manager.network_manager().hostname().await;
         let network = self
             .manager
@@ -242,8 +253,8 @@ where
             }
             .into(),
             time_format: TimeFormat::TimeFormat24Hour.into(),
-            date_format: DateFormat::DdMmYyyyDot.into(),
-            number_format: NumberFormat::SpaceGroupCommaDecimal.into(),
+            date_format: map_date_layout_to_proto(date_format).into(),
+            number_format: map_number_style_to_proto(number_format).into(),
             temperature_unit: TemperatureUnit::Celsius.into(),
             unit_system: UnitSystem::Metric.into(),
             pool: pool.into(),
@@ -261,7 +272,7 @@ where
         self.require_device_settings_step(&intl).await?;
 
         self.product_setup
-            .setup_device(&intl, request.to_owned_message())
+            .setup_device(&intl, request.to_owned_message(), self.i18n.languages())
             .await?;
 
         Response::ok(Empty::default())
@@ -289,8 +300,12 @@ pub(crate) trait ProductSetup: Send + Sync {
         setup: SetupJoin,
     ) -> Result<(), WifiSetupError>;
     async fn skip_wifi(&self, intl: &Intl) -> Result<(), ConnectError>;
-    async fn setup_device(&self, intl: &Intl, request: SettingsRequest)
-    -> Result<(), ConnectError>;
+    async fn setup_device(
+        &self,
+        intl: &Intl,
+        request: SettingsRequest,
+        languages: Languages,
+    ) -> Result<(), ConnectError>;
     fn in_progress(&self) -> bool;
 }
 
@@ -331,8 +346,10 @@ impl<T: BmcManager, F: FirmwareIndex> ProductSetup for DisplaySetup<T, F> {
         &self,
         intl: &Intl,
         request: SettingsRequest,
+        languages: Languages,
     ) -> Result<(), ConnectError> {
-        let config = parse_device_setup(intl, request).map_err(|v| bad_request(intl, v))?;
+        let config =
+            parse_device_setup(intl, request, languages).map_err(|v| bad_request(intl, v))?;
         self.inner.setup_device(config).await.or_status(intl)
     }
 }
@@ -369,6 +386,7 @@ impl<T: BmcManager, F: FirmwareIndex> ProductSetup for MinerSetup<T, F> {
         &self,
         intl: &Intl,
         request: SettingsRequest,
+        languages: Languages,
     ) -> Result<(), ConnectError> {
         // NOTE: every field is checked before anything is written, so a rejected
         // request leaves the device untouched and names each offending field.
@@ -389,7 +407,7 @@ impl<T: BmcManager, F: FirmwareIndex> ProductSetup for MinerSetup<T, F> {
             }
         };
 
-        let device = match parse_device_setup(intl, request) {
+        let device = match parse_device_setup(intl, request, languages) {
             Ok(device) => Some(device),
             Err(violations) => {
                 field_violations.extend(violations);
@@ -548,6 +566,7 @@ fn miner_form_violations(
 fn parse_device_setup(
     intl: &Intl,
     value: SettingsRequest,
+    languages: Languages,
 ) -> Result<DeviceSetupConfig, Vec<FieldViolation>> {
     const REPORTED: &str = "BUG: an invalid field is reported as a field violation";
     let mut field_violations = vec![];
@@ -564,10 +583,10 @@ fn parse_device_setup(
     let time_system = try_from_time_format(intl, value.time_format)
         .inspect_err(|e: &FieldViolation| field_violations.push(e.clone()));
 
-    let date_format = try_from_date_time(intl, value.date_format)
+    let date_format = try_from_date_layout(intl, value.date_format, languages)
         .inspect_err(|e: &FieldViolation| field_violations.push(e.clone()));
 
-    let number_format = try_from_number_format(intl, value.number_format)
+    let number_format = try_from_number_style(intl, value.number_format, languages)
         .inspect_err(|e: &FieldViolation| field_violations.push(e.clone()));
 
     let temperature_unit = try_from_temperature_unit(intl, value.temperature_unit)
@@ -619,11 +638,19 @@ pub(crate) fn try_from_time_format(
     }
 }
 
-pub(crate) fn try_from_date_time(
+/// Without the languages no picker offers Follow,
+/// so it is refused as if nothing were chosen.
+pub(crate) fn try_from_date_layout(
     intl: &Intl,
     value: EnumValue<DateFormat>,
-) -> Result<bmc_shared_time::time::DateFormat, FieldViolation> {
+    languages: Languages,
+) -> Result<DateLayout, FieldViolation> {
+    use bmc_shared_time::time::DateFormat as Fixed;
+
     match value.as_known().unwrap_or(DateFormat::Unspecified) {
+        DateFormat::FollowLanguage if languages == Languages::Offered => {
+            Ok(DateLayout::FollowLanguage)
+        }
         DateFormat::Unspecified | DateFormat::FollowLanguage => Err(violation(
             "date_format",
             format_message!(
@@ -632,14 +659,14 @@ pub(crate) fn try_from_date_time(
                 description: "Error under the date format field when nothing is chosen",
             ),
         )),
-        DateFormat::DdMmYyyyDot => Ok(bmc_shared_time::time::DateFormat::DdMmYyyyDot),
-        DateFormat::DdMmYyyySlash => Ok(bmc_shared_time::time::DateFormat::DdMmYyyySlash),
-        DateFormat::DMYyyySlash => Ok(bmc_shared_time::time::DateFormat::DMYyyySlash),
-        DateFormat::MDYyyySlash => Ok(bmc_shared_time::time::DateFormat::MDYyyySlash),
-        DateFormat::DdMmYyyyDash => Ok(bmc_shared_time::time::DateFormat::DdMmYyyyDash),
-        DateFormat::YyyyMDSlash => Ok(bmc_shared_time::time::DateFormat::YyyyMDSlash),
-        DateFormat::YyyyMmDdDot => Ok(bmc_shared_time::time::DateFormat::YyyyMmDdDot),
-        DateFormat::YyyyMmDdDash => Ok(bmc_shared_time::time::DateFormat::YyyyMmDdDash),
+        DateFormat::DdMmYyyyDot => Ok(DateLayout::Fixed(Fixed::DdMmYyyyDot)),
+        DateFormat::DdMmYyyySlash => Ok(DateLayout::Fixed(Fixed::DdMmYyyySlash)),
+        DateFormat::DMYyyySlash => Ok(DateLayout::Fixed(Fixed::DMYyyySlash)),
+        DateFormat::MDYyyySlash => Ok(DateLayout::Fixed(Fixed::MDYyyySlash)),
+        DateFormat::DdMmYyyyDash => Ok(DateLayout::Fixed(Fixed::DdMmYyyyDash)),
+        DateFormat::YyyyMDSlash => Ok(DateLayout::Fixed(Fixed::YyyyMDSlash)),
+        DateFormat::YyyyMmDdDot => Ok(DateLayout::Fixed(Fixed::YyyyMmDdDot)),
+        DateFormat::YyyyMmDdDash => Ok(DateLayout::Fixed(Fixed::YyyyMmDdDash)),
     }
 }
 
@@ -689,11 +716,14 @@ mod tests {
     use crate::web::grpc::tests::{
         assert_worded, no_session, reasons, status_text, the_reason, violation_fields, wire_request,
     };
-    use bmc_grpc::web::{NetworkConfig, NetworkConfigStatic, network_config::Protocol};
+    use bmc_grpc::web::{
+        NetworkConfig, NetworkConfigStatic, NumberFormat, network_config::Protocol,
+    };
     use bmc_intl::Language;
     use bmc_net::mock::MockNetworkManager;
     use bmc_platform::BosPlatform;
     use bmc_scheduler::JobScheduler;
+    use bmc_shared_utils::number_format::NumberStyle;
     use connectrpc::ErrorCode;
     use std::sync::atomic::AtomicBool;
     use tokio::sync::watch;
@@ -717,7 +747,7 @@ mod tests {
             let [_pool, hostname] = reasons(miner_form_violations(intl, None, Some("-")));
             refusals.push(hostname);
             refusals.extend(reasons::<6>(
-                parse_device_setup(intl, SettingsRequest::default())
+                parse_device_setup(intl, SettingsRequest::default(), Languages::Offered)
                     .expect_err("BUG: an empty form leaves every field unchosen"),
             ));
             let hostname = String::new;
@@ -771,8 +801,9 @@ mod tests {
 
     #[test]
     fn an_empty_form_names_every_unchosen_field_in_english() {
-        let violations = parse_device_setup(&english(), SettingsRequest::default())
-            .expect_err("BUG: an empty form leaves every field unchosen");
+        let violations =
+            parse_device_setup(&english(), SettingsRequest::default(), Languages::Offered)
+                .expect_err("BUG: an empty form leaves every field unchosen");
 
         let found: Vec<(&str, &str)> = violations
             .iter()
@@ -792,14 +823,68 @@ mod tests {
     }
 
     #[test]
+    fn a_setup_can_have_dates_follow_the_language() {
+        let form = SettingsRequest {
+            timezone_id: "Europe/Prague".to_owned(),
+            time_format: TimeFormat::TimeFormat24Hour.into(),
+            date_format: DateFormat::FollowLanguage.into(),
+            number_format: NumberFormat::SpaceGroupCommaDecimal.into(),
+            temperature_unit: TemperatureUnit::Celsius.into(),
+            unit_system: UnitSystem::Metric.into(),
+            ..SettingsRequest::default()
+        };
+
+        let setup = parse_device_setup(&english(), form, Languages::Offered)
+            .expect("BUG: every field is chosen");
+        assert_eq!(setup.date_format, DateLayout::FollowLanguage);
+    }
+
+    #[test]
+    fn a_setup_without_the_languages_refuses_to_follow_them() {
+        let form = SettingsRequest {
+            timezone_id: "Europe/Prague".to_owned(),
+            time_format: TimeFormat::TimeFormat24Hour.into(),
+            date_format: DateFormat::FollowLanguage.into(),
+            number_format: NumberFormat::FollowLanguage.into(),
+            temperature_unit: TemperatureUnit::Celsius.into(),
+            unit_system: UnitSystem::Metric.into(),
+            ..SettingsRequest::default()
+        };
+
+        let violations = parse_device_setup(&english(), form, Languages::Off)
+            .expect_err("BUG: no picker offers Follow without the languages");
+        let fields: Vec<&str> = violations.iter().map(|v| v.field.as_str()).collect();
+        assert_eq!(fields, ["date_format", "number_format"]);
+    }
+
+    #[test]
+    fn a_setup_can_have_numbers_follow_the_language() {
+        let form = SettingsRequest {
+            timezone_id: "Europe/Prague".to_owned(),
+            time_format: TimeFormat::TimeFormat24Hour.into(),
+            date_format: DateFormat::DdMmYyyyDot.into(),
+            number_format: NumberFormat::FollowLanguage.into(),
+            temperature_unit: TemperatureUnit::Celsius.into(),
+            unit_system: UnitSystem::Metric.into(),
+            ..SettingsRequest::default()
+        };
+
+        let setup = parse_device_setup(&english(), form, Languages::Offered)
+            .expect("BUG: every field is chosen");
+        assert_eq!(setup.number_format, NumberStyle::FollowLanguage);
+    }
+
+    #[test]
     fn a_request_asking_for_chinese_has_every_unchosen_field_named_in_it() {
         let violations = parse_device_setup(
             &crate::web::grpc::intl::asking_for("zh"),
             SettingsRequest::default(),
+            Languages::Offered,
         )
         .expect_err("BUG: an empty form leaves every field unchosen");
-        let english = parse_device_setup(&english(), SettingsRequest::default())
-            .expect_err("BUG: an empty form leaves every field unchosen");
+        let english =
+            parse_device_setup(&english(), SettingsRequest::default(), Languages::Offered)
+                .expect_err("BUG: an empty form leaves every field unchosen");
 
         assert_eq!(violations.len(), english.len());
         for (worded, english) in violations.iter().zip(&english) {
@@ -906,11 +991,7 @@ mod tests {
             let platform = BosPlatform::Bmm1;
             let (config, _accounts) = ConfigHandle::init(
                 dir.path().join("config.json"),
-                50,
-                50,
-                50,
-                50,
-                platform.product(),
+                crate::config::ConfigDefaults::for_tests(platform.product()),
             )
             .await;
             let manager = Arc::new(
@@ -937,7 +1018,7 @@ mod tests {
                 upgrades,
             );
             Self {
-                service: InitialSetupService::new(manager, setup),
+                service: InitialSetupService::new(manager, setup, I18nMarker::unset()),
                 _dir: dir,
                 _timezone: timezone,
             }

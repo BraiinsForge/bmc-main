@@ -327,7 +327,8 @@ fn backup_path_for(path: &Path) -> PathBuf {
 mod tests {
     use super::*;
     use bmc_intl::Language;
-    use bmc_shared_time::time::DateFormat;
+    use bmc_shared_time::time::{DateFormat, DateLayout};
+    use bmc_shared_utils::number_format::{NumberFormat, NumberStyle};
 
     #[test]
     fn current_version_parses_as_already_current() {
@@ -387,7 +388,7 @@ mod tests {
             .parse::<LoadedConfig>()
             .expect("BUG: the config parses")
             .into_parts();
-        config.set_date_format(DateFormat::DdMmYyyyDot);
+        config.set_date_format(DateLayout::Fixed(DateFormat::DdMmYyyyDot));
         assert_eq!(
             reloaded(&config).localization_config().language(),
             Language::EN_US
@@ -415,7 +416,7 @@ mod tests {
             .expect("BUG: the config parses")
             .into_parts();
         assert_eq!(config.localization_config().language(), Language::EN_GB);
-        config.set_date_format(DateFormat::MDYyyySlash);
+        config.set_date_format(DateLayout::Fixed(DateFormat::MDYyyySlash));
         assert_eq!(
             reloaded(&config).localization_config().language(),
             Language::EN_GB,
@@ -450,10 +451,97 @@ mod tests {
             assert_eq!(localization.language(), Language::EN_US, "{stored}");
             assert_eq!(
                 localization.date_format,
-                DateFormat::MDYyyySlash,
+                DateLayout::Fixed(DateFormat::MDYyyySlash),
                 "{stored}"
             );
         }
+    }
+
+    #[test]
+    fn every_fixed_layout_loads_and_saves_under_the_name_it_was_stored_by() {
+        for (name, format) in [
+            ("DdMmYyyyDot", DateFormat::DdMmYyyyDot),
+            ("DdMmYyyySlash", DateFormat::DdMmYyyySlash),
+            ("DMYyyySlash", DateFormat::DMYyyySlash),
+            ("MDYyyySlash", DateFormat::MDYyyySlash),
+            ("DdMmYyyyDash", DateFormat::DdMmYyyyDash),
+            ("YyyyMDSlash", DateFormat::YyyyMDSlash),
+            ("YyyyMmDdDot", DateFormat::YyyyMmDdDot),
+            ("YyyyMmDdDash", DateFormat::YyyyMmDdDash),
+        ] {
+            let (config, _) = without_language(name)
+                .parse::<LoadedConfig>()
+                .expect("BUG: the config parses")
+                .into_parts();
+            assert_eq!(
+                config.localization_config().date_format,
+                DateLayout::Fixed(format),
+                "{name}"
+            );
+            let written = serde_json::to_value(&config).expect("BUG: a config serializes");
+            assert_eq!(written["localization"]["date_format"], name, "{name}");
+        }
+    }
+
+    #[test]
+    fn dates_following_the_language_are_stored_by_that_name() {
+        let (mut config, _) = without_language("MDYyyySlash")
+            .parse::<LoadedConfig>()
+            .expect("BUG: the config parses")
+            .into_parts();
+        config.set_date_format(DateLayout::FollowLanguage);
+        let written = serde_json::to_value(&config).expect("BUG: a config serializes");
+
+        assert_eq!(written["localization"]["date_format"], "FollowLanguage");
+        assert_eq!(
+            reloaded(&config).localization_config().date_format,
+            DateLayout::FollowLanguage
+        );
+    }
+
+    #[test]
+    fn every_fixed_number_format_loads_and_saves_under_the_name_it_was_stored_by() {
+        for (name, format) in [
+            (
+                "SpaceGroupCommaDecimal",
+                NumberFormat::SpaceGroupCommaDecimal,
+            ),
+            ("CommaGroupDotDecimal", NumberFormat::CommaGroupDotDecimal),
+            ("DotGroupCommaDecimal", NumberFormat::DotGroupCommaDecimal),
+            ("SpaceGroupDotDecimal", NumberFormat::SpaceGroupDotDecimal),
+        ] {
+            let mut raw: serde_json::Value =
+                serde_json::from_str(&without_language("DdMmYyyyDot")).expect("BUG: JSON");
+            raw["localization"]["number_format"] = serde_json::json!(name);
+            let (config, _) = raw
+                .to_string()
+                .parse::<LoadedConfig>()
+                .expect("BUG: the config parses")
+                .into_parts();
+            assert_eq!(
+                config.localization_config().number_format,
+                NumberStyle::Fixed(format),
+                "{name}"
+            );
+            let written = serde_json::to_value(&config).expect("BUG: a config serializes");
+            assert_eq!(written["localization"]["number_format"], name, "{name}");
+        }
+    }
+
+    #[test]
+    fn numbers_following_the_language_are_stored_by_that_name() {
+        let (mut config, _) = without_language("DdMmYyyyDot")
+            .parse::<LoadedConfig>()
+            .expect("BUG: the config parses")
+            .into_parts();
+        config.set_number_format(NumberStyle::FollowLanguage);
+        let written = serde_json::to_value(&config).expect("BUG: a config serializes");
+
+        assert_eq!(written["localization"]["number_format"], "FollowLanguage");
+        assert_eq!(
+            reloaded(&config).localization_config().number_format,
+            NumberStyle::FollowLanguage
+        );
     }
 
     #[test]

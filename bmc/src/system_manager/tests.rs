@@ -100,11 +100,7 @@ async fn scripted_controller(
     let tmp = tempfile::tempdir().expect("BUG: tempdir creation must succeed in tests");
     let (handle, _extracted_accounts) = ConfigHandle::init(
         tmp.path().join("bmc-config.json"),
-        50,
-        50,
-        50,
-        50,
-        bmc_platform::Product::Bmc100,
+        crate::config::ConfigDefaults::for_tests(bmc_platform::Product::Bmc100),
     )
     .await;
     let controller = DisplayBacklightController::new(

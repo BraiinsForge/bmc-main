@@ -124,11 +124,7 @@ async fn empty_config(dir: &Path) -> Arc<RwLock<ConfigHandle>> {
     Arc::new(RwLock::new(
         ConfigHandle::init(
             dir.join("bmc-config.json"),
-            50,
-            50,
-            50,
-            50,
-            bmc_platform::Product::Bmc100,
+            crate::config::ConfigDefaults::for_tests(bmc_platform::Product::Bmc100),
         )
         .await
         .0,

@@ -24,12 +24,14 @@ use bmc_grpc::google::rpc::BadRequest;
 use bmc_grpc::google::rpc::bad_request::FieldViolation;
 use bmc_grpc::web::NumberFormat;
 use bmc_intl::{Intl, format_message};
+use bmc_shared_utils::number_format::NumberStyle;
 use buffa::{EnumValue, MessageName as _};
 use chrono::NaiveTime;
 use connectrpc::{ConnectError, ErrorDetail};
 use tracing::{error, warn};
 
 use crate::BmcManager;
+use crate::i18n::Languages;
 use crate::manager::BmcState;
 
 pub type ParseOutput<T> = (Option<T>, FieldViolations);
@@ -353,11 +355,19 @@ pub fn parse_hhmm_to_naive_time(intl: &Intl, input: &str) -> Result<NaiveTime, C
     })
 }
 
-pub(crate) fn try_from_number_format(
+/// Without the languages no picker offers Follow,
+/// so it is refused as if nothing were chosen.
+pub(crate) fn try_from_number_style(
     intl: &Intl,
     value: EnumValue<NumberFormat>,
-) -> Result<bmc_shared_utils::number_format::NumberFormat, FieldViolation> {
+    languages: Languages,
+) -> Result<NumberStyle, FieldViolation> {
+    use bmc_shared_utils::number_format::NumberFormat as Fixed;
+
     match value.as_known().unwrap_or(NumberFormat::Unspecified) {
+        NumberFormat::FollowLanguage if languages == Languages::Offered => {
+            Ok(NumberStyle::FollowLanguage)
+        }
         NumberFormat::Unspecified | NumberFormat::FollowLanguage => Err(violation(
             "number_format",
             format_message!(
@@ -367,17 +377,11 @@ pub(crate) fn try_from_number_format(
             ),
         )),
         NumberFormat::SpaceGroupCommaDecimal => {
-            Ok(bmc_shared_utils::number_format::NumberFormat::SpaceGroupCommaDecimal)
+            Ok(NumberStyle::Fixed(Fixed::SpaceGroupCommaDecimal))
         }
-        NumberFormat::CommaGroupDotDecimal => {
-            Ok(bmc_shared_utils::number_format::NumberFormat::CommaGroupDotDecimal)
-        }
-        NumberFormat::DotGroupCommaDecimal => {
-            Ok(bmc_shared_utils::number_format::NumberFormat::DotGroupCommaDecimal)
-        }
-        NumberFormat::SpaceGroupDotDecimal => {
-            Ok(bmc_shared_utils::number_format::NumberFormat::SpaceGroupDotDecimal)
-        }
+        NumberFormat::CommaGroupDotDecimal => Ok(NumberStyle::Fixed(Fixed::CommaGroupDotDecimal)),
+        NumberFormat::DotGroupCommaDecimal => Ok(NumberStyle::Fixed(Fixed::DotGroupCommaDecimal)),
+        NumberFormat::SpaceGroupDotDecimal => Ok(NumberStyle::Fixed(Fixed::SpaceGroupDotDecimal)),
     }
 }
 

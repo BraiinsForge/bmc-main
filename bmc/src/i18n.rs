@@ -45,9 +45,20 @@ impl I18nMarker {
 
     /// Looked up on every call, so creating or removing the file takes effect at once.
     #[must_use]
-    pub fn is_set(&self) -> bool {
-        self.0.exists()
+    pub fn languages(&self) -> Languages {
+        if self.0.exists() {
+            Languages::Offered
+        } else {
+            Languages::Off
+        }
     }
+}
+
+/// Whether the device offers its languages, as the marker file says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Languages {
+    Offered,
+    Off,
 }
 
 /// The language `tag` names, when the device offers it, spelled as it lists it:
@@ -56,6 +67,13 @@ pub(crate) fn offered(translations: &Translations, tag: &str) -> Option<Language
     Language::parse(tag)
         .ok()
         .filter(|language| language.tag() == tag && translations.languages().contains(language))
+}
+
+/// The languages bmc put in effect, on a device whose display offers them.
+pub(crate) fn offered_by(compositor: &dyn crate::compositor::Compositor) -> Option<Vec<Language>> {
+    compositor
+        .offers_languages()
+        .then(|| Translations::shared().languages())
 }
 
 /// `language` while the device offers it: none once it no longer does,

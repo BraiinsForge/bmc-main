@@ -41,6 +41,12 @@ Each widget entry carries `params_version` beside `params`: the widget version w
 - The next gate (boot or package reload) fills it when the package's `programs.params_migrator` succeeds; otherwise the
   next edit of the widget does. See [`widget-manifest.md`](widget-manifest.md#programs).
 
+### Following the language
+
+Dates and numbers that follow the device language are stored as `"FollowLanguage"` in `date_format` and `number_format`.
+An older BMC application can't read such a file: it backs it up to `<config>.json.bcp` and starts from its default
+configuration.
+
 ### Dispatch
 
 ```

@@ -63,3 +63,30 @@ fn a_stored_language_the_device_no_longer_offers_reaches_the_display_as_none() {
     let updates = Coordinator::localization_updates(&config, Some(offered));
     assert_eq!(updates.last(), Some(&SettingUpdate::Language(None)));
 }
+
+#[test]
+fn under_follow_a_display_offered_languages_hears_follow_and_one_without_todays_defaults() {
+    use bmc_shared_time::time::{DateFormat, DateLayout};
+    use bmc_shared_utils::number_format::{NumberFormat, NumberStyle};
+
+    let mut config = LocalizationConfig::default();
+    config.date_format = DateLayout::FollowLanguage;
+    config.number_format = NumberStyle::FollowLanguage;
+    let offered = vec![bmc_intl::Language::EN_GB, bmc_intl::Language::EN_US];
+
+    let told = Coordinator::localization_updates(&config, Some(offered));
+    assert!(
+        told.contains(&SettingUpdate::DateFormat(DateLayout::FollowLanguage))
+            && told.contains(&SettingUpdate::NumberFormat(NumberStyle::FollowLanguage)),
+        "{told:?}"
+    );
+    let untold = Coordinator::localization_updates(&config, None);
+    assert!(
+        untold.contains(&SettingUpdate::DateFormat(DateLayout::Fixed(
+            DateFormat::DdMmYyyyDot
+        ))) && untold.contains(&SettingUpdate::NumberFormat(NumberStyle::Fixed(
+            NumberFormat::SpaceGroupCommaDecimal
+        ))),
+        "{untold:?}"
+    );
+}

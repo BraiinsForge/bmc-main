@@ -34,7 +34,7 @@ use crate::compositor::{
     AccessPointInfo, AlarmCommand, Compositor, CompositorEvent, SetupProgress, UpgradeKind,
     UpgradeRunSnapshot, UpgradeRunStatus, run_night_mode_cycling_task, run_screen_blank_reset_task,
 };
-use crate::config::ConfigHandle;
+use crate::config::{ConfigDefaults, ConfigHandle};
 use crate::credential;
 use crate::initial_setup::{InitSetupState, InitialSetup, Uplink};
 use crate::led::{LedController, run_led_state_task};
@@ -888,11 +888,15 @@ where
 
         let (mut config_handle, extracted_accounts) = ConfigHandle::init(
             config.config_path.clone(),
-            config.default_brightness_pct,
-            config.default_night_mode_brightness_pct,
-            config.default_volume_pct,
-            config.default_night_mode_volume_pct,
-            manager.platform().product(),
+            ConfigDefaults {
+                brightness_pct: config.default_brightness_pct,
+                night_mode_brightness_pct: config.default_night_mode_brightness_pct,
+                sound_volume_pct: config.default_volume_pct,
+                night_mode_sound_volume_pct: config.default_night_mode_volume_pct,
+                product: manager.platform().product(),
+                languages: crate::i18n::I18nMarker::new(config.server_config.i18n_marker.clone())
+                    .languages(),
+            },
         )
         .await;
 

@@ -53,7 +53,11 @@ use tracing::{debug, info, warn};
 use uuid::Uuid;
 
 use crate::{
-    BmcManager, config::ConfigHandle, i18n::I18nMarker, manager::BmcState, widget::WidgetRegistry,
+    BmcManager,
+    config::ConfigHandle,
+    i18n::{I18nMarker, Languages},
+    manager::BmcState,
+    widget::WidgetRegistry,
 };
 
 use super::{ServerConfig, captive_portal::CaptivePortalLayer, grpc::listed_tag};
@@ -465,7 +469,7 @@ impl<T: BmcManager> HttpServer<T> {
             device_config,
         }): State<SystemScriptState>,
     ) -> impl IntoResponse {
-        let i18n = i18n.is_set();
+        let i18n = i18n.languages() == Languages::Offered;
         let language = if i18n {
             let language = device_config.read().await.localization_config().language();
             boot_language(&Translations::shared(), language)
@@ -1646,11 +1650,7 @@ mod tests {
         async fn device_config(dir: &std::path::Path) -> Arc<RwLock<ConfigHandle>> {
             let (handle, _accounts) = ConfigHandle::init(
                 dir.join("bmc-config.json"),
-                50,
-                50,
-                50,
-                50,
-                bmc_platform::Product::Bmc100,
+                crate::config::ConfigDefaults::for_tests(bmc_platform::Product::Bmc100),
             )
             .await;
             Arc::new(RwLock::new(handle))

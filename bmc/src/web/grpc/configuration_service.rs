@@ -20,7 +20,7 @@
 // the grant above.
 
 use crate::config::ConfigHandle;
-use crate::i18n::I18nMarker;
+use crate::i18n::{I18nMarker, Languages};
 use crate::sound::Sounds;
 use crate::system_manager::SystemManager;
 
@@ -36,8 +36,8 @@ use bmc_grpc::web::{
     SoundVolumeSettingsResponse, TimeInterval,
 };
 use bmc_intl::{Intl, Translations, format_message};
-use bmc_shared_time::time::{DateFormat, TimeSystem};
-use bmc_shared_utils::number_format::NumberFormat;
+use bmc_shared_time::time::{DateFormat, DateLayout, TimeSystem};
+use bmc_shared_utils::number_format::{NumberFormat, NumberStyle};
 use bmc_shared_utils::temperature::TemperatureUnit;
 use bmc_shared_utils::unit_system::UnitSystem;
 use buffa_types::google::protobuf::{BoolValue, Empty, UInt32Value};
@@ -51,13 +51,12 @@ use tracing::{error, warn};
 
 use super::alarm::{map_weekday_from_proto, map_weekday_to_proto};
 use super::initial_setup::{
-    try_from_date_time, try_from_temperature_unit, try_from_time_format, try_from_unit_system,
+    try_from_date_layout, try_from_temperature_unit, try_from_time_format, try_from_unit_system,
 };
 use super::intl::intl;
 use super::language::{listed_tag, save_language};
 use super::shared::{
-    bad_request, invalid_field, naive_time_to_hhmm, parse_hhmm_to_naive_time,
-    try_from_number_format,
+    bad_request, invalid_field, naive_time_to_hhmm, parse_hhmm_to_naive_time, try_from_number_style,
 };
 use crate::sound::SoundController;
 
@@ -363,6 +362,8 @@ impl<T: DisplayBacklightDriver> GrpcConfigurationService for ConfigurationServic
             let data_collection = config.data_collection();
             (localization, data_collection)
         };
+        let languages = self.i18n.languages();
+        let (date_format, number_format) = localization.formats(languages);
 
         Response::ok(GeneralSettingsDataResponse {
             data_collection: BoolValue {
@@ -371,16 +372,15 @@ impl<T: DisplayBacklightDriver> GrpcConfigurationService for ConfigurationServic
             }
             .into(),
             time_format: map_time_system_to_proto(localization.time_system).into(),
-            date_format: map_date_format_to_proto(localization.date_format).into(),
-            number_format: map_number_format_to_proto(localization.number_format).into(),
+            date_format: map_date_layout_to_proto(date_format).into(),
+            number_format: map_number_style_to_proto(number_format).into(),
             first_day_of_week: map_weekday_to_proto(localization.first_day_of_week).into(),
             temperature_unit: map_temperature_unit_to_proto(localization.temperature_unit).into(),
             unit_system: map_unit_system_to_proto(localization.unit_system).into(),
             // Absent without the marker, as the BMC application sent it before the setting.
-            language: if self.i18n.is_set() {
-                listed_tag(&Translations::shared(), localization.language())
-            } else {
-                None
+            language: match languages {
+                Languages::Offered => listed_tag(&Translations::shared(), localization.language()),
+                Languages::Off => None,
             },
             show_seconds_status_bar: BoolValue {
                 value: localization.show_seconds_in_status_bar,
@@ -421,11 +421,12 @@ impl<T: DisplayBacklightDriver> GrpcConfigurationService for ConfigurationServic
         request: ServiceRequest<'_, SetNumberFormatRequest>,
     ) -> ServiceResult<Empty> {
         let intl = intl(&ctx);
-        let number_format = try_from_number_format(&intl, request.number_format)
-            .map_err(|violation| bad_request(&intl, vec![violation]))?;
+        let number_style =
+            try_from_number_style(&intl, request.number_format, self.i18n.languages())
+                .map_err(|violation| bad_request(&intl, vec![violation]))?;
 
         let mut config = self.config_handle.write().await;
-        config.set_number_format(number_format);
+        config.set_number_format(number_style);
 
         config.save().await.map_err(|e| {
             error!("Failed to save number_format, error {e}");
@@ -445,11 +446,11 @@ impl<T: DisplayBacklightDriver> GrpcConfigurationService for ConfigurationServic
         request: ServiceRequest<'_, SetDateFormatRequest>,
     ) -> ServiceResult<Empty> {
         let intl = intl(&ctx);
-        let date_format = try_from_date_time(&intl, request.date_format)
+        let date_layout = try_from_date_layout(&intl, request.date_format, self.i18n.languages())
             .map_err(|violation| bad_request(&intl, vec![violation]))?;
 
         let mut config = self.config_handle.write().await;
-        config.set_date_format(date_format);
+        config.set_date_format(date_layout);
 
         config.save().await.map_err(|e| {
             error!("Failed to save date_format, error {e}");
@@ -745,25 +746,35 @@ fn map_time_system_to_proto(value: TimeSystem) -> web::TimeFormat {
     }
 }
 
-fn map_date_format_to_proto(value: DateFormat) -> web::DateFormat {
+pub(super) fn map_date_layout_to_proto(value: DateLayout) -> web::DateFormat {
     match value {
-        DateFormat::DdMmYyyyDot => web::DateFormat::DdMmYyyyDot,
-        DateFormat::DdMmYyyySlash => web::DateFormat::DdMmYyyySlash,
-        DateFormat::DMYyyySlash => web::DateFormat::DMYyyySlash,
-        DateFormat::MDYyyySlash => web::DateFormat::MDYyyySlash,
-        DateFormat::DdMmYyyyDash => web::DateFormat::DdMmYyyyDash,
-        DateFormat::YyyyMDSlash => web::DateFormat::YyyyMDSlash,
-        DateFormat::YyyyMmDdDot => web::DateFormat::YyyyMmDdDot,
-        DateFormat::YyyyMmDdDash => web::DateFormat::YyyyMmDdDash,
+        DateLayout::FollowLanguage => web::DateFormat::FollowLanguage,
+        DateLayout::Fixed(DateFormat::DdMmYyyyDot) => web::DateFormat::DdMmYyyyDot,
+        DateLayout::Fixed(DateFormat::DdMmYyyySlash) => web::DateFormat::DdMmYyyySlash,
+        DateLayout::Fixed(DateFormat::DMYyyySlash) => web::DateFormat::DMYyyySlash,
+        DateLayout::Fixed(DateFormat::MDYyyySlash) => web::DateFormat::MDYyyySlash,
+        DateLayout::Fixed(DateFormat::DdMmYyyyDash) => web::DateFormat::DdMmYyyyDash,
+        DateLayout::Fixed(DateFormat::YyyyMDSlash) => web::DateFormat::YyyyMDSlash,
+        DateLayout::Fixed(DateFormat::YyyyMmDdDot) => web::DateFormat::YyyyMmDdDot,
+        DateLayout::Fixed(DateFormat::YyyyMmDdDash) => web::DateFormat::YyyyMmDdDash,
     }
 }
 
-fn map_number_format_to_proto(value: NumberFormat) -> web::NumberFormat {
+pub(super) fn map_number_style_to_proto(value: NumberStyle) -> web::NumberFormat {
     match value {
-        NumberFormat::SpaceGroupCommaDecimal => web::NumberFormat::SpaceGroupCommaDecimal,
-        NumberFormat::CommaGroupDotDecimal => web::NumberFormat::CommaGroupDotDecimal,
-        NumberFormat::DotGroupCommaDecimal => web::NumberFormat::DotGroupCommaDecimal,
-        NumberFormat::SpaceGroupDotDecimal => web::NumberFormat::SpaceGroupDotDecimal,
+        NumberStyle::FollowLanguage => web::NumberFormat::FollowLanguage,
+        NumberStyle::Fixed(NumberFormat::SpaceGroupCommaDecimal) => {
+            web::NumberFormat::SpaceGroupCommaDecimal
+        }
+        NumberStyle::Fixed(NumberFormat::CommaGroupDotDecimal) => {
+            web::NumberFormat::CommaGroupDotDecimal
+        }
+        NumberStyle::Fixed(NumberFormat::DotGroupCommaDecimal) => {
+            web::NumberFormat::DotGroupCommaDecimal
+        }
+        NumberStyle::Fixed(NumberFormat::SpaceGroupDotDecimal) => {
+            web::NumberFormat::SpaceGroupDotDecimal
+        }
     }
 }
 

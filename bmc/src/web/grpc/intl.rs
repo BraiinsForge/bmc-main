@@ -51,7 +51,7 @@ fn requested_language(translations: &Translations, header: Option<&HeaderValue>)
 }
 
 /// The formatter a request asking for `tag` gets,
-/// over the firmware's own language packs.
+/// over the BMC application's own language packs.
 #[cfg(test)]
 pub(crate) fn asking_for(tag: &'static str) -> Intl {
     let translations = tests::profile_translations();

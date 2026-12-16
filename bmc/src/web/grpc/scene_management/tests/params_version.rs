@@ -89,9 +89,12 @@ pub(super) async fn fixture_with(
 
     let config_path = temp.path().join("bmc-config.json");
     let config = Arc::new(RwLock::new(
-        ConfigHandle::init(config_path, 50, 50, 50, 50, bmc_platform::Product::Bmc100)
-            .await
-            .0,
+        ConfigHandle::init(
+            config_path,
+            crate::config::ConfigDefaults::for_tests(bmc_platform::Product::Bmc100),
+        )
+        .await
+        .0,
     ));
 
     let widget_manager =

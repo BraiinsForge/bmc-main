@@ -29,9 +29,9 @@ use crate::{
 };
 use anyhow::Context as _;
 use bmc_platform::HardwareProfile;
-use bmc_shared_time::time::{DateFormat, TimeSystem, Timezone};
+use bmc_shared_time::time::{DateLayout, TimeSystem, Timezone};
 use bmc_shared_utils::{
-    number_format::NumberFormat, temperature::TemperatureUnit, unit_system::UnitSystem,
+    number_format::NumberStyle, temperature::TemperatureUnit, unit_system::UnitSystem,
 };
 use bmc_upgrade::firmware::FirmwareIndex;
 use std::{
@@ -796,8 +796,8 @@ pub(crate) struct DeviceSetupConfig {
     pub(crate) timezone: Timezone,
     pub(crate) system_password: Option<String>,
     pub(crate) time_system: TimeSystem,
-    pub(crate) date_format: DateFormat,
-    pub(crate) number_format: NumberFormat,
+    pub(crate) date_format: DateLayout,
+    pub(crate) number_format: NumberStyle,
     pub(crate) data_collection: bool,
     pub(crate) temperature_unit: TemperatureUnit,
     pub(crate) unit_system: UnitSystem,
