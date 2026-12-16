@@ -37,7 +37,7 @@ export interface DatetimeProps {
 export function Datetime(props: DatetimeProps) {
     const { value, format, placeholder = '---', tzname, className, ...rest } = props;
     const formats = useStore(x => x.formats);
-    const $format = format || `${dateLayout(formats.date)} ${timeLayout(formats.time)}`;
+    const $format = format || `${dateLayout(formats.date, formats.language)} ${timeLayout(formats.time)}`;
 
     let res: ReactNode = placeholder;
     if (value != null) res = localTimeFormat(value, $format, tzname, FAULT_MARKER);

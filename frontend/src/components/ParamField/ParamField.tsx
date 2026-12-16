@@ -41,7 +41,7 @@ import {
 import { timeFormat, timeParse } from 'd3-time-format';
 import * as pb from '@/proto';
 import { store, useStore } from '@/store';
-import { dateInputPattern, flatpickrDateLayout } from '@/lib/time';
+import { dateInputPattern, dateLayout, dateLayoutHint, flatpickrDateLayout } from '@/lib/time';
 import { useID, type iField } from '@/lib/form';
 import { useIsTouchDevice } from '@/lib/react';
 import { assertUnreachable, ownValue } from '@/lib/ts';
@@ -330,7 +330,9 @@ interface DateFieldProps {
 function DateField(props: DateFieldProps) {
     const { id, labelText, hideLabel, helperText, placeholder, error, value, onChange } = props;
     const intl = useIntl();
-    const { date: dateFormat, firstDay } = useStore(x => x.formats);
+    const formats = useStore(x => x.formats);
+    const layout = dateLayout(formats.date, formats.language);
+    const { firstDay } = formats;
     const language = new Intl.Locale(intl.locale).language;
     // Carbon sets the date again whenever `value` changes identity, moving the calendar back to it.
     // Anything but an ISO date shows as empty, rather than flatpickr misreading it in the device's layout.
@@ -341,7 +343,7 @@ function DateField(props: DateFieldProps) {
             key={`${language}:${firstDay}`}
             className={css.datePicker}
             datePickerType="single"
-            dateFormat={flatpickrDateLayout(dateFormat)}
+            dateFormat={flatpickrDateLayout(layout)}
             locale={{
                 locale: language,
                 // flatpickr counts from Sunday, the device from Monday.
@@ -365,9 +367,9 @@ function DateField(props: DateFieldProps) {
                 helperText={helperText}
                 invalid={!!error}
                 invalidText={error}
-                placeholder={placeholder ?? ((dateFormat && pb.dateFormatToString(dateFormat)) || undefined)}
+                placeholder={placeholder ?? dateLayoutHint(layout)}
                 // Carbon's own default only fits slash layouts with the year last.
-                pattern={dateInputPattern(dateFormat)}
+                pattern={dateInputPattern(layout)}
             />
         </DatePicker>
     );

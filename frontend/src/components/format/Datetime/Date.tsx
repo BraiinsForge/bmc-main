@@ -25,6 +25,6 @@ import { Datetime, type DatetimeProps } from './Datetime';
 
 export type DateProps = Omit<DatetimeProps, 'format' | 'tzname'>;
 export function Date(props: DateProps) {
-    const format = useStore(x => dateLayout(x.formats.date));
+    const format = useStore(x => dateLayout(x.formats.date, x.formats.language));
     return <Datetime {...props} tzname="UTC" format={format} />;
 }

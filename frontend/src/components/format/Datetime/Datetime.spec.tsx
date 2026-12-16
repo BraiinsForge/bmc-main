@@ -25,18 +25,30 @@ import * as pb from '@/proto';
 import { mocks } from '@/proto/transport';
 import type { ServiceMocks } from '@/lib/proto';
 import { store } from '@/store';
+import { deckSystemWire } from '@/pages/workspace/Display/capabilities.fixture';
 
 import { Date as DateOnly } from './Date';
 import { Datetime, type DatetimeProps } from './Datetime';
 
 beforeEach(cleanup);
 
-async function prefer(dateFormat: pb.DateFormat, timeFormat: pb.TimeFormat): Promise<void> {
+async function prefer(dateFormat: pb.DateFormat, timeFormat: pb.TimeFormat, language?: string): Promise<void> {
     const methods: Partial<ServiceMocks<typeof pb.ConfigurationService>> = {
-        getGeneralSettingsData: () => pb.create(pb.GeneralSettingsDataResponseSchema, { dateFormat, timeFormat }),
+        getGeneralSettingsData: () =>
+            pb.create(pb.GeneralSettingsDataResponseSchema, { dateFormat, timeFormat, language }),
     };
     mocks.service(pb.ConfigurationService, methods as ServiceMocks<typeof pb.ConfigurationService>);
     await store.loadFormats();
+}
+
+/**
+ * Boots the store as a device whose languages
+ * are on, or as one without them.
+ */
+function bootOffering(i18n: boolean): void {
+    Object.assign(window, { SYSTEM: { ...deckSystemWire(), i18n } });
+    store.boot();
+    Reflect.deleteProperty(window, 'SYSTEM');
 }
 
 function renderDatetime(props: DatetimeProps) {
@@ -69,6 +81,7 @@ describe("<Date /> and <Datetime /> by the device's preferences", () => {
     const written = (rendered: { baseElement: HTMLElement }) => rendered.baseElement.querySelector('span')?.textContent;
 
     afterEach(async () => {
+        bootOffering(false);
         await prefer(pb.DateFormat.DD_MM_YYYY_DOT, pb.TimeFormat.TIME_FORMAT_24_HOUR);
         mocks.clear();
     });
@@ -86,6 +99,29 @@ describe("<Date /> and <Datetime /> by the device's preferences", () => {
         await prefer(dateFormat, pb.TimeFormat.TIME_FORMAT_24_HOUR);
 
         expect(written(render(<DateOnly value={value} />))).toEqual(expected);
+    });
+
+    test.each([
+        ['en-GB', '05/08/2025'],
+        ['en-US', '8/5/2025'],
+        ['de', '5.8.2025'],
+        ['zh', '2025/8/5'],
+    ])('under Follow the device language %s writes %s', async (language, expected) => {
+        await prefer(pb.DateFormat.FOLLOW_LANGUAGE, pb.TimeFormat.TIME_FORMAT_24_HOUR, language);
+        expect(written(render(<DateOnly value={value} />))).toEqual(expected);
+    });
+
+    test('under Follow, settings naming no language write as a device offering languages speaks', async () => {
+        bootOffering(true);
+        await prefer(pb.DateFormat.FOLLOW_LANGUAGE, pb.TimeFormat.TIME_FORMAT_24_HOUR);
+        expect(written(render(<DateOnly value={value} />))).toEqual('05/08/2025');
+    });
+
+    test('under Follow a shown date follows a change of the device language', async () => {
+        await prefer(pb.DateFormat.FOLLOW_LANGUAGE, pb.TimeFormat.TIME_FORMAT_24_HOUR, 'en-GB');
+        const rendered = render(<DateOnly value={value} />);
+        await act(() => prefer(pb.DateFormat.FOLLOW_LANGUAGE, pb.TimeFormat.TIME_FORMAT_24_HOUR, 'en-US'));
+        expect(written(rendered)).toEqual('8/5/2025');
     });
 
     test.each([

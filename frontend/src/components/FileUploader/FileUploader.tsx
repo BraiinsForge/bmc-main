@@ -44,7 +44,7 @@ export interface FileUploaderProps {
 export function FileUploader(props: FileUploaderProps) {
     const { id, accept, onChange } = props;
     const { formatMessage } = useIntl();
-    const numberFormat = useStore(x => x.formats.number);
+    const formats = useStore(x => x.formats);
     const [chosen, setChosen] = useState<null | { file: File; invalid: boolean }>(null);
 
     const choose = (file: undefined | File): void => {
@@ -75,7 +75,10 @@ export function FileUploader(props: FileUploaderProps) {
                 <div className={cn(css.file, chosen.invalid && css.invalid)}>
                     <div className={css.name} title={chosen.file.name}>
                         <span children={chosen.file.name} />
-                        <span className={css.size} children={formatBytes(chosen.file.size, numberFormat)} />
+                        <span
+                            className={css.size}
+                            children={formatBytes(chosen.file.size, formats.number, formats.language)}
+                        />
                     </div>
                     <span className={css.actions}>
                         <button

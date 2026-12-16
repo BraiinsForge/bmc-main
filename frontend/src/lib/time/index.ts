@@ -71,7 +71,7 @@ export function parseAlarmTime(input: string, format: TimeFormat): string {
 }
 
 // The layouts the device writes its dates in (`DateFormat` in `bmc-shared/time`), in `d3-time-format`'s notation.
-const DATE_LAYOUTS: Record<DateFormat, string> = {
+const DATE_LAYOUTS: Record<Exclude<DateFormat, DateFormat.FOLLOW_LANGUAGE>, string> = {
     [DateFormat.UNSPECIFIED]: '%d.%m.%Y',
     [DateFormat.DD_MM_YYYY_DOT]: '%d.%m.%Y',
     [DateFormat.DD_MM_YYYY_SLASH]: '%d/%m/%Y',
@@ -83,17 +83,65 @@ const DATE_LAYOUTS: Record<DateFormat, string> = {
     [DateFormat.YYYY_MM_DD_DASH]: '%Y-%m-%d',
 };
 
-export function dateLayout(format: DateFormat): string {
+// Tuesday 4 March 2025: a day and a month below ten show whether a language pads them.
+const PADDING_PROBE = new Date(Date.UTC(2025, 2, 4));
+
+const languageLayouts = new Map<string, string>();
+
+/**
+ * `language`'s numeric date in `d3-time-format`'s notation,
+ * its digits Latin and its calendar Gregorian so a date picker can read it back.
+ */
+function languageDateLayout(language: string): string {
+    const known = languageLayouts.get(language);
+    if (known !== undefined) return known;
+    const parts = new Intl.DateTimeFormat(language, {
+        year: 'numeric',
+        month: 'numeric',
+        day: 'numeric',
+        calendar: 'gregory',
+        numberingSystem: 'latn',
+        timeZone: 'UTC',
+    }).formatToParts(PADDING_PROBE);
+    const layout = parts
+        .map(({ type, value }) => {
+            switch (type) {
+                case 'day':
+                    return value.length > 1 ? '%d' : '%-d';
+
+                case 'month':
+                    return value.length > 1 ? '%m' : '%-m';
+
+                case 'year':
+                    return '%Y';
+
+                // Arabic marks each separator right-to-left,
+                // which nobody can type into the field.
+                default:
+                    return value.replace(/\p{Bidi_Control}/gu, '');
+            }
+        })
+        .join('');
+    languageLayouts.set(language, layout);
+    return layout;
+}
+
+export function fixedDateLayout(format: Exclude<DateFormat, DateFormat.FOLLOW_LANGUAGE>): string {
     return DATE_LAYOUTS[format];
 }
 
+/** The device's date layout: the fixed one, or under Follow its `language`'s. */
+export function dateLayout(format: DateFormat, language: string): string {
+    return format === DateFormat.FOLLOW_LANGUAGE ? languageDateLayout(language) : fixedDateLayout(format);
+}
+
 function rewriteDateLayout(
-    format: DateFormat,
+    layout: string,
     tokens: Partial<Record<string, string>>,
     literal: (text: string) => string,
 ): string {
     // Splitting on a captured token leaves the literal text at even indices and the tokens at odd ones.
-    const parts = DATE_LAYOUTS[format].split(/(%-?[a-zA-Z])/);
+    const parts = layout.split(/(%-?[a-zA-Z])/);
     return parts
         .map((part, i) => {
             if (i % 2 === 0) return literal(part);
@@ -104,16 +152,21 @@ function rewriteDateLayout(
         .join('');
 }
 
-/** The device's date layout in flatpickr's notation, for a date picker. */
-export function flatpickrDateLayout(format: DateFormat): string {
-    return rewriteDateLayout(format, { '%d': 'd', '%-d': 'j', '%m': 'm', '%-m': 'n', '%Y': 'Y' }, x => x);
+/** A date layout in flatpickr's notation, for a date picker. */
+export function flatpickrDateLayout(layout: string): string {
+    return rewriteDateLayout(layout, { '%d': 'd', '%-d': 'j', '%m': 'm', '%-m': 'n', '%Y': 'Y' }, x => x);
 }
 
-/** An input `pattern` that a date written in the device's layout matches. */
-export function dateInputPattern(format: DateFormat): string {
+/** An input `pattern` that a date written in `layout` matches. */
+export function dateInputPattern(layout: string): string {
     const day = '\\d{1,2}';
     const tokens = { '%d': '\\d{2}', '%-d': day, '%m': '\\d{2}', '%-m': day, '%Y': '\\d{4}' };
-    return rewriteDateLayout(format, tokens, escapeRegExp);
+    return rewriteDateLayout(layout, tokens, escapeRegExp);
+}
+
+/** `layout` as a hint of what to type: `DD.MM.YYYY`, `M/D/YYYY`. */
+export function dateLayoutHint(layout: string): string {
+    return rewriteDateLayout(layout, { '%d': 'DD', '%-d': 'D', '%m': 'MM', '%-m': 'M', '%Y': 'YYYY' }, x => x);
 }
 
 /**

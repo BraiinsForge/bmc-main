@@ -22,6 +22,11 @@ import { cleanup, render, screen } from '@testing-library/react/pure';
 import { IntlProvider } from 'react-intl';
 import { afterEach, describe, expect, test } from '@rstest/core';
 
+import * as pb from '@/proto';
+import { mocks } from '@/proto/transport';
+import type { ServiceMocks } from '@/lib/proto';
+import { store } from '@/store';
+
 import type { UpgradeShape, UpgradeStepperProps } from './UpgradeStepper';
 import { UpgradeStepper } from './UpgradeStepper';
 import { fixtures } from './UpgradeStepper.fixtures';
@@ -47,7 +52,21 @@ const EXPECTED_LABELS: Record<UpgradeShape, string[]> = {
     ],
 };
 
-afterEach(cleanup);
+const deviceFormats = store.formats;
+
+async function prefer(numberFormat: pb.NumberFormat, language: string): Promise<void> {
+    const methods: Partial<ServiceMocks<typeof pb.ConfigurationService>> = {
+        getGeneralSettingsData: () => pb.create(pb.GeneralSettingsDataResponseSchema, { numberFormat, language }),
+    };
+    mocks.service(pb.ConfigurationService, methods as ServiceMocks<typeof pb.ConfigurationService>);
+    await store.loadFormats();
+}
+
+afterEach(async () => {
+    cleanup();
+    await prefer(deviceFormats.number, deviceFormats.language);
+    mocks.clear();
+});
 
 describe('UpgradeStepper', () => {
     test.each(Object.entries(fixtures))('%s renders every step of its shape', (_name, props) => {
@@ -71,6 +90,14 @@ describe('UpgradeStepper', () => {
         const fixture = fixtures['firmware / downloading'];
         renderStepper({ ...fixture, download: { ...fixture.download, downloadedBytes: 1_500_000n } });
         expect(screen.getByText('1,5 MB / 24 MB')).toBeTruthy();
+    });
+
+    test('under Follow the byte bar writes its figures as the device language does', async () => {
+        await prefer(pb.NumberFormat.FOLLOW_LANGUAGE, 'fr');
+
+        const fixture = fixtures['firmware / downloading'];
+        renderStepper({ ...fixture, download: { ...fixture.download, downloadedBytes: 1_500_000n } });
+        expect(screen.getByText(/^1,5\sMo \/ 24\sMo$/)).toBeTruthy();
     });
 
     test('a download that has not started yet reads 0%', () => {

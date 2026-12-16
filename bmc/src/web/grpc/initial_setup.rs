@@ -624,7 +624,7 @@ pub(crate) fn try_from_date_time(
     value: EnumValue<DateFormat>,
 ) -> Result<bmc_shared_time::time::DateFormat, FieldViolation> {
     match value.as_known().unwrap_or(DateFormat::Unspecified) {
-        DateFormat::Unspecified => Err(violation(
+        DateFormat::Unspecified | DateFormat::FollowLanguage => Err(violation(
             "date_format",
             format_message!(
                 intl,

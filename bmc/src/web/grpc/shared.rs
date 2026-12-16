@@ -358,7 +358,7 @@ pub(crate) fn try_from_number_format(
     value: EnumValue<NumberFormat>,
 ) -> Result<bmc_shared_utils::number_format::NumberFormat, FieldViolation> {
     match value.as_known().unwrap_or(NumberFormat::Unspecified) {
-        NumberFormat::Unspecified => Err(violation(
+        NumberFormat::Unspecified | NumberFormat::FollowLanguage => Err(violation(
             "number_format",
             format_message!(
                 intl,

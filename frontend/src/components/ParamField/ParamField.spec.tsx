@@ -48,7 +48,11 @@ const renderField = (format: pb.StringFormat, value = 'sk-secret') =>
 const input = () => document.body.querySelector<HTMLInputElement>('#f');
 
 describe('ParamField date format', () => {
-    async function prefer(settings: { dateFormat?: pb.DateFormat; firstDayOfWeek?: pb.Weekday }): Promise<void> {
+    async function prefer(settings: {
+        dateFormat?: pb.DateFormat;
+        firstDayOfWeek?: pb.Weekday;
+        language?: string;
+    }): Promise<void> {
         const methods: Partial<ServiceMocks<typeof pb.ConfigurationService>> = {
             getGeneralSettingsData: () => pb.create(pb.GeneralSettingsDataResponseSchema, settings),
         };
@@ -83,7 +87,7 @@ describe('ParamField date format', () => {
         expect(input()?.value).toBe('1/5/2026');
     });
 
-    test.each(pb.dateFormatOptions.map(x => [pb.dateFormatToString(x), x] as const))(
+    test.each(pb.fixedDateFormats.map(x => [pb.dateFormatToString(x), x] as const))(
         'a date shown as %s passes the input’s own pattern',
         async (_layout, dateFormat) => {
             await prefer({ dateFormat });
@@ -94,6 +98,33 @@ describe('ParamField date format', () => {
             expect(input()?.validity.patternMismatch).toBe(false);
         },
     );
+
+    test.each([
+        ['en-US', '1/5/2026', 'M/D/YYYY'],
+        ['de', '5.1.2026', 'D.M.YYYY'],
+        ['zh', '2026/1/5', 'YYYY/M/D'],
+        ['ar', '5/1/2026', 'D/M/YYYY'],
+    ])('under Follow the device language %s shows %s and hints %s', async (language, shown, hint) => {
+        await prefer({ dateFormat: pb.DateFormat.FOLLOW_LANGUAGE, language });
+
+        renderDate('2026-01-05');
+
+        expect(input()?.value).toBe(shown);
+        expect(input()?.placeholder).toBe(hint);
+        expect(input()?.validity.patternMismatch).toBe(false);
+    });
+
+    test('under Follow a date typed as the device language writes it is stored as ISO', async () => {
+        await prefer({ dateFormat: pb.DateFormat.FOLLOW_LANGUAGE, language: 'en-US' });
+        const onChange = rstest.fn();
+        renderDate('', onChange);
+
+        const field = input() as HTMLInputElement;
+        fireEvent.change(field, { target: { value: '12/31/2026' } });
+        fireEvent.keyDown(field, { key: 'Enter' });
+
+        expect(onChange).toHaveBeenLastCalledWith('token', '2026-12-31');
+    });
 
     test('a date in another layout fails the input’s pattern', async () => {
         await prefer({ dateFormat: pb.DateFormat.DD_MM_YYYY_DOT });

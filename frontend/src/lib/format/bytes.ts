@@ -21,9 +21,11 @@
 import { formatLocale } from 'd3-format';
 import { NumberFormat } from '@/proto/gen/web/shared_pb';
 
+type FixedFormat = Exclude<NumberFormat, NumberFormat.FOLLOW_LANGUAGE>;
+
 // The decimal mark the device writes its figures with (`NumberFormat` in `bmc-shared/utils`).
 // Only the decimal: the `.4~s` format has no `,` flag, so its figures are never grouped.
-const DECIMAL_MARKS: Record<NumberFormat, string> = {
+const DECIMAL_MARKS: Record<FixedFormat, string> = {
     [NumberFormat.UNSPECIFIED]: ',',
     [NumberFormat.SPACE_GROUP_COMMA_DECIMAL]: ',',
     [NumberFormat.COMMA_GROUP_DOT_DECIMAL]: '.',
@@ -31,16 +33,42 @@ const DECIMAL_MARKS: Record<NumberFormat, string> = {
     [NumberFormat.SPACE_GROUP_DOT_DECIMAL]: '.',
 };
 
+const SIGNIFICANT_DIGITS = 4;
+
+// By thousands, as far as `Intl.NumberFormat` has units.
+const BYTE_UNITS = ['byte', 'kilobyte', 'megabyte', 'gigabyte', 'terabyte', 'petabyte'];
+
+/** `n` bytes as `language` writes them, the unit included. */
+function languageBytes(n: number, language: string): string {
+    // Rounded first, so that 999,950 reads as one megabyte rather than a thousand kilobytes.
+    const exponent = Number(n.toExponential(SIGNIFICANT_DIGITS - 1).split('e')[1]);
+    const thousands = Math.min(Math.max(Math.floor(exponent / 3), 0), BYTE_UNITS.length - 1);
+    return new Intl.NumberFormat(language, {
+        style: 'unit',
+        unit: BYTE_UNITS[thousands],
+        // CLDR's short English for a bare byte has no plural: "512 byte".
+        unitDisplay: thousands === 0 ? 'long' : 'short',
+        maximumSignificantDigits: SIGNIFICANT_DIGITS,
+    }).format(n / 1_000 ** thousands);
+}
+
 /**
- * Format a byte count as a human-readable string with an SI unit, by the given preference.
+ * Format a byte count as a human-readable string with an SI unit, by the given preference,
+ * and under Follow as `language` writes it, its unit included.
  *
  * With a dot decimal: `1_500n` → `"1.5 kB"`, `348_000_000` → `"348 MB"`, `500` → `"500 B"`.
  * Accepts `bigint` (the wire type for `uint64` byte fields) or `number`;
  * non-finite input returns `placeholder`.
  */
-export function formatBytes(bytes: bigint | number, numberFormat: NumberFormat, placeholder = '—'): string {
+export function formatBytes(
+    bytes: bigint | number,
+    numberFormat: NumberFormat,
+    language: string,
+    placeholder = '—',
+): string {
     const n = Number(bytes);
     if (!Number.isFinite(n)) return placeholder;
+    if (numberFormat === NumberFormat.FOLLOW_LANGUAGE) return languageBytes(n, language);
 
     // SI-prefixed, up to 4 significant figures, trailing zeros trimmed.
     // Decimal scale (1 kB = 1000 B).

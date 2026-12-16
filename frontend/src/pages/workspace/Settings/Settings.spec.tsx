@@ -914,6 +914,7 @@ describe('Settings formatting preferences', () => {
         dateFormat: pb.DateFormat.DD_MM_YYYY_DOT,
         numberFormat: pb.NumberFormat.SPACE_GROUP_COMMA_DECIMAL,
         firstDayOfWeek: pb.Weekday.MONDAY,
+        language: 'en-US',
     });
 
     async function pick(open: null | string, option: string): Promise<void> {
@@ -940,18 +941,20 @@ describe('Settings formatting preferences', () => {
         ['first day', 'setFirstDayOfWeek', 'Monday', 'Sunday', { firstDayOfWeek: pb.Weekday.SUNDAY }],
     ] as const)('a %s preference is read once again after its save', async (_case, setter, open, option, saved) => {
         rstest.useFakeTimers();
-        Object.assign(window, { SYSTEM: deckSystemWire() });
+        Object.assign(window, { SYSTEM: { ...deckSystemWire(), i18n: true } });
         store.boot();
         Reflect.deleteProperty(window, 'SYSTEM');
         const order: string[] = [];
         let held = current;
+        let sent: unknown = null;
         registerMocks(pb.services.ConfigurationService, {
             getGeneralSettingsData: () => {
                 order.push('read');
                 return held;
             },
-            [setter]: () => {
+            [setter]: ({ req }: { req: unknown }) => {
                 order.push('save');
+                sent = req;
                 held = pb.create(pb.GeneralSettingsDataResponseSchema, { ...current, ...saved });
                 return {};
             },
@@ -959,12 +962,14 @@ describe('Settings formatting preferences', () => {
 
         await pick(open, option);
 
+        expect(sent).toMatchObject(saved);
         expect(order.slice(order.indexOf('save'))).toEqual(['save', 'read']);
         expect(store.formats).toEqual({
             date: held.dateFormat,
             time: held.timeFormat,
             number: held.numberFormat,
             firstDay: held.firstDayOfWeek,
+            language: held.language,
         });
     });
 
@@ -1143,6 +1148,38 @@ describe('Settings language picker', () => {
 
         expect(screen.queryByText('Language saved; reload the page to see it')).not.toBeNull();
         expect(screen.queryByText('Language changed')).toBeNull();
+    });
+
+    test('a language saved here is read into the formats without a reload', async () => {
+        rstest.useFakeTimers();
+        Object.assign(window, { SYSTEM: { ...deckSystemWire(), i18n: true } });
+        store.boot();
+        let language = 'en-GB';
+        registerMocks(pb.services.ConfigurationService, {
+            getGeneralSettingsData: () => pb.create(pb.GeneralSettingsDataResponseSchema, { language }),
+            setLanguage: ({ req }) => {
+                language = req.language;
+                return {};
+            },
+        });
+        registerMocks(pb.services.LanguageService, {
+            listLanguages: () => ({
+                languages: [
+                    pb.create(pb.LanguageInfoSchema, { tag: 'en-GB', nativeName: 'English (UK)' }),
+                    pb.create(pb.LanguageInfoSchema, { tag: 'en-US', nativeName: 'English (US)' }),
+                ],
+            }),
+            getWebCatalog: () => ({ messages: {} }),
+        });
+
+        renderPage('#general');
+        await advance(300);
+        fireEvent.click(screen.getByText('English (UK)'));
+        await advance(0);
+        fireEvent.click(screen.getByText('English (US)'));
+        await advance(300);
+
+        expect(store.formats.language).toBe('en-US');
     });
 
     // The device leaves the language out once it no longer offers the one it is set to.

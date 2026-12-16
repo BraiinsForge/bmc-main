@@ -231,7 +231,8 @@ function ActiveDetail({
     startTime: number;
 }) {
     const { formatMessage } = useIntl();
-    const numberFormat = useStore(x => x.formats.number);
+    const formats = useStore(x => x.formats);
+    const size = (n: number) => formatBytes(n, formats.number, formats.language);
     const bytes = step.isDownload ? download : null;
     const total = bytes?.totalBytes != null ? Number(bytes.totalBytes) : null;
 
@@ -246,10 +247,7 @@ function ActiveDetail({
                     valueUpperBound={100}
                     values={[{ value: percentage, color: C.accentViolet, animate: true }]}
                 />
-                <div
-                    className={css.sub}
-                    children={`${formatBytes(downloaded, numberFormat)} / ${formatBytes(total, numberFormat)}`}
-                />
+                <div className={css.sub} children={`${size(downloaded)} / ${size(total)}`} />
             </>
         );
     }
@@ -262,7 +260,7 @@ function ActiveDetail({
                 const text = bytes
                     ? formatMessage(
                           { defaultMessage: '{done} downloaded' },
-                          { done: formatBytes(Number(bytes.downloadedBytes), numberFormat) },
+                          { done: size(Number(bytes.downloadedBytes)) },
                       )
                     : formatMessage({ defaultMessage: '{elapsed}s elapsed' }, { elapsed });
                 return <span className={css.sub} children={text} />;

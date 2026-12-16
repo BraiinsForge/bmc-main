@@ -25,6 +25,7 @@ import { type CarbonIconType, TemperatureCelsius, TemperatureFahrenheit } from '
 import type { IntlShape } from 'react-intl';
 import { assertUnreachable } from '@/lib/ts';
 import { formatDuration } from '@/lib/format';
+import { dateLayoutHint, fixedDateLayout } from '@/lib/time';
 import { isEqual } from 'es-toolkit';
 
 // Proto
@@ -297,7 +298,7 @@ export function wifiNetworkToString(net: Maybe<pb.WifiNetwork>, other: string): 
     return net.ssid === WIFI_AP_OTHER_PLACEHOLDER.ssid ? other : net.ssid;
 }
 
-export const dateFormatOptions: Array<Exclude<pb.DateFormat, 0>> = [
+export const fixedDateFormats: Array<Exclude<pb.DateFormat, 0 | pb.DateFormat.FOLLOW_LANGUAGE>> = [
     pb.DateFormat.DD_MM_YYYY_DOT,
     pb.DateFormat.DD_MM_YYYY_SLASH,
     pb.DateFormat.D_M_YYYY_SLASH,
@@ -307,41 +308,21 @@ export const dateFormatOptions: Array<Exclude<pb.DateFormat, 0>> = [
     pb.DateFormat.YYYY_MM_DD_DOT,
     pb.DateFormat.YYYY_MM_DD_DASH,
 ];
+export const dateFormatOptions: Array<Exclude<pb.DateFormat, 0>> = fixedDateFormats;
+
+/** A fixed layout's notation, `null` where no fixed layout is chosen. */
 export function dateFormatToString(x: Maybe<pb.DateFormat>): null;
-export function dateFormatToString(x: Exclude<pb.DateFormat, 0>): string;
+export function dateFormatToString(x: Exclude<pb.DateFormat, 0 | pb.DateFormat.FOLLOW_LANGUAGE>): string;
 export function dateFormatToString(x: Maybe<pb.DateFormat>) {
     switch (x) {
         case null:
         case undefined:
         case pb.DateFormat.UNSPECIFIED:
+        case pb.DateFormat.FOLLOW_LANGUAGE:
             return null;
 
-        case pb.DateFormat.DD_MM_YYYY_DOT:
-            return 'DD.MM.YYYY' as string;
-
-        case pb.DateFormat.DD_MM_YYYY_SLASH:
-            return 'DD/MM/YYYY';
-
-        case pb.DateFormat.D_M_YYYY_SLASH:
-            return 'D/M/YYYY';
-
-        case pb.DateFormat.M_D_YYYY_SLASH:
-            return 'M/D/YYYY';
-
-        case pb.DateFormat.DD_MM_YYYY_DASH:
-            return 'DD-MM-YYYY';
-
-        case pb.DateFormat.YYYY_M_D_SLASH:
-            return 'YYYY/M/D';
-
-        case pb.DateFormat.YYYY_MM_DD_DOT:
-            return 'YYYY.MM.DD';
-
-        case pb.DateFormat.YYYY_MM_DD_DASH:
-            return 'YYYY-MM-DD';
-
         default:
-            assertUnreachable(x, 'date format');
+            return dateLayoutHint(fixedDateLayout(x));
     }
 }
 
@@ -399,6 +380,9 @@ export const numberFormatOptions: Array<Exclude<pb.NumberFormat, 0>> = [
 export function numberFormatToString(x: Maybe<pb.NumberFormat>): null | string {
     if (!x) return null;
     switch (x) {
+        case pb.NumberFormat.FOLLOW_LANGUAGE:
+            return null;
+
         case pb.NumberFormat.SPACE_GROUP_COMMA_DECIMAL:
             return '1 234 567,89';
 

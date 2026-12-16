@@ -31,9 +31,9 @@ import { FileUploader } from './FileUploader';
 
 const ID = 'uploader';
 
-async function preferNumbers(numberFormat: pb.NumberFormat): Promise<void> {
+async function preferNumbers(numberFormat: pb.NumberFormat, language?: string): Promise<void> {
     const methods: Partial<ServiceMocks<typeof pb.ConfigurationService>> = {
-        getGeneralSettingsData: () => pb.create(pb.GeneralSettingsDataResponseSchema, { numberFormat }),
+        getGeneralSettingsData: () => pb.create(pb.GeneralSettingsDataResponseSchema, { numberFormat, language }),
     };
     mocks.service(pb.ConfigurationService, methods as ServiceMocks<typeof pb.ConfigurationService>);
     await store.loadFormats();
@@ -78,6 +78,18 @@ describe('FileUploader', () => {
             await act(() => preferNumbers(pb.NumberFormat.COMMA_GROUP_DOT_DECIMAL));
 
             expect(element(ID).parentElement?.textContent).toContain('1.5 kB');
+        });
+
+        test('under Follow a shown size follows a change of the device language', async () => {
+            await preferNumbers(pb.NumberFormat.FOLLOW_LANGUAGE, 'en-GB');
+            renderUploader();
+            const file = new File(['x'.repeat(1500)], 'hello.nar');
+            fireEvent.change(element(`${ID}-input`), { target: { files: [file] } });
+            expect(element(ID).parentElement?.textContent).toContain('1.5 kB');
+
+            await act(() => preferNumbers(pb.NumberFormat.FOLLOW_LANGUAGE, 'fr'));
+
+            expect(element(ID).parentElement?.textContent).toMatch(/1,5\sko/);
         });
     });
 
