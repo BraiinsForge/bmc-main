@@ -26,6 +26,8 @@ Forge Nexus and refreshes about once a minute.
   the blocks remaining as two ruled rows, each value right-aligned over its time or target.
 - The predicted date and time follow the device's date format, time format, and timezone, and show the timezone
   alongside the time (for example, `Prague (+2)`).
+- The blocks remaining and the target block are grouped as the device writes numbers: `90,869`, `Target #1,050,000`. The
+  countdown keeps its clock form, its hours and minutes two digits each and its days ungrouped.
 - The smaller sizes, BMM100 and the round face show the countdown on its own, without the two tiles.
 
 ### Keep counting through connection problems

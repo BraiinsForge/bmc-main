@@ -24,8 +24,8 @@
 use std::cell::RefCell;
 use std::time::Duration;
 
+use bmc_wasm_sdk::types::Availability;
 use bmc_wasm_sdk::*;
-use units::availability::Availability;
 
 use crate::api;
 use crate::manifest_params::Params;

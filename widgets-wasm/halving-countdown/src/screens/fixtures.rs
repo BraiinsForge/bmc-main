@@ -20,8 +20,8 @@
 
 //! Predictions, states and viewports to stage the layouts at, off-device.
 
+use bmc_wasm_sdk::types::Availability;
 use bmc_wasm_sdk::{ViewportShape, WidgetViewport};
-use units::availability::Availability;
 
 use crate::manifest_params::{NumbersFontStyle, Params};
 use crate::model::{Prediction, SizeBucket, Status};

@@ -20,6 +20,7 @@
 
 //! The entry points the host calls.
 
+use bmc_wasm_sdk::prelude::*;
 use bmc_wasm_sdk::*;
 
 use crate::manifest_params;
@@ -84,13 +85,15 @@ impl Widget for Nameday {
         if params.show_date {
             match names {
                 Some(names) => {
-                    let date_string = format_date(
-                        names.fetched_at.time,
-                        FormatDateOpts {
-                            format: None,
-                            timezone: Some(names.fetched_at.tz.clone()),
-                        },
-                    );
+                    let date_string = names
+                        .fetched_at
+                        .time
+                        .format_date(
+                            Some(&names.fetched_at.tz),
+                            DateShape::Numeric,
+                            NameWidth::Abbreviated,
+                        )
+                        .unwrap_or_else(|| NOT_AVAILABLE_TEXT.to_owned());
 
                     root_children.push(date_draw(ws, &date_string));
                 }

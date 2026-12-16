@@ -24,8 +24,9 @@
 //! so whoever installs the snapshot — the host, the gallery, a test —
 //! sets the formats and the timezone once for every layout.
 
+use bmc_wasm_sdk::prelude::*;
+use bmc_wasm_sdk::types::Availability;
 use bmc_wasm_sdk::*;
-use units::availability::Availability;
 
 use crate::manifest_params::Params;
 use crate::model::{Countdown, Frame, Prediction, RATE_LIMIT_RETRY, SizeBucket, Status};
@@ -110,7 +111,7 @@ struct DisplayData {
 
 impl DisplayData {
     fn blocks_left(&self) -> String {
-        format_number!(f64::from(self.blocks_remaining), 0)
+        parts::count(self.blocks_remaining)
     }
 
     fn target_caption(&self) -> String {
@@ -128,44 +129,33 @@ fn display_data(view: &ViewData) -> Option<DisplayData> {
         predicted_date,
         predicted_time,
         blocks_remaining: prediction.blocks_remaining(),
-        target_block: format_number!(f64::from(prediction.target_block), 0),
+        target_block: parts::count(prediction.target_block),
     })
 }
 
-/// The predicted instant as a date and a time captioned with its zone,
-/// in the system timezone.
+/// The predicted instant in the system timezone: its date, and its time of day
+/// as the language writes it, captioned with its zone, such as "Prague (+2)".
 fn predicted_moment(predicted_unix: i64) -> (String, String) {
     let at = SystemTime {
         unix_secs: predicted_unix,
     };
-    let tz = system::current().timezone().map(Tz::from_runtime);
-
-    let date = format_date(
-        at,
-        FormatDateOpts {
-            timezone: tz.clone(),
-            ..FormatDateOpts::default()
-        },
-    );
-    let mut time = format_time(
-        at,
-        FormatTimeOpts {
-            timezone: tz.clone(),
-            ..FormatTimeOpts::default()
-        },
-    );
-    // Formatting returns empty for an out-of-range instant; fall back to `-`.
-    if date.is_empty() || time.is_empty() {
-        return (
+    let not_available = || {
+        (
             parts::NOT_AVAILABLE.to_owned(),
             parts::NOT_AVAILABLE.to_owned(),
-        );
-    }
-    if let Some(meridiem) = format::meridiem(at, tz.as_ref()) {
-        time.push(' ');
-        time.push_str(&meridiem);
-    }
-    // Timezone caption (e.g. "Prague (+2)") — same convention as the clock widget.
+        )
+    };
+    let Some(local) = format::local_date_time_or_system(&at, None) else {
+        return not_available();
+    };
+    let (Some(date), Some(mut time)) = (
+        local
+            .date()
+            .format(DateShape::Numeric, NameWidth::Abbreviated),
+        local.format_time(TimePrecision::Minute),
+    ) else {
+        return not_available();
+    };
     time.push(' ');
     format::push_tz_caption(&mut time, &format::resolve_tz_for_label(None, at.unix_secs));
     (date, time)
@@ -468,7 +458,7 @@ fn bmm101(weight: FontWeight, data: Option<&DisplayData>) -> Node {
 
 #[cfg(test)]
 mod tests {
-    use bmc_wasm_sdk::system::{NumberFormat, SnapshotBuilder, TimeFormat};
+    use bmc_wasm_sdk::system::{NumberFormat, NumberStyle, SnapshotBuilder, TimeFormat};
     use bmc_wasm_sdk::wasm_test;
 
     use super::*;
@@ -542,12 +532,37 @@ mod tests {
     }
 
     #[wasm_test]
-    fn a_twelve_hour_clock_marks_the_predicted_time() {
-        install_prague(TimeFormat::Hour12);
-        assert!(
-            healthy_at(SizeBucket::Full).contains(&"03:59 PM Prague (+2)".to_owned()),
-            "the meridiem sits between the time and the zone"
+    fn a_twelve_hour_clock_writes_the_predicted_time_as_the_language_does() {
+        system::set_current(
+            SnapshotBuilder::new()
+                .timezone("Europe/Prague")
+                .time_format(TimeFormat::Hour12)
+                .number_format(NumberFormat::CommaGroupDotDecimal)
+                .language("en-US")
+                .build(),
         );
+        let texts = healthy_at(SizeBucket::Full);
+        assert!(
+            texts
+                .iter()
+                .any(|text| text.starts_with("3:59") && text.ends_with("PM Prague (+2)")),
+            "the day period follows the time, the zone closes the line: {texts:?}"
+        );
+    }
+
+    #[wasm_test]
+    fn under_follow_the_language_the_blocks_are_grouped_as_it_groups_them() {
+        system::set_current(
+            SnapshotBuilder::new()
+                .timezone("Europe/Prague")
+                .number_style(NumberStyle::FollowLanguage)
+                .language("en-US")
+                .build(),
+        );
+        let texts = healthy_at(SizeBucket::Full);
+        for expected in ["90,869", "Target #1,050,000"] {
+            assert!(texts.contains(&expected.to_owned()), "{texts:?}");
+        }
     }
 
     #[wasm_test]

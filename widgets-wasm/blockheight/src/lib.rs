@@ -29,6 +29,9 @@ mod wasm_glue {
 
     use bmc_wasm_sdk::*;
 
+    use bmc_wasm_sdk::figure::{Digits, Figure};
+    use bmc_wasm_sdk::prelude::*;
+
     const BLOCK_HEIGHT_API_URL: &str =
         "https://nexus.braiinsforge.com/api/v1/data/bitcoin/block/latest";
     const REFRESH_MS: u32 = 60_000;
@@ -150,7 +153,7 @@ mod wasm_glue {
         height: u32,
         /// Block header time, unix seconds (nexus normalizes it server-side).
         timestamp_unix: i64,
-        /// Cached `format_date + ", " + format_time` against the host snapshot.
+        /// Cached date and time of the block, as the host snapshot writes them.
         /// Cleared whenever that snapshot may have changed.
         formatted_timestamp: Option<String>,
     }
@@ -382,9 +385,17 @@ mod wasm_glue {
 
     fn format_height() -> String {
         STATE.with(|s| match &*s.borrow() {
-            State::Loaded(data) => format_number!(f64::from(data.height), 0),
+            State::Loaded(data) => count(data.height),
             State::Loading | State::Error => NOT_AVAILABLE.to_string(),
         })
+    }
+
+    /// A whole number with no unit, its digits
+    /// as the device writes them: `1,234`.
+    fn count(value: u32) -> String {
+        Figure::number(f64::from(value), Digits::Decimals(0))
+            .format_text()
+            .unwrap_or_else(|| NOT_AVAILABLE.to_owned())
     }
 
     fn format_timestamp() -> String {
@@ -402,33 +413,19 @@ mod wasm_glue {
         })
     }
 
+    /// The block's numeric date and time of day as the language
+    /// writes the two together, in the system timezone.
     fn format_timestamp_str(unix_secs: i64) -> String {
-        let now = SystemTime { unix_secs };
-
-        let tz = system::current().timezone().map(Tz::from_runtime);
-
-        let date_str = format_date(
-            now,
-            FormatDateOpts {
-                timezone: tz.clone(),
-                ..FormatDateOpts::default()
-            },
-        );
-        let time_str = format_time(
-            now,
-            FormatTimeOpts {
-                timezone: tz,
-                ..FormatTimeOpts::default()
-            },
-        );
-        if date_str.is_empty() || time_str.is_empty() {
+        let Some(local) = format::local_date_time_or_system(&SystemTime { unix_secs }, None) else {
             return NOT_AVAILABLE.to_string();
-        }
-        let mut out = String::with_capacity(date_str.len() + 2 + time_str.len());
-        out.push_str(&date_str);
-        out.push_str(", ");
-        out.push_str(&time_str);
-        out
+        };
+        local
+            .format(
+                DateShape::Numeric,
+                NameWidth::Abbreviated,
+                TimePrecision::Minute,
+            )
+            .unwrap_or_else(|| NOT_AVAILABLE.to_string())
     }
 
     #[unsafe(no_mangle)]
@@ -444,5 +441,74 @@ mod wasm_glue {
             }
         });
         request_frame();
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use bmc_wasm_sdk::system::{NumberFormat, NumberStyle, SnapshotBuilder, TimeFormat};
+        use bmc_wasm_sdk::wasm_test;
+
+        use super::*;
+
+        /// 2023-11-14 22:13:20 UTC.
+        const BLOCK_AT: i64 = 1_700_000_000;
+
+        #[wasm_test]
+        fn a_twelve_hour_clock_writes_the_block_time_as_the_language_does() {
+            system::set_current(
+                SnapshotBuilder::new()
+                    .timezone("UTC")
+                    .time_format(TimeFormat::Hour12)
+                    .language("en-US")
+                    .build(),
+            );
+
+            let text = format_timestamp_str(BLOCK_AT);
+
+            assert!(
+                text.contains(", 10:13") && text.ends_with("PM"),
+                "the time follows the date and closes on its day period: {text:?}"
+            );
+        }
+
+        #[wasm_test]
+        fn the_block_time_reads_the_device_timezone() {
+            system::set_current(
+                SnapshotBuilder::new()
+                    .timezone("Europe/Prague")
+                    .time_format(TimeFormat::Hour24)
+                    .build(),
+            );
+
+            let text = format_timestamp_str(BLOCK_AT);
+
+            assert!(text.ends_with(", 23:13"), "{text:?}");
+        }
+
+        #[wasm_test]
+        fn the_height_is_grouped_by_the_number_setting_or_the_language() {
+            STATE.with(|s| {
+                *s.borrow_mut() = State::Loaded(BlockData {
+                    height: 924_567,
+                    timestamp_unix: BLOCK_AT,
+                    formatted_timestamp: None,
+                });
+            });
+
+            system::set_current(
+                SnapshotBuilder::new()
+                    .number_format(NumberFormat::DotGroupCommaDecimal)
+                    .build(),
+            );
+            assert_eq!(format_height(), "924.567");
+
+            system::set_current(
+                SnapshotBuilder::new()
+                    .number_style(NumberStyle::FollowLanguage)
+                    .language("en-US")
+                    .build(),
+            );
+            assert_eq!(format_height(), "924,567");
+        }
     }
 }
