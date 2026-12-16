@@ -233,6 +233,7 @@ bmc-gpio = { path = "bmc-gpio" }
 bmc-grpc = { path = "bmc-grpc", default-features = false }
 bmc-intl = { path = "bmc-intl/core" }
 bmc-intl-console = { path = "bmc-intl/console" }
+bmc-intl-date = { path = "bmc-intl/date" }
 bmc-intl-message = { path = "bmc-intl/message" }
 bmc-intl-pseudo = { path = "bmc-intl/pseudo" }
 bmc-intl-units = { path = "bmc-intl/units" }
@@ -543,6 +544,7 @@ wayland-server = "0.31"
 webpki-roots = "1.0.6"
 winit = "0.30"
 wl-nl80211 = "0.3.2"
+writeable = { version = "0.6.4", default-features = false }
 yoke = { version = "0.8.4", features = ["derive"] }
 zerovec = { version = "0.11.9", features = ["alloc", "derive", "serde", "yoke"] }
 zip = { version = "9.1.0", default-features = false }

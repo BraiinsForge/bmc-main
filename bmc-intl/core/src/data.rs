@@ -27,11 +27,16 @@
 use std::sync::{Arc, LazyLock};
 
 use formatjs_intl::IntlContext;
+use icu_datetime::provider::range_patterns::DatetimePatternsRangeGlueV1;
+use icu_datetime::provider::semantic_skeletons::DatetimePatternsGlueV1;
 use icu_locale::{LocaleExpander, LocaleFallbacker};
 use icu_locale_core::LanguageIdentifier;
 use icu_locale_core::subtags::Language as LanguageSubtag;
-use icu_provider::buf::BufferProvider;
-use icu_provider::{DataError, DataErrorKind, DataIdentifierBorrowed, DataMarkerInfo, DataRequest};
+use icu_provider::buf::{AsDeserializingBufferProvider, BufferProvider};
+use icu_provider::{
+    DataError, DataErrorKind, DataIdentifierBorrowed, DataLocale, DataMarkerAttributes,
+    DataMarkerInfo, DataPayload, DataProvider, DataRequest,
+};
 use icu_provider_adapters::fallback::LocaleFallbackProvider;
 use icu_provider_adapters::filter::FilterDataProvider;
 use icu_provider_adapters::fork::MultiForkByErrorProvider;
@@ -149,6 +154,43 @@ impl Data {
     /// `zh-SG` takes `zh`'s data, and a language no blob speaks takes root's.
     pub(crate) fn fallback_provider(&self) -> impl BufferProvider + '_ {
         LocaleFallbackProvider::new(&*self.blobs, builtin_fallbacker().clone())
+    }
+
+    /// The pattern `language` joins a date and a time with at `length`,
+    /// one of the `*_DT` attributes, along CLDR's fallback chain.
+    pub(crate) fn date_time_glue(
+        &self,
+        language: Language,
+        length: &DataMarkerAttributes,
+    ) -> Result<DataPayload<DatetimePatternsGlueV1>, DataError> {
+        let locale = DataLocale::from(&LanguageIdentifier::from(language));
+        let request = DataRequest {
+            id: DataIdentifierBorrowed::for_marker_attributes_and_locale(length, &locale),
+            ..DataRequest::default()
+        };
+        DataProvider::<DatetimePatternsGlueV1>::load(
+            &self.fallback_provider().as_deserializing(),
+            request,
+        )
+        .map(|response| response.payload)
+    }
+
+    /// The pattern joining a range's two ends where `language`
+    /// has none for the range itself, along CLDR's fallback chain.
+    pub(crate) fn date_range_glue(
+        &self,
+        language: Language,
+    ) -> Result<DataPayload<DatetimePatternsRangeGlueV1>, DataError> {
+        let locale = DataLocale::from(&LanguageIdentifier::from(language));
+        let request = DataRequest {
+            id: DataIdentifierBorrowed::for_locale(&locale),
+            ..DataRequest::default()
+        };
+        DataProvider::<DatetimePatternsRangeGlueV1>::load(
+            &self.fallback_provider().as_deserializing(),
+            request,
+        )
+        .map(|response| response.payload)
     }
 
     pub(crate) fn expander(&self) -> LocaleExpander {

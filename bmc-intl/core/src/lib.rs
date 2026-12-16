@@ -51,6 +51,7 @@
 //! ```
 
 mod data;
+mod date;
 mod formatter;
 mod localized;
 pub mod packs;
@@ -64,11 +65,16 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 
+pub use bmc_intl_date::{
+    Clock, DateShape, DayPeriod, NameWidth, Side, TimePart, TimePiece, TimePrecision,
+};
 use bmc_intl_message::BOLD_MARKS;
 pub use bmc_intl_message::{Message, message_descriptor};
 pub use bmc_intl_units as units;
 pub use bmc_shared_utils::language::Language;
 pub use data::Data;
+use date::DateTimeFormats;
+pub use date::NamesOrder;
 use formatjs_icu_messageformat::{Options, Part};
 pub use formatjs_icu_messageformat::{Value, Values};
 use formatjs_icu_messageformat_parser::error::ParserError;
@@ -82,7 +88,7 @@ use icu_locale_core::LanguageIdentifier;
 pub use localized::Localized;
 pub use packs::{LanguageInfo, LoadReport, TextDirection};
 pub use text_case::holds_first_letter;
-use time::TimeFormats;
+use time::QuantityFormats;
 pub use time::{Direction, TimeUnit, TimeWidth};
 
 const DEFAULT_LOCALE: &str = "en";
@@ -344,23 +350,42 @@ struct PackContents {
     widgets: BTreeMap<String, Messages>,
 }
 
-/// What formatters over a catalog share: CLDR data, the parse cache and the time formatters.
+/// What formatters over a catalog share: CLDR data, the parse cache
+/// and the formatters for amounts, dates and times.
 struct Formatting {
     catalog: Arc<MessageCatalog>,
     context: IntlContext,
-    time: Arc<TimeFormats>,
+    quantities: Arc<QuantityFormats>,
+    /// By the language they spell in: `en-GB` and `en-US`
+    /// share English's amounts but not its dates and times.
+    date_times: Mutex<HashMap<Language, Arc<DateTimeFormats>>>,
 }
 
 impl Formatting {
-    fn new(mut catalog: MessageCatalog, context: IntlContext, time: Arc<TimeFormats>) -> Self {
+    fn new(
+        mut catalog: MessageCatalog,
+        context: IntlContext,
+        quantities: Arc<QuantityFormats>,
+    ) -> Self {
         catalog
             .insert(DEFAULT_LOCALE, HashMap::new())
             .expect("BUG: the default locale is a valid BCP-47 tag");
         Self {
             catalog: Arc::new(catalog),
             context,
-            time,
+            quantities,
+            date_times: Mutex::new(HashMap::new()),
         }
+    }
+
+    /// Built on first use, then shared by every formatter that spells dates and times in `language`.
+    fn date_times(&self, language: Language) -> Arc<DateTimeFormats> {
+        self.date_times
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(language)
+            .or_insert_with(|| Arc::new(DateTimeFormats::new(self.quantities.data(), language)))
+            .clone()
     }
 }
 
@@ -436,14 +461,11 @@ fn load_pack(
         };
     }
     report.languages.push(language);
+    let quantities = Arc::new(QuantityFormats::new(data, language, contents.units));
     Loaded {
         report,
         contents: Some(PackContents {
-            formatting: Formatting::new(
-                catalog,
-                context,
-                Arc::new(TimeFormats::new(data, language, contents.units)),
-            ),
+            formatting: Formatting::new(catalog, context, quantities),
             web: contents.web,
             widgets: contents.widgets,
         }),
@@ -667,7 +689,8 @@ impl Translations {
     pub fn formatter(&self, language: Language) -> Intl {
         let contents = self.contents_for(language);
         // A language without a pack words its copy in English,
-        // so its letter case is English's too.
+        // so its dates and letter case are English's too.
+        // The built-in Englishes keep their own, as `en-GB` and `en-US` differ in order.
         let written = if contents.is_some() || built_in_english(language).is_some() {
             language
         } else {
@@ -679,7 +702,7 @@ impl Translations {
                     Formatting::new(
                         MessageCatalog::new(),
                         Data::builtin().context(),
-                        TimeFormats::english(),
+                        QuantityFormats::english(),
                     )
                 })
             },
@@ -692,7 +715,8 @@ impl Translations {
             self.version,
             formatting.catalog.clone(),
             &formatting.context,
-            formatting.time.clone(),
+            formatting.quantities.clone(),
+            formatting.date_times(written),
         )
         .expect("BUG: `en` is in every catalog and a Language's tag parses")
     }

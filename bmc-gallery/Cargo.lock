@@ -904,15 +904,20 @@ dependencies = [
 name = "bmc-intl"
 version = "0.1.0"
 dependencies = [
+ "bmc-intl-date",
  "bmc-intl-message",
  "bmc-intl-units",
+ "bmc-shared-time",
  "bmc-shared-utils",
  "bmc-ui",
+ "chrono",
  "fixed_decimal",
  "formatjs_icu_messageformat",
  "formatjs_icu_messageformat_parser",
  "formatjs_intl",
+ "icu_calendar",
  "icu_casemap",
+ "icu_datetime",
  "icu_decimal",
  "icu_experimental",
  "icu_locale",
@@ -924,7 +929,18 @@ dependencies = [
  "icu_provider_blob",
  "serde",
  "serde_json",
+ "strum",
+ "strum_macros",
  "tracing",
+ "writeable",
+]
+
+[[package]]
+name = "bmc-intl-date"
+version = "0.1.0"
+dependencies = [
+ "strum",
+ "strum_macros",
 ]
 
 [[package]]

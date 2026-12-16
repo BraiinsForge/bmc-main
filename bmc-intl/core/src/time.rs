@@ -111,7 +111,7 @@ type RelativeFormatters = PerWidth<PerUnit<OnceLock<Option<RelativeTimeFormatter
 
 /// One language's time formatters, each built from its data on first use.
 /// `None` where the data lacks one: a relative time or unit is then worded in English.
-pub(crate) struct TimeFormats {
+pub(crate) struct QuantityFormats {
     data: Arc<Data>,
     language: Language,
     relative: RelativeFormatters,
@@ -122,7 +122,7 @@ pub(crate) struct TimeFormats {
     digits: OnceLock<Option<DecimalFormatter>>,
 }
 
-impl TimeFormats {
+impl QuantityFormats {
     pub(crate) fn new(data: Arc<Data>, language: Language, units: Option<units::Loaded>) -> Self {
         Self {
             data,
@@ -134,11 +134,16 @@ impl TimeFormats {
         }
     }
 
+    /// The CLDR data these are built from.
+    pub(crate) fn data(&self) -> Arc<Data> {
+        self.data.clone()
+    }
+
     /// The base data's, which carries every formatter
     /// the markers binary builds and English's units.
     pub(crate) fn english() -> Arc<Self> {
-        static ENGLISH: LazyLock<Arc<TimeFormats>> = LazyLock::new(|| {
-            Arc::new(TimeFormats::new(
+        static ENGLISH: LazyLock<Arc<QuantityFormats>> = LazyLock::new(|| {
+            Arc::new(QuantityFormats::new(
                 Data::builtin(),
                 Language::EN,
                 Some(data::builtin_units()),

@@ -24,6 +24,7 @@ use formatjs_icu_messageformat::Locale;
 
 use super::*;
 
+mod dates;
 mod markers;
 mod pseudo;
 mod text_case;
@@ -69,6 +70,32 @@ const ES_MX_FIXTURE: &str = "fixtures/es-MX/cldr.postcard";
 fn es_mx_blob() -> Vec<u8> {
     std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(ES_MX_FIXTURE))
         .expect("BUG: the checkout's es-MX fixture")
+}
+
+const ES_AR_FIXTURE: &str = "fixtures/es-AR/cldr.postcard";
+
+/// Argentine Spanish's own blob, whose range within a month
+/// writes the month in digits, where its single date names it.
+fn es_ar_blob() -> Vec<u8> {
+    std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(ES_AR_FIXTURE))
+        .expect("BUG: the checkout's es-AR fixture")
+}
+
+const CS_FIXTURE: &str = "fixtures/cs/cldr.postcard";
+
+/// Czech's own blob, whose month takes
+/// another form within a date than on its own.
+fn cs_blob() -> Vec<u8> {
+    std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(CS_FIXTURE))
+        .expect("BUG: the checkout's cs fixture")
+}
+
+const FA_FIXTURE: &str = "fixtures/fa/cldr.postcard";
+
+/// Persian's own blob, which counts in Persian digits.
+fn fa_blob() -> Vec<u8> {
+    std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join(FA_FIXTURE))
+        .expect("BUG: the checkout's fa fixture")
 }
 
 /// What git leaves of a git-lfs file in a checkout that never pulled it.
