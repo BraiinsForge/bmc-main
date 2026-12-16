@@ -1,0 +1,17 @@
+# The capture host reports no network, so these show the widget before the Deck has an address.
+
+[fixtures.bmc100-full-no-address]
+path = "fixtures/no-address.jsonl.gz"
+target = "bmc100:full"
+
+[fixtures.bmc100-large-no-address]
+path = "fixtures/no-address.jsonl.gz"
+target = "bmc100:large"
+
+[fixtures.bmc100-medium-no-address]
+path = "fixtures/no-address.jsonl.gz"
+target = "bmc100:medium"
+
+[fixtures.bmc100-small-no-address]
+path = "fixtures/no-address.jsonl.gz"
+target = "bmc100:small"
