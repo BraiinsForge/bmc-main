@@ -85,14 +85,23 @@ pub(super) fn parse_headers(
 
 /// Write a UTF-8 string into WASM memory at `out_ptr`, returning actual byte length.
 /// Negative return on error (no memory export).
-#[expect(clippy::cast_possible_wrap)]
 pub(super) fn write_to_wasm(
     caller: &mut Caller<'_, HostState>,
     s: &str,
     out_ptr: u32,
     out_len: u32,
 ) -> i32 {
-    let bytes = s.as_bytes();
+    write_bytes_to_wasm(caller, s.as_bytes(), out_ptr, out_len)
+}
+
+/// [`write_to_wasm`] for bytes that are not text.
+#[expect(clippy::cast_possible_wrap)]
+pub(super) fn write_bytes_to_wasm(
+    caller: &mut Caller<'_, HostState>,
+    bytes: &[u8],
+    out_ptr: u32,
+    out_len: u32,
+) -> i32 {
     let actual_len = bytes.len();
     let copy_len = actual_len.min(out_len as usize);
 

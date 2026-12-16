@@ -172,6 +172,15 @@ impl TryFrom<u8> for DateFormat {
     }
 }
 
+impl DateFormat {
+    /// Whether a date this layout writes with names puts the month first: `Jul 14`.
+    /// A year-first layout reads `14 Jul 2025`, as `2025 Jul 14` would scan as a log line.
+    #[must_use]
+    pub fn names_month_first(self) -> bool {
+        self == Self::MDYyyySlash
+    }
+}
+
 /// Group / decimal separator choice.
 /// Wasmi-wire mirror of `bmc_shared_utils::NumberFormat`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

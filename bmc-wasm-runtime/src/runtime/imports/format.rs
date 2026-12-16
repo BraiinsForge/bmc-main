@@ -18,23 +18,212 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
-//! Guest imports that write figures as the owner asks.
+//! Guest imports that write dates and figures as the owner and the language ask.
 
 use anyhow::Result;
+use bmc_wasm_protocol::date_text::{
+    DateLayout, DateShape, NameWidth, TimePrecision, encode_time_parts, write_date,
+    write_date_range, write_date_time, write_time_parts,
+};
 use bmc_wasm_protocol::system::{NumberFormat, TemperatureUnit, UnitSystem};
+use bmc_wasm_protocol::time::{CalendarDate, LocalDateTime};
 use wasmi::{Caller, Linker};
 
 use crate::host_api::HostState;
 
-use super::super::memory::write_to_wasm;
+use super::super::memory::{write_bytes_to_wasm, write_to_wasm};
 use super::super::time::format_number_with_prefs;
 
 pub(super) fn register(linker: &mut Linker<HostState>) -> Result<()> {
+    register_date_shape_imports(linker)?;
     register_number_format_import(linker)?;
     register_speed_format_import(linker)?;
     register_distance_format_import(linker)?;
     register_temperature_format_import(linker)?;
     Ok(())
+}
+
+/// Dates and times by shape, as the owner's layout and the device language ask.
+///
+/// Each writes at most `out_len` bytes and returns the full length,
+/// or -1 for a day, a time, a shape, a width or a precision it does not know, for a year past 9999,
+/// and for a range of a shape and width not written yet.
+fn register_date_shape_imports(linker: &mut Linker<HostState>) -> Result<()> {
+    linker.func_wrap(
+        "env",
+        "host_format_date_by_shape",
+        |mut caller: Caller<'_, HostState>,
+         year: u32,
+         month: u32,
+         day: u32,
+         shape: u32,
+         width: u32,
+         out_ptr: u32,
+         out_len: u32|
+         -> i32 {
+            match date_by_shape(caller.data(), (year, month, day), shape, width) {
+                Some(text) => write_to_wasm(&mut caller, &text, out_ptr, out_len),
+                None => -1,
+            }
+        },
+    )?;
+
+    linker.func_wrap(
+        "env",
+        "host_format_date_range",
+        |mut caller: Caller<'_, HostState>,
+         start_year: u32,
+         start_month: u32,
+         start_day: u32,
+         end_year: u32,
+         end_month: u32,
+         end_day: u32,
+         shape: u32,
+         width: u32,
+         out_ptr: u32,
+         out_len: u32|
+         -> i32 {
+            let start = (start_year, start_month, start_day);
+            let end = (end_year, end_month, end_day);
+            match date_range(caller.data(), start, end, shape, width) {
+                Some(text) => write_to_wasm(&mut caller, &text, out_ptr, out_len),
+                None => -1,
+            }
+        },
+    )?;
+
+    linker.func_wrap(
+        "env",
+        "host_format_time_parts",
+        |mut caller: Caller<'_, HostState>,
+         hour: u32,
+         minute: u32,
+         second: u32,
+         precision: u32,
+         out_ptr: u32,
+         out_len: u32|
+         -> i32 {
+            match time_parts(caller.data(), (hour, minute, second), precision) {
+                Some(bytes) => write_bytes_to_wasm(&mut caller, &bytes, out_ptr, out_len),
+                None => -1,
+            }
+        },
+    )?;
+
+    linker.func_wrap(
+        "env",
+        "host_format_date_time",
+        |mut caller: Caller<'_, HostState>,
+         year: u32,
+         month: u32,
+         day: u32,
+         hour: u32,
+         minute: u32,
+         second: u32,
+         shape: u32,
+         width: u32,
+         precision: u32,
+         out_ptr: u32,
+         out_len: u32|
+         -> i32 {
+            let at = ((year, month, day), (hour, minute, second));
+            match date_time(caller.data(), at, shape, width, precision) {
+                Some(text) => write_to_wasm(&mut caller, &text, out_ptr, out_len),
+                None => -1,
+            }
+        },
+    )?;
+
+    Ok(())
+}
+
+/// A day as the guest names it: year, month and day.
+type GuestDay = (u32, u32, u32);
+
+fn date_by_shape(state: &HostState, day: GuestDay, shape: u32, width: u32) -> Option<String> {
+    write_date(
+        &state.host_intl,
+        bound_date_layout(state),
+        calendar_date(day)?,
+        DateShape::try_from(shape).ok()?,
+        NameWidth::try_from(width).ok()?,
+    )
+}
+
+fn date_range(
+    state: &HostState,
+    start: GuestDay,
+    end: GuestDay,
+    shape: u32,
+    width: u32,
+) -> Option<String> {
+    write_date_range(
+        &state.host_intl,
+        bound_date_layout(state),
+        calendar_date(start)?,
+        calendar_date(end)?,
+        DateShape::try_from(shape).ok()?,
+        NameWidth::try_from(width).ok()?,
+    )
+}
+
+/// A time of day as the guest names it: hour, minute and second.
+type GuestTime = (u32, u32, u32);
+
+fn time_parts(
+    state: &HostState,
+    (hour, minute, second): GuestTime,
+    precision: u32,
+) -> Option<Vec<u8>> {
+    let parts = write_time_parts(
+        &state.host_intl,
+        u8::try_from(hour).ok()?,
+        u8::try_from(minute).ok()?,
+        u8::try_from(second).ok()?,
+        state.system.snapshot().settings.time_format,
+        TimePrecision::try_from(precision).ok()?,
+    )?;
+    encode_time_parts(&parts)
+}
+
+fn date_time(
+    state: &HostState,
+    (day, (hour, minute, second)): (GuestDay, GuestTime),
+    shape: u32,
+    width: u32,
+    precision: u32,
+) -> Option<String> {
+    let date = calendar_date(day)?;
+    let at = LocalDateTime {
+        year: date.year,
+        month: date.month,
+        day: date.day,
+        hour: u8::try_from(hour).ok()?,
+        minute: u8::try_from(minute).ok()?,
+        second: u8::try_from(second).ok()?,
+        weekday: date.weekday,
+    };
+    write_date_time(
+        &state.host_intl,
+        bound_date_layout(state),
+        at,
+        state.system.snapshot().settings.time_format,
+        DateShape::try_from(shape).ok()?,
+        NameWidth::try_from(width).ok()?,
+        TimePrecision::try_from(precision).ok()?,
+    )
+}
+
+fn calendar_date((year, month, day): GuestDay) -> Option<CalendarDate> {
+    CalendarDate::new(
+        u16::try_from(year).ok()?,
+        u8::try_from(month).ok()?,
+        u8::try_from(day).ok()?,
+    )
+}
+
+fn bound_date_layout(state: &HostState) -> DateLayout {
+    state.system.snapshot().settings.date_format.into()
 }
 
 /// The fixed number format for the imports that take only those.

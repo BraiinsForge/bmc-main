@@ -247,6 +247,8 @@ version = "0.0.0"
 name = "bmc-wasm-protocol"
 version = "0.1.0"
 dependencies = [
+ "bmc-intl",
+ "bmc-intl-date",
  "bmc-shared-time",
  "bmc-shared-utils",
  "bmc-ui",
