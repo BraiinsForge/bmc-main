@@ -335,3 +335,137 @@ frames = 24
 
 [shot.knobs]
 Size = "BMM101"
+
+# Figures and dates following the language at each size, in Chinese,
+# which the profile ships, and in Basque, a test pack
+# that writes them unlike the profile's languages.
+
+[[shot]]
+name = "cold-full-zh"
+scene = "bmc_gallery::weather::Cold"
+frames = 24
+
+[shot.knobs]
+Size = "Fullscreen"
+Numbers = "Follow the language"
+Dates = "Follow the language"
+
+[shot.globals]
+Language = "zh"
+
+[[shot]]
+name = "cold-large-zh"
+scene = "bmc_gallery::weather::Cold"
+frames = 24
+
+[shot.knobs]
+Size = "Large"
+Numbers = "Follow the language"
+Dates = "Follow the language"
+
+[shot.globals]
+Language = "zh"
+
+[[shot]]
+name = "cold-medium-zh"
+scene = "bmc_gallery::weather::Cold"
+frames = 24
+
+[shot.knobs]
+Size = "Medium"
+Numbers = "Follow the language"
+Dates = "Follow the language"
+
+[shot.globals]
+Language = "zh"
+
+[[shot]]
+name = "cold-small-zh"
+scene = "bmc_gallery::weather::Cold"
+frames = 24
+
+[shot.knobs]
+Size = "Small"
+Numbers = "Follow the language"
+Dates = "Follow the language"
+
+[shot.globals]
+Language = "zh"
+
+[[shot]]
+name = "cold-bmm101-zh"
+scene = "bmc_gallery::weather::Cold"
+frames = 24
+
+[shot.knobs]
+Size = "BMM101"
+Numbers = "Follow the language"
+Dates = "Follow the language"
+
+[shot.globals]
+Language = "zh"
+
+[[shot]]
+name = "cold-full-eu"
+scene = "bmc_gallery::weather::Cold"
+frames = 24
+
+[shot.knobs]
+Size = "Fullscreen"
+Numbers = "Follow the language"
+Dates = "Follow the language"
+
+[shot.globals]
+Language = "eu"
+
+[[shot]]
+name = "cold-large-eu"
+scene = "bmc_gallery::weather::Cold"
+frames = 24
+
+[shot.knobs]
+Size = "Large"
+Numbers = "Follow the language"
+Dates = "Follow the language"
+
+[shot.globals]
+Language = "eu"
+
+[[shot]]
+name = "cold-medium-eu"
+scene = "bmc_gallery::weather::Cold"
+frames = 24
+
+[shot.knobs]
+Size = "Medium"
+Numbers = "Follow the language"
+Dates = "Follow the language"
+
+[shot.globals]
+Language = "eu"
+
+[[shot]]
+name = "cold-small-eu"
+scene = "bmc_gallery::weather::Cold"
+frames = 24
+
+[shot.knobs]
+Size = "Small"
+Numbers = "Follow the language"
+Dates = "Follow the language"
+
+[shot.globals]
+Language = "eu"
+
+[[shot]]
+name = "cold-bmm101-eu"
+scene = "bmc_gallery::weather::Cold"
+frames = 24
+
+[shot.knobs]
+Size = "BMM101"
+Numbers = "Follow the language"
+Dates = "Follow the language"
+
+[shot.globals]
+Language = "eu"

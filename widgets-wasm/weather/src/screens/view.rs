@@ -18,11 +18,12 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
-//! The layouts as views over a [`ViewData`] and the system snapshot: a node tree out.
+//! The layouts as views over a [`ViewData`], the system
+//! snapshot and the device language: a node tree out.
 //!
-//! Temperatures, times and wind format against `system::current()`,
-//! so whoever installs the snapshot — the host, the gallery, a test —
-//! sets the units, the clock and the timezone once for every layout.
+//! Temperatures, times and wind are written by `system::current()`
+//! and in the device language, so whoever sets those two — the host,
+//! the gallery, a test — sets them once for every layout.
 
 use bmc_wasm_sdk::*;
 
@@ -106,8 +107,8 @@ fn message_view(message: &str) -> Node {
 mod tests {
     use bmc_wasm_sdk::system::{SnapshotBuilder, TimeFormat};
 
+    use bmc_wasm_sdk::types::Temperature;
     use bmc_wasm_sdk::wasm_test;
-    use units::units::DegreeCelsius;
 
     use super::*;
     use crate::manifest_params::TimeZone;
@@ -208,8 +209,8 @@ mod tests {
     #[wasm_test]
     fn the_bmm101_frame_reads_top_down_as_designed() {
         install("Europe/Prague");
-        let degrees = |celsius| display::temperature(DegreeCelsius(celsius));
-        let bare = |celsius| display::temperature_bare(DegreeCelsius(celsius));
+        let degrees = |celsius| display::temperature(Temperature::from_celsius(celsius));
+        let bare = |celsius| display::temperature_bare(Temperature::from_celsius(celsius));
         assert_eq!(
             at(
                 SizeBucket::Bmm101,

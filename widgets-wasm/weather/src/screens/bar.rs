@@ -20,8 +20,8 @@
 
 use crate::model::ForecastRange;
 use crate::screens::common::TEXT_PRIMARY;
-use units::units::DegreeCelsius;
 
+use bmc_wasm_sdk::types::Temperature;
 use bmc_wasm_sdk::*;
 
 const TRACK_H: f32 = 6.0;
@@ -36,9 +36,9 @@ pub fn forecast_bar(
     width: f32,
     height: f32,
     range: &ForecastRange,
-    min: DegreeCelsius,
-    max: DegreeCelsius,
-    today_marker: Option<DegreeCelsius>,
+    min: Temperature,
+    max: Temperature,
+    today_marker: Option<Temperature>,
 ) -> Node {
     let cy = height / 2.0;
     let track_y = cy - TRACK_H / 2.0;
@@ -46,7 +46,7 @@ pub fn forecast_bar(
         clippy::cast_possible_truncation,
         reason = "f64 fraction (0..=1) safely narrows to f32 canvas coordinate"
     )]
-    let x_of = |c: DegreeCelsius| (range.fraction(c) as f32) * width;
+    let x_of = |c: Temperature| (range.fraction(c) as f32) * width;
     let lo = x_of(min);
     let hi = x_of(max);
     let mut draws = vec![

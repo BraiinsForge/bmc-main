@@ -20,9 +20,8 @@
 
 //! Forecasts, states and viewports to stage the layouts at, off-device.
 
+use bmc_wasm_sdk::types::{Angle, Availability, Speed, Temperature};
 use bmc_wasm_sdk::{SystemTime, ViewportShape, WidgetViewport};
-use units::availability::Availability;
-use units::units::{Degree, DegreeCelsius, KilometerPerHour};
 
 use crate::manifest_params::{Params, TimeZone};
 use crate::model::{
@@ -74,7 +73,7 @@ const STALE_SINCE: SystemTime = SystemTime {
 /// The recorded Nexus forecast for Prague under `display_name`,
 /// every temperature shifted by `offset_c`.
 fn recorded(display_name: &str, offset_c: f64) -> Weather {
-    let celsius = |value: f64| DegreeCelsius(value + offset_c);
+    let celsius = |value: f64| Temperature::from_celsius(value + offset_c);
     let hours = HOURLY_TEMPERATURES
         .into_iter()
         .zip(HOURLY_CODES)
@@ -110,8 +109,8 @@ fn recorded(display_name: &str, offset_c: f64) -> Weather {
         current: Some(Current {
             temperature: celsius(HOURLY_TEMPERATURES[0]),
             weather_code: HOURLY_CODES[0],
-            wind_speed: Availability::Available(KilometerPerHour(12.5)),
-            wind_direction: Availability::Available(Degree(235.0)),
+            wind_speed: Availability::Available(Speed::from_kilometers_per_hour(12.5)),
+            wind_direction: Availability::Available(Angle::from_degrees(235.0)),
             is_day: true,
         }),
         hourly: Some(Hourly {
