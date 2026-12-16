@@ -52,15 +52,15 @@ const DAY_WIDTH: f32 = 44.0;
 const SWITCH_GAP: f32 = 32.0;
 const EMPTY_ICON: f32 = 48.0;
 
-/// What the compositor said about the alarms and the clock they ring by.
+/// What the compositor said about the alarms and the clock they are shown on.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AlarmData {
     /// `None` until the first list arrives.
     pub alarms: Option<Vec<SettingsAlarm>>,
     pub clock: HourFormat,
     pub first_day: Weekday,
-    /// The device clock's offset from UTC in seconds, `None` until reported.
-    pub utc_offset: Option<i32>,
+    /// When the open editor's draft would ring, `None` while bmc has not said.
+    pub draft_ring: Option<SystemTime>,
     /// The moment the screen is drawn for, fixed in a gallery card.
     pub now: SystemTime,
 }
@@ -71,7 +71,7 @@ impl Default for AlarmData {
             alarms: None,
             clock: HourFormat::H24,
             first_day: Weekday::Monday,
-            utc_offset: None,
+            draft_ring: None,
             now: SystemTime::UNIX_EPOCH,
         }
     }

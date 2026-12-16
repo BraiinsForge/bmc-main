@@ -2693,8 +2693,8 @@ fn handle_command(state: &mut AppState, cmd: CompositorCommand) {
         } => {
             state.compositor.settings.alarm_result(ticket, outcome, id);
         }
-        CompositorCommand::SetUtcOffset { seconds } => {
-            state.compositor.settings.set_utc_offset(seconds);
+        CompositorCommand::DraftRing { ticket, ring_utc } => {
+            state.compositor.settings.draft_ring(ticket, ring_utc);
         }
         CompositorCommand::SetSystemVersion { version } => {
             state.compositor.settings.set_system_version(version);
@@ -2880,6 +2880,9 @@ fn process_protocol_events(state: &mut AppState) {
             SettingsAction::Restart => SettingsCommand::Restart,
             SettingsAction::ReconfigureWifi => SettingsCommand::ReconfigureWifi,
             SettingsAction::Alarm { ticket, edit } => SettingsCommand::Alarm { ticket, edit },
+            SettingsAction::QueryDraftRing { ticket, draft } => {
+                SettingsCommand::QueryDraftRing { ticket, draft }
+            }
         };
         if let Err(e) = state.settings_tx.send(cmd) {
             tracing::error!(
@@ -3240,9 +3243,13 @@ impl Compositor for EglCompositor {
             .map_err(|e| CompositorError::SendError(e.to_string()))
     }
 
-    fn broadcast_utc_offset(&self, seconds: i32) -> Result<(), CompositorError> {
+    fn broadcast_draft_ring(
+        &self,
+        ticket: AlarmTicket,
+        ring_utc: Option<u32>,
+    ) -> Result<(), CompositorError> {
         self.command_tx
-            .send(CompositorCommand::SetUtcOffset { seconds })
+            .send(CompositorCommand::DraftRing { ticket, ring_utc })
             .map_err(|e| CompositorError::SendError(e.to_string()))
     }
 

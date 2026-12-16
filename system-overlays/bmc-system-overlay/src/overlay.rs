@@ -18,7 +18,7 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use bmc_intl::{Intl, Localized};
 use bmc_platform::DisplayShape;
@@ -287,6 +287,14 @@ pub enum SettingsRequest {
         serial: u32,
         id: String,
     },
+    /// Ask when an alarm at this time and on these days would ring;
+    /// answered with one [`SystemOverlay::on_draft_ring`] carrying the same serial.
+    QueryDraftRing {
+        serial: u32,
+        hour: u32,
+        minute: u32,
+        days_mask: u8,
+    },
 }
 
 /// Decoded `deck_settings_v1` capability set: which optional controls this
@@ -341,6 +349,14 @@ pub struct AlarmResult {
     pub outcome: AlarmOutcome,
     /// The alarm it concerned: for an add, the new one; `None` when none was made.
     pub id: Option<String>,
+}
+
+/// The compositor's answer to one [`SettingsRequest::QueryDraftRing`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DraftRing {
+    pub serial: u32,
+    /// `None` when the device has no ring ahead for it.
+    pub ring: Option<SystemTime>,
 }
 
 /// Why a restart was declined (the `deck_settings_v1` wire enum).
@@ -1235,11 +1251,6 @@ pub trait SystemOverlay {
     /// from a v5 compositor. Called before `tick`. Default: no-op.
     fn on_time_system(&mut self, _hour24: bool) {}
 
-    /// The device clock's offset from UTC in seconds: on bind, on a time zone change
-    /// and when daylight saving time starts or ends, from a v5 compositor.
-    /// Called before `tick`. Default: no-op.
-    fn on_utc_offset(&mut self, _seconds: i32) {}
-
     /// The device's complete alarm list, replacing the previous one: on bind and after every change,
     /// from a v5 compositor with the alarms capability.
     /// Called before `tick` and before any `on_alarm_result` of the same pass. Default: no-op.
@@ -1248,6 +1259,10 @@ pub trait SystemOverlay {
     /// The answer to an alarm request, once per request; an `Ok` arrives after the list that shows it.
     /// Called before `tick`. Default: no-op.
     fn on_alarm_result(&mut self, _result: AlarmResult) {}
+
+    /// The answer to a [`SettingsRequest::QueryDraftRing`], once per question,
+    /// after any `on_alarms` of the same pass. Called before `tick`. Default: no-op.
+    fn on_draft_ring(&mut self, _answer: DraftRing) {}
 
     /// The system version the web app shows, from a v5 compositor. Called before `tick`.
     /// Default: no-op.
@@ -1410,11 +1425,12 @@ pub(crate) fn deliver_platform_events(overlay: &mut dyn SystemOverlay, events: P
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct SettingsV5Events {
     pub time_system: Option<bool>,
-    pub utc_offset: Option<i32>,
     /// The latest complete list.
     pub alarms: Option<Vec<SettingsAlarm>>,
     /// Every answer, in arrival order: each one ends a request.
     pub alarm_results: Vec<AlarmResult>,
+    /// Every answer, in arrival order.
+    pub draft_rings: Vec<DraftRing>,
     pub system_version: Option<String>,
     pub first_day_of_week: Option<Weekday>,
 }
@@ -1431,14 +1447,14 @@ pub(crate) fn deliver_settings_v5_events(
     if let Some(hour24) = events.time_system {
         overlay.on_time_system(hour24);
     }
-    if let Some(seconds) = events.utc_offset {
-        overlay.on_utc_offset(seconds);
-    }
     if let Some(alarms) = events.alarms {
         overlay.on_alarms(&alarms);
     }
     for result in events.alarm_results {
         overlay.on_alarm_result(result);
+    }
+    for answer in events.draft_rings {
+        overlay.on_draft_ring(answer);
     }
     if let Some(version) = events.system_version {
         overlay.on_system_version(&version);
@@ -1776,8 +1792,8 @@ mod tests {
             self.calls.push(format!("time_system {hour24}"));
         }
 
-        fn on_utc_offset(&mut self, seconds: i32) {
-            self.calls.push(format!("utc_offset {seconds}"));
+        fn on_draft_ring(&mut self, answer: DraftRing) {
+            self.calls.push(format!("draft_ring {}", answer.serial));
         }
 
         fn on_alarms(&mut self, alarms: &[SettingsAlarm]) {
@@ -1805,9 +1821,12 @@ mod tests {
         };
         SettingsV5Events {
             time_system: Some(true),
-            utc_offset: Some(3600),
             alarms: Some(Vec::new()),
             alarm_results: vec![result(1), result(2)],
+            draft_rings: vec![DraftRing {
+                serial: 3,
+                ring: None,
+            }],
             system_version: Some("26.12.0".to_owned()),
             first_day_of_week: Some(Weekday::Sunday),
         }
@@ -1826,10 +1845,10 @@ mod tests {
             overlay.calls,
             [
                 "time_system true",
-                "utc_offset 3600",
                 "alarms 0",
                 "alarm_result 1",
                 "alarm_result 2",
+                "draft_ring 3",
                 "system_version 26.12.0",
                 "first_day_of_week Sunday",
             ]

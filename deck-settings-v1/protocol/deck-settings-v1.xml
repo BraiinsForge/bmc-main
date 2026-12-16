@@ -209,20 +209,25 @@
       <arg name="id" type="string" summary="the alarm, as the alarm event named it"/>
     </request>
 
+    <request name="query_draft_ring" since="5">
+      <description summary="ask when an alarm not saved yet would ring">
+        Ask when an alarm at this time and on these days would ring if it were
+        saved now. Changes nothing. The device works it out by the rule its
+        alarms ring by, in its own time zone and across daylight saving
+        changes. Answered by one draft_ring carrying the same serial. Needs the
+        alarms capability.
+      </description>
+      <arg name="serial" type="uint" summary="chosen by the client, echoed in draft_ring"/>
+      <arg name="hour" type="uint" summary="0-23"/>
+      <arg name="minute" type="uint" summary="0-59"/>
+      <arg name="days_mask" type="uint" summary="Monday bit 0 to Sunday bit 6, 0 = once"/>
+    </request>
+
     <event name="time_system" since="5">
       <description summary="whether the device shows a 24-hour clock">
         Emitted on bind once known and again whenever the setting changes.
       </description>
       <arg name="hour24" type="uint" summary="1 = 24-hour clock, 0 = 12-hour clock"/>
-    </event>
-
-    <event name="utc_offset" since="5">
-      <description summary="the device clock's current offset from UTC">
-        The offset the device's time zone has now, for a client that has no
-        time zone of its own. Emitted on bind once known, and again when the
-        time zone changes or daylight saving time starts or ends.
-      </description>
-      <arg name="seconds" type="int" summary="local time minus UTC, in seconds"/>
     </event>
 
     <event name="alarms_begin" since="5">
@@ -276,6 +281,15 @@
       <arg name="serial" type="uint" summary="the request's serial"/>
       <arg name="outcome" type="uint" enum="alarm_outcome" summary="how it ended"/>
       <arg name="id" type="string" allow-null="true" summary="the alarm it concerned; for add_alarm the new one, null when none was made"/>
+    </event>
+
+    <event name="draft_ring" since="5">
+      <description summary="the answer to query_draft_ring">
+        Sent exactly once for each query_draft_ring, to the client that asked.
+        Not state: never replayed on bind.
+      </description>
+      <arg name="serial" type="uint" summary="the request's serial"/>
+      <arg name="next_ring_utc" type="uint" summary="Unix seconds, 0 when the device has no ring for it"/>
     </event>
 
     <event name="system_version" since="5">

@@ -103,8 +103,9 @@ pub enum CompositorCommand {
         outcome: AlarmOutcome,
         id: Option<String>,
     },
-    SetUtcOffset {
-        seconds: i32,
+    DraftRing {
+        ticket: AlarmTicket,
+        ring_utc: Option<u32>,
     },
     SetSystemVersion {
         version: String,

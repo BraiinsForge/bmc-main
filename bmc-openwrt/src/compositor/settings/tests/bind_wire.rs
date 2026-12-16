@@ -27,7 +27,8 @@ use std::sync::Arc;
 
 use ::deck_settings_v1::client::deck_settings_v1::{self as client_api, DeclineReason};
 use bmc::compositor::{
-    AlarmEdit, AlarmListItem, AlarmNextRing, AlarmOutcome, DeclineReason as BmcDeclineReason,
+    AlarmDraft, AlarmEdit, AlarmListItem, AlarmNextRing, AlarmOutcome,
+    DeclineReason as BmcDeclineReason,
 };
 use bmc_platform::{HardwareProfile, Product};
 use bmc_shared_time::time::{TimeSystem, WeekDay};
@@ -113,8 +114,13 @@ impl Dispatch<client_api::DeckSettingsV1, ()> for TestClient {
             client_api::Event::TimeSystem { hour24 } => {
                 state.v5_events.push(format!("time_system {hour24}"));
             }
-            client_api::Event::UtcOffset { seconds } => {
-                state.v5_events.push(format!("utc_offset {seconds}"));
+            client_api::Event::DraftRing {
+                serial,
+                next_ring_utc,
+            } => {
+                state
+                    .v5_events
+                    .push(format!("draft_ring {serial} {next_ring_utc}"));
             }
             client_api::Event::SystemVersion { version } => {
                 state.v5_events.push(format!("system_version {version}"));
@@ -269,7 +275,6 @@ fn morning_alarm() -> AlarmListItem {
 fn with_alarm_state(compositor: &mut CompositorState) {
     let settings = &mut compositor.settings;
     settings.on_setting(&SettingUpdate::TimeFormat(TimeSystem::Hour24));
-    settings.set_utc_offset(3600);
     settings.set_alarms(1, vec![morning_alarm()]);
     settings.set_system_version("26.12.0".to_owned());
     settings.on_setting(&SettingUpdate::FirstDayOfWeek(WeekDay::Sunday));
@@ -283,7 +288,6 @@ fn a_v5_tray_is_replayed_the_alarm_state_on_bind() {
         wire.client.v5_events,
         [
             "time_system 1",
-            "utc_offset 3600",
             "alarms_begin",
             "alarm morning 06:30 days=0b11111 on=1 ring=1800000000 weekday=2 snoozed=1",
             "alarms_done",
@@ -399,6 +403,43 @@ fn an_alarm_answer_reaches_the_tray_under_its_serial() {
         wire.client.v5_events,
         [r#"alarm_result 42 Value(Ok) Some("new")"#]
     );
+}
+
+#[test]
+fn a_drafts_ring_reaches_the_tray_under_its_serial() {
+    let mut wire = Wire::bind(Product::Bmc100, 5, |_| {});
+    wire.settings().query_draft_ring(43, 7, 5, 0b1);
+    wire.deliver_requests();
+
+    let actions = wire.compositor.settings.drain_actions();
+    let [SettingsAction::QueryDraftRing { ticket, draft }] = actions.as_slice() else {
+        panic!("a query_draft_ring must queue one question, got {actions:?}");
+    };
+    assert_eq!(
+        *draft,
+        AlarmDraft {
+            hour: 7,
+            minute: 5,
+            days_mask: 0b1
+        }
+    );
+    wire.compositor
+        .settings
+        .draft_ring(*ticket, Some(1_800_000_000));
+    wire.deliver_events();
+
+    assert_eq!(wire.client.v5_events, ["draft_ring 43 1800000000"]);
+}
+
+#[test]
+fn without_alarms_a_draft_is_answered_with_no_ring_at_once() {
+    let mut wire = Wire::bind(Product::Bmm101, 5, |_| {});
+    wire.settings().query_draft_ring(9, 7, 0, 0);
+    wire.deliver_requests();
+    wire.deliver_events();
+
+    assert!(wire.compositor.settings.drain_actions().is_empty());
+    assert_eq!(wire.client.v5_events, ["draft_ring 9 0"]);
 }
 
 #[test]

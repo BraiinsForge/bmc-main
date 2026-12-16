@@ -60,6 +60,10 @@ pub(crate) enum TrayAlarmBroadcast {
         outcome: AlarmOutcome,
         id: Option<String>,
     },
+    DraftRing {
+        ticket: AlarmTicket,
+        ring_utc: Option<u32>,
+    },
 }
 
 #[derive(Default)]
@@ -721,6 +725,15 @@ impl Compositor for RecordingCompositor {
             outcome,
             id,
         });
+        Ok(())
+    }
+
+    fn broadcast_draft_ring(
+        &self,
+        ticket: AlarmTicket,
+        ring_utc: Option<u32>,
+    ) -> Result<(), CompositorError> {
+        self.record_tray_alarm(TrayAlarmBroadcast::DraftRing { ticket, ring_utc });
         Ok(())
     }
 }

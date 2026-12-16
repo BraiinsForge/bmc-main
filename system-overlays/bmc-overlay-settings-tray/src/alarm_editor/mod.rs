@@ -101,35 +101,6 @@ impl Draft {
         self.days_mask & Weekday::EVERY_DAY == 0
     }
 
-    /// Whole minutes from `now` until the draft next rings,
-    /// on a clock `utc_offset` seconds ahead of UTC; at least one.
-    #[must_use]
-    pub fn minutes_until_ring(self, now: SystemTime, utc_offset: i32) -> u64 {
-        const DAY: i64 = 86_400;
-        // 1 January 1970 was a Thursday, three days after a Monday.
-        const EPOCH_FROM_MONDAY: i64 = 3;
-        let since_epoch = now
-            .duration_since(SystemTime::UNIX_EPOCH)
-            .map_or(0, |since| {
-                i64::try_from(since.as_secs()).unwrap_or(i64::MAX)
-            });
-        let local = since_epoch + i64::from(utc_offset);
-        let today = local.div_euclid(DAY);
-        let ring_in_day = i64::from(self.hour) * 3_600 + i64::from(self.minute) * 60;
-        let ring = (0..=7)
-            .map(|days_ahead| today + days_ahead)
-            .filter(|day| {
-                let weekday = (day + EPOCH_FROM_MONDAY).rem_euclid(7);
-                self.rings_once() || self.days_mask & (1 << weekday) != 0
-            })
-            .map(|day| day * DAY + ring_in_day)
-            .find(|&ring| ring > local)
-            .expect("BUG: every lit day comes round within eight days");
-        u64::try_from(ring - local)
-            .expect("BUG: the ring found lies ahead")
-            .div_ceil(60)
-    }
-
     fn toggle(&mut self, day: Weekday) {
         self.days_mask ^= day.mask_bit();
     }
@@ -706,6 +677,13 @@ impl AlarmEditor {
             }
             Mode::Editing | Mode::Deleting(_) | Mode::Discarding => None,
         }
+    }
+
+    /// The draft, when the ring bmc listed is not its own or is over, so bmc has to be asked.
+    #[must_use]
+    pub fn draft_without_ring(&self, wall: SystemTime) -> Option<Draft> {
+        let listed = !self.changed() && self.next_ring.is_some_and(|ring| ring.utc > wall);
+        (!listed).then_some(self.draft)
     }
 
     /// Whether the answer to the request sent under `serial` would settle this editor.

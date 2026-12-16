@@ -444,9 +444,8 @@ fn periods(intl: &Intl) -> (String, String) {
     )
 }
 
-/// How long until the draft rings: bmc's own next ring while the draft is the alarm as saved,
-/// a snooze included, and otherwise worked out on the device's clock, which takes the compositor's
-/// offset from UTC: `None` until that arrives.
+/// How long until the draft rings: the listed ring, a snooze included, while the draft is the alarm
+/// as saved, and otherwise the one bmc worked out for the draft, `None` until that arrives.
 fn summary(screen: &SettingsScreen<'_>, editor: &EditorView) -> Option<String> {
     let intl = screen.intl;
     let now = screen.alarms.now;
@@ -457,7 +456,7 @@ fn summary(screen: &SettingsScreen<'_>, editor: &EditorView) -> Option<String> {
     let minutes = match known {
         Some((ring, _)) if ring.snoozed => return super::next_ring(intl, ring, now),
         Some((_, minutes)) => minutes,
-        None => draft.minutes_until_ring(now, screen.alarms.utc_offset?),
+        None => super::minutes_until(screen.alarms.draft_ring?, now)?,
     };
     let duration = duration_label(intl, minutes);
     Some(if draft.rings_once() {

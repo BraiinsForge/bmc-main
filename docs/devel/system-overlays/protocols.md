@@ -88,17 +88,18 @@ The main members; the `.xml` has the v2 controls (volume, night mode, restart, `
 | `alarm_result(serial, outcome, id)`                                                                                     | event   | 5     | Exactly one per alarm request, to the asker, no replay          |
 | `alarms_begin`, `alarm(id, hour, minute, days_mask, enabled, next_ring_utc, next_ring_weekday, snoozed)`, `alarms_done` | event   | 5     | One complete list; on bind and after every change               |
 | `time_system(hour24)`                                                                                                   | event   | 5     | 12 or 24 hours; on bind and on change                           |
-| `utc_offset(seconds)`                                                                                                   | event   | 5     | On bind, on a time zone change and at a DST switch              |
+| `query_draft_ring(serial, hour, minute, days_mask)`                                                                     | request | 5     | When would this ring if saved now; needs `alarms`               |
+| `draft_ring(serial, next_ring_utc)`                                                                                     | event   | 5     | Exactly one per question, to the asker, no replay               |
 | `system_version(version)`                                                                                               | event   | 5     | The web app's system version; on bind                           |
 | `first_day_of_week(day)`                                                                                                | event   | 5     | The `weekday` enum, Monday 1 to Sunday 7; on bind and on change |
 
 **Alarms (v5).** The tray lists and edits the device's alarms without a time zone of its own. bmc sends each alarm with
 its next ring, worked out where the zone is: a UTC instant (Unix seconds; Wayland has no 64-bit integers) and the
 weekday the device's clock shows then, both 0 while the alarm is off or bmc has no ring worked out for it, and whether
-that ring is a pending snooze. For a draft time that bmc has not seen, such as the editor's "rings in", the tray adds
-`utc_offset` to its own UTC clock; only a draft spanning a DST switch can then be an hour off. Days travel as a mask,
-Monday in bit 0 through Sunday in bit 6, and an empty mask rings once. The tray shows them from the user's
-`first_day_of_week`.
+that ring is a pending snooze. For a draft that bmc has not seen, the editor's "Rings in" line asks with
+`query_draft_ring`, and bmc answers from the cron rule the alarm would be scheduled by, so the line holds across a DST
+switch too. The tray asks again when the draft changes, one question at a time. Days travel as a mask, Monday in bit 0
+through Sunday in bit 6, and an empty mask rings once. The tray shows them from the user's `first_day_of_week`.
 
 Every alarm request carries a `serial` the tray picks and gets exactly one `alarm_result` back with it, so a Save, a
 switch flip or a delete knows how it ended and an add learns the new alarm's id. The list that shows a change goes out

@@ -286,6 +286,9 @@ async fn dispatch_settings_command<T, U>(
         SettingsCommand::Alarm { ticket, edit } => {
             super::settings_tray::answer_alarm_edit(&**compositor, alarms, ticket, edit).await;
         }
+        SettingsCommand::QueryDraftRing { ticket, draft } => {
+            super::settings_tray::answer_draft_ring(&**compositor, alarms, ticket, draft);
+        }
     }
 }
 

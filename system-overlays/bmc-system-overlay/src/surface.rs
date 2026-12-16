@@ -968,6 +968,7 @@ impl LayerSurfaceClient {
                 deck_settings_v1::REQ_SET_ALARM_ENABLED_SINCE
             }
             SettingsRequest::RemoveAlarm { .. } => deck_settings_v1::REQ_REMOVE_ALARM_SINCE,
+            SettingsRequest::QueryDraftRing { .. } => deck_settings_v1::REQ_QUERY_DRAFT_RING_SINCE,
         };
         if settings.version() < since {
             tracing::warn!(
@@ -1003,6 +1004,12 @@ impl LayerSurfaceClient {
                 enabled,
             } => settings.set_alarm_enabled(serial, id, u32::from(enabled)),
             SettingsRequest::RemoveAlarm { serial, id } => settings.remove_alarm(serial, id),
+            SettingsRequest::QueryDraftRing {
+                serial,
+                hour,
+                minute,
+                days_mask,
+            } => settings.query_draft_ring(serial, hour, minute, u32::from(days_mask)),
         }
         self.flush()
     }
@@ -1329,26 +1336,30 @@ struct WireAlarm {
     snoozed: u32,
 }
 
+/// A `next_ring_utc` as an instant, `None` for the 0 that stands for no ring.
+fn ring_instant(utc_seconds: u32) -> Option<std::time::SystemTime> {
+    (utc_seconds != 0)
+        .then(|| std::time::UNIX_EPOCH + std::time::Duration::from_secs(u64::from(utc_seconds)))
+}
+
 /// An `alarm` event as the overlay reads it.
 /// A next ring on a weekday that does not exist is dropped, as nothing could word it.
 fn settings_alarm(wire: WireAlarm) -> crate::overlay::SettingsAlarm {
-    let next_ring = if wire.next_ring_utc == 0 {
-        None
-    } else if let Ok(weekday) = crate::overlay::Weekday::try_from(wire.next_ring_weekday) {
+    let next_ring = ring_instant(wire.next_ring_utc).and_then(|utc| {
+        let Ok(weekday) = crate::overlay::Weekday::try_from(wire.next_ring_weekday) else {
+            tracing::warn!(
+                id = wire.id,
+                weekday = wire.next_ring_weekday,
+                "alarm rings on no weekday"
+            );
+            return None;
+        };
         Some(crate::overlay::AlarmNextRing {
-            utc: std::time::UNIX_EPOCH
-                + std::time::Duration::from_secs(u64::from(wire.next_ring_utc)),
+            utc,
             weekday,
             snoozed: wire.snoozed != 0,
         })
-    } else {
-        tracing::warn!(
-            id = wire.id,
-            weekday = wire.next_ring_weekday,
-            "alarm rings on no weekday"
-        );
-        None
-    };
+    });
     crate::overlay::SettingsAlarm {
         id: wire.id,
         hour: wire.hour,
@@ -1411,9 +1422,16 @@ impl Dispatch<DeckSettingsV1, ()> for State {
             deck_settings_v1::Event::TimeSystem { hour24 } => {
                 state.pending_settings_v5.time_system = Some(hour24 != 0);
             }
-            deck_settings_v1::Event::UtcOffset { seconds } => {
-                state.pending_settings_v5.utc_offset = Some(seconds);
-            }
+            deck_settings_v1::Event::DraftRing {
+                serial,
+                next_ring_utc,
+            } => state
+                .pending_settings_v5
+                .draft_rings
+                .push(crate::overlay::DraftRing {
+                    serial,
+                    ring: ring_instant(next_ring_utc),
+                }),
             deck_settings_v1::Event::AlarmsBegin => state.alarms_arriving = Some(Vec::new()),
             deck_settings_v1::Event::Alarm {
                 id,

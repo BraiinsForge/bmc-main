@@ -22,32 +22,24 @@
 
 use std::str::FromStr;
 use std::sync::Arc;
-use std::time::Duration;
 
-use bmc_shared_time::time::Timezone;
-use chrono::{DateTime, Offset as _, Timelike as _, Utc};
-use tokio::sync::watch;
+use chrono::{DateTime, Timelike as _, Utc};
 use tracing::{info, warn};
 
 use crate::alarm::{
     AlarmController, AlarmError, AlarmId, AlarmList, AlarmListEntry, AlarmSchedule,
 };
 use crate::compositor::{
-    AlarmEdit, AlarmListItem, AlarmNextRing, AlarmOutcome, AlarmTicket, Compositor,
+    AlarmDraft, AlarmEdit, AlarmListItem, AlarmNextRing, AlarmOutcome, AlarmTicket, Compositor,
 };
 
-/// Daylight saving time moves the offset without the time zone changing;
-/// checked this often, the tray has the new offset within a minute of a switch.
-const UTC_OFFSET_CHECK: Duration = Duration::from_mins(1);
-
-/// Send the settings tray the alarm list, the offset from UTC and the system version,
-/// and keep them current while the program runs.
+/// Send the settings tray the system version and the alarm list,
+/// and keep the list current while the program runs.
 ///
 /// The 12- or 24-hour clock and the first day of the week reach it with the widgets' settings.
 pub(crate) fn start_settings_tray_feed(
-    compositor: Arc<dyn Compositor>,
+    compositor: &Arc<dyn Compositor>,
     alarms: Option<AlarmController>,
-    mut timezone_rx: watch::Receiver<Timezone>,
     system_version: Option<String>,
 ) {
     if let Some(version) = system_version
@@ -57,7 +49,7 @@ pub(crate) fn start_settings_tray_feed(
     }
 
     if let Some(alarms) = alarms {
-        let compositor = compositor.clone();
+        let compositor = Arc::clone(compositor);
         let mut list_rx = alarms.subscribe_alarm_list();
         list_rx.mark_changed();
         tokio::spawn(async move {
@@ -68,31 +60,6 @@ pub(crate) fn start_settings_tray_feed(
             info!("alarm list watch closed; settings tray alarm feed exiting");
         });
     }
-
-    tokio::spawn(async move {
-        let mut sent_offset = None;
-        let mut offset_check = tokio::time::interval(UTC_OFFSET_CHECK);
-        offset_check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-        loop {
-            tokio::select! {
-                res = timezone_rx.changed() => if res.is_err() { break },
-                _ = offset_check.tick() => {}
-            }
-            let offset = utc_offset_at(*timezone_rx.borrow().chrono(), Utc::now());
-            if sent_offset != Some(offset) {
-                match compositor.broadcast_utc_offset(offset) {
-                    Ok(()) => sent_offset = Some(offset),
-                    Err(e) => warn!("broadcast_utc_offset failed: {e}"),
-                }
-            }
-        }
-        info!("settings tray clock feed exiting");
-    });
-}
-
-/// Local time minus UTC, in seconds, in `timezone` at `at`.
-fn utc_offset_at(timezone: chrono_tz::Tz, at: DateTime<Utc>) -> i32 {
-    at.with_timezone(&timezone).offset().fix().local_minus_utc()
 }
 
 fn send_list(compositor: &dyn Compositor, list: &AlarmList) {
@@ -112,13 +79,34 @@ fn list_items(entries: &[AlarmListEntry]) -> Vec<AlarmListItem> {
             enabled: entry.enabled,
             next_ring: entry.next_ring.and_then(|ring| {
                 Some(AlarmNextRing {
-                    utc_seconds: u32::try_from(ring.at.timestamp()).ok()?,
+                    utc_seconds: unix_seconds(ring.at)?,
                     weekday: ring.local_weekday as u32,
                     snoozed: ring.snoozed,
                 })
             }),
         })
         .collect()
+}
+
+/// The protocol's `uint` instant, `None` past what it holds.
+fn unix_seconds(at: DateTime<Utc>) -> Option<u32> {
+    u32::try_from(at.timestamp()).ok()
+}
+
+/// Tell the settings tray when its draft would ring.
+pub(crate) fn answer_draft_ring(
+    compositor: &dyn Compositor,
+    alarms: Option<&AlarmController>,
+    ticket: AlarmTicket,
+    draft: AlarmDraft,
+) {
+    let ring = alarms
+        .zip(parse_schedule(draft.hour, draft.minute, draft.days_mask))
+        .and_then(|(alarms, schedule)| alarms.next_ring_of(&schedule))
+        .and_then(unix_seconds);
+    if let Err(e) = compositor.broadcast_draft_ring(ticket, ring) {
+        warn!("broadcast_draft_ring failed: {e}");
+    }
 }
 
 /// Carry out an alarm change the settings tray asked for and answer it.

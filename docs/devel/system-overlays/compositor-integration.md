@@ -173,19 +173,19 @@ emission is correct.
 The v5 alarm requests reach bmc as `SettingsCommand::Alarm { ticket, edit }`. The ticket is the compositor's own: it
 remembers which resource asked under which serial, and bmc hands the ticket back with
 `Compositor::broadcast_alarm_result`, so the answer goes to the tray that asked and bmc never sees a Wayland object. A
-tray that has gone by then gets nothing. Without the `alarms` capability the compositor answers a request `failed`
-itself and bmc never hears of it. The capability follows the hardware's `alarm_supported`, the flag that decides whether
-bmc runs its alarm backend at all.
+tray that has gone by then gets nothing. `query_draft_ring` takes the same way, as `SettingsCommand::QueryDraftRing` and
+`Compositor::broadcast_draft_ring`. Without the `alarms` capability the compositor answers a request `failed` itself, a
+question with no ring, and bmc never hears of either. The capability follows the hardware's `alarm_supported`, the flag
+that decides whether bmc runs its alarm backend at all.
 
-`broadcast_alarms`, `broadcast_utc_offset` and `broadcast_system_version` are cached and replayed on a v5 bind, after
-the older values. The 12/24-hour clock and the first day of the week need no call of their own: the compositor takes
-them from the `TimeFormat` and `FirstDayOfWeek` settings bmc already broadcasts to the widgets
-(`SettingsState::on_setting`), caches them and replays them the same way. bmc sends the list again just before each
-`alarm_result`, so the tray has the change before the answer. With the list watch sending too, two senders can deliver
-lists out of order, so bmc numbers them and the compositor drops one that is not newer than the last it sent. bmc's side
-lives in `bmc/src/widget/settings_tray/`: a feed that follows the alarm list watch, the time zone (with a once-a-minute
-check that catches daylight saving switches) and the system version, and the handler that applies a request to
-`AlarmController` and answers it.
+`broadcast_alarms` and `broadcast_system_version` are cached and replayed on a v5 bind, after the older values. The
+12/24-hour clock and the first day of the week need no call of their own: the compositor takes them from the
+`TimeFormat` and `FirstDayOfWeek` settings bmc already broadcasts to the widgets (`SettingsState::on_setting`), caches
+them and replays them the same way. bmc sends the list again just before each `alarm_result`, so the tray has the change
+before the answer. With the list watch sending too, two senders can deliver lists out of order, so bmc numbers them and
+the compositor drops one that is not newer than the last it sent. bmc's side lives in `bmc/src/widget/settings_tray/`: a
+feed that sends the system version and follows the alarm list watch, and the handlers that apply a request to
+`AlarmController`, or ask it when a draft would ring, and answer.
 
 ## `deck_alarm_v1` dispatch
 

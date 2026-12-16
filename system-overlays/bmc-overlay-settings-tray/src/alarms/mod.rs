@@ -21,10 +21,13 @@
 //! The alarm screens' side of the tray: the list and the editor over it,
 //! the requests they send bmc, each under a serial of its own, and the answers routed back.
 
+mod draft_ring;
+
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use bmc_system_overlay::{AlarmOutcome, AlarmResult, SettingsAlarm, SettingsRequest, TouchInput};
 
+use self::draft_ring::DraftRing;
 use crate::alarm_editor::{Action, AlarmEditor};
 use crate::alarm_list::{AlarmList, AlarmListAction};
 use crate::ui::settings::alarms::editor::EditorView;
@@ -57,6 +60,7 @@ enum Asked {
 pub(crate) struct Alarms {
     list: AlarmList,
     editor: Option<AlarmEditor>,
+    draft_ring: DraftRing,
     /// The serial the next request goes out under.
     next_serial: u32,
     /// Each request out, by serial.
@@ -88,6 +92,7 @@ impl Alarms {
         Self {
             list: AlarmList::new(now),
             editor: None,
+            draft_ring: DraftRing::default(),
             next_serial: 1,
             asked: Vec::new(),
         }
@@ -116,12 +121,12 @@ impl Alarms {
         match self.list.tap(key, alarms) {
             Some(AlarmListAction::OpenEditor(id)) => {
                 if let Some(alarm) = alarms.iter().find(|alarm| alarm.id == id) {
-                    self.editor = Some(AlarmEditor::edit(alarm));
+                    self.open(AlarmEditor::edit(alarm));
                 }
                 None
             }
             Some(AlarmListAction::AddAlarm) => {
-                self.editor = Some(AlarmEditor::new_alarm());
+                self.open(AlarmEditor::new_alarm());
                 None
             }
             Some(AlarmListAction::Toggle { id, enabled }) => {
@@ -140,6 +145,11 @@ impl Alarms {
             }
             Some(AlarmListAction::Page) | None => None,
         }
+    }
+
+    fn open(&mut self, editor: AlarmEditor) {
+        self.editor = Some(editor);
+        self.draft_ring = DraftRing::default();
     }
 
     fn editor_action(&mut self, action: Action, now: Instant) -> Option<SettingsRequest> {
@@ -181,8 +191,7 @@ impl Alarms {
     }
 
     fn ask(&mut self, asked: Asked, now: Instant) -> u32 {
-        let serial = self.next_serial;
-        self.next_serial = self.next_serial.wrapping_add(1).max(1);
+        let serial = self.take_serial();
         self.asked.push(Out {
             serial,
             asked,
@@ -190,6 +199,41 @@ impl Alarms {
             awaiting: Awaiting::Answer,
         });
         serial
+    }
+
+    fn take_serial(&mut self) -> u32 {
+        let serial = self.next_serial;
+        self.next_serial = self.next_serial.wrapping_add(1).max(1);
+        serial
+    }
+
+    /// The question when the open editor's draft would ring, unless bmc has said or is being asked.
+    pub(crate) fn ask_draft_ring(
+        &mut self,
+        now: Instant,
+        wall: SystemTime,
+    ) -> Option<SettingsRequest> {
+        let draft = self.editor.as_ref()?.draft_without_ring(wall)?;
+        if !self.draft_ring.unknown(draft, now, wall) {
+            return None;
+        }
+        let serial = self.take_serial();
+        self.draft_ring.asked(serial, draft, now);
+        Some(SettingsRequest::QueryDraftRing {
+            serial,
+            hour: draft.hour,
+            minute: draft.minute,
+            days_mask: draft.days_mask,
+        })
+    }
+
+    pub(crate) fn on_draft_ring(&mut self, answer: bmc_system_overlay::DraftRing) {
+        self.draft_ring.on_answer(answer.serial, answer.ring);
+    }
+
+    /// When the open editor's draft would ring, as far as bmc has said.
+    pub(crate) fn draft_ring(&self, now: Instant) -> Option<SystemTime> {
+        self.draft_ring.shown(now)
     }
 
     fn sent_by_editor(&mut self, serial: u32) {
@@ -201,6 +245,8 @@ impl Alarms {
     /// A complete list from bmc.
     pub(crate) fn on_list(&mut self, alarms: &[SettingsAlarm]) {
         self.list.on_list(alarms);
+        // bmc sends the list anew when the time zone changes, which moves the draft's ring too.
+        self.draft_ring.ask_again();
         if let Some(Action::Close) = self
             .editor
             .as_mut()
@@ -387,6 +433,7 @@ impl Alarms {
             self.editor
                 .as_ref()
                 .and_then(|editor| editor.next_frame(now)),
+            self.draft_ring.next_change(now),
             deadline,
             minute,
         ]

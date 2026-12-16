@@ -770,81 +770,42 @@ fn a_new_alarm_ignores_the_list() {
     assert_eq!(editor.on_alarms(&[]), None);
 }
 
-/// Thursday 1 January 1970, at `hour`:`minute` UTC.
-fn epoch_day(hour: u64, minute: u64) -> SystemTime {
-    SystemTime::UNIX_EPOCH + Duration::from_secs(hour * 3_600 + minute * 60)
+/// The alarm as bmc lists it, ringing at `RING`.
+fn editing_listed() -> AlarmEditor {
+    AlarmEditor::edit(&SettingsAlarm {
+        next_ring: Some(AlarmNextRing {
+            utc: RING,
+            weekday: bmc_system_overlay::Weekday::Friday,
+            snoozed: false,
+        }),
+        ..alarm()
+    })
 }
 
-fn draft(hour: u32, minute: u32, days_mask: u8) -> Draft {
-    Draft {
-        hour,
-        minute,
-        days_mask,
-    }
-}
-
-#[test]
-fn a_once_alarm_later_today_rings_today() {
-    assert_eq!(draft(21, 45, 0).minutes_until_ring(epoch_day(21, 0), 0), 45);
-}
+const RING: SystemTime = SystemTime::UNIX_EPOCH;
+const BEFORE_RING: Duration = Duration::from_secs(60);
 
 #[test]
-fn a_once_alarm_earlier_in_the_day_rings_tomorrow() {
+fn an_unchanged_alarm_needs_no_ring_beside_the_listed_one() {
     assert_eq!(
-        draft(6, 30, 0).minutes_until_ring(epoch_day(21, 0), 0),
-        9 * 60 + 30
+        editing_listed().draft_without_ring(RING - BEFORE_RING),
+        None
     );
 }
 
 #[test]
-fn a_weekday_alarm_on_a_friday_evening_waits_for_monday() {
-    // The epoch fell on a Thursday; a day on, it is Friday 21:00.
-    let friday_evening = epoch_day(24 + 21, 0);
+fn a_changed_alarm_needs_a_ring_of_its_own() {
+    let mut editor = editing_listed();
+    press(&mut editor, &tap(PM_KEY), Instant::now());
     assert_eq!(
-        draft(6, 30, WEEKDAYS).minutes_until_ring(friday_evening, 0),
-        (2 * 24 + 9) * 60 + 30
+        editor
+            .draft_without_ring(RING - BEFORE_RING)
+            .map(|draft| draft.hour),
+        Some(18)
     );
 }
 
 #[test]
-fn an_alarm_at_this_very_minute_rings_next_week() {
-    let thursday = Weekday::Thursday.mask_bit();
-    assert_eq!(
-        draft(21, 0, thursday).minutes_until_ring(epoch_day(21, 0), 0),
-        7 * 24 * 60
-    );
-}
-
-#[test]
-fn the_offset_moves_the_device_clock_off_utc() {
-    // 21:00 UTC is 23:00 two hours east: 23:30 is half an hour away.
-    assert_eq!(
-        draft(23, 30, 0).minutes_until_ring(epoch_day(21, 0), 7_200),
-        30
-    );
-}
-
-#[test]
-fn the_offset_can_move_the_device_onto_another_day() {
-    // 23:00 UTC on Thursday is 01:00 on Friday two hours east.
-    let friday = Weekday::Friday.mask_bit();
-    assert_eq!(
-        draft(1, 30, friday).minutes_until_ring(epoch_day(23, 0), 7_200),
-        30
-    );
-}
-
-#[test]
-fn part_of_a_minute_left_counts_as_a_minute() {
-    let now = epoch_day(21, 0) + Duration::from_secs(30);
-    assert_eq!(draft(21, 1, 0).minutes_until_ring(now, 0), 1);
-}
-
-#[test]
-fn a_mask_with_no_day_of_the_week_lit_rings_once() {
-    let unknown_bit = 0b1000_0000;
-    assert_eq!(
-        draft(21, 45, unknown_bit).minutes_until_ring(epoch_day(21, 0), 0),
-        45
-    );
+fn a_listed_ring_that_is_over_is_asked_about_anew() {
+    assert!(editing_listed().draft_without_ring(RING).is_some());
 }

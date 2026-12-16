@@ -86,7 +86,7 @@ On the Deck it also opens Settings, where the alarms are managed.
   "Couldn't set it to ring" or "Took too long".
 - A snoozed alarm says so: "Snoozed · in 4m".
 - "Add alarm" and a tap on an alarm open the editor: the hour and the minute on two wheels, each with arrows, and the
-  days as chips. Beside the editor's title, a line says how long until the alarm rings.
+  days as chips. Beside the editor's title, a line says how long until the alarm rings, right across a clock change too.
 - Saving an alarm that was off turns it on, as a time set for an alarm is one it is meant to ring at. A new alarm takes
   the web UI's default sound and snooze; a changed one keeps its name, sound and snooze.
 - Closing the editor with changes asks before dropping them; deleting an alarm asks first and names it.

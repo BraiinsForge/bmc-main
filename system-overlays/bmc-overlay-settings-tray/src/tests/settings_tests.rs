@@ -124,14 +124,35 @@ fn the_view_reads_the_injected_wall_clock() {
 }
 
 #[test]
-fn the_clock_settings_reach_the_view() {
+fn the_12_hour_clock_reaches_the_view() {
     let t0 = Instant::now();
     let mut overlay = overlay(t0);
     overlay.on_time_system(false);
-    overlay.on_utc_offset(3_600);
-    let data = overlay.view(t0, &english()).alarm_data;
-    assert_eq!(data.clock, HourFormat::H12);
-    assert_eq!(data.utc_offset, Some(3_600));
+    assert_eq!(
+        overlay.view(t0, &english()).alarm_data.clock,
+        HourFormat::H12
+    );
+}
+
+#[test]
+fn an_open_editor_asks_bmc_when_its_draft_rings_and_shows_the_answer() {
+    let t0 = Instant::now();
+    let mut overlay = overlay(t0);
+    overlay.on_alarms(&[]);
+    let _ = overlay
+        .alarms
+        .on_touches(&touches(None, Some(crate::alarm_list::ADD_KEY)), &[], t0);
+    let _ = overlay.tick(t0);
+    let requests = overlay.drain_settings_requests();
+    let [SettingsRequest::QueryDraftRing { serial, .. }] = requests.as_slice() else {
+        panic!("expected one question about the draft, got {requests:?}");
+    };
+    let ring = Some(SystemTime::now() + Duration::from_hours(1));
+    overlay.on_draft_ring(DraftRing {
+        serial: *serial,
+        ring,
+    });
+    assert_eq!(overlay.view(t0, &english()).alarm_data.draft_ring, ring);
 }
 
 #[test]

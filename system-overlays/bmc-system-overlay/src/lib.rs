@@ -46,10 +46,10 @@ pub use hosted::HostedOverlay;
 pub use icon::register_icon;
 pub use overlay::{
     AccessPoint, AlarmEvent, AlarmNextRing, AlarmOutcome, AlarmRequest, AlarmResult, DeclineReason,
-    DeviceInfoRequest, DeviceState, DownloadProgress, FrameKind, InputRegion, LayerConfig,
-    LocalizationRequest, NextFrame, OverlayViewport, PlatformCaps, RenderOutcome, RestartDeclined,
-    SURFACE_LAYERING, ScreenEdge, SettingsAlarm, SettingsCaps, SettingsRequest, SetupStep,
-    SystemOverlay, TickOutcome, TouchEvent, TreeFrameProfile, UpgradeKind, UpgradePhase,
+    DeviceInfoRequest, DeviceState, DownloadProgress, DraftRing, FrameKind, InputRegion,
+    LayerConfig, LocalizationRequest, NextFrame, OverlayViewport, PlatformCaps, RenderOutcome,
+    RestartDeclined, SURFACE_LAYERING, ScreenEdge, SettingsAlarm, SettingsCaps, SettingsRequest,
+    SetupStep, SystemOverlay, TickOutcome, TouchEvent, TreeFrameProfile, UpgradeKind, UpgradePhase,
     UpgradeSnapshot, UpgradeState, UpgradeUpdate, Weekday, WifiConnectDeclineReason,
     WifiConnectDeclined, WifiJoinAnswer, WifiJoinTicket, WifiNetworkId, WifiScanEntry,
     WifiSecurity, WifiSetupRequest, begin_surface_frame, paint_surface_frame,

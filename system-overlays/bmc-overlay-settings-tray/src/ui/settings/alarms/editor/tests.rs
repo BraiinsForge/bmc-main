@@ -42,16 +42,20 @@ use crate::ui::settings::{
 use crate::ui::test_support::{answers, english, shows, texts};
 
 const WEEKDAYS: u8 = 0b001_1111;
-const ONE_HOUR: i32 = 3_600;
+const NOW: SystemTime = SystemTime::UNIX_EPOCH;
 
-/// Thursday 1 January 1970, 20:00 UTC, 21:00 on the device.
-fn alarms() -> AlarmData {
+/// The alarms as they stand once bmc said the draft rings `minutes` from now.
+fn draft_rings_in(minutes: u64) -> AlarmData {
     AlarmData {
         alarms: Some(Vec::new()),
-        utc_offset: Some(ONE_HOUR),
-        now: SystemTime::UNIX_EPOCH + Duration::from_hours(20),
+        draft_ring: Some(NOW + Duration::from_mins(minutes)),
+        now: NOW,
         ..AlarmData::default()
     }
+}
+
+fn alarms() -> AlarmData {
+    draft_rings_in(9 * 60 + 30)
 }
 
 fn editor() -> EditorView {
@@ -196,21 +200,13 @@ fn the_title_says_whether_the_alarm_is_new() {
 
 #[test]
 fn the_summary_counts_down_to_the_next_ring() {
-    // Thursday 21:00 on the device; Friday 06:30 is 9 h 30 min away.
     assert!(shows(&screen(&editor(), &alarms()), "Rings in 9h 30m"));
 }
 
 #[test]
 fn a_ring_a_day_or_more_away_counts_days() {
-    // Thursday 21:00 on the device; Saturday 06:30 is a day and 9 h 30 min away.
-    let weekend = EditorView {
-        draft: Draft {
-            days_mask: 0b110_0000,
-            ..editor().draft
-        },
-        ..editor()
-    };
-    assert!(shows(&screen(&weekend, &alarms()), "Rings in 1d 9h"));
+    let a_day_on = draft_rings_in(33 * 60 + 30);
+    assert!(shows(&screen(&editor(), &a_day_on), "Rings in 1d 9h"));
 }
 
 #[test]
@@ -223,13 +219,16 @@ fn an_alarm_on_no_day_rings_once() {
         },
         ..editor()
     };
-    assert!(shows(&screen(&once, &alarms()), "Rings once, in 45m"));
+    assert!(shows(
+        &screen(&once, &draft_rings_in(45)),
+        "Rings once, in 45m"
+    ));
 }
 
 #[test]
-fn no_summary_shows_before_the_device_reports_its_clock() {
+fn no_summary_shows_before_bmc_says_when_the_draft_rings() {
     let unknown = AlarmData {
-        utc_offset: None,
+        draft_ring: None,
         ..alarms()
     };
     let tree = screen(&editor(), &unknown);
@@ -253,9 +252,9 @@ fn ringing_in(minutes: u64, snoozed: bool) -> EditorView {
 }
 
 #[test]
-fn an_unchanged_alarm_counts_down_to_bmcs_ring_without_the_devices_clock() {
+fn an_unchanged_alarm_counts_down_to_its_listed_ring() {
     let unknown = AlarmData {
-        utc_offset: None,
+        draft_ring: None,
         ..alarms()
     };
     let tree = screen(&ringing_in(120, false), &unknown);

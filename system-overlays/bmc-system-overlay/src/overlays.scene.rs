@@ -1726,6 +1726,7 @@ fn with_alarm_editor(
         enabled: true,
         next_ring: None,
     };
+    let now = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(NOW_UNIX);
     let mut view = page.clone();
     view.alarm_data = AlarmData {
         alarms: Some(vec![
@@ -1733,8 +1734,8 @@ fn with_alarm_editor(
             alarm("a2", 8, 0, 0b110_0000),
         ]),
         clock,
-        utc_offset: Some(3_600),
-        now: std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(NOW_UNIX),
+        draft_ring: Some(now + std::time::Duration::from_mins(9 * 60 + 30)),
+        now,
         ..AlarmData::default()
     };
     view.editor = Some(editor);

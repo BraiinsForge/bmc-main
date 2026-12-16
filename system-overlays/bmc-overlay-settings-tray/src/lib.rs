@@ -48,7 +48,7 @@ use bmc_forge_ui::motion::RippleSample;
 use bmc_forge_ui::toggle_tile::TileFeedback;
 use bmc_intl::{Intl, format_lazy};
 use bmc_render::renderer::Renderer;
-use bmc_system_overlay::AlarmResult;
+use bmc_system_overlay::{AlarmResult, DraftRing};
 use bmc_system_overlay::{
     Anchor, FrameKind, InputRegion, Layer, LayerConfig, Layering, NextFrame, OverlayFrame,
     OverlayViewport, PlatformCaps, RenderOutcome, RestartDeclined, SURFACE_LAYERING, ScreenEdge,
@@ -519,6 +519,7 @@ impl SettingsTrayOverlay {
         view.editor = self.alarms.editor_view(now);
         view.alarm_data = AlarmData {
             now: self.env.wall_clock(),
+            draft_ring: self.alarms.draft_ring(now),
             ..self.alarm_data.clone()
         };
         let motion_now = self.motion_clock.at(now);
@@ -921,6 +922,7 @@ impl SettingsTrayOverlay {
         }
         if self.caps.is_some_and(|caps| caps.alarms) {
             self.alarms.tick(now);
+            self.ask_draft_ring(now);
         }
         if self.alarm_edge.is_some_and(|edge| now >= edge) {
             self.content_dirty = true;
@@ -936,6 +938,12 @@ impl SettingsTrayOverlay {
                 )
             })
             .flatten();
+    }
+
+    /// Queue the question when the open editor's draft would ring, if bmc has not said.
+    fn ask_draft_ring(&mut self, now: Instant) {
+        let question = self.alarms.ask_draft_ring(now, self.env.wall_clock());
+        self.pending_requests.extend(question);
     }
 
     /// Whether this Deck can start Wi-Fi setup from the tray.
@@ -1146,13 +1154,6 @@ impl SystemOverlay for SettingsTrayOverlay {
         }
     }
 
-    fn on_utc_offset(&mut self, seconds: i32) {
-        if self.alarm_data.utc_offset != Some(seconds) {
-            self.alarm_data.utc_offset = Some(seconds);
-            self.content_dirty = true;
-        }
-    }
-
     fn on_alarms(&mut self, alarms: &[SettingsAlarm]) {
         let now = Instant::now();
         let shown = self.alarms.list_view(now);
@@ -1169,6 +1170,11 @@ impl SystemOverlay for SettingsTrayOverlay {
         let alarms = self.alarm_data.alarms.as_deref().unwrap_or_default();
         let undo = self.alarms.on_result(&result, alarms, Instant::now());
         self.pending_requests.extend(undo);
+        self.content_dirty = true;
+    }
+
+    fn on_draft_ring(&mut self, answer: DraftRing) {
+        self.alarms.on_draft_ring(answer);
         self.content_dirty = true;
     }
 
@@ -1364,6 +1370,7 @@ impl SystemOverlay for SettingsTrayOverlay {
             let alarms = self.alarm_data.alarms.as_deref().unwrap_or_default();
             let request = self.alarms.on_touches(&touches, alarms, now);
             self.pending_requests.extend(request);
+            self.ask_draft_ring(now);
         }
         self.drawn_deck_pages = ui::offers_settings(viewport.shape, viewport.width);
         if self.drawn_deck_pages {

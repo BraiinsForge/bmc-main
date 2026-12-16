@@ -1117,9 +1117,8 @@ where
         );
 
         crate::widget::settings_tray::start_settings_tray_feed(
-            compositor.clone(),
+            &compositor,
             alarm_backend.controller(),
-            manager.watch_timezone_updates(),
             manager.version().await.map(|version| version.full),
         );
 

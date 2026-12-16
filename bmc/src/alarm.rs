@@ -170,16 +170,20 @@ impl AlarmData {
     }
 
     pub fn cron(&self) -> anyhow::Result<Cron> {
-        let minute = self.time.minute().to_string();
-        let hour = self.time.hour().to_string();
-
-        let days = if self.repeat.is_empty() {
-            "*".to_owned()
-        } else {
-            Self::weekdays_to_number_string(&self.repeat)
-        };
-        Ok(Cron::from_str(&format!("0 {minute} {hour} * * {days}"))?)
+        cron_of(self.time, &self.repeat)
     }
+}
+
+fn cron_of(time: NaiveTime, repeat: &BTreeSet<WeekDay>) -> anyhow::Result<Cron> {
+    let minute = time.minute().to_string();
+    let hour = time.hour().to_string();
+
+    let days = if repeat.is_empty() {
+        "*".to_owned()
+    } else {
+        AlarmData::weekdays_to_number_string(repeat)
+    };
+    Ok(Cron::from_str(&format!("0 {minute} {hour} * * {days}"))?)
 }
 
 /// When an alarm rings: a time of day, on the weekdays it repeats on, or once when there are none.
@@ -230,6 +234,23 @@ impl AlarmSchedule {
             .filter(|day| days_mask & mask_of([*day]) != 0)
             .collect();
         Ok(Self { time, repeat })
+    }
+
+    /// When an alarm on this schedule, set at `now`, would ring:
+    /// the tick its cron job would get from the scheduler.
+    ///
+    /// `None` when that is not ahead of `now`. In the hour a clock set back repeats,
+    /// croner takes a time of day for its first pass, which may be over.
+    pub(crate) fn next_ring<Z: chrono::TimeZone>(
+        &self,
+        now: &DateTime<Z>,
+    ) -> Option<DateTime<Utc>> {
+        let ring = cron_of(self.time, &self.repeat)
+            .and_then(|cron| Ok(cron.find_next_occurrence(now, false)?))
+            .inspect_err(|e| warn!(schedule = ?self, "no next ring for a schedule: {e:#}"))
+            .ok()?
+            .to_utc();
+        (ring > *now).then_some(ring)
     }
 
     /// The inverse of [`AlarmSchedule::from_parts`]'s `days_mask`.
@@ -1207,6 +1228,12 @@ impl AlarmController {
                 true
             }
         });
+    }
+
+    /// When an alarm on `schedule` would ring if it were set now.
+    pub(crate) fn next_ring_of(&self, schedule: &AlarmSchedule) -> Option<DateTime<Utc>> {
+        let timezone = self.scheduler.scheduler.timezone();
+        schedule.next_ring(&Utc::now().with_timezone(&timezone))
     }
 
     pub(crate) async fn alarms(&self) -> Vec<AlarmData> {

@@ -22,15 +22,15 @@
 //!
 //! Tracks the bound `deck_settings_v1` resources (one per overlay client) and the values
 //! replayed to each on bind: brightness, volume, night mode, setup-AP SSID and, from version 5,
-//! the alarm list, time format, UTC offset, first day of the week and system version.
+//! the alarm list, time format, first day of the week and system version.
 //! Buffers incoming requests as [`SettingsAction`]s the compositor loop drains and forwards to bmc,
-//! and routes bmc's answers to alarm requests back to the tray that asked.
+//! and routes bmc's answers about alarms back to the tray that asked.
 
 use std::collections::HashMap;
 
 use ::deck_settings_v1::server::deck_settings_v1::{self, Capability, DeckSettingsV1, Weekday};
 use bmc::compositor::{
-    AlarmEdit, AlarmListItem, AlarmNextRing, AlarmOutcome, AlarmTicket, DeclineReason,
+    AlarmDraft, AlarmEdit, AlarmListItem, AlarmNextRing, AlarmOutcome, AlarmTicket, DeclineReason,
 };
 use bmc_platform::{HardwareCapabilities, HardwareProfile, Product};
 use bmc_shared_time::time::WeekDay;
@@ -55,6 +55,10 @@ pub enum SettingsAction {
         ticket: AlarmTicket,
         edit: AlarmEdit,
     },
+    QueryDraftRing {
+        ticket: AlarmTicket,
+        draft: AlarmDraft,
+    },
 }
 
 /// Tracks bound settings resources and the values replayed to late binders.
@@ -68,14 +72,14 @@ pub struct SettingsState {
     pub last_wifi_ap: Option<String>,
     pub last_night_mode: Option<(bool, Option<String>)>,
     pub last_time_system: Option<bool>,
-    pub last_utc_offset: Option<i32>,
     /// The last alarm list and its generation.
     pub last_alarms: Option<(u64, Vec<AlarmListItem>)>,
     pub last_system_version: Option<String>,
     pub last_first_day_of_week: Option<WeekDay>,
     pub pending_actions: Vec<SettingsAction>,
-    /// Alarm requests bmc has not answered yet: the tray that asked, and the serial it chose.
-    awaiting_alarm_results: HashMap<AlarmTicket, (DeckSettingsV1, u32)>,
+    /// Alarm requests and questions bmc has not answered yet:
+    /// the tray that asked, and the serial it chose.
+    awaiting_alarm_answers: HashMap<AlarmTicket, (DeckSettingsV1, u32)>,
     next_alarm_ticket: u64,
 }
 
@@ -153,12 +157,11 @@ impl SettingsState {
             last_wifi_ap: None,
             last_night_mode: None,
             last_time_system: None,
-            last_utc_offset: None,
             last_alarms: None,
             last_system_version: None,
             last_first_day_of_week: None,
             pending_actions: Vec::new(),
-            awaiting_alarm_results: HashMap::new(),
+            awaiting_alarm_answers: HashMap::new(),
             next_alarm_ticket: 0,
         }
     }
@@ -204,15 +207,6 @@ impl SettingsState {
         }
     }
 
-    /// Record the clock's offset from UTC and emit it to every live v5 resource.
-    pub fn set_utc_offset(&mut self, seconds: i32) {
-        self.last_utc_offset = Some(seconds);
-        self.prune();
-        for r in self.resources_since(deck_settings_v1::EVT_UTC_OFFSET_SINCE) {
-            r.utc_offset(seconds);
-        }
-    }
-
     /// Record the alarm list and emit it to every live v5 resource, unless it is not newer.
     /// bmc sends lists from two tasks, so an older one can arrive last.
     pub fn set_alarms(&mut self, generation: u64, alarms: Vec<AlarmListItem>) {
@@ -248,26 +242,56 @@ impl SettingsState {
             resource.alarm_result(serial, deck_settings_v1::AlarmOutcome::Failed, None);
             return;
         }
-        let ticket = AlarmTicket(self.next_alarm_ticket);
-        self.next_alarm_ticket += 1;
-        self.awaiting_alarm_results
-            .insert(ticket, (resource.clone(), serial));
+        let ticket = self.ticket_for(resource, serial);
         self.pending_actions
             .push(SettingsAction::Alarm { ticket, edit });
     }
 
-    /// Answer the tray that asked under `ticket`, if it is still there.
-    pub fn alarm_result(&mut self, ticket: AlarmTicket, outcome: AlarmOutcome, id: Option<String>) {
-        let Some((resource, serial)) = self.awaiting_alarm_results.remove(&ticket) else {
-            tracing::warn!(
-                ?ticket,
-                "dropping an answer to an alarm request nobody is waiting for"
-            );
-            return;
-        };
-        if !resource.is_alive() {
+    /// Queue a question about a draft's next ring for bmc under a fresh ticket.
+    /// Without the alarms capability it is answered here: nothing rings.
+    fn query_draft_ring(&mut self, resource: &DeckSettingsV1, serial: u32, draft: AlarmDraft) {
+        if !self.caps.contains(Capability::Alarms) {
+            tracing::warn!(?draft, "no ring for a draft: no alarms capability");
+            resource.draft_ring(serial, 0);
             return;
         }
+        let ticket = self.ticket_for(resource, serial);
+        self.pending_actions
+            .push(SettingsAction::QueryDraftRing { ticket, draft });
+    }
+
+    fn ticket_for(&mut self, resource: &DeckSettingsV1, serial: u32) -> AlarmTicket {
+        let ticket = AlarmTicket(self.next_alarm_ticket);
+        self.next_alarm_ticket += 1;
+        self.awaiting_alarm_answers
+            .insert(ticket, (resource.clone(), serial));
+        ticket
+    }
+
+    /// The tray that asked under `ticket` and the serial it chose, if it is still there.
+    fn asker(&mut self, ticket: AlarmTicket) -> Option<(DeckSettingsV1, u32)> {
+        let Some((resource, serial)) = self.awaiting_alarm_answers.remove(&ticket) else {
+            tracing::warn!(
+                ?ticket,
+                "dropping an answer about alarms nobody is waiting for"
+            );
+            return None;
+        };
+        resource.is_alive().then_some((resource, serial))
+    }
+
+    /// Tell the tray that asked under `ticket` when its draft would ring.
+    pub fn draft_ring(&mut self, ticket: AlarmTicket, ring_utc: Option<u32>) {
+        if let Some((resource, serial)) = self.asker(ticket) {
+            resource.draft_ring(serial, ring_utc.unwrap_or(0));
+        }
+    }
+
+    /// Answer the tray that asked under `ticket`, if it is still there.
+    pub fn alarm_result(&mut self, ticket: AlarmTicket, outcome: AlarmOutcome, id: Option<String>) {
+        let Some((resource, serial)) = self.asker(ticket) else {
+            return;
+        };
         let outcome = match outcome {
             AlarmOutcome::Ok => deck_settings_v1::AlarmOutcome::Ok,
             AlarmOutcome::NotFound => deck_settings_v1::AlarmOutcome::NotFound,
@@ -410,11 +434,6 @@ impl GlobalDispatch<DeckSettingsV1, ()> for CompositorState {
         {
             resource.time_system(u32::from(hour24));
         }
-        if let Some(seconds) = settings.last_utc_offset
-            && knows(deck_settings_v1::EVT_UTC_OFFSET_SINCE)
-        {
-            resource.utc_offset(seconds);
-        }
         if let Some((_, alarms)) = &settings.last_alarms
             && knows(deck_settings_v1::EVT_ALARMS_BEGIN_SINCE)
         {
@@ -435,6 +454,7 @@ impl GlobalDispatch<DeckSettingsV1, ()> for CompositorState {
 }
 
 impl Dispatch<DeckSettingsV1, ()> for CompositorState {
+    #[expect(clippy::too_many_lines, reason = "request dispatch")]
     fn request(
         state: &mut Self,
         _client: &Client,
@@ -535,6 +555,20 @@ impl Dispatch<DeckSettingsV1, ()> for CompositorState {
                     .settings
                     .request_alarm(resource, serial, AlarmEdit::Remove { id });
             }
+            deck_settings_v1::Request::QueryDraftRing {
+                serial,
+                hour,
+                minute,
+                days_mask,
+            } => state.settings.query_draft_ring(
+                resource,
+                serial,
+                AlarmDraft {
+                    hour,
+                    minute,
+                    days_mask,
+                },
+            ),
             deck_settings_v1::Request::Destroy => {
                 // Remove this session by resource identity, mirroring
                 // screen_edge.rs — do not rely on `is_alive` timing during the

@@ -205,11 +205,20 @@ pub enum DeclineReason {
     RestartFailed,
 }
 
-/// Names the settings-tray request an alarm answer belongs to.
+/// Names the settings-tray request or question an answer about alarms belongs to.
 /// The compositor hands one out with each request and finds the asking tray by it,
 /// so bmc only passes it back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct AlarmTicket(pub u64);
+
+/// An alarm being set in the settings tray, in the protocol's numbers: bmc validates them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AlarmDraft {
+    pub hour: u32,
+    pub minute: u32,
+    /// Monday in bit 0 through Sunday in bit 6; none rings once.
+    pub days_mask: u32,
+}
 
 /// An alarm change the settings tray asked for, in the protocol's numbers: bmc validates them.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -381,6 +390,12 @@ pub enum SettingsCommand {
     Alarm {
         ticket: AlarmTicket,
         edit: AlarmEdit,
+    },
+    /// When `draft` would ring, asked by the settings-tray overlay,
+    /// answered with exactly one [`Compositor::broadcast_draft_ring`] carrying `ticket`.
+    QueryDraftRing {
+        ticket: AlarmTicket,
+        draft: AlarmDraft,
     },
 }
 
@@ -707,9 +722,13 @@ pub trait Compositor: Send + Sync {
         Ok(())
     }
 
-    /// Report the device clock's offset from UTC to the settings-tray overlay
-    /// via `deck_settings_v1`'s `utc_offset`. Default: no-op.
-    fn broadcast_utc_offset(&self, _seconds: i32) -> Result<(), CompositorError> {
+    /// Tell the settings tray that asked under `ticket` when its draft would ring,
+    /// in Unix seconds, via `deck_settings_v1`'s `draft_ring`. Default: no-op.
+    fn broadcast_draft_ring(
+        &self,
+        _ticket: AlarmTicket,
+        _ring_utc: Option<u32>,
+    ) -> Result<(), CompositorError> {
         Ok(())
     }
 

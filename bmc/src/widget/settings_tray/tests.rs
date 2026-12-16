@@ -19,6 +19,7 @@
 // the grant above.
 
 use std::collections::BTreeSet;
+use std::time::Duration;
 
 use bmc_shared_time::time::WeekDay;
 use chrono::NaiveTime;
@@ -31,14 +32,6 @@ const TICKET: AlarmTicket = AlarmTicket(7);
 
 fn utc(text: &str) -> DateTime<Utc> {
     text.parse().expect("BUG: valid test instant")
-}
-
-#[test]
-fn the_offset_follows_daylight_saving_time() {
-    let prague = chrono_tz::Europe::Prague;
-
-    assert_eq!(utc_offset_at(prague, utc("2026-01-15T12:00:00Z")), 3600);
-    assert_eq!(utc_offset_at(prague, utc("2026-07-15T12:00:00Z")), 7200);
 }
 
 #[test]
@@ -179,18 +172,66 @@ async fn a_device_without_alarms_answers_failed() {
     );
 }
 
+fn draft_ring_of(alarms: Option<&AlarmController>, draft: AlarmDraft) -> Vec<TrayAlarmBroadcast> {
+    let compositor = RecordingCompositor::default();
+    answer_draft_ring(&compositor, alarms, TICKET, draft);
+    compositor.tray_alarm_broadcasts()
+}
+
+/// The editor promises a ring and the list then counts down to one: they have to be the same.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_draft_rings_when_the_alarm_saved_from_it_does() {
+    let (_temp, _timezone, alarms) =
+        crate::alarm::tests::supported_alarm_controller(bmc_platform::Product::Bmc100).await;
+
+    let told = draft_ring_of(
+        Some(&alarms),
+        AlarmDraft {
+            hour: 7,
+            minute: 0,
+            days_mask: 0,
+        },
+    );
+
+    let added = answer(Some(&alarms), add_at_7()).await;
+    let [TrayAlarmBroadcast::List { alarms: list, .. }, ..] = added.as_slice() else {
+        panic!("expected the list first, got {added:?}");
+    };
+    let listed = list[0].next_ring.map(|ring| ring.utc_seconds);
+    assert!(listed.is_some(), "the added alarm must have a ring");
+    assert_eq!(
+        told,
+        [TrayAlarmBroadcast::DraftRing {
+            ticket: TICKET,
+            ring_utc: listed,
+        }]
+    );
+}
+
+#[tokio::test]
+async fn a_draft_on_a_device_without_alarms_never_rings() {
+    let draft = AlarmDraft {
+        hour: 7,
+        minute: 0,
+        days_mask: 0,
+    };
+    assert_eq!(
+        draft_ring_of(None, draft),
+        [TrayAlarmBroadcast::DraftRing {
+            ticket: TICKET,
+            ring_utc: None,
+        }]
+    );
+}
+
 /// The web app's edits reach the tray only through this feed.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_feed_sends_the_tray_an_alarm_added_elsewhere() {
-    let (_temp, timezone, alarms) =
+    let (_temp, _timezone, alarms) =
         crate::alarm::tests::supported_alarm_controller(bmc_platform::Product::Bmc100).await;
     let compositor = Arc::new(RecordingCompositor::default());
-    start_settings_tray_feed(
-        compositor.clone(),
-        Some(alarms.clone()),
-        timezone.subscribe(),
-        None,
-    );
+    let tray: Arc<dyn Compositor> = compositor.clone();
+    start_settings_tray_feed(&tray, Some(alarms.clone()), None);
 
     let id = alarms
         .add_new(AlarmSchedule::from_parts(7, 0, 0).expect("BUG: valid test schedule"))

@@ -18,15 +18,21 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
-use std::time::{Duration, Instant, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use bmc_render::ui::TouchHit;
-use bmc_system_overlay::{AlarmOutcome, AlarmResult, SettingsAlarm, SettingsRequest, TouchInput};
+use bmc_system_overlay::{
+    AlarmOutcome, AlarmResult, DraftRing, SettingsAlarm, SettingsRequest, TouchInput,
+};
 
 use super::Alarms;
+use crate::PENDING_SHOWS_AFTER;
 use crate::alarm_list::{ADD_KEY, PAGE_SIZE, row_key, switch_key};
 use crate::ui::settings::alarms::Failure;
-use crate::ui::settings::alarms::editor::{CONFIRM_DELETE_KEY, DELETE_KEY, RequestView, SAVE_KEY};
+use crate::ui::settings::alarms::editor::{
+    CONFIRM_DELETE_KEY, DELETE_KEY, RequestView, SAVE_KEY, day_key,
+};
+use crate::ui::settings::clock::Weekday;
 
 const HIT: TouchHit = TouchHit {
     x: 1.0,
@@ -521,4 +527,105 @@ fn an_edit_answered_without_an_id_shows_the_page_of_the_alarm_it_edited() {
         now,
     );
     assert_eq!(screens.list_view(now).page, 1);
+}
+
+const WALL: SystemTime = UNIX_EPOCH;
+
+fn answer_ring(screens: &mut Alarms, question: Option<&SettingsRequest>, ring: Option<SystemTime>) {
+    let Some(SettingsRequest::QueryDraftRing { serial, .. }) = question else {
+        panic!("not a question about a draft's ring: {question:?}");
+    };
+    screens.on_draft_ring(DraftRing {
+        serial: *serial,
+        ring,
+    });
+}
+
+/// An editor on a new alarm whose ring bmc has said is an hour away.
+fn with_known_ring(t0: Instant) -> Alarms {
+    let mut screens = listed(&[]);
+    let _ = screens.on_touches(&tap(ADD_KEY), &[], t0);
+    let question = screens.ask_draft_ring(t0, WALL);
+    answer_ring(
+        &mut screens,
+        question.as_ref(),
+        Some(WALL + Duration::from_hours(1)),
+    );
+    screens
+}
+
+#[test]
+fn the_ring_of_a_draft_bmc_answered_for_shows_and_is_not_asked_again() {
+    let t0 = Instant::now();
+    let mut screens = with_known_ring(t0);
+    assert_eq!(screens.draft_ring(t0), Some(WALL + Duration::from_hours(1)));
+    assert_eq!(screens.ask_draft_ring(t0, WALL), None);
+}
+
+#[test]
+fn a_draft_changed_while_a_question_is_out_is_asked_about_once_it_is_answered() {
+    let t0 = Instant::now();
+    let mut screens = with_known_ring(t0);
+    let _ = screens.on_touches(&tap(day_key(Weekday::Monday)), &[], t0);
+    let about_monday = screens.ask_draft_ring(t0, WALL);
+    let _ = screens.on_touches(&tap(day_key(Weekday::Tuesday)), &[], t0);
+    assert_eq!(
+        screens.ask_draft_ring(t0, WALL),
+        None,
+        "one question at a time"
+    );
+    answer_ring(&mut screens, about_monday.as_ref(), None);
+    assert!(matches!(
+        screens.ask_draft_ring(t0, WALL),
+        Some(SettingsRequest::QueryDraftRing {
+            days_mask: 0b11,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn the_last_ring_stands_only_while_the_next_answer_is_due_any_moment() {
+    let t0 = Instant::now();
+    let mut screens = with_known_ring(t0);
+    let _ = screens.on_touches(&tap(day_key(Weekday::Monday)), &[], t0);
+    let _ = screens.ask_draft_ring(t0, WALL);
+    assert!(screens.draft_ring(t0).is_some());
+    assert_eq!(screens.draft_ring(t0 + PENDING_SHOWS_AFTER), None);
+}
+
+#[test]
+fn a_question_bmc_never_answers_is_asked_again() {
+    let t0 = Instant::now();
+    let mut screens = listed(&[]);
+    let _ = screens.on_touches(&tap(ADD_KEY), &[], t0);
+    let _ = screens.ask_draft_ring(t0, WALL);
+    let late = t0 + super::REQUEST_TIMEOUT;
+    assert!(screens.ask_draft_ring(late, WALL).is_some());
+}
+
+#[test]
+fn a_ring_that_is_over_is_asked_about_again() {
+    let t0 = Instant::now();
+    let mut screens = with_known_ring(t0);
+    let at_the_ring = WALL + Duration::from_hours(1);
+    assert!(screens.ask_draft_ring(t0, at_the_ring).is_some());
+}
+
+#[test]
+fn a_draft_with_no_ring_is_not_asked_about_over_and_over() {
+    let t0 = Instant::now();
+    let mut screens = listed(&[]);
+    let _ = screens.on_touches(&tap(ADD_KEY), &[], t0);
+    let question = screens.ask_draft_ring(t0, WALL);
+    answer_ring(&mut screens, question.as_ref(), None);
+    assert_eq!(screens.ask_draft_ring(t0, WALL), None);
+}
+
+#[test]
+fn a_new_list_asks_about_the_draft_again() {
+    let t0 = Instant::now();
+    let mut screens = with_known_ring(t0);
+    screens.on_list(&[]);
+    assert!(screens.ask_draft_ring(t0, WALL).is_some());
 }
