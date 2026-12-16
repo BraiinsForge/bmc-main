@@ -271,6 +271,7 @@ pub struct EglCompositor {
     headless: bool,
     screen_visibility: Option<Arc<dyn ScreenVisibility>>,
     offers_languages: bool,
+    system_version: Option<String>,
 }
 
 impl std::fmt::Debug for EglCompositor {
@@ -361,6 +362,7 @@ impl EglCompositor {
             headless,
             screen_visibility: None,
             offers_languages: false,
+            system_version: None,
         }
     }
 
@@ -368,6 +370,13 @@ impl EglCompositor {
     #[must_use]
     pub fn offering_languages(mut self, offers_languages: bool) -> Self {
         self.offers_languages = offers_languages;
+        self
+    }
+
+    /// The system version `deck_platform_v1` tells the overlays; `None` when the device cannot tell.
+    #[must_use]
+    pub fn with_system_version(mut self, system_version: Option<String>) -> Self {
+        self.system_version = system_version;
         self
     }
 
@@ -395,6 +404,7 @@ impl EglCompositor {
         profile: &bmc_platform::HardwareProfile,
         headless: bool,
         screen_visibility: Option<Arc<dyn ScreenVisibility>>,
+        system_version: Option<String>,
         command_channel: calloop_channel::Channel<CompositorCommand>,
         action_tx: mpsc::UnboundedSender<WidgetAction>,
         event_tx: broadcast::Sender<CompositorEvent>,
@@ -482,7 +492,7 @@ impl EglCompositor {
             try_init!(EventLoop::try_new(), "Failed to create event loop");
         let mut display: Display<CompositorState> =
             try_init!(Display::new(), "Failed to create Wayland display");
-        let compositor_state = CompositorState::new(
+        let mut compositor_state = CompositorState::new(
             &display,
             logical_width,
             logical_height,
@@ -492,6 +502,7 @@ impl EglCompositor {
             seat_name,
             profile,
         );
+        compositor_state.platform.system_version = system_version;
         let listening_socket = try_init!(
             ListeningSocket::bind_auto("wayland", 0..33),
             "Failed to create Wayland socket"
@@ -2942,6 +2953,7 @@ impl Compositor for EglCompositor {
         let profile = self.profile.clone();
         let headless = self.headless;
         let screen_visibility = self.screen_visibility.clone();
+        let system_version = self.system_version.clone();
         let command_channel = self
             .command_channel
             .lock()
@@ -2976,6 +2988,7 @@ impl Compositor for EglCompositor {
                     &profile,
                     headless,
                     screen_visibility,
+                    system_version,
                     command_channel,
                     action_tx,
                     event_tx,

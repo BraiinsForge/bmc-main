@@ -239,7 +239,8 @@ async fn run(args: Args, linear_pe: LinearPe) -> Result<()> {
             .with_screen_visibility(screen_visibility)
             .offering_languages(
                 bmc::i18n::I18nMarker::new(config.server_config.i18n_marker.clone()).is_set(),
-            ),
+            )
+            .with_system_version(manager.version().await.map(|version| version.full)),
     );
     let wayland_display = compositor
         .start()

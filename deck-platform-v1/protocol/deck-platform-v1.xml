@@ -8,7 +8,7 @@
     and display geometry to overlay clients
   </copyright>
 
-  <interface name="deck_platform_v1" version="4">
+  <interface name="deck_platform_v1" version="5">
     <description summary="Deck platform capability feed">
       Tells a client what the hardware it runs on can do,
       so an overlay can decide which of its functions to run
@@ -16,14 +16,13 @@
       and what the product is called, so a screen can address the user
       with the name on the box,
       and what the display looks like, so a full-screen surface can lay out
-      for a round panel.
-      All are fixed for the compositor's lifetime: they are derived from
-      the hardware profile the compositor was started with,
-      the same source bmc reports over gRPC.
+      for a round panel,
+      and which system version it runs.
+      All are fixed for the compositor's lifetime: the compositor is started
+      with the hardware profile and the version bmc reports over gRPC.
 
-      The interface is event-only. Capabilities, the product name
-      and the display describe the board, not anything a client could change,
-      so there is no request beyond the destructor.
+      The interface is event-only. None of this is anything a client
+      could change, so there is no request beyond the destructor.
     </description>
 
     <request name="destroy" type="destructor">
@@ -84,6 +83,16 @@
       <arg name="width" type="uint" summary="logical display width in pixels"/>
       <arg name="height" type="uint" summary="logical display height in pixels"/>
       <arg name="shape" type="uint" enum="display_shape"/>
+    </event>
+
+    <event name="system_version" since="5">
+      <description summary="the device's system version">
+        The version the web app shows as the system version, as display text.
+        Emitted once per resource, right after display_info,
+        and static for the compositor's lifetime.
+        Not emitted on a device that cannot tell its version.
+      </description>
+      <arg name="version" type="string" summary="system version, e.g. 2026-05-21-0-e05df053-26.05-plus"/>
     </event>
   </interface>
 </protocol>

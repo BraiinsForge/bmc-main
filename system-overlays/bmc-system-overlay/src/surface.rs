@@ -197,6 +197,7 @@ struct State {
     pending_platform_caps: Option<crate::overlay::PlatformCaps>,
     /// Set on the `product_name` event a v2 compositor sends after `capabilities`.
     pending_platform_product_name: Option<String>,
+    pending_platform_system_version: Option<String>,
 
     /// Set true on the first layer-surface Configure (after which we may map).
     configured: bool,
@@ -274,6 +275,7 @@ impl Default for State {
             platform_display: None,
             pending_platform_caps: None,
             pending_platform_product_name: None,
+            pending_platform_system_version: None,
             configured: false,
             configured_size: (0, 0),
             pending_touch: Vec::new(),
@@ -917,6 +919,7 @@ impl LayerSurfaceClient {
         crate::overlay::PlatformEvents {
             caps: self.state.pending_platform_caps.take(),
             product_name: self.state.pending_platform_product_name.take(),
+            system_version: self.state.pending_platform_system_version.take(),
         }
     }
 
@@ -1186,7 +1189,7 @@ impl Dispatch<wl_registry::WlRegistry, ()> for State {
                 }
                 "deck_platform_v1" => {
                     let platform =
-                        registry.bind::<DeckPlatformV1, _, _>(name, version.min(4), qh, ());
+                        registry.bind::<DeckPlatformV1, _, _>(name, version.min(5), qh, ());
                     state.platform = Some(platform);
                 }
                 _ => {}
@@ -1330,6 +1333,9 @@ impl Dispatch<DeckPlatformV1, ()> for State {
             }
             deck_platform_v1::Event::ProductName { name } => {
                 state.pending_platform_product_name = Some(name);
+            }
+            deck_platform_v1::Event::SystemVersion { version } => {
+                state.pending_platform_system_version = Some(version);
             }
             deck_platform_v1::Event::DisplayInfo {
                 width,

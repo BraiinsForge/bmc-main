@@ -20,7 +20,7 @@
 
 //! Server state and dispatch for the `deck_platform_v1` protocol.
 //!
-//! The capability set, the product name and the display are fixed at compositor start
+//! The capability set, the product name, the display and the system version are fixed at compositor start
 //! and sent once per bind, so there is nothing to replay later
 //! and no resource list to keep.
 
@@ -70,11 +70,13 @@ pub struct WireDisplay {
 }
 
 /// What every `deck_platform_v1` bind is told.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct PlatformState {
     pub caps: Capability,
     pub product_name: &'static str,
     pub display: WireDisplay,
+    /// `None` on a device that cannot tell its version.
+    pub system_version: Option<String>,
 }
 
 impl PlatformState {
@@ -91,6 +93,7 @@ impl PlatformState {
                     DisplayShape::Round => WireDisplayShape::Round,
                 },
             },
+            system_version: None,
         }
     }
 }
@@ -112,6 +115,11 @@ impl GlobalDispatch<DeckPlatformV1, ()> for CompositorState {
         if resource.version() >= DISPLAY_INFO_SINCE {
             let display = state.platform.display;
             resource.display_info(display.width, display.height, display.shape);
+        }
+        if let Some(version) = &state.platform.system_version
+            && resource.version() >= deck_platform_v1::EVT_SYSTEM_VERSION_SINCE
+        {
+            resource.system_version(wire_text(version.as_str()));
         }
     }
 }
@@ -197,6 +205,7 @@ mod bind_wire_test {
         seen: Vec<u32>,
         product_name: Option<String>,
         display: Option<SeenDisplay>,
+        system_version: Option<String>,
     }
 
     /// `display_info` as the client receives it: `shape` is the raw wire value.
@@ -280,6 +289,12 @@ mod bind_wire_test {
                         "BUG: display_info must arrive once per bind"
                     );
                 }
+                client_api::Event::SystemVersion { version } => {
+                    assert!(
+                        state.system_version.replace(version).is_none(),
+                        "BUG: system_version must arrive once per bind"
+                    );
+                }
                 other => panic!("BUG: unexpected deck_platform_v1 event {other:?}"),
             }
         }
@@ -303,6 +318,7 @@ mod bind_wire_test {
 
     fn bind_and_collect(product: Product, bind_version: u32) -> TestClient {
         let (mut display, mut compositor) = compositor(product);
+        compositor.platform.system_version = Some("26.12.0".to_owned());
         let (server_stream, client_stream) =
             UnixStream::pair().expect("BUG: unix socket pair should be creatable");
         display
@@ -449,5 +465,17 @@ mod bind_wire_test {
         let client = bind_and_collect(Product::Bmm101, 1);
         assert_eq!(client.seen.len(), 1);
         assert_eq!(client.product_name, None);
+    }
+
+    #[test]
+    fn a_v5_bind_is_told_the_system_version_and_a_v4_bind_is_not() {
+        let version_at = |bind_version| {
+            let client = bind_and_collect(Product::Bmc100, bind_version);
+            client.system_version
+        };
+        assert_eq!(
+            (version_at(5).as_deref(), version_at(4)),
+            (Some("26.12.0"), None)
+        );
     }
 }

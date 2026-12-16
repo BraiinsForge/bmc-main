@@ -257,14 +257,15 @@ Snapshots are serialized into a `WireEvent` list bracketed by `started` / `snaps
 
 ## `deck_platform_v1` dispatch
 
-The compositor creates the `deck_platform_v1` global at version 4 and answers every bind with one `capabilities` event,
-without the `cable_parks_setup_ap` bit below v4, followed on a v2 resource by one `product_name` event and on a v3
-resource by one `display_info` event (`platform.rs`). All are computed once, in `CompositorState::new`, from the profile
-the compositor was started with — the `HardwareCapabilities` that `Compositor::hardware_capabilities` also reports to
-bmc, `Product::display_name`, and the profile's logical display size and shape — so a product gains a capability, a name
-or a display in `bmc-platform` and nowhere else. There is no incoming request beyond `destroy`, no cache to replay and
-no resource list to prune: nothing in it changes, so a bound resource is written to once and then only destroyed. See
-[`protocols.md`](protocols.md) for the bit layout.
+The compositor creates the `deck_platform_v1` global at version 5 and answers every bind with one `capabilities` event,
+without the `cable_parks_setup_ap` bit below v4, followed on a v2 resource by one `product_name` event, on a v3 resource
+by one `display_info` event and on a v5 one by `system_version` (`platform.rs`). `main.rs` reads the version and hands
+it over before the compositor starts (`EglCompositor::with_system_version`). The rest is computed once, in
+`CompositorState::new`, from the profile the compositor was started with — the `HardwareCapabilities` that
+`Compositor::hardware_capabilities` also reports to bmc, `Product::display_name`, and the profile's logical display size
+and shape — so a product gains a capability, a name or a display in `bmc-platform` and nowhere else. There is no
+incoming request beyond `destroy`, no cache to replay and no resource list to prune: nothing in it changes, so a bound
+resource is written to once and then only destroyed. See [`protocols.md`](protocols.md) for the bit layout.
 
 ## `deck_localization_v1` dispatch
 
