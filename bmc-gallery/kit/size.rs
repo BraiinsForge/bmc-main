@@ -61,6 +61,9 @@ pub enum DeckSize {
     Round(usize),
     /// Arbitrary dimensions.
     Custom(usize, DivHeight),
+    /// Arbitrary dimensions, shown with no checkerboard around them:
+    /// for content that paints its own edge, as a table does.
+    Flush(usize, DivHeight),
 }
 
 impl DeckSize {
@@ -73,7 +76,7 @@ impl DeckSize {
             Self::Small => 160,
             Self::Full | Self::Page | Self::Auto => DEVICE_WIDTH,
             Self::Round(d) => d,
-            Self::Custom(w, _) => w,
+            Self::Custom(w, _) | Self::Flush(w, _) => w,
         }
     }
 
@@ -86,7 +89,7 @@ impl DeckSize {
             Self::Small => DivHeight::Px(120),
             Self::Page | Self::Auto => DivHeight::Auto,
             Self::Round(d) => DivHeight::Px(d),
-            Self::Custom(_, h) => h,
+            Self::Custom(_, h) | Self::Flush(_, h) => h,
         }
     }
 
@@ -109,6 +112,13 @@ impl DeckSize {
     #[must_use]
     pub fn is_round(self) -> bool {
         matches!(self, Self::Round(_))
+    }
+
+    /// Whether the frame fills its stage edge to edge,
+    /// with no checkerboard around it.
+    #[must_use]
+    pub fn fills_its_stage(self) -> bool {
+        matches!(self, Self::Round(_) | Self::Flush(..))
     }
 
     /// Layout width passed to `process_tree` (Auto → 0 for content-driven).

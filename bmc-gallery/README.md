@@ -21,6 +21,10 @@ just gallery::capture capture.toml zh --global Language=zh        # every shot i
 `preview` shows a scene as it declares itself; setting knobs is what `capture` is for. Both write under `.tmp/`, taking
 a name rather than a path.
 
+The window bar's language switcher offers the profile's packs, then the test packs in `assets/intl/test-languages`, then
+the `en-XA` pseudo-locale. A test pack carries no translations, so its copy reads English. Basque (`eu`) is one: it puts
+percent before the number and a currency after it, the reverse of English.
+
 Scene keys are `<file-stem>::<Title Case fn>` — quote them. Add `GALLERY_SOFTWARE_GL=1` on a machine with no GPU.
 
 A capture leaves `capture.json` beside the images; a loop should assert `complete` and `shots.length == requested`

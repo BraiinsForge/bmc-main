@@ -114,6 +114,8 @@ bmc-overlay-upgrade = { path = "../system-overlays/bmc-overlay-upgrade" }
 bmc-platform = { path = "../bmc-platform" }
 bmc-render = { path = "../bmc-render", features = ["deferred-mesh-errors"] }
 bmc-render-keyboard = { path = "../bmc-render/keyboard" }
+# The figures scene's fixed number formats, which `bmc-intl` takes but does not re-export.
+bmc-shared-utils = { path = "../bmc-shared/utils" }
 # The upgrade scene's view types, which the overlay crate takes but does not
 # re-export, and the touch regions the tree scenes read off a drawn frame.
 bmc-system-overlay = { path = "../system-overlays/bmc-system-overlay", features = ["scene"] }

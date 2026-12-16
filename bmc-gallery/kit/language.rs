@@ -22,6 +22,7 @@
 //!
 //! The gallery reads the packs a device profile ships and puts them in effect for every scene,
 //! so a scene offers what such a device would.
+//! It adds test packs no device ships, for languages that write figures and dates unlike the profile's.
 
 use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
@@ -32,16 +33,29 @@ use gallery::GlobalKey;
 /// The window bar's language switcher.
 pub const LANGUAGE: GlobalKey<Language> = GlobalKey::new("Language");
 
+const PROFILE_PACKS: &str = "../assets/intl/profile-languages";
+
+/// Packs no device ships, carrying no translations:
+/// languages that write figures and dates unlike those the profile has.
+const TEST_PACKS: &str = "../assets/intl/test-languages";
+
 static OFFERED: LazyLock<Vec<Language>> = LazyLock::new(|| {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let tests = root.join(TEST_PACKS);
     let (translations, report) = Translations::load(&[
-        root.join("../assets/intl/profile-languages"),
+        root.join(PROFILE_PACKS),
+        tests.clone(),
         root.join("..").join(bmc_intl_pseudo::PACK_ROOT),
     ]);
     if !report.is_clean() {
         tracing::warn!("{report}");
     }
-    let languages = translations.languages();
+    let mut languages = translations.languages();
+    // By tag the test and pseudo-locales would sort in among the languages people read.
+    languages.sort_by_key(|language| {
+        let tested = tests.join(language.tag()).is_dir();
+        (*language == Language::EN_XA, tested)
+    });
     Translations::install(translations);
     languages
 });
@@ -53,8 +67,10 @@ static SELECTED: Mutex<Language> = Mutex::new(Language::EN_GB);
 pub(crate) static NO_LANGUAGES: LazyLock<Language> =
     LazyLock::new(|| Language::parse("und").expect("BUG: `und` is a tag"));
 
-/// Every language the switcher offers: the profile's packs and the pseudo-locale's, loaded on first use.
-pub(crate) fn offered() -> &'static [Language] {
+/// Every language the switcher offers: the profile's packs,
+/// then the test packs, then the pseudo-locale's, loaded on first use.
+#[must_use]
+pub fn languages() -> &'static [Language] {
     &OFFERED
 }
 
@@ -84,10 +100,41 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_switcher_offers_british_english_first_and_the_profiles_packs() {
-        let offered = offered();
+    fn the_switcher_offers_british_english_first_the_profiles_packs_and_the_pseudo_locale_last() {
+        let offered = languages();
         assert_eq!(offered.first(), Some(&Language::EN_GB));
         assert!(offered.contains(&Language::ZH), "{offered:?}");
+        assert_eq!(
+            offered.last(),
+            Some(&Language::EN_XA),
+            "after Chinese, which its tag would sort ahead of: {offered:?}"
+        );
+    }
+
+    #[test]
+    fn every_test_language_comes_between_the_profiles_packs_and_the_pseudo_locale() {
+        let offered = languages();
+        let positions = |packs: &str| -> Vec<usize> {
+            std::fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join(packs))
+                .expect("BUG: the packs are in the repository")
+                .map(|entry| entry.expect("BUG: a readable directory"))
+                .filter(|entry| entry.path().is_dir())
+                .map(|pack| {
+                    let tag = pack.file_name();
+                    offered
+                        .iter()
+                        .position(|language| *language.tag() == *tag.to_string_lossy())
+                        .unwrap_or_else(|| panic!("{tag:?} is offered: {offered:?}"))
+                })
+                .collect()
+        };
+        let (profile, tests) = (positions(PROFILE_PACKS), positions(TEST_PACKS));
+        let pseudo = offered.iter().position(|it| *it == Language::EN_XA);
+        assert!(
+            profile.iter().max() < tests.iter().min(),
+            "Chinese first, though Basque's tag sorts ahead of it: {offered:?}"
+        );
+        assert!(tests.iter().max().copied() < pseudo, "{offered:?}");
     }
 
     #[test]

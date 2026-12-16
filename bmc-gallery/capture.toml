@@ -726,3 +726,10 @@ frames = 2
 
 [shot.knobs]
 "Box width" = 360
+
+# A column per language the gallery offers, whichever the switcher shows, and a row per sample:
+# the figures each writes, its digits apart from what the language sets around them.
+[[shot]]
+name = "figures"
+scene = "bmc_gallery::figures::Figures"
+frames = 2

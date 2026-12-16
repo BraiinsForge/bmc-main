@@ -874,6 +874,7 @@ dependencies = [
  "bmc-platform",
  "bmc-render",
  "bmc-render-keyboard",
+ "bmc-shared-utils",
  "bmc-system-overlay",
  "bmc-wasm-sdk",
  "braiins-pool",
