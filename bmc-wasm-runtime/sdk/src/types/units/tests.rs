@@ -54,6 +54,10 @@ fn bitcoin_round_trips_through_satoshis() {
 /// Rendered coarser than a satoshi, the digits carrying it round away
 /// and an earning account reads as zero.
 #[wasm_test]
+#[expect(
+    deprecated,
+    reason = "the legacy formatters still answer older widgets"
+)]
 fn a_bitcoin_amount_below_a_microbitcoin_keeps_its_digits() {
     assert_eq!(
         BitcoinAmount::from_bitcoin(0.000_000_29).format_value(),
@@ -62,6 +66,10 @@ fn a_bitcoin_amount_below_a_microbitcoin_keeps_its_digits() {
 }
 
 #[wasm_test]
+#[expect(
+    deprecated,
+    reason = "the legacy formatters still answer older widgets"
+)]
 fn a_bitcoin_amount_renders_down_to_the_satoshi() {
     assert_eq!(
         BitcoinAmount::from_bitcoin(0.000_17).format_value(),
@@ -70,6 +78,10 @@ fn a_bitcoin_amount_renders_down_to_the_satoshi() {
 }
 
 #[wasm_test]
+#[expect(
+    deprecated,
+    reason = "the legacy formatters still answer older widgets"
+)]
 fn a_single_satoshi_survives_rendering() {
     assert_eq!(
         BitcoinAmount::from_satoshis(1.0).format_value(),
@@ -79,6 +91,10 @@ fn a_single_satoshi_survives_rendering() {
 
 /// A true zero has to stay distinguishable from an amount rounded away.
 #[wasm_test]
+#[expect(
+    deprecated,
+    reason = "the legacy formatters still answer older widgets"
+)]
 fn a_zero_bitcoin_amount_stays_zero() {
     assert_eq!(BitcoinAmount::default().format_value(), "0,00000000");
 }
@@ -86,6 +102,10 @@ fn a_zero_bitcoin_amount_stays_zero() {
 /// Which decoration an amount wears is the caller's, so both stay
 /// available and neither changes the number between them.
 #[wasm_test]
+#[expect(
+    deprecated,
+    reason = "the legacy formatters still answer older widgets"
+)]
 fn an_amount_wears_either_its_unit_or_its_sign() {
     let amount = BitcoinAmount::from_bitcoin(0.000_17);
     assert_eq!(amount.format(), "0,00017000 BTC");
@@ -94,6 +114,10 @@ fn an_amount_wears_either_its_unit_or_its_sign() {
 
 /// The minus belongs ahead of the currency sign, as it does on fiat.
 #[wasm_test]
+#[expect(
+    deprecated,
+    reason = "the legacy formatters still answer older widgets"
+)]
 fn a_negative_amount_leads_with_its_minus() {
     assert_eq!(
         BitcoinAmount::from_bitcoin(-0.5).format_with_sign(),
@@ -114,7 +138,7 @@ fn hashvalue_converts_a_bitcoin_quote_into_satoshis() {
 }
 
 #[wasm_test]
-fn ratio_round_trips_through_canonical_fraction() {
+fn a_ratio_reads_in_either_scale() {
     let r = Ratio::from_percent(4.5);
     assert!(approx(r.as_fraction(), 0.045));
     assert!(approx(r.as_percent(), 4.5));
@@ -134,6 +158,10 @@ fn mass_converts_between_kilograms_and_pounds() {
 
 /// With no snapshot installed the operator's units read as metric.
 #[wasm_test]
+#[expect(
+    deprecated,
+    reason = "the legacy formatters still answer older widgets"
+)]
 fn a_short_length_renders_at_its_own_scale() {
     assert_eq!(Length::from_centimeters(180.0).format_short(0), "180 cm");
     assert_eq!(Mass::from_kilograms(70.0).format(0), "70 kg");
@@ -142,6 +170,10 @@ fn a_short_length_renders_at_its_own_scale() {
 /// The operator's units follow the installed snapshot:
 /// imperial once one says so, metric again once it is cleared.
 #[wasm_test]
+#[expect(
+    deprecated,
+    reason = "the legacy formatters still answer older widgets"
+)]
 fn imperial_units_render_once_a_snapshot_says_so() {
     crate::system::set_current(
         crate::system::SnapshotBuilder::new()
@@ -226,4 +258,314 @@ fn the_canonical_prefix_is_the_identity() {
         ElectricPower::from_si(60.0, ElectricPower::CANONICAL),
         ElectricPower::from_watts(60.0)
     );
+}
+
+mod figures {
+    use super::*;
+    use crate::figure::Unit;
+    use crate::format::{DurationExt, FigureExt};
+    use crate::system::SnapshotBuilder;
+    use crate::typography::{DEGREE, NBSP};
+
+    fn with_settings(snapshot: SnapshotBuilder, check: impl FnOnce()) {
+        let snapshot = snapshot.number_style(crate::system::NumberStyle::FollowLanguage);
+        crate::format::tests::with_settings("en-GB", snapshot, check);
+    }
+
+    fn text(figure: &Figure) -> String {
+        figure
+            .format_text()
+            .expect("BUG: English writes every quantity")
+    }
+
+    fn spaced(digits: &str, unit: &str) -> String {
+        [digits, NBSP, unit].concat()
+    }
+
+    fn significant(count: usize) -> NonZeroUsize {
+        NonZeroUsize::new(count).expect("BUG: a test counts at least one digit")
+    }
+
+    #[wasm_test]
+    fn the_owners_unit_system_picks_the_unit() {
+        let length = Length::from_kilometers(420.0);
+        let mass = Mass::from_kilograms(72.0);
+        let speed = Speed::from_kilometers_per_hour(100.0);
+
+        with_settings(
+            SnapshotBuilder::new().unit_system(UnitSystem::Metric),
+            || {
+                assert_eq!(text(&length.figure(1)), spaced("420.0", "km"));
+                assert_eq!(text(&mass.figure(1)), spaced("72.0", "kg"));
+                assert_eq!(text(&speed.figure(1)), spaced("100.0", "km/h"));
+                assert_eq!(text(&speed.figure_wind(1)), spaced("27.8", "m/s"));
+            },
+        );
+        with_settings(SnapshotBuilder::new(), || {
+            assert_eq!(
+                text(&length.figure(0)),
+                spaced("420", "km"),
+                "metric by default"
+            );
+        });
+        with_settings(
+            SnapshotBuilder::new().unit_system(UnitSystem::Imperial),
+            || {
+                assert_eq!(text(&length.figure(3)), spaced("260.976", "mi"));
+                assert_eq!(text(&mass.figure(1)), spaced("158.7", "lb"));
+                assert_eq!(text(&speed.figure(3)), spaced("62.137", "mph"));
+                assert_eq!(text(&speed.figure_wind(1)), spaced("62.1", "mph"));
+            },
+        );
+    }
+
+    #[wasm_test]
+    fn a_short_length_is_in_centimetres_or_in_feet_and_inches() {
+        let short = |centimeters| Length::from_centimeters(centimeters).format_measured(1);
+
+        with_settings(
+            SnapshotBuilder::new().unit_system(UnitSystem::Metric),
+            || assert_eq!(short(182.5), Some(spaced("182.5", "cm"))),
+        );
+        with_settings(
+            SnapshotBuilder::new().unit_system(UnitSystem::Imperial),
+            || {
+                assert_eq!(
+                    short(180.0),
+                    Some(format!("5{PRIME}{NBSP}11{DOUBLE_PRIME}"))
+                );
+                assert_eq!(short(182.0), Some(format!("6{PRIME}{NBSP}0{DOUBLE_PRIME}")));
+                assert_eq!(short(f64::NAN), None);
+            },
+        );
+    }
+
+    #[wasm_test]
+    fn a_duration_is_its_largest_part_and_the_one_below() {
+        let written = |duration: Duration| {
+            let joined = duration
+                .format_joined(Width::Narrow)
+                .expect("BUG: English writes a duration");
+            joined.text()
+        };
+
+        with_settings(SnapshotBuilder::new(), || {
+            let days = Duration::from_hours(2 * 24);
+            let minutes = Duration::from_mins(57);
+            assert_eq!(
+                written(days + Duration::from_hours(3) + minutes),
+                format!("2d{NBSP}3h")
+            );
+            assert_eq!(written(days + minutes), format!("2d{NBSP}0h"));
+            assert_eq!(
+                written(Duration::from_hours(3) + minutes),
+                format!("3h{NBSP}57m")
+            );
+            assert_eq!(written(Duration::from_hours(3)), format!("3h{NBSP}0m"));
+            assert_eq!(written(minutes), "57m");
+            assert_eq!(
+                written(Duration::from_secs(59)),
+                "0m",
+                "seconds are dropped"
+            );
+        });
+    }
+
+    #[wasm_test]
+    fn a_short_duration_takes_each_parts_plural() {
+        let written = |duration: Duration| {
+            let joined = duration
+                .format_joined(Width::Short)
+                .expect("BUG: English writes a short duration");
+            joined.text()
+        };
+
+        with_settings(SnapshotBuilder::new(), || {
+            assert_eq!(
+                written(Duration::from_hours(2 * 24 + 3)),
+                format!("2{NBSP}days{NBSP}3{NBSP}hr")
+            );
+            assert_eq!(
+                written(Duration::from_hours(24)),
+                format!("1{NBSP}day{NBSP}0{NBSP}hr")
+            );
+        });
+    }
+
+    #[wasm_test]
+    fn an_orbits_speed_is_in_kilometres_per_second_whatever_the_owners_units() {
+        let orbit = Speed::from_kilometers_per_hour(27_600.0);
+        with_settings(
+            SnapshotBuilder::new().unit_system(UnitSystem::Imperial),
+            || {
+                assert_eq!(text(&orbit.figure_orbital(2)), spaced("7.67", "km/s"));
+            },
+        );
+    }
+
+    #[wasm_test]
+    fn the_owners_degrees_reach_every_temperature_but_a_hardware_one() {
+        let room = Temperature::from_celsius(20.0);
+        with_settings(
+            SnapshotBuilder::new().temperature_unit(TemperatureUnit::Fahrenheit),
+            || {
+                assert_eq!(text(&room.figure(0)), format!("68{DEGREE}F"));
+                assert_eq!(text(&room.figure_bare(1)), format!("68.0{DEGREE}"));
+                assert_eq!(text(&room.figure_celsius(1)), format!("20.0{DEGREE}C"));
+                assert_eq!(
+                    text(&Temperature::from_celsius(-7.75).figure(1)),
+                    format!("18.1{DEGREE}F"),
+                    "18.05 rounds away from zero"
+                );
+            },
+        );
+        with_settings(
+            SnapshotBuilder::new().temperature_unit(TemperatureUnit::Celsius),
+            || {
+                assert_eq!(text(&room.figure(0)), format!("20{DEGREE}C"));
+                assert_eq!(text(&room.figure_bare(0)), format!("20{DEGREE}"));
+            },
+        );
+        with_settings(SnapshotBuilder::new(), || {
+            assert_eq!(
+                text(&room.figure(0)),
+                format!("20{DEGREE}C"),
+                "Celsius by default"
+            );
+        });
+    }
+
+    #[wasm_test]
+    fn an_si_figure_takes_the_prefix_it_reads_best_in() {
+        let power = |watts| text(&ElectricPower::from_watts(watts).figure_si(significant(3)));
+        let hashrate =
+            |thps| text(&Hashrate::from_terahashes_per_second(thps).figure_si(significant(3)));
+
+        with_settings(SnapshotBuilder::new(), || {
+            assert_eq!(power(60.0), spaced("60.0", "W"));
+            assert_eq!(power(13_200.0), spaced("13.2", "kW"));
+            assert_eq!(power(2.5e12), spaced("2.50", "TW"));
+            assert_eq!(hashrate(0.5), spaced("500", "GH/s"));
+            assert_eq!(hashrate(16_500.0), spaced("16.5", "PH/s"));
+            assert_eq!(
+                hashrate(999.9),
+                spaced("1.00", "PH/s"),
+                "rounding to a thousand takes the next prefix"
+            );
+            assert_eq!(
+                text(&Hashrate::from_si(999.5, SiPrefix::Mega).figure_si(significant(3))),
+                spaced("1.00", "GH/s"),
+                "the mantissa carries with its prefix"
+            );
+        });
+    }
+
+    #[wasm_test]
+    fn a_hashrate_names_the_prefix_its_figure_is_written_in() {
+        for (thps, sig_figs, prefix) in [
+            (0.0, 3, SiPrefix::One),
+            (0.5, 3, SiPrefix::Giga),
+            (999.94, 4, SiPrefix::Tera),
+            (999.96, 4, SiPrefix::Peta),
+            (999.96, 5, SiPrefix::Tera),
+            (1e12, 3, SiPrefix::Yotta),
+        ] {
+            let hashrate = Hashrate::from_terahashes_per_second(thps);
+            let sig_figs = significant(sig_figs);
+            assert_eq!(
+                hashrate.si_prefix(sig_figs),
+                prefix,
+                "{thps} TH/s at {sig_figs} digits"
+            );
+            assert_eq!(
+                hashrate.figure_si(sig_figs).unit,
+                Unit::Measure(super::super::hashes_per_second(prefix)),
+                "{thps} TH/s at {sig_figs} digits"
+            );
+        }
+    }
+
+    #[wasm_test]
+    fn a_half_in_terahashes_rounds_up_as_given() {
+        with_settings(SnapshotBuilder::new(), || {
+            assert_eq!(
+                text(&Hashrate::from_terahashes_per_second(131.95).figure_si(significant(4))),
+                spaced("132.0", "TH/s")
+            );
+        });
+    }
+
+    #[wasm_test]
+    fn more_significant_figures_than_the_wire_carries_are_no_figure() {
+        let figure = ElectricPower::from_watts(13_200.0).figure_si(NonZeroUsize::MAX);
+        with_settings(SnapshotBuilder::new(), || {
+            assert_eq!(figure.format(), None);
+        });
+    }
+
+    #[wasm_test]
+    fn significant_digits_are_counted_after_rounding() {
+        let power = |watts| text(&ElectricPower::from_watts(watts).figure_si(significant(3)));
+
+        with_settings(SnapshotBuilder::new(), || {
+            assert_eq!(power(9.994), spaced("9.99", "W"));
+            assert_eq!(power(9.996), spaced("10.0", "W"));
+            assert_eq!(power(99.96), spaced("100", "W"));
+            assert_eq!(power(-9.996), spaced("-10.0", "W"));
+            assert_eq!(power(0.0), spaced("0.00", "W"));
+        });
+    }
+
+    /// A half given in percent rounds up rather than losing it to the fraction.
+    #[wasm_test]
+    fn a_percent_half_rounds_up_as_given() {
+        let percent = |ratio: Ratio, decimals| text(&ratio.figure(decimals));
+
+        with_settings(SnapshotBuilder::new(), || {
+            assert_eq!(percent(Ratio::from_percent(56.5), 0), "57%");
+            assert_eq!(percent(Ratio::from_percent(7.25), 1), "7.3%");
+        });
+    }
+
+    /// Told by the request, as English writes a kilowatt alike either way.
+    #[wasm_test]
+    fn a_prefixed_watt_is_the_unit_cldr_names_whole() {
+        let unit = |watts| {
+            ElectricPower::from_watts(watts)
+                .figure_si(significant(3))
+                .unit
+        };
+        let whole = |id| Unit::Measure(Part::cldr(id).into());
+
+        assert_eq!(unit(13.2e3), whole(CldrUnit::PowerKilowatt));
+        assert_eq!(unit(13.2e6), whole(CldrUnit::PowerMegawatt));
+        assert_eq!(unit(13.2e9), whole(CldrUnit::PowerGigawatt));
+    }
+
+    #[wasm_test]
+    fn mining_and_percent_figures_are_written_in_their_units() {
+        with_settings(SnapshotBuilder::new(), || {
+            assert_eq!(
+                text(&Hashrate::from_terahashes_per_second(17.08).figure(2)),
+                spaced("17.08", "TH/s")
+            );
+            assert_eq!(
+                text(&Hashrate::from_terahashes_per_second(17.08).figure_si(significant(4))),
+                spaced("17.08", "TH/s")
+            );
+            assert_eq!(
+                text(&ElectricPower::from_watts(60.0).figure(1)),
+                spaced("60.0", "W")
+            );
+            assert_eq!(
+                text(&MiningEfficiency::from_joules_per_terahash(17.5).figure(1)),
+                spaced("17.5", "J/TH")
+            );
+            assert_eq!(
+                text(&Hashvalue::from_satoshis_per_terahash_day(70.0).figure(2)),
+                spaced("70.00", "sat/TH/d")
+            );
+            assert_eq!(text(&Ratio::from_percent(4.5).figure(2)), "4.50%");
+        });
+    }
 }

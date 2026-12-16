@@ -30,18 +30,47 @@ to set up. When a host-bound helper has to feed such logic, split it so the pure
 assembly, "unavailable" handling — stays a plain function and only the host's result crosses the boundary. See
 [Unit Testing](unit-testing.md) for writing and running the tests.
 
-## Format numbers with `format_number!`
+## Ask the host for figures
 
-Do not hand-roll digit grouping or decimal separators. Use the SDK `format_number!` macro so the device `number_format`
-system setting (grouping symbol and decimal mark) is applied; otherwise the same value prints identically in every
-locale and looks unlocalized.
+Do not hand-roll digits or grouping, and do not join a number to its unit yourself. Hand the host a figure.
+
+- The digits follow the owner's number format, or the device language under *Follow the language*.
+- The language places a unit and its plural, and joins a range.
 
 ```rust
-use bmc_wasm_sdk::format_number;
+use bmc_wasm_sdk::figure::{Digits, Figure};
+use bmc_wasm_sdk::prelude::*;
+use bmc_wasm_sdk::types::Ratio;
 
-let price = format_number!(104_250.0, 0); // "104,250" / "104 250" / "104.250"
-let rate = format_number!(93.42, 2); //      "93.42"   / "93,42"
+let workers = Figure::number(10_312.0, Digits::Decimals(0)).format_text(); // Some("10,312")
+let change = Ratio::from_percent(2.81).figure(2).format_text(); //            Some("2.81%")
 ```
+
+- The figure types are in `bmc_wasm_sdk::figure` and `bmc_wasm_sdk::types`.
+- To style the unit apart from the digits, draw the figure's `format()` with its `spans`.
+- To colour a change as a rise or a fall, write it with `format_change` and match its `trend`. A change that rounds to
+  `0.00%` has no sign, and its trend is `Flat`.
+- `None` means the language cannot write the figure, so show a placeholder.
+
+## Ask the host for dates and times by shape
+
+Do not build a date or a time with `strftime` or branch on the date layout. Ask the host for the shape the place needs.
+It writes it by the owner's settings, in the device language under *Follow the language*.
+
+```rust
+use bmc_wasm_sdk::prelude::*;
+
+let day = now.format_date(tz, DateShape::WeekdayDayMonth, NameWidth::Abbreviated); // Some("Wed 24 Dec")
+let clock = now.format_time(tz, TimePrecision::Minute); //                            Some("9:41 PM")
+```
+
+`None` means the calendar or the clock does not hold that moment, so show a placeholder.
+
+Under a fixed layout, a date with names puts the day before the month, even where the layout leads with the year; only
+`M/D/YYYY` puts the month first. A day's `format_range` writes a range in the same order. For a shape with no range
+written yet, it returns `None`, and the widget joins two formatted days. A date and a time shown as one text come from a
+`LocalDateTime`'s `format`, which joins them as the language does; do not join a date and a time by hand. For "5 minutes
+ago" kept current by the host, use `relative_time_live`.
 
 ## Read system settings and react to changes
 

@@ -591,6 +591,7 @@ impl Snapshot {
 
     /// `None` under Follow as well.
     #[must_use]
+    #[deprecated(note = "use `date_layout`, which also says when dates follow the language")]
     pub fn date_format(&self) -> Option<DateFormat> {
         match self.date_layout()? {
             DateLayout::Fixed(format) => Some(format),
@@ -607,6 +608,7 @@ impl Snapshot {
 
     /// `None` under Follow as well.
     #[must_use]
+    #[deprecated(note = "use `number_style`, which also says when numbers follow the language")]
     pub fn number_format(&self) -> Option<NumberFormat> {
         match self.number_style()? {
             NumberStyle::Fixed(format) => Some(format),

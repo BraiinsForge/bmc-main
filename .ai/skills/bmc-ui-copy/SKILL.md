@@ -88,6 +88,14 @@ Numbers, dates and durations are formatted with the device's preference-aware he
 values; the ICU `{n, number}` and `{d, date}` styles are not used. The Rust runtime prints a plain integer argument
 ungrouped (`{millis}` with `1234` is `1234`), and so does the web for a simple argument.
 
+### Figures in widgets
+
+- A rate in money — dollars per petahash and day, satoshis per terahash and day — is one composed unit: `Unit::Measure`,
+  the currency code an own part placed like `digital-bit`, per its divisors, as `Hashvalue::figure` builds it. It reads
+  `56.20 USD/PH/d`, never the money parted from what it is per (`USD 56.20/PH/d`).
+- Before choosing how to build a figure, look for an SDK type that already writes that kind of value (`Money`,
+  `Hashrate`, `Hashvalue`, `Ratio`…) and copy its construction.
+
 ## ICU traps the gates refuse
 
 - `#` in a plural or selectordinal branch is the count through the locale's number formatter, grouped ("1,234"). Write

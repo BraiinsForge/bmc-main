@@ -20,13 +20,13 @@
 
 //! Formatting utilities for WASM widgets.
 //!
-//! Mirrors the JS SDK's `sdk.format.*` API from deckfeeder.
+//! These write as the language does, as methods on the value that [`crate::prelude`]
+//! brings in: a quantity's or an amount's `Figure` with [`FigureExt`], a span of time
+//! with [`DurationExt`], a date with [`CalendarDateExt`], and a time with [`LocalDateTimeExt`]
+//! or, for a moment, [`SystemTimeExt`].
 //!
-//! Preference-aware formatters keyed on the system-wide `SystemSnapshot` (`number_format`,
-//! `unit_system`, `temperature_unit`, timezone, time and date formats). wasm goes through
-//! the host; native through the same `bmc_shared_utils` and calendar core, matching the device.
-//!
-//! Use the macros `format_number!`, `format_speed!`, `format_temperature!`.
+//! On wasm they go through the host, and natively through
+//! the same `bmc_intl`, so a native test writes what the device does.
 
 #![expect(
     clippy::used_underscore_items,
@@ -39,6 +39,27 @@ trait FormatTextProvider {
     fn distance(value: f64, decimals: u32) -> String;
     fn temperature(value: f64, decimals: u32, show_unit: u32) -> String;
     fn strftime(timestamp: i64, format: &str) -> String;
+    fn date(date: CalendarDate, shape: DateShape, width: NameWidth) -> Option<String>;
+    fn date_range(
+        start: CalendarDate,
+        end: CalendarDate,
+        shape: DateShape,
+        width: NameWidth,
+    ) -> Option<String>;
+    fn time_parts(
+        hour: u8,
+        minute: u8,
+        second: u8,
+        precision: TimePrecision,
+    ) -> Option<Vec<TimePiece>>;
+    fn date_time(
+        at: LocalDateTime,
+        shape: DateShape,
+        width: NameWidth,
+        precision: TimePrecision,
+    ) -> Option<String>;
+    fn figure(figure: &Figure) -> Option<Affixed>;
+    fn unit_list(units: &UnitList) -> Option<ListText>;
 }
 
 trait FormatZoneOffsetProvider {
@@ -62,49 +83,90 @@ pub fn _host_format_number(value: f64, decimals: u32) -> String {
     Platform::number(value, decimals)
 }
 
-/// SI value and unit split, D3 `.3s`-style: `("13.2", "kW")`. `unit_prefix`
-/// picks the scale; the mantissa renders per the device's number format at
-/// `sig_figs` significant digits. Split so value and unit can be sized apart.
+/// SI value and unit split, D3 `.3s`-style: `("13.2", "kW")`.
+/// The mantissa renders per the device's number format at `sig_figs` significant digits.
+/// Split so value and unit can be sized apart.
 #[doc(hidden)]
 #[must_use]
+#[deprecated(
+    note = "use `FigureExt::format` of a unit type's `figure_si`, such as `Hashrate::figure_si`"
+)]
 pub fn _host_format_si_parts(value: f64, sig_figs: u32, base_unit: &str) -> (String, String) {
+    let SiScaled {
+        mantissa,
+        prefix,
+        decimals,
+    } = si_scaled(value, sig_figs);
+    let value_str = _host_format_number(mantissa, decimals);
+    let mut unit = String::with_capacity(prefix.symbol().len() + base_unit.len());
+    unit.push_str(prefix.symbol());
+    unit.push_str(base_unit);
+    (value_str, unit)
+}
+
+/// A value at the SI prefix it reads best in.
+pub(crate) struct SiScaled {
+    pub(crate) mantissa: f64,
+    pub(crate) prefix: SiPrefix,
+    pub(crate) decimals: u32,
+}
+
+/// The most significant digits it takes to write an `f64` exactly;
+/// more would only pad zeros.
+const F64_SIG_FIGS: u32 = 17;
+
+/// `value` scaled to show `sig_figs` significant digits, at most [`F64_SIG_FIGS`].
+pub(crate) fn si_scaled(value: f64, sig_figs: u32) -> SiScaled {
+    let sig_figs = sig_figs.min(F64_SIG_FIGS);
     let (mut mantissa, mut prefix) = si_split(value);
     let mut decimals = si_decimals(mantissa, sig_figs);
     // Rounding to those decimals can carry the mantissa to a thousand,
     // which belongs to the next prefix — split again from the rounded value.
     let rounded = round_to(mantissa, decimals);
     if rounded.abs() >= 1_000.0 {
-        (mantissa, prefix) = si_split(rounded * si_magnitude(prefix));
+        (mantissa, prefix) = si_split(rounded * prefix.factor());
         decimals = si_decimals(mantissa, sig_figs);
     }
-    let value_str = _host_format_number(mantissa, decimals);
-    let mut unit = String::with_capacity(prefix.len() + base_unit.len());
-    unit.push_str(prefix);
-    unit.push_str(base_unit);
-    (value_str, unit)
-}
-
-fn si_split(value: f64) -> (f64, &'static str) {
-    match unit_prefix::NumberPrefix::decimal(value) {
-        unit_prefix::NumberPrefix::Standalone(m) => (m, ""),
-        unit_prefix::NumberPrefix::Prefixed(p, m) => (m, p.symbol()),
+    SiScaled {
+        mantissa,
+        prefix,
+        decimals,
     }
 }
 
-fn si_magnitude(prefix: &str) -> f64 {
-    crate::types::SiPrefix::from_symbol(prefix)
-        .expect("BUG: NumberPrefix::decimal hands out only k..Y")
-        .factor()
+/// The prefixes a value scales to, one for each power of a thousand.
+const THOUSANDS: [SiPrefix; 9] = [
+    SiPrefix::One,
+    SiPrefix::Kilo,
+    SiPrefix::Mega,
+    SiPrefix::Giga,
+    SiPrefix::Tera,
+    SiPrefix::Peta,
+    SiPrefix::Exa,
+    SiPrefix::Zetta,
+    SiPrefix::Yotta,
+];
+
+fn si_split(value: f64) -> (f64, SiPrefix) {
+    let prefix = THOUSANDS
+        .into_iter()
+        .rev()
+        .find(|prefix| value.abs() >= prefix.factor())
+        .unwrap_or(SiPrefix::One);
+    (SiPrefix::convert(value, SiPrefix::One, prefix), prefix)
 }
 
 fn round_to(value: f64, decimals: u32) -> f64 {
-    let scale = 10_f64.powi(i32::try_from(decimals).expect("BUG: SI decimals fit i32"));
+    let scale = 10_f64.powi(decimals.cast_signed());
     (value * scale).round() / scale
 }
 
 /// [`_host_format_si_parts`] joined into `"value unit"`, e.g. `"13.2 kW"`.
 #[doc(hidden)]
 #[must_use]
+#[deprecated(
+    note = "use `FigureExt::format_text` of a unit type's `figure_si`, such as `Hashrate::figure_si`"
+)]
 pub fn _host_format_si(value: f64, sig_figs: u32, base_unit: &str) -> String {
     let (mut s, unit) = _host_format_si_parts(value, sig_figs, base_unit);
     s.push(' ');
@@ -148,49 +210,57 @@ pub fn _host_format_temperature(value: f64, decimals: u32, show_unit: u32) -> St
     Platform::temperature(value, decimals, show_unit)
 }
 
-/// Format a unix timestamp using a chrono strftime pattern.
+/// Format a unix timestamp in UTC using a chrono strftime pattern.
 ///
-/// Low-level escape hatch — most callers should use the enum-level
-/// helpers [`format_time`] / [`format_date`] that default to the
-/// user's system preferences.
+/// Low-level escape hatch for text no person reads, such as an API timestamp.
+/// A date or time on screen goes through [`CalendarDateExt`]
+/// and [`LocalDateTimeExt`], which write it as the device language does.
 ///
 /// Formats with `chrono`; on device the host runs it.
 /// See <https://docs.rs/chrono/latest/chrono/format/strftime/> for pattern syntax.
 ///
 /// On device the result crosses a 64-byte buffer and is cut there,
 /// possibly inside a multibyte character; off-device it is not.
-/// Keep patterns well short of it — the longest one shipped,
-/// `%a %-d %B %Y`, is under half.
+/// Keep patterns well short of it: an RFC 3339 timestamp takes 20.
 ///
 /// # Example
 /// ```ignore
-/// let ts = parse_datetime("2026-03-04T04:19:23+00:00").unwrap();
-/// let s = strftime(ts, "%m/%d %H:%M"); // "03/04 04:19"
-/// let s = strftime(ts, "%d.%m.%Y %H:%M:%S"); // "04.03.2026 04:19:23"
+/// let ts = 1_772_597_963; // 2026-03-04T04:19:23Z
+/// let s = strftime(ts, "%Y-%m-%dT%H:%M:%SZ"); // "2026-03-04T04:19:23Z"
 /// ```
 #[must_use]
 pub fn strftime(timestamp: i64, format: &str) -> String {
     Platform::strftime(timestamp, format)
 }
 
-// ── System-bound time / date formatters ───────────────────────────────
+// ── System-bound time / date formatters (deprecated) ──────────────────
 //
-// Each formatter defaults every dimension to the corresponding
-// `system::current()` field; `opts` overrides per call.
-//
-// This is the intended SDK convention for every formatting helper going forward
-// (unit-system / temperature / number-format helpers when those land).
-//
-// Use-cases the override flag must accommodate:
-// rendering an event's time in both the user's configured timezone
-// and the event's local timezone, or rendering metric and imperial side-by-side.
+// Each defaults every dimension to the corresponding `system::current()` field,
+// and `opts` overrides it per call.
+// Their replacement, `SystemTimeExt` below, takes the zone
+// and the shape or the precision as arguments.
 
+use core::time::Duration;
+
+use bmc_ui::{IntoSpanStyle, Span, span};
+pub use bmc_wasm_protocol::date_text::{
+    Clock, DateShape, DayPeriod, NameWidth, Side, TimePart, TimePiece, TimePrecision,
+};
+use bmc_wasm_protocol::figure::{
+    Affixed, Amount, Figure, Joined, ListText, Piece, Sign, Style, UnitList, Width,
+};
+
+use crate::calendar::{CalendarDate, LocalDateTime};
 use crate::system::{self, DateFormat, TimeFormat};
+use crate::types::{SiPrefix, duration_figures};
 use crate::tz::Tz;
 
 /// Overrides for [`format_time`]. Any `Some`-valued field replaces the
 /// corresponding `system::current()` preference for this call only.
 #[derive(Clone, Debug, Default)]
+#[deprecated(
+    note = "use `SystemTimeExt::format_time`, which takes the timezone and the precision itself"
+)]
 pub struct FormatTimeOpts {
     /// Override the system's [`TimeFormat`].
     /// `None` uses `system::current().time_format()`.
@@ -206,9 +276,13 @@ pub struct FormatTimeOpts {
 /// Overrides for [`format_date`]. Any `Some`-valued field replaces the
 /// corresponding `system::current()` preference for this call only.
 #[derive(Clone, Debug, Default)]
+#[deprecated(
+    note = "use `SystemTimeExt::format_date`, which takes the timezone and the shape itself"
+)]
 pub struct FormatDateOpts {
     /// Override the system's [`DateFormat`].
-    /// `None` uses `system::current().date_format()`.
+    /// `None` uses `system::current().date_layout()`,
+    /// writing the language's numeric date under Follow.
     pub format: Option<DateFormat>,
     /// Override the timezone the moment is rendered in.
     /// See [`FormatTimeOpts::timezone`].
@@ -227,6 +301,9 @@ pub struct FormatDateOpts {
 /// let s = format_time(now, FormatTimeOpts { with_seconds: true, ..default }); // "13:45:09"
 /// ```
 #[must_use]
+#[deprecated(
+    note = "use `SystemTimeExt::format_time`, which writes the time and its day period as the language does, with `TimePrecision::Second` in place of `with_seconds`"
+)]
 pub fn format_time(now: crate::host::SystemTime, opts: FormatTimeOpts) -> String {
     let FormatTimeOpts {
         format,
@@ -255,11 +332,24 @@ pub fn format_time(now: crate::host::SystemTime, opts: FormatTimeOpts) -> String
 /// let s = format_date(now, FormatDateOpts::default()); // "12.03.2026"
 /// ```
 #[must_use]
+#[deprecated(
+    note = "use `SystemTimeExt::format_date` with `DateShape::Numeric`, which follows the language"
+)]
 pub fn format_date(now: crate::host::SystemTime, opts: FormatDateOpts) -> String {
     let FormatDateOpts { format, timezone } = opts;
-    let format = format
-        .or_else(|| system::current().date_format())
-        .unwrap_or_default();
+    let format = match (format, system::current().date_layout()) {
+        (Some(format), _) | (None, Some(system::DateLayout::Fixed(format))) => format,
+        (None, Some(system::DateLayout::FollowLanguage)) => {
+            return SystemTimeExt::format_date(
+                now,
+                timezone.as_ref(),
+                DateShape::Numeric,
+                NameWidth::Abbreviated,
+            )
+            .unwrap_or_default();
+        }
+        (None, None) => DateFormat::default(),
+    };
     let pattern = match format {
         DateFormat::DdMmYyyyDot => "%d.%m.%Y",
         DateFormat::DdMmYyyySlash => "%d/%m/%Y",
@@ -283,6 +373,7 @@ pub fn format_date(now: crate::host::SystemTime, opts: FormatDateOpts) -> String
 /// let s = format_hour(now, None); // "20" or "8PM"
 /// ```
 #[must_use]
+#[deprecated(note = "use `SystemTimeExt::format_time` with `TimePrecision::Hour`")]
 pub fn format_hour(now: crate::host::SystemTime, tz: Option<&Tz>) -> String {
     let pattern = match system::current().time_format().unwrap_or_default() {
         TimeFormat::Hour24 => "%H",
@@ -295,10 +386,339 @@ pub fn format_hour(now: crate::host::SystemTime, tz: Option<&Tz>) -> String {
 /// mode. [`format_time`] deliberately omits it; render this beside the time as
 /// a separate element when a 12-hour reading would otherwise be ambiguous.
 #[must_use]
+#[deprecated(
+    note = "use `SystemTimeExt::format_time_parts`, whose `TimePart::DayPeriod` is placed where the language puts it"
+)]
 pub fn meridiem(now: crate::host::SystemTime, tz: Option<&Tz>) -> Option<String> {
     match system::current().time_format().unwrap_or_default() {
         TimeFormat::Hour24 => None,
         TimeFormat::Hour12 => Some(strftime(local_unix_secs_or_system(&now, tz), "%p")),
+    }
+}
+
+// ── Dates and times by shape ──────────────────────────────────────────
+
+/// A day written as the device language writes it.
+pub trait CalendarDateExt {
+    /// The day as `shape` asks, under the owner's date layout:
+    /// under "Follow the language" as the device language writes it.
+    /// Under a fixed layout, a numeric date is the layout's own.
+    /// One with names takes the device language's,
+    /// the day before the month except under `M/D/YYYY`.
+    ///
+    /// For a moment rather than a day, [`SystemTimeExt::format_date`]
+    /// takes the day it falls on.
+    ///
+    /// `None` for a day the calendar does not hold,
+    /// and past the year 9999.
+    ///
+    /// # Example
+    /// ```ignore
+    /// // Some("Wed 24 Dec")
+    /// let s = day.format(DateShape::WeekdayDayMonth, NameWidth::Abbreviated);
+    /// ```
+    #[must_use]
+    fn format(self, shape: DateShape, width: NameWidth) -> Option<String>;
+
+    /// From this day to `end` as `shape` asks, naming once what the two share: `24 – 26 Dec`.
+    /// Under `M/D/YYYY`, month first, both ends name the month.
+    /// Across a year both days stand whole, with neither year named: `24 Dec – 2 Jan`.
+    ///
+    /// `None` for a shape and width with no range written yet
+    /// (today only [`DateShape::DayMonth`] at [`NameWidth::Abbreviated`] is written):
+    /// compose one from two [`format`](Self::format)s then.
+    /// `None` as well for a day the calendar does not hold, and past the year 9999.
+    #[must_use]
+    fn format_range(self, end: CalendarDate, shape: DateShape, width: NameWidth) -> Option<String>;
+}
+
+impl CalendarDateExt for CalendarDate {
+    fn format(self, shape: DateShape, width: NameWidth) -> Option<String> {
+        Platform::date(self, shape, width)
+    }
+
+    fn format_range(self, end: CalendarDate, shape: DateShape, width: NameWidth) -> Option<String> {
+        Platform::date_range(self, end, shape, width)
+    }
+}
+
+#[must_use]
+pub(crate) fn time_parts(time: LocalDateTime, precision: TimePrecision) -> Option<Vec<TimePiece>> {
+    Platform::time_parts(time.hour, time.minute, time.second, precision)
+}
+
+/// A figure written as the device language writes it.
+/// The types to ask with are in [`crate::figure`].
+pub trait FigureExt {
+    /// The figure in pieces a widget can style apart:
+    /// its sign, its digits, and the unit's text with its gap on each side of them.
+    /// The digits follow the owner's number format, or the language's own under Follow.
+    ///
+    /// [`Affixed::pieces`] gives them in reading order.
+    /// English under Follow reads `1,234.5 TH/s`, `-$0.05` and `21.5°C`.
+    ///
+    /// `None` where the language cannot write it,
+    /// as for a unit CLDR does not name or an amount that is not a number,
+    /// where any one of its texts would run past 255 bytes,
+    /// and for a figure whose request runs past 4 KiB.
+    #[must_use]
+    fn format(&self) -> Option<Affixed>;
+
+    /// [`format`](Self::format) as one text,
+    /// for a widget that styles it whole: `20°C`.
+    ///
+    /// [`Figure::number`] asks for a number with no unit: `1,234.5`.
+    #[must_use]
+    fn format_text(&self) -> Option<String>;
+
+    /// The figure with its sign either way:
+    /// - `+1.82%`
+    /// - `-0.77%`
+    /// - `0.00%` for one that rounds to zero.
+    ///
+    /// `None` where [`format`](Self::format) is `None`,
+    /// and for a range, which has no one direction.
+    #[must_use]
+    fn format_change(&self) -> Option<Change>;
+}
+
+impl FigureExt for Figure {
+    fn format(&self) -> Option<Affixed> {
+        Platform::figure(self)
+    }
+
+    fn format_text(&self) -> Option<String> {
+        Some(self.format()?.text())
+    }
+
+    fn format_change(&self) -> Option<Change> {
+        let Amount::Value(value) = self.amount else {
+            return None;
+        };
+        let signed = Figure {
+            style: Style {
+                sign: Sign::Always,
+                ..self.style
+            },
+            ..self.clone()
+        };
+        let written = signed.format()?;
+        let trend = match written.sign {
+            None => Trend::Flat,
+            Some(_) if value < 0.0 => Trend::Falls,
+            Some(_) => Trend::Rises,
+        };
+        Some(Change { written, trend })
+    }
+}
+
+/// A change as the language writes it,
+/// signed either way, and which way it reads.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Change {
+    /// The figure as [`FigureExt::format`] writes it with [`Sign::Always`].
+    pub written: Affixed,
+    pub trend: Trend,
+}
+
+/// Which way a [`Change`] reads, judged by the sign its text keeps.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Trend {
+    Rises,
+    /// Written unsigned: zero, or a change that rounds to `0.00%`.
+    Flat,
+    Falls,
+}
+
+/// Written figures put back together, styled apart or whole.
+pub trait WrittenExt {
+    /// The spans of one paragraph, in the language's order,
+    /// so a unit sits on its number's baseline.
+    ///
+    /// The sign, the digits and the gaps take `number`, so a gap
+    /// is as wide as the number's type, and the unit's text on either
+    /// side takes `unit`, as do the language's words between
+    /// joined figures, such as Basque `eta`.
+    #[must_use]
+    fn spans(
+        &self,
+        number: impl IntoSpanStyle + Copy,
+        unit: impl IntoSpanStyle + Copy,
+    ) -> Vec<Span>;
+
+    /// One text, for a widget that styles it whole: `2d 3h`.
+    #[must_use]
+    fn text(&self) -> String;
+}
+
+impl WrittenExt for Affixed {
+    fn spans(
+        &self,
+        number: impl IntoSpanStyle + Copy,
+        unit: impl IntoSpanStyle + Copy,
+    ) -> Vec<Span> {
+        spans(self.pieces(), number, unit)
+    }
+
+    fn text(&self) -> String {
+        self.pieces().map(Piece::text).collect()
+    }
+}
+
+impl WrittenExt for Joined {
+    fn spans(
+        &self,
+        number: impl IntoSpanStyle + Copy,
+        unit: impl IntoSpanStyle + Copy,
+    ) -> Vec<Span> {
+        spans(self.pieces(), number, unit)
+    }
+
+    fn text(&self) -> String {
+        self.pieces().map(Piece::text).collect()
+    }
+}
+
+fn spans<'a>(
+    pieces: impl Iterator<Item = Piece<'a>>,
+    number: impl IntoSpanStyle + Copy,
+    unit: impl IntoSpanStyle + Copy,
+) -> Vec<Span> {
+    pieces
+        .map(|piece| match piece {
+            Piece::Sign(text) | Piece::Digits(text) | Piece::Gap(text) => span(text, number),
+            Piece::Unit(text) | Piece::Literal(text) => span(text, unit),
+        })
+        .collect()
+}
+
+/// A span of time written as the device language writes it.
+pub trait DurationExt {
+    /// The duration as tightly as the language writes one
+    /// at `width`, in the largest of days, hours and minutes
+    /// it has any of and the next one down:
+    ///  - [`Width::Narrow`]: `2d 3h`, `3h 0m`, `57m`
+    ///  - [`Width::Short`], for a layout with the room: `2 days 3 hr`, `1 hr 0 min`
+    ///  - Chinese `2天3小时` at either
+    ///
+    /// Each part is a figure, so [`WrittenExt::spans`]
+    /// can style its units apart.
+    ///
+    /// `None` where the language cannot write it.
+    #[must_use]
+    fn format_joined(self, width: Width) -> Option<Joined>;
+}
+
+impl DurationExt for Duration {
+    fn format_joined(self, width: Width) -> Option<Joined> {
+        unit_list(&duration_figures(self, width))
+    }
+}
+
+/// The figures of one value joined as the language joins units.
+pub(crate) fn unit_list(figures: &[Figure]) -> Option<Joined> {
+    let written = figures
+        .iter()
+        .map(FigureExt::format)
+        .collect::<Option<Vec<_>>>()?;
+    let units = written.iter().map(WrittenExt::text).collect();
+    Joined::new(written, Platform::unit_list(&UnitList(units))?)
+}
+
+/// A wall-clock moment written as the device language writes it.
+pub trait LocalDateTimeExt {
+    /// The time to `precision` on the owner's 12- or 24-hour clock,
+    /// for a widget that styles the time whole: `9:41 PM`.
+    /// `None` for a time the clock does not show, such as hour 24.
+    #[must_use]
+    fn format_time(self, precision: TimePrecision) -> Option<String>;
+
+    /// The day as [`CalendarDateExt::format`] writes `shape`,
+    /// and the time as [`format_time`](Self::format_time) writes it,
+    /// joined as the device language joins the two:
+    /// `12/24/2025, 9:41 PM`, Chinese `2025/12/24 下午9:41`.
+    ///
+    /// [`DateShape::Weekday`] takes the language's own pattern
+    /// for a weekday and a time: `Wed, 9:41 PM`.
+    ///
+    /// Ask with a shape that names a day: CLDR joins no time
+    /// to a month or a year alone, and this reads `2025 at 21:41` in full.
+    ///
+    /// `None` for a day the calendar does not hold, past the year 9999,
+    /// and for a time the clock does not show, such as hour 24.
+    #[must_use]
+    fn format(self, shape: DateShape, width: NameWidth, precision: TimePrecision)
+    -> Option<String>;
+}
+
+impl LocalDateTimeExt for LocalDateTime {
+    fn format_time(self, precision: TimePrecision) -> Option<String> {
+        let pieces = time_parts(self, precision)?;
+        Some(pieces.into_iter().map(|piece| piece.text).collect())
+    }
+
+    fn format(
+        self,
+        shape: DateShape,
+        width: NameWidth,
+        precision: TimePrecision,
+    ) -> Option<String> {
+        Platform::date_time(self, shape, width, precision)
+    }
+}
+
+/// A moment written as the wall clock of `tz` reads it,
+/// falling back as [`local_date_time_or_system`] does.
+pub trait SystemTimeExt {
+    /// The day the moment falls on, as [`CalendarDateExt::format`] writes it.
+    /// `None` as well for a year outside what a [`LocalDateTime`] holds.
+    #[must_use]
+    fn format_date(self, tz: Option<&Tz>, shape: DateShape, width: NameWidth) -> Option<String>;
+
+    /// The time, as [`LocalDateTimeExt::format_time`] writes it.
+    /// `None` as well for a year outside what a [`LocalDateTime`] holds.
+    #[must_use]
+    fn format_time(self, tz: Option<&Tz>, precision: TimePrecision) -> Option<String>;
+
+    /// The time in pieces a widget can style apart: `9`, `:`, `41`, a gap and `PM`.
+    ///
+    /// Chinese puts its day period first: `下午`, `9`, `:`, `41`.
+    /// Concatenated, the pieces read as the whole time.
+    /// `None` where [`LocalDateTimeExt::format_time`] is `None`,
+    /// and for a year outside what a [`LocalDateTime`] holds.
+    #[must_use]
+    fn format_time_parts(self, tz: Option<&Tz>, precision: TimePrecision)
+    -> Option<Vec<TimePiece>>;
+
+    /// [`format_time_parts`](Self::format_time_parts) as digits
+    /// and a day period, as [`Clock::from_pieces`] splits them.
+    /// `None` where [`format_time_parts`](Self::format_time_parts) is `None`.
+    #[must_use]
+    fn format_clock(self, tz: Option<&Tz>, precision: TimePrecision) -> Option<Clock>;
+}
+
+impl SystemTimeExt for crate::host::SystemTime {
+    fn format_date(self, tz: Option<&Tz>, shape: DateShape, width: NameWidth) -> Option<String> {
+        local_date_time_or_system(&self, tz)?
+            .date()
+            .format(shape, width)
+    }
+
+    fn format_time(self, tz: Option<&Tz>, precision: TimePrecision) -> Option<String> {
+        local_date_time_or_system(&self, tz)?.format_time(precision)
+    }
+
+    fn format_time_parts(
+        self,
+        tz: Option<&Tz>,
+        precision: TimePrecision,
+    ) -> Option<Vec<TimePiece>> {
+        time_parts(local_date_time_or_system(&self, tz)?, precision)
+    }
+
+    fn format_clock(self, tz: Option<&Tz>, precision: TimePrecision) -> Option<Clock> {
+        Some(Clock::from_pieces(&self.format_time_parts(tz, precision)?))
     }
 }
 
@@ -320,6 +740,17 @@ pub fn local_unix_secs_or_system(now: &crate::host::SystemTime, tz: Option<&Tz>)
         }
     }
     now.unix_secs
+}
+
+/// The wall clock `now` reads by the zone [`local_unix_secs_or_system`] picks,
+/// for [`SystemTimeExt`]: `tz`, else the system's, else UTC.
+/// `None` for a local year outside what a [`LocalDateTime`] holds.
+#[must_use]
+pub fn local_date_time_or_system(
+    now: &crate::host::SystemTime,
+    tz: Option<&Tz>,
+) -> Option<LocalDateTime> {
+    crate::calendar::tz_convert(local_unix_secs_or_system(now, tz), "UTC")
 }
 
 /// Shift `now.unix_secs` by `tz`'s UTC offset for a downstream `strftime`.
@@ -427,6 +858,9 @@ pub fn push_tz_caption(s: &mut String, label: &TzLabel) {
 /// let s = format_number!(27_565.0, 0); // "27 565" (SpaceGroupCommaDecimal default)
 /// ```
 #[macro_export]
+#[deprecated(
+    note = "use `FigureExt::format_text` of `Figure::number`, which writes the number as the language does"
+)]
 macro_rules! format_number {
     ($value:expr, $decimals:expr) => {
         $crate::format::_host_format_number($value as f64, $decimals)
@@ -444,6 +878,9 @@ macro_rules! format_number {
 /// let s = format_speed!(12.6, 1, ms);       // "3,5 m/s" or "7,8 mph"
 /// ```
 #[macro_export]
+#[deprecated(
+    note = "use `FigureExt::format_text` of `Speed::figure`, or of `Speed::figure_wind` in place of the `ms` arm"
+)]
 macro_rules! format_speed {
     ($value:expr, $decimals:expr) => {
         $crate::format::_host_format_speed($value as f64, $decimals, 0)
@@ -462,6 +899,7 @@ macro_rules! format_speed {
 /// let s = format_distance!(420.0, 0); // "420 km" or "261 mi"
 /// ```
 #[macro_export]
+#[deprecated(note = "use `FigureExt::format_text` of `Length::figure`")]
 macro_rules! format_distance {
     ($value:expr, $decimals:expr) => {
         $crate::format::_host_format_distance($value as f64, $decimals)
@@ -480,6 +918,9 @@ macro_rules! format_distance {
 /// let s = format_temperature!(20.0, 0, bare); // "20°" or "68°"
 /// ```
 #[macro_export]
+#[deprecated(
+    note = "use `FigureExt::format_text` of `Temperature::figure`, or of `Temperature::figure_bare` in place of the `bare` arm"
+)]
 macro_rules! format_temperature {
     ($value:expr, $decimals:expr) => {
         $crate::format::_host_format_temperature($value as f64, $decimals, 1)
@@ -497,6 +938,7 @@ macro_rules! format_temperature {
 /// # Examples
 ///
 /// ```
+/// # #![expect(deprecated)]
 /// # use bmc_wasm_sdk::format::format_duration;
 /// assert_eq!(format_duration(2_598_840, false), "30d 01h 54m");
 /// assert_eq!(format_duration(2_598_845, true), "30d 01h 54m 05s");
@@ -505,6 +947,9 @@ macro_rules! format_temperature {
 /// assert_eq!(format_duration(-100, true), "T-0");
 /// ```
 #[must_use]
+#[deprecated(
+    note = "use `WrittenExt::text` of `DurationExt::format_joined`, which writes the largest of a span's days, hours and minutes and the next one down as the language does. Build a countdown clock with `format::push_pad2`"
+)]
 pub fn format_duration(remaining_secs: i64, show_seconds: bool) -> String {
     if remaining_secs <= 0 {
         return String::from("T-0");
@@ -572,13 +1017,17 @@ fn digit_count(n: i64) -> usize {
 }
 
 /// Format an `f64` with a fixed number of decimal places, without pulling in `core::fmt::Display for f64`.
-/// Provides float display formatting in widgets without the binary-size cost of `format!()`,
+/// Provides float formatting in widgets without the binary-size cost of `format!()`,
 /// and without the orphan-rule pain of implementing `uDisplay` on `f64` directly.
 ///
-/// `decimals` is clamped to `0..=9` so the scaled integer always fits in `i64`.
-/// The `params` wayland edge already rejects non-finite values, so callers can rely on `value`
-/// being a normal finite f64; NaN / ±infinity fall through to whatever the rounded cast produces
-/// (well-defined as saturation in stable Rust) and are not specially formatted.
+/// For text no person reads, such as a log line or a query parameter.
+/// A figure on screen goes through [`FigureExt`],
+/// which writes it as the device language does.
+///
+/// `decimals` is clamped to `0..=9`.
+/// Where `value × 10^decimals` overflows `i64`, ±infinity included, that product
+/// saturates to `±i64::MAX`, so `(f64::INFINITY, 2)` reads `92233720368547758.07`.
+/// NaN reads as zero.
 ///
 /// # Examples
 ///
@@ -598,12 +1047,13 @@ pub fn format_f64_fixed(value: f64, decimals: u32) -> String {
         reason = "decimals clamped to 0..=9 above, so the pow(u32) result fits trivially"
     )]
     let factor: i64 = 10_i64.pow(decimals as u32);
+    // Stops at `-i64::MAX`, as `i64::MIN.abs()` overflows.
     #[expect(
         clippy::cast_possible_truncation,
         clippy::cast_precision_loss,
-        reason = "scale stays within i64 range for finite f64 inputs at decimals <= 9"
+        reason = "factor is at most 10^9, exact as f64, and a product past i64 saturates by design"
     )]
-    let scaled = (value * factor as f64).round() as i64;
+    let scaled = ((value * factor as f64).round() as i64).max(-i64::MAX);
     let int_part = scaled.abs().div_euclid(factor);
     let frac_part = scaled.abs().rem_euclid(factor);
 
@@ -623,4 +1073,4 @@ pub fn format_f64_fixed(value: f64, decimals: u32) -> String {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

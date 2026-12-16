@@ -26,12 +26,15 @@
 //! that only the widgets wanting it depend on.
 
 mod availability;
+mod money;
 mod si;
 mod units;
 
 pub use availability::Availability;
+pub use money::{Currency, CurrencyDisplay, Money};
 pub use si::SiPrefix;
+pub(crate) use units::duration_figures;
 pub use units::{
-    BitcoinAmount, ElectricPower, Hashrate, Hashvalue, Length, Mass, MiningEfficiency, Ratio,
-    Speed, Temperature,
+    Angle, BitcoinAmount, ElectricPower, Hashrate, Hashvalue, Length, Mass, MiningEfficiency,
+    Ratio, Speed, Temperature,
 };

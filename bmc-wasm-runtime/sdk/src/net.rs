@@ -680,7 +680,7 @@ mod wasm {
         }
 
         fn header(request_id: FetchRequestId, name: &str) -> Option<String> {
-            read_host_string(|ptr, cap| unsafe {
+            crate::read_host_string(HEADER_READ_HINT, |ptr, cap| unsafe {
                 host_fetch_header(
                     request_id.to_wire(),
                     name.as_ptr(),
@@ -692,7 +692,7 @@ mod wasm {
         }
 
         fn media_type(request_id: FetchRequestId, part: MediaTypePart) -> Option<String> {
-            read_host_string(|ptr, cap| unsafe {
+            crate::read_host_string(HEADER_READ_HINT, |ptr, cap| unsafe {
                 host_fetch_media_type(request_id.to_wire(), part.to_wire(), ptr, cap)
             })
         }
@@ -719,23 +719,6 @@ mod wasm {
     /// Guessing wrong costs one extra host call;
     /// a `Content-Type` never needs it.
     const HEADER_READ_HINT: usize = 128;
-
-    /// Read a host-written string through `call`, which reports the full byte
-    /// length whatever buffer it got, and a negative value for one it lacks.
-    ///
-    /// A value that changed length between the calls is dropped, not truncated.
-    fn read_host_string(mut call: impl FnMut(*mut u8, u32) -> i32) -> Option<String> {
-        let mut buf = vec![0_u8; HEADER_READ_HINT];
-        let actual = usize::try_from(call(buf.as_mut_ptr(), crate::ffi_u32(buf.len()))).ok()?;
-        if actual > buf.len() {
-            buf = vec![0_u8; actual];
-            if usize::try_from(call(buf.as_mut_ptr(), crate::ffi_u32(buf.len()))).ok()? != actual {
-                return None;
-            }
-        }
-        buf.truncate(actual);
-        String::from_utf8(buf).ok()
-    }
 
     /// Called by the host when a fetch response is ready.
     ///

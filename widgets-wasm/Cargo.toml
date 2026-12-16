@@ -45,6 +45,8 @@ members = [
 
 # Shared lints for all production widget crates
 [workspace.lints.rust]
+# The SDK's pattern-bound formatters, until every widget here asks for figures and dates by shape.
+deprecated = "allow"
 unused_must_use = "deny"
 
 [workspace.lints.clippy]

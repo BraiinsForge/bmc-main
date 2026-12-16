@@ -231,6 +231,7 @@ fn follow_reads_apart_from_every_fixed_layout_and_format() {
 }
 
 #[test]
+#[expect(deprecated, reason = "the fixed-only accessors are what this pins")]
 fn the_fixed_only_accessors_read_follow_as_no_fixed_value() {
     let follows = SnapshotBuilder::new()
         .date_layout(DateLayout::FollowLanguage)

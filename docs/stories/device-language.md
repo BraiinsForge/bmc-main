@@ -62,10 +62,10 @@ The language the device speaks, for its display and its web UI.
 > As a device owner, I want to choose that dates follow my device's language, so that I read them naturally.
 
 - The date format offers *Follow the language* beside the fixed layouts.
-- Under it, the web UI writes dates as the language does.
+- Under it, the device's screens, widgets and web UI write dates, weekdays and months as the language does.
 - A language change rewrites them at once.
-- The time of day follows the language under any date format, except in widgets. The owner sets only 12 or 24 hours:
-  *9:41 PM*, British *9:41 pm*.
+- The time of day follows the language under any date format. The owner sets only 12 or 24 hours: *9:41 PM*, British
+  *9:41 pm*.
 - A fresh setup starts on *Follow the language*. A device that saved a layout keeps it.
 
 ### Read figures as my language writes them
@@ -73,7 +73,7 @@ The language the device speaks, for its display and its web UI.
 > As a device owner, I want to choose that numbers follow my device's language, so that I read them naturally.
 
 - The number format offers *Follow the language* beside the fixed formats.
-- Under it, the web UI writes digits, grouping and the decimal mark as the language does.
+- Under it, the device's screens, widgets and web UI write digits, grouping and the decimal mark as the language does.
 - A fresh setup starts on *Follow the language*. A device that saved a format keeps it.
 
 ### Keep a fixed format
@@ -85,8 +85,17 @@ The format sets:
 
 - The order and separators of a numeric date, as before.
 - The digits of a figure: their grouping, decimal mark, rounding and a plain sign.
+- The order of a date with names: the day before the month, even where the layout leads with the year; only `M/D/YYYY`
+  puts the month first.
+- Where a range names a month its days share: once, after them, but at both ends under `M/D/YYYY`.
 
-The web UI's file sizes keep one form in every language, *1,5 kB*.
+The language sets the rest:
+
+- The names of weekdays and months, each in the form the language gives it there, and the mark on a day: Czech *24.
+  prosince 2025*, but *prosinec 2025*, and *21. – 23. srp*.
+- The time of day, as under *Follow the language*.
+- The place of a unit and its plural, and how a range of figures is joined: *61-74 °C* in Basque. Only the web UI's file
+  sizes keep one form, *1,5 kB*.
 
 ### Keep it
 
@@ -106,8 +115,11 @@ The web UI's file sizes keep one form in every language, *1,5 kB*.
   settings. Both write a 12-hour time as *9:41 PM*. No picker offers *Follow the language* then, and a device set to it
   writes *24.12.2026* and *1 234 567,89*.
 - The web UI follows the marker at once, the device's screens after the device's application restarts.
-- A widget's own text stays as the widget writes it; only the relative times the device draws for it follow the
-  language. Its AM/PM marks stay in English.
+- A widget's own text stays as the widget writes it.
+- Dates, times and figures the device writes for a widget follow the language as far as they do on the device's own
+  screens: wholly under *Follow the language*, in part under a fixed format. Relative times always follow it.
+- A widget built for a protocol older than 0.13 gets the fixed formats nearest the language under *Follow the language*.
+  Its weekday and month names, AM/PM and units stay in English under any format.
 - The web UI's alarm pages write a time as *9:41 PM* or *09:41* in every language, the shapes people type a time in.
 - Other errors the device reports stay in English.
 - Chinese is drawn at the sizes Latin text uses.

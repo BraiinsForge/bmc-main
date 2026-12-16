@@ -23,7 +23,8 @@ The SDK exposes these fields on `system::Snapshot`:
 | `night_mode()`        | `Option<bool>`                      | Resolved deck-wide night-mode state.                   |
 | `language()`          | `Option<&str>`                      | Device language, a BCP 47 tag such as `en-GB`.         |
 
-`date_format()` and `number_format()` answer the fixed value only, and `None` under Follow.
+Under `FollowLanguage`, dates and numbers are written as the device language writes them. `date_format()` and
+`number_format()` are deprecated: they answer the fixed value only, and `None` under Follow.
 
 Except for `next_alarm()`, these are expected to be present on a real device after the initial host delivery. They
 return `Option` because the SDK decodes a host-provided byte snapshot defensively: a native test may have an empty
@@ -31,7 +32,8 @@ snapshot, a host bug could send malformed bytes, or a future protocol transition
 `None` as "the snapshot did not contain a usable value", not as "this setting is optional per widget".
 
 `next_alarm()` returns the soonest scheduled alarm after host-side resolution. Its `fire_at_utc_ms` field is UTC
-milliseconds since the Unix epoch; pair it with `timezone()` when rendering local time.
+milliseconds since the Unix epoch. The date and time helpers write such an instant in the device's timezone when given
+no other.
 
 `night_mode()` is already resolved by the host from the operator settings and the wall clock. Widgets only see the
 active/inactive boolean.
@@ -99,7 +101,9 @@ the next naturally scheduled render.
 Use the hook when the widget needs to update cached state or start work in response to a setting. Request a frame from
 the hook only when the update changes visible output; otherwise the cached work can complete without repainting.
 
-For example, this widget repaints only when one of the system fields it displays has changed:
+For example, this clock repaints only when one of the system fields its output depends on has changed. Any text the host
+writes depends on `language()`. A date depends on `date_layout()` too, and a figure on `number_style()` and, for a
+converted quantity, its unit setting.
 
 ```rust
 use bmc_wasm_sdk::{Widget, request_frame, system, widget};
@@ -114,6 +118,7 @@ impl Widget for Clock {
 
         let visible_output_changed = current.timezone() != previous.timezone()
             || current.time_format() != previous.time_format()
+            || current.language() != previous.language()
             || current.night_mode() != previous.night_mode();
         if visible_output_changed {
             request_frame();
@@ -126,16 +131,20 @@ The initial system snapshot is available before `init` runs. The initial deliver
 
 ## Formatting Choices
 
-The SDK gives widgets the selected enum values; each widget still decides how to apply them. A clock widget might use
-`time_format()` to choose 12-hour or 24-hour text. A weather widget might use `temperature_unit()` for Celsius vs
-Fahrenheit and `unit_system()` for wind speed. A calendar widget should use `first_day_of_week()` for week layout.
+Do not read a setting to write text with it. Ask the host for the text, and it applies the owner's clock, date layout,
+number format and language: see
+[Ask the host for dates and times by shape](best-practices.md#ask-the-host-for-dates-and-times-by-shape) and
+[Ask the host for figures](best-practices.md#ask-the-host-for-figures). For the owner's units, start from a quantity: a
+`Temperature`'s `figure` comes in their degrees, and a `Speed`'s in kilometres or miles per hour.
 
-Handle unknown or missing values by rendering a simple fallback:
+Read a setting directly where it decides something other than text, such as the first column of a calendar's weeks by
+`first_day_of_week()`, or a smaller font for the wider Fahrenheit figures by `temperature_unit()`. Fall back to a plain
+default where the value is missing:
 
 ```rust
-let format = system::current()
-    .time_format()
-    .unwrap_or(system::TimeFormat::Hour24);
+let first_day = system::current()
+    .first_day_of_week()
+    .unwrap_or(system::Weekday::Monday);
 ```
 
 ## Use The Testbed
