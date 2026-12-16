@@ -274,6 +274,20 @@ languages and the language, the clock, the first day of the week and the time zo
 bind. bmc broadcasts the languages only on a device with the i18n marker, and until it has, a `set_language` is dropped
 here, since bmc itself checks a tag only against the language packs it loaded.
 
+## `deck_alarm_management_v1` dispatch
+
+The compositor creates the `deck_alarm_management_v1` global where the hardware's `alarm_supported` is set, the flag
+that decides whether bmc runs its alarm backend at all (`alarm_management/`). It mirrors the Wi-Fi setup dispatch:
+
+- Incoming: the requests are buffered as `AlarmManagementCommand`s and drained each loop pass into a dedicated mpsc
+  channel to bmc. Each carries a ticket of the compositor's own, under which it remembers which resource asked with
+  which serial.
+- Outgoing: bmc hands the ticket back with `answer_alarm_edit` or `answer_draft_ring`, so the answer goes to the client
+  that asked and bmc never sees a Wayland object. A client that has gone by then gets nothing. A request the compositor
+  could not hand to bmc is answered here, an edit as `failed` and a question with no ring.
+
+`broadcast_alarms` is cached and replayed on bind.
+
 ## `deck_wifi_setup_v1` dispatch
 
 The compositor creates the `deck_wifi_setup_v1` global only on the Deck, and relays between the device-info overlay and

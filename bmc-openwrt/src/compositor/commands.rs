@@ -19,9 +19,9 @@
 // the grant above.
 
 use bmc::compositor::{
-    AccessPointInfo, CompositorEvent, DeclineReason, SceneCycling, SceneLayout, SetupProgress,
-    UpgradeRunSnapshot, WidgetAction, WidgetInstanceKey, WidgetRegistration, WifiJoinAnswer,
-    WifiJoinId, WifiScanAnswer,
+    AccessPointInfo, AlarmListItem, AlarmOutcome, AlarmTicket, CompositorEvent, DeclineReason,
+    SceneCycling, SceneLayout, SetupProgress, UpgradeRunSnapshot, WidgetAction, WidgetInstanceKey,
+    WidgetRegistration, WifiJoinAnswer, WifiJoinId, WifiScanAnswer,
 };
 use bmc::manager::BmcState;
 use bmc_widget_protocol::SettingUpdate;
@@ -93,6 +93,18 @@ pub enum CompositorCommand {
     ClearUpgradeState,
     RestartDeclined {
         reason: DeclineReason,
+    },
+    SetAlarms {
+        alarms: Vec<AlarmListItem>,
+    },
+    AnswerAlarmEdit {
+        ticket: AlarmTicket,
+        outcome: AlarmOutcome,
+        id: Option<String>,
+    },
+    AnswerDraftRing {
+        ticket: AlarmTicket,
+        ring_utc: Option<u32>,
     },
     /// Push fresh params to a running widget without respawning it.
     /// Only valid when geometry (size) is unchanged; the widget keeps

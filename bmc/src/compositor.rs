@@ -28,6 +28,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use bmc_net_types::wifi::EncryptionType;
+use bmc_shared_time::time::WeekDay;
 use thiserror::Error;
 use tokio::sync::{broadcast, mpsc, watch};
 
@@ -205,6 +206,86 @@ pub enum DeclineReason {
     RestartFailed,
 }
 
+/// Names the request an answer about alarms belongs to.
+/// The compositor hands one out with each request and finds the overlay that asked by it,
+/// so bmc only passes it back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct AlarmTicket(pub u64);
+
+/// An alarm being set on the display and not saved yet, in the protocol's numbers: bmc validates them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AlarmDraft {
+    pub hour: u32,
+    pub minute: u32,
+    /// Monday in bit 0 through Sunday in bit 6; none rings once.
+    pub days_mask: u32,
+}
+
+/// An alarm change an overlay asked for, in the protocol's numbers: bmc validates them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AlarmEdit {
+    Add(AlarmDraft),
+    Reschedule { id: String, draft: AlarmDraft },
+    SetEnabled { id: String, enabled: bool },
+    Remove { id: String },
+}
+
+impl AlarmEdit {
+    /// The alarm it changes; `None` for one not made yet.
+    #[must_use]
+    pub fn id(&self) -> Option<&str> {
+        match self {
+            Self::Add(_) => None,
+            Self::Reschedule { id, .. } | Self::SetEnabled { id, .. } | Self::Remove { id } => {
+                Some(id)
+            }
+        }
+    }
+}
+
+/// How an alarm change an overlay asked for ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AlarmOutcome {
+    Ok,
+    NotFound,
+    /// The request could not be carried out, for a reason the protocol does not name.
+    Failed,
+    /// The device could not store the change.
+    NotSaved,
+    /// The device could not set the alarm to ring, or take it off.
+    NotScheduled,
+}
+
+/// One alarm as an overlay lists it, in the protocol's numbers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AlarmListItem {
+    pub id: String,
+    pub hour: u32,
+    pub minute: u32,
+    /// Monday in bit 0 through Sunday in bit 6; none rings once.
+    pub days_mask: u32,
+    pub enabled: bool,
+    /// `None` while the alarm is off, or while bmc has no ring worked out for it.
+    pub next_ring: Option<AlarmNextRing>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AlarmNextRing {
+    pub utc_seconds: u32,
+    /// The weekday on the device's clock then.
+    pub weekday: WeekDay,
+    pub kind: RingKind,
+}
+
+/// What an alarm's next ring is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RingKind {
+    /// The alarm's own time.
+    Scheduled,
+    /// A pending snooze.
+    Snoozed,
+}
+
 #[derive(Debug, Clone)]
 pub struct WidgetAction {
     pub instance_id: InstanceId,
@@ -312,6 +393,22 @@ pub enum SettingsCommand {
     ReconfigureWifi,
     /// Device language picked on an overlay, as the BCP-47 tag it sent; bmc refuses one it does not offer.
     SetLanguage(String),
+}
+
+/// Lossless requests about alarms an overlay sends over `deck_alarm_management_v1`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AlarmManagementCommand {
+    /// Answered with exactly one [`Compositor::answer_alarm_edit`] carrying `ticket`.
+    Edit {
+        ticket: AlarmTicket,
+        edit: AlarmEdit,
+    },
+    /// When `draft` would ring, answered with exactly one
+    /// [`Compositor::answer_draft_ring`] carrying `ticket`.
+    QueryDraftRing {
+        ticket: AlarmTicket,
+        draft: AlarmDraft,
+    },
 }
 
 /// Lossless alarm commands routed through the compositor-owned mpsc channel
@@ -614,6 +711,33 @@ pub trait Compositor: Send + Sync {
         Ok(())
     }
 
+    /// Report the complete alarm list
+    /// via `deck_alarm_management_v1`'s `alarms_begin`, `alarm` and `alarms_done`. Default: no-op.
+    fn broadcast_alarms(&self, _alarms: Vec<AlarmListItem>) -> Result<(), CompositorError> {
+        Ok(())
+    }
+
+    /// Answer the alarm change `ticket` came with,
+    /// via `deck_alarm_management_v1`'s `alarm_result`; `id` is the alarm it concerned. Default: no-op.
+    fn answer_alarm_edit(
+        &self,
+        _ticket: AlarmTicket,
+        _outcome: AlarmOutcome,
+        _id: Option<String>,
+    ) -> Result<(), CompositorError> {
+        Ok(())
+    }
+
+    /// Tell the overlay that asked under `ticket` when its draft would ring,
+    /// in Unix seconds, via `deck_alarm_management_v1`'s `draft_ring`. Default: no-op.
+    fn answer_draft_ring(
+        &self,
+        _ticket: AlarmTicket,
+        _ring_utc: Option<u32>,
+    ) -> Result<(), CompositorError> {
+        Ok(())
+    }
+
     /// Report the device lifecycle state to the device-info overlay
     /// via the `deck_device_info_v1` `device_state` event. Default: no-op.
     fn broadcast_device_state(&self, _state: BmcState) -> Result<(), CompositorError> {
@@ -707,6 +831,10 @@ pub trait Compositor: Send + Sync {
     /// Get a receiver for one-shot alarm commands (dismiss, snooze) sent by the
     /// alarm overlay over `deck_alarm_v1`.
     fn alarm_receiver(&self) -> mpsc::UnboundedReceiver<AlarmCommand>;
+
+    /// Get a receiver for the requests about alarms
+    /// an overlay sends over `deck_alarm_management_v1`.
+    fn alarm_management_receiver(&self) -> mpsc::UnboundedReceiver<AlarmManagementCommand>;
 
     /// Get a receiver for the Wi-Fi setup commands
     /// the device-info overlay sends over `deck_wifi_setup_v1`.

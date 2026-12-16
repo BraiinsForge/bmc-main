@@ -33,9 +33,11 @@ versus rectangular is display *shape*, part of the geometry, not a product gate:
 
 Capabilities — whether the board has a speaker, or drives its setup AP through a radio the overlay can speak to — are
 not readable off a screen size either, and an overlay does not derive them from `Product`. The compositor sends them:
-the tray's controls as `caps` over `deck_settings_v1`, and any other board capability over `deck_platform_v1`. Its
-bitfield carries the subset of `bmc_platform::HardwareCapabilities` consumed by system overlays; the corner status gates
-its mining poller on the `mining` bit and never reads the product.
+the tray's controls as `caps` over `deck_settings_v1`, and any other board capability over `deck_platform_v1`. A
+capability that comes with a protocol of its own is that protocol's global: the compositor offers `deck_wifi_setup_v1`
+and `deck_alarm_management_v1` only on a board that has the function. `deck_platform_v1`'s bitfield carries the subset
+of `bmc_platform::HardwareCapabilities` consumed by system overlays; the corner status gates its mining poller on the
+`mining` bit and never reads the product.
 
 ### Where the numbers come from
 
@@ -106,6 +108,7 @@ the compositor free of a dependency into the overlay folder:
 - `deck-device-info-v1` — device-lifecycle and setup-progress state, the IP-report button's display request and
   finishing the setup from the device (`deck_device_info_v1`).
 - `deck-alarm-v1` — firing-alarm ring/stop signalling and dismiss/snooze return path (`deck_alarm_v1`).
+- `deck-alarm-management-v1` — listing, adding, changing and deleting the device's alarms (`deck_alarm_management_v1`).
 - `deck-upgrade-v1` — one-way upgrade-progress snapshots (`deck_upgrade_v1`).
 - `deck-platform-v1` — the hardware platform's capability set, product name, display and system version, sent once on
   bind (`deck_platform_v1`).

@@ -2,16 +2,17 @@
 
 System overlays use small Wayland protocols beyond `wlr-layer-shell`, each its own crate at the workspace root
 (`deck-screen-edge-v1/`, `deck-settings-v1/`, `deck-device-info-v1/`, `deck-alarm-v1/`, `deck-upgrade-v1/`,
-`deck-platform-v1/`, `deck-wifi-setup-v1/`, `deck-localization-v1/`) beside `bmc-widget-protocol`. They are shared
-between the compositor and the overlay framework, so they do not live under `system-overlays/`. Each crate carries the
-`.xml` and generates both server and client bindings with `wayland_scanner` (`generate_server_code!` /
-`generate_client_code!`), matching the `bmc-widget-protocol` convention.
+`deck-platform-v1/`, `deck-wifi-setup-v1/`, `deck-alarm-management-v1/`, `deck-localization-v1/`) beside
+`bmc-widget-protocol`. They are shared between the compositor and the overlay framework, so they do not live under
+`system-overlays/`. Each crate carries the `.xml` and generates both server and client bindings with `wayland_scanner`
+(`generate_server_code!` / `generate_client_code!`), matching the `bmc-widget-protocol` convention.
 
-The first two are forks with deliberately renamed interfaces. The device-info, alarm, upgrade, platform, localization
-and Wi-Fi setup protocols are Deck-owned. The `deck_` prefix follows the `deck_widget` precedent of not impersonating
-someone else's protocol: the contracts differ from their upstreams, so keeping the upstream interface names would
-mislead the next reader into assuming upstream semantics. The compositor-side dispatch for each is in
-[`compositor-integration.md`](compositor-integration.md); the client-side binding is in [`framework.md`](framework.md).
+The first two are forks with deliberately renamed interfaces. The device-info, alarm, alarm management, upgrade,
+platform, localization and Wi-Fi setup protocols are Deck-owned. The `deck_` prefix follows the `deck_widget` precedent
+of not impersonating someone else's protocol: the contracts differ from their upstreams, so keeping the upstream
+interface names would mislead the next reader into assuming upstream semantics. The compositor-side dispatch for each is
+in [`compositor-integration.md`](compositor-integration.md); the client-side binding is in
+[`framework.md`](framework.md).
 
 ## `deck_screen_edge_v1`
 
@@ -261,9 +262,10 @@ shape, since version 4 whether a plugged-in cable takes the setup AP down, and s
 capabilities come from `bmc_platform::HardwareCapabilities`, which bmc also serves to browsers as
 `window.SYSTEM.capabilities`, so an overlay can gate a function on what the board supports without reading the product
 name itself; the name is for copy that addresses the user ("Your Braiins Deck is connected!"), and no client branches on
-it. A capability needed by an overlay goes here first (see the "Geometry versus capability" rule in
-[`README.md`](README.md)); `deck_settings_v1`'s own `capabilities` bitfield predates it and stays where it is because
-its bits describe controls the tray offers, not the board.
+it. A capability needed by an overlay goes here first, unless it comes with a protocol of its own, whose global is then
+offered only where the board has it, as `deck_wifi_setup_v1` and `deck_alarm_management_v1` are (see the "Geometry
+versus capability" rule in [`README.md`](README.md)); `deck_settings_v1`'s own `capabilities` bitfield predates it and
+stays where it is because its bits describe controls the tray offers, not the board.
 
 ### `deck_platform_v1` (version 5)
 
@@ -367,6 +369,40 @@ clients (`iwinfo assoclist` on nl80211, once `iwinfo info` shows the radio servi
 in factory default and reconfiguration, and only while the AP itself is up: an AP that goes down reads as no client. A
 reading that fails, or takes longer than those two seconds, leaves the last one standing. The ESP32 backend cannot list
 the clients, so there `setup_client` stays `false`.
+
+## `deck_alarm_management_v1`
+
+New for managing the device's alarms on its own screen: the settings tray lists them and adds, changes, switches and
+deletes them. It is a relay like `deck_alarm_v1`, which stays the ringing screen's Stop and Snooze. The compositor
+advertises the global only where the product has alarms, so binding it is the capability check.
+
+### `deck_alarm_management_v1` (version 1)
+
+| Member                                                                                                               | Kind    | Notes                                             |
+| -------------------------------------------------------------------------------------------------------------------- | ------- | ------------------------------------------------- |
+| `add_alarm`, `edit_alarm`, `set_alarm_enabled`, `remove_alarm`                                                       | request | Each carries a `serial`                           |
+| `alarm_result(serial, outcome, id)`                                                                                  | event   | Exactly one per alarm request, to the asker       |
+| `alarms_begin`, `alarm(id, hour, minute, days, enabled, next_ring_utc, next_ring_weekday, ring_kind)`, `alarms_done` | event   | One complete list; on bind and after every change |
+| `query_draft_ring(serial, hour, minute, days)`                                                                       | request | When would this ring if saved now                 |
+| `draft_ring(serial, next_ring_utc)`                                                                                  | event   | Exactly one per question, to the asker            |
+
+The overlay lists and edits the alarms without a time zone of its own. bmc sends each alarm with its next ring, worked
+out where the zone is: a UTC instant (Unix seconds; Wayland has no 64-bit integers) and the weekday the device's clock
+shows then, 0 and `none` while the alarm is off or bmc has no ring worked out for it, and whether that ring is a pending
+snooze (`ring_kind`). For a draft that bmc has not seen, the editor's "Rings in" line asks with `query_draft_ring`, and
+bmc answers from the cron rule the alarm would be scheduled by, so the line holds across a DST switch too. The tray asks
+again when the draft or the device's time zone (`deck_localization_v1`) changes, one question at a time. Days travel as
+the `days` bitfield, and none set rings once.
+
+Every alarm request carries a `serial` the overlay picks and gets exactly one `alarm_result` back with it, so a Save, a
+switch flip or a delete knows how it ended and an add learns the new alarm's id. A change a request made is already in
+the list sent before its answer. The outcome is a kind the overlay words itself, as `restart_declined_reason` is: `ok`,
+`not_found`, or a refusal naming the step that failed, `not_saved` for storing the change and `not_scheduled` for
+setting the alarm to ring or taking it off, with `failed` for any other. A request with no answer in time the tray takes
+as refused, and says it took too long. An add it said that about must not ring later: if bmc adds the alarm after all,
+the tray answers the late `ok` with a `remove_alarm`, so a second Save leaves one alarm. A late edit stands. The
+new-alarm defaults (sound, snooze, enabled) are bmc's, shared with the web app; an edit changes the time and days and
+turns the alarm on, since a time set for an alarm is one it is meant to ring at.
 
 ## `deck_localization_v1`
 

@@ -1,0 +1,174 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="deck_alarm_management_v1">
+  <copyright>
+    Copyright (C) 2026  Braiins Forge s.r.o.
+    SPDX-License-Identifier: MIT
+  </copyright>
+
+  <interface name="deck_alarm_management_v1" version="1">
+    <description summary="list and change the device's alarms">
+      Lets an overlay show the device's alarms and add, change, switch and
+      delete them. bmc keeps the alarms and decides when each rings; the
+      compositor only carries the requests to it and the list and the answers
+      back. A ringing alarm's Stop and Snooze are deck_alarm_v1's.
+
+      Advertised only on a device that has alarms, so a client that binds it
+      knows they can be managed here.
+    </description>
+
+    <request name="destroy" type="destructor">
+      <description summary="release the object">
+        Release the binding. Requests still unanswered are carried out, but
+        their answers are not sent.
+      </description>
+    </request>
+
+    <enum name="days" bitfield="true">
+      <description summary="the weekdays an alarm rings on">
+        No day set means the alarm rings once.
+      </description>
+      <entry name="monday" value="0x1"/>
+      <entry name="tuesday" value="0x2"/>
+      <entry name="wednesday" value="0x4"/>
+      <entry name="thursday" value="0x8"/>
+      <entry name="friday" value="0x10"/>
+      <entry name="saturday" value="0x20"/>
+      <entry name="sunday" value="0x40"/>
+    </enum>
+
+    <request name="add_alarm">
+      <description summary="add an alarm">
+        Add an enabled alarm with the device's default sound and snooze.
+        Answered by one alarm_result carrying the same serial and the new
+        alarm's id.
+      </description>
+      <arg name="serial" type="uint" summary="chosen by the client, echoed in alarm_result"/>
+      <arg name="hour" type="uint" summary="0-23"/>
+      <arg name="minute" type="uint" summary="0-59"/>
+      <arg name="days" type="uint" enum="days" summary="none = once"/>
+    </request>
+
+    <request name="edit_alarm">
+      <description summary="move an alarm to another time and days">
+        Change an alarm's time and days and turn it on, as a time set for an
+        alarm is one it is meant to ring at. Its name, sound and snooze stay as
+        they are. Answered by one alarm_result.
+      </description>
+      <arg name="serial" type="uint" summary="chosen by the client, echoed in alarm_result"/>
+      <arg name="id" type="string" summary="the alarm, as the alarm event named it"/>
+      <arg name="hour" type="uint" summary="0-23"/>
+      <arg name="minute" type="uint" summary="0-59"/>
+      <arg name="days" type="uint" enum="days" summary="none = once"/>
+    </request>
+
+    <request name="set_alarm_enabled">
+      <description summary="turn an alarm on or off">
+        Answered by one alarm_result.
+      </description>
+      <arg name="serial" type="uint" summary="chosen by the client, echoed in alarm_result"/>
+      <arg name="id" type="string" summary="the alarm, as the alarm event named it"/>
+      <arg name="enabled" type="uint" summary="1 = on, 0 = off"/>
+    </request>
+
+    <request name="remove_alarm">
+      <description summary="delete an alarm">
+        Answered by one alarm_result.
+      </description>
+      <arg name="serial" type="uint" summary="chosen by the client, echoed in alarm_result"/>
+      <arg name="id" type="string" summary="the alarm, as the alarm event named it"/>
+    </request>
+
+    <request name="query_draft_ring">
+      <description summary="ask when an alarm not saved yet would ring">
+        Ask when an alarm at this time and on these days would ring if it were
+        saved now. Changes nothing. The device works it out by the rule its
+        alarms ring by, in its own time zone and across daylight saving
+        changes. Answered by one draft_ring carrying the same serial.
+      </description>
+      <arg name="serial" type="uint" summary="chosen by the client, echoed in draft_ring"/>
+      <arg name="hour" type="uint" summary="0-23"/>
+      <arg name="minute" type="uint" summary="0-59"/>
+      <arg name="days" type="uint" enum="days" summary="none = once"/>
+    </request>
+
+    <event name="alarms_begin">
+      <description summary="a list of the device's alarms starts">
+        The alarm events up to the next alarms_done make up one complete list
+        of the device's alarms, replacing the previous one. Sent on bind once
+        known and again after every change: the client's own requests, edits
+        from the web app, and an alarm that switches itself off after ringing
+        once.
+      </description>
+    </event>
+
+    <enum name="weekday">
+      <description summary="a day of the week, or none"/>
+      <entry name="none" value="0" summary="no day: the alarm has no next ring"/>
+      <entry name="monday" value="1"/>
+      <entry name="tuesday" value="2"/>
+      <entry name="wednesday" value="3"/>
+      <entry name="thursday" value="4"/>
+      <entry name="friday" value="5"/>
+      <entry name="saturday" value="6"/>
+      <entry name="sunday" value="7"/>
+    </enum>
+
+    <enum name="ring_kind">
+      <description summary="what an alarm's next ring is"/>
+      <entry name="scheduled" value="0" summary="the alarm's own time"/>
+      <entry name="snoozed" value="1" summary="a pending snooze"/>
+    </enum>
+
+    <event name="alarm">
+      <description summary="one alarm of the list">
+        next_ring_utc is when the alarm rings next, a pending snooze included,
+        in seconds since the Unix epoch; next_ring_weekday is the weekday the
+        device's clock shows then. While the alarm has no next ring, being off
+        or having none worked out by the device, next_ring_utc is 0,
+        next_ring_weekday is none and ring_kind is scheduled.
+      </description>
+      <arg name="id" type="string" summary="the alarm's identifier"/>
+      <arg name="hour" type="uint" summary="0-23"/>
+      <arg name="minute" type="uint" summary="0-59"/>
+      <arg name="days" type="uint" enum="days" summary="none = once"/>
+      <arg name="enabled" type="uint" summary="1 = on, 0 = off"/>
+      <arg name="next_ring_utc" type="uint" summary="Unix seconds, 0 while off"/>
+      <arg name="next_ring_weekday" type="uint" enum="weekday" summary="none while off"/>
+      <arg name="ring_kind" type="uint" enum="ring_kind" summary="what the next ring is"/>
+    </event>
+
+    <event name="alarms_done">
+      <description summary="the list of alarms is complete"/>
+    </event>
+
+    <enum name="alarm_outcome">
+      <description summary="how an alarm request ended"/>
+      <entry name="ok" value="0" summary="done; the list already shows it"/>
+      <entry name="not_found" value="1" summary="the alarm no longer exists"/>
+      <entry name="failed" value="2" summary="the device could not make the change, or the time or days were out of range"/>
+      <entry name="not_saved" value="3" summary="the device could not store the change"/>
+      <entry name="not_scheduled" value="4" summary="the device could not set the alarm to ring, or take it off"/>
+    </enum>
+
+    <event name="alarm_result">
+      <description summary="the answer to an alarm request">
+        Sent exactly once for each add_alarm, edit_alarm, set_alarm_enabled
+        and remove_alarm, to the client that sent it. A change the request made
+        is already in the alarm list sent before it; a request that changed
+        nothing comes with no new list. Not state: never replayed on bind.
+      </description>
+      <arg name="serial" type="uint" summary="the request's serial"/>
+      <arg name="outcome" type="uint" enum="alarm_outcome" summary="how it ended"/>
+      <arg name="id" type="string" allow-null="true" summary="the alarm it concerned; for add_alarm the new one, null when none was made"/>
+    </event>
+
+    <event name="draft_ring">
+      <description summary="the answer to query_draft_ring">
+        Sent exactly once for each query_draft_ring, to the client that asked.
+        Not state: never replayed on bind.
+      </description>
+      <arg name="serial" type="uint" summary="the request's serial"/>
+      <arg name="next_ring_utc" type="uint" summary="Unix seconds, 0 when the device has no ring for it"/>
+    </event>
+  </interface>
+</protocol>

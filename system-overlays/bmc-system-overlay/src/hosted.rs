@@ -236,6 +236,11 @@ impl HostedOverlay {
                 self.overlay.on_finish_setup_failed();
             }
         }
+        if self.overlay.uses_alarm_management() {
+            for event in self.client.take_alarm_management_events() {
+                event.deliver(&mut *self.overlay);
+            }
+        }
         if self.overlay.uses_wifi_setup() {
             for event in self.client.take_wifi_setup_events() {
                 event.deliver(&mut *self.overlay);
@@ -712,6 +717,23 @@ impl HostedOverlay {
         for req in self.overlay.drain_alarm_requests() {
             if let Err(e) = self.client.send_alarm_request(req) {
                 tracing::warn!("alarm request failed: {e}");
+            }
+        }
+    }
+
+    /// Forward the overlay's requests about the device's alarms to the compositor.
+    ///
+    /// Runs after render, so a request made
+    /// while rendering goes out the same pass.
+    ///
+    /// No-op unless the overlay opted into `deck_alarm_management_v1`.
+    pub fn forward_alarm_management_requests(&mut self) {
+        if !self.overlay.uses_alarm_management() {
+            return;
+        }
+        for req in self.overlay.drain_alarm_management_requests() {
+            if let Err(e) = self.client.send_alarm_management_request(req) {
+                tracing::warn!("alarm management request failed: {e}");
             }
         }
     }

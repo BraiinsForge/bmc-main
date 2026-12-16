@@ -1173,6 +1173,7 @@ dependencies = [
  "bmc-render",
  "bmc-shared-utils",
  "bmc-widget",
+ "deck-alarm-management-v1",
  "deck-alarm-v1",
  "deck-device-info-v1",
  "deck-localization-v1",
@@ -2031,6 +2032,17 @@ name = "data-url"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "be1e0bca6c3637f992fc1cc7cbc52a78c1ef6db076dbf1059c4323d6a2048376"
+
+[[package]]
+name = "deck-alarm-management-v1"
+version = "0.1.0"
+dependencies = [
+ "bitflags 2.13.2",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-scanner",
+ "wayland-server",
+]
 
 [[package]]
 name = "deck-alarm-v1"

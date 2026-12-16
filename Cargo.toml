@@ -63,6 +63,7 @@ members = [
     "bmc-widget-manifest",
     "bmc-widget-manifest-tests",
     "bmc-widget-protocol",
+    "deck-alarm-management-v1",
     "deck-alarm-v1",
     "deck-device-info-v1",
     "deck-localization-v1",
@@ -294,6 +295,7 @@ console = { version = "0.15.11", default-features = false, features = ["ansi-par
 cosmic-text = { version = "0.18", default-features = false, features = ["std", "swash"] }
 croner = "3.0.0"
 data-encoding = "2.6.0"
+deck-alarm-management-v1 = { path = "deck-alarm-management-v1" }
 deck-alarm-v1 = { path = "deck-alarm-v1" }
 deck-device-info-v1 = { path = "deck-device-info-v1" }
 deck-localization-v1 = { path = "deck-localization-v1" }

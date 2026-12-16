@@ -31,6 +31,7 @@
 
 use std::time::{Duration, Instant};
 
+use ::deck_alarm_management_v1::client::deck_alarm_management_v1::{self, DeckAlarmManagementV1};
 use ::deck_alarm_v1::client::deck_alarm_v1::{self, DeckAlarmV1, Snooze};
 use ::deck_device_info_v1::client::deck_device_info_v1::{
     self, DeckDeviceInfoV1, DeviceState as WireDeviceState, SetupState as WireSetupState,
@@ -180,6 +181,14 @@ struct State {
     pending_finish_setup_offered: bool,
     pending_finish_setup_failed: bool,
 
+    /// Whether this overlay opted into `deck_alarm_management_v1`
+    /// (its `SystemOverlay::uses_alarm_management`).
+    wants_alarm_management: bool,
+    alarm_management: Option<DeckAlarmManagementV1>,
+    pending_alarm_management: Vec<crate::overlay::AlarmManagementEvent>,
+    /// The alarm list arriving between `alarms_begin` and `alarms_done`.
+    alarms_arriving: Option<Vec<crate::overlay::ListedAlarm>>,
+
     /// Whether this overlay opted into `deck_wifi_setup_v1`
     /// (its `SystemOverlay::uses_wifi_setup`).
     wants_wifi_setup: bool,
@@ -268,6 +277,10 @@ impl Default for State {
             pending_report_ip: false,
             pending_finish_setup_offered: false,
             pending_finish_setup_failed: false,
+            wants_alarm_management: false,
+            alarm_management: None,
+            pending_alarm_management: Vec::new(),
+            alarms_arriving: None,
             wants_wifi_setup: false,
             wifi_setup: None,
             pending_wifi_setup: Vec::new(),
@@ -498,6 +511,7 @@ pub struct ProtocolOptIns {
     pub alarm: bool,
     pub upgrade: bool,
     pub device_info: bool,
+    pub alarm_management: bool,
     pub wifi_setup: bool,
 }
 
@@ -508,6 +522,7 @@ impl ProtocolOptIns {
             alarm: overlay.uses_alarm(),
             upgrade: overlay.uses_upgrade(),
             device_info: overlay.uses_device_info(),
+            alarm_management: overlay.uses_alarm_management(),
             wifi_setup: overlay.uses_wifi_setup(),
         }
     }
@@ -531,6 +546,7 @@ impl LayerSurfaceClient {
             wants_alarm: opt_ins.alarm,
             wants_upgrade: opt_ins.upgrade,
             wants_device_info: opt_ins.device_info,
+            wants_alarm_management: opt_ins.alarm_management,
             wants_wifi_setup: opt_ins.wifi_setup,
             ..State::default()
         };
@@ -905,6 +921,12 @@ impl LayerSurfaceClient {
         std::mem::take(&mut self.state.pending_finish_setup_failed)
     }
 
+    pub(crate) fn take_alarm_management_events(
+        &mut self,
+    ) -> Vec<crate::overlay::AlarmManagementEvent> {
+        std::mem::take(&mut self.state.pending_alarm_management)
+    }
+
     pub(crate) fn take_wifi_setup_events(&mut self) -> Vec<crate::overlay::WifiSetupEvent> {
         std::mem::take(&mut self.state.pending_wifi_setup)
     }
@@ -959,6 +981,46 @@ impl LayerSurfaceClient {
         match req {
             AlarmRequest::Dismiss => alarm.dismiss_alarm(),
             AlarmRequest::Snooze => alarm.snooze_alarm(),
+        }
+        self.flush()
+    }
+
+    pub fn send_alarm_management_request(
+        &self,
+        req: crate::overlay::AlarmManagementRequest,
+    ) -> anyhow::Result<()> {
+        use crate::overlay::AlarmManagementRequest;
+        let alarms = self
+            .state
+            .alarm_management
+            .as_ref()
+            .context("deck_alarm_management_v1 not bound")?;
+        match req {
+            AlarmManagementRequest::Add {
+                serial,
+                hour,
+                minute,
+                days,
+            } => alarms.add_alarm(serial, hour, minute, days),
+            AlarmManagementRequest::Edit {
+                serial,
+                id,
+                hour,
+                minute,
+                days,
+            } => alarms.edit_alarm(serial, id, hour, minute, days),
+            AlarmManagementRequest::SetEnabled {
+                serial,
+                id,
+                enabled,
+            } => alarms.set_alarm_enabled(serial, id, u32::from(enabled)),
+            AlarmManagementRequest::Remove { serial, id } => alarms.remove_alarm(serial, id),
+            AlarmManagementRequest::QueryDraftRing {
+                serial,
+                hour,
+                minute,
+                days,
+            } => alarms.query_draft_ring(serial, hour, minute, days),
         }
         self.flush()
     }
@@ -1178,6 +1240,14 @@ impl Dispatch<wl_registry::WlRegistry, ()> for State {
                     state.pending_finish_setup_offered =
                         device_info.version() >= deck_device_info_v1::REQ_FINISH_SETUP_SINCE;
                     state.device_info = Some(device_info);
+                }
+                "deck_alarm_management_v1" if state.wants_alarm_management => {
+                    let alarms =
+                        registry.bind::<DeckAlarmManagementV1, _, _>(name, version.min(1), qh, ());
+                    state.alarm_management = Some(alarms);
+                    state
+                        .pending_alarm_management
+                        .push(crate::overlay::AlarmManagementEvent::Offered);
                 }
                 "deck_wifi_setup_v1" if state.wants_wifi_setup => {
                     let wifi_setup =
@@ -1522,6 +1592,176 @@ fn platform_caps(caps: PlatformCapability) -> crate::overlay::PlatformCaps {
     }
 }
 
+/// The arguments of one `alarm` event.
+struct WireAlarm {
+    id: String,
+    hour: u32,
+    minute: u32,
+    days: WEnum<crate::overlay::Days>,
+    enabled: u32,
+    next_ring_utc: u32,
+    next_ring_weekday: WEnum<deck_alarm_management_v1::Weekday>,
+    ring_kind: WEnum<deck_alarm_management_v1::RingKind>,
+}
+
+/// A `next_ring_utc` as an instant, `None` for the 0 that stands for no ring.
+fn ring_instant(utc_seconds: u32) -> Option<std::time::SystemTime> {
+    (utc_seconds != 0)
+        .then(|| std::time::UNIX_EPOCH + std::time::Duration::from_secs(u64::from(utc_seconds)))
+}
+
+/// An `alarm` event as the overlay reads it.
+/// A next ring on a weekday that does not exist is dropped, as nothing could word it,
+/// and so are repeat days past Sunday.
+fn listed_alarm(wire: WireAlarm) -> crate::overlay::ListedAlarm {
+    let days = match wire.days {
+        WEnum::Value(days) => days,
+        WEnum::Unknown(bits) => {
+            tracing::warn!(id = wire.id, bits, "alarm repeats on days past Sunday");
+            crate::overlay::Days::from_bits_truncate(bits)
+        }
+    };
+    let next_ring = ring_instant(wire.next_ring_utc).and_then(|utc| {
+        // Both protocols number the days Monday 1 through Sunday 7.
+        let day = match wire.next_ring_weekday {
+            WEnum::Value(day) => u32::from(day),
+            WEnum::Unknown(raw) => raw,
+        };
+        let Ok(weekday) = crate::overlay::Weekday::try_from(day) else {
+            tracing::warn!(id = wire.id, day, "alarm rings on no weekday");
+            return None;
+        };
+        Some(crate::overlay::AlarmNextRing {
+            utc,
+            weekday,
+            kind: ring_kind(wire.ring_kind),
+        })
+    });
+    crate::overlay::ListedAlarm {
+        id: wire.id,
+        hour: wire.hour,
+        minute: wire.minute,
+        days,
+        enabled: wire.enabled != 0,
+        next_ring,
+    }
+}
+
+/// A kind from a newer compositor that this overlay does not know reads as the alarm's own time.
+fn ring_kind(kind: WEnum<deck_alarm_management_v1::RingKind>) -> crate::overlay::RingKind {
+    use deck_alarm_management_v1::RingKind as Wire;
+    match kind {
+        WEnum::Value(Wire::Snoozed) => crate::overlay::RingKind::Snoozed,
+        WEnum::Value(Wire::Scheduled) => crate::overlay::RingKind::Scheduled,
+        // The wire enum is non-exhaustive.
+        WEnum::Value(_) | WEnum::Unknown(_) => {
+            tracing::warn!(?kind, "unknown ring kind, read as the alarm's own time");
+            crate::overlay::RingKind::Scheduled
+        }
+    }
+}
+
+impl Dispatch<DeckAlarmManagementV1, ()> for State {
+    fn event(
+        state: &mut Self,
+        _: &DeckAlarmManagementV1,
+        event: deck_alarm_management_v1::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        state.note_alarm_management_event(event);
+    }
+}
+
+impl State {
+    fn note_alarm_management_event(&mut self, event: deck_alarm_management_v1::Event) {
+        use crate::overlay::{AlarmManagementEvent, DraftRing};
+        use deck_alarm_management_v1::Event;
+        match event {
+            Event::AlarmsBegin => self.alarms_arriving = Some(Vec::new()),
+            Event::Alarm {
+                id,
+                hour,
+                minute,
+                days,
+                enabled,
+                next_ring_utc,
+                next_ring_weekday,
+                ring_kind,
+            } => self.receive_alarm(listed_alarm(WireAlarm {
+                id,
+                hour,
+                minute,
+                days,
+                enabled,
+                next_ring_utc,
+                next_ring_weekday,
+                ring_kind,
+            })),
+            Event::AlarmsDone => self.finish_alarms(),
+            Event::AlarmResult {
+                serial,
+                outcome,
+                id,
+            } => self.receive_alarm_result(serial, outcome, id),
+            Event::DraftRing {
+                serial,
+                next_ring_utc,
+            } => self
+                .pending_alarm_management
+                .push(AlarmManagementEvent::DraftRing(DraftRing {
+                    serial,
+                    ring: ring_instant(next_ring_utc),
+                })),
+            other => tracing::debug!(?other, "unhandled deck_alarm_management_v1 event"),
+        }
+    }
+
+    fn receive_alarm(&mut self, alarm: crate::overlay::ListedAlarm) {
+        if let Some(arriving) = self.alarms_arriving.as_mut() {
+            arriving.push(alarm);
+        } else {
+            tracing::warn!(
+                alarm.id,
+                "dropping an alarm sent outside alarms_begin/alarms_done"
+            );
+        }
+    }
+
+    fn finish_alarms(&mut self) {
+        if let Some(alarms) = self.alarms_arriving.take() {
+            self.pending_alarm_management
+                .push(crate::overlay::AlarmManagementEvent::Alarms(alarms));
+        } else {
+            tracing::warn!("alarms_done without alarms_begin");
+        }
+    }
+
+    fn receive_alarm_result(
+        &mut self,
+        serial: u32,
+        outcome: WEnum<crate::overlay::AlarmOutcome>,
+        id: Option<String>,
+    ) {
+        let outcome = match outcome {
+            WEnum::Value(outcome) => outcome,
+            WEnum::Unknown(raw) => {
+                tracing::warn!(raw, "unknown alarm outcome, read as failed");
+                crate::overlay::AlarmOutcome::Failed
+            }
+        };
+        self.pending_alarm_management
+            .push(crate::overlay::AlarmManagementEvent::Result(
+                crate::overlay::AlarmResult {
+                    serial,
+                    outcome,
+                    id,
+                },
+            ));
+    }
+}
+
 impl Dispatch<DeckWifiSetupV1, ()> for State {
     fn event(
         state: &mut Self,
@@ -1777,7 +2017,127 @@ impl Dispatch<wl_touch::WlTouch, ()> for State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ::deck_alarm_management_v1::client::deck_alarm_management_v1::Event as AlarmManagementEvent;
     use ::deck_upgrade_v1::client::deck_upgrade_v1::{Event, Kind, Phase};
+
+    fn wire_alarm(id: &str, next_ring_utc: u32) -> WireAlarm {
+        WireAlarm {
+            id: id.to_owned(),
+            hour: 6,
+            minute: 30,
+            days: WEnum::Value(crate::overlay::Days::from_bits_retain(0b001_1111)),
+            enabled: 1,
+            next_ring_utc,
+            next_ring_weekday: WEnum::Value(deck_alarm_management_v1::Weekday::Tuesday),
+            ring_kind: WEnum::Value(deck_alarm_management_v1::RingKind::Snoozed),
+        }
+    }
+
+    fn alarm(id: &str, next_ring_utc: u32) -> crate::overlay::ListedAlarm {
+        listed_alarm(wire_alarm(id, next_ring_utc))
+    }
+
+    #[test]
+    fn an_alarm_that_is_off_has_no_next_ring() {
+        assert_eq!(alarm("off", 0).next_ring, None);
+    }
+
+    #[test]
+    fn a_next_ring_is_unix_seconds() {
+        const RING_UTC: u32 = 1_800_000_000;
+        assert_eq!(
+            alarm("on", RING_UTC).next_ring,
+            Some(crate::overlay::AlarmNextRing {
+                utc: std::time::UNIX_EPOCH + std::time::Duration::from_secs(u64::from(RING_UTC)),
+                weekday: crate::overlay::Weekday::Tuesday,
+                kind: crate::overlay::RingKind::Snoozed,
+            })
+        );
+    }
+
+    #[test]
+    fn a_next_ring_on_no_weekday_is_dropped() {
+        let alarm = listed_alarm(WireAlarm {
+            next_ring_weekday: WEnum::Unknown(8),
+            ..wire_alarm("on", 1_800_000_000)
+        });
+        assert_eq!(alarm.next_ring, None);
+    }
+
+    #[test]
+    fn repeat_days_past_sunday_are_dropped() {
+        let alarm = listed_alarm(WireAlarm {
+            days: WEnum::Unknown(0b1_1000_0001),
+            ..wire_alarm("on", 1_800_000_000)
+        });
+        assert_eq!(alarm.days, crate::overlay::Days::Monday);
+    }
+
+    fn list_event(id: &str) -> AlarmManagementEvent {
+        AlarmManagementEvent::Alarm {
+            id: id.to_owned(),
+            hour: 6,
+            minute: 30,
+            days: WEnum::Value(crate::overlay::Days::from_bits_retain(0b001_1111)),
+            enabled: 0,
+            next_ring_utc: 0,
+            next_ring_weekday: WEnum::Value(deck_alarm_management_v1::Weekday::None),
+            ring_kind: WEnum::Value(deck_alarm_management_v1::RingKind::Scheduled),
+        }
+    }
+
+    /// The ids of a queued list, `None` for any other event.
+    fn listed_ids(event: &crate::overlay::AlarmManagementEvent) -> Option<Vec<&str>> {
+        match event {
+            crate::overlay::AlarmManagementEvent::Alarms(alarms) => {
+                Some(alarms.iter().map(|alarm| alarm.id.as_str()).collect())
+            }
+            crate::overlay::AlarmManagementEvent::Offered
+            | crate::overlay::AlarmManagementEvent::Result(_)
+            | crate::overlay::AlarmManagementEvent::DraftRing(_) => None,
+        }
+    }
+
+    #[test]
+    fn a_whole_list_is_queued_ahead_of_the_answer_that_follows_it() {
+        let mut state = State::default();
+
+        for event in [
+            AlarmManagementEvent::AlarmsBegin,
+            list_event("a"),
+            list_event("b"),
+            AlarmManagementEvent::AlarmsDone,
+            AlarmManagementEvent::AlarmResult {
+                serial: 7,
+                outcome: WEnum::Value(crate::overlay::AlarmOutcome::Ok),
+                id: None,
+            },
+        ] {
+            state.note_alarm_management_event(event);
+        }
+
+        let [list, answer] = state.pending_alarm_management.as_slice() else {
+            panic!(
+                "expected the list and the answer, got {:?}",
+                state.pending_alarm_management
+            );
+        };
+        assert_eq!(listed_ids(list), Some(vec!["a", "b"]));
+        assert!(matches!(
+            answer,
+            crate::overlay::AlarmManagementEvent::Result(result) if result.serial == 7
+        ));
+    }
+
+    #[test]
+    fn an_alarm_outside_a_list_is_dropped() {
+        let mut state = State::default();
+
+        state.note_alarm_management_event(list_event("stray"));
+        state.note_alarm_management_event(AlarmManagementEvent::AlarmsDone);
+
+        assert!(state.pending_alarm_management.is_empty());
+    }
 
     #[test]
     fn unchanged_placement_needs_no_surface_commit_but_still_checks_remap() {

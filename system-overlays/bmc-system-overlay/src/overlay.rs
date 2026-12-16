@@ -18,7 +18,7 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use bmc_intl::{Intl, Localized};
 use bmc_platform::DisplayShape;
@@ -410,6 +410,123 @@ impl std::fmt::Debug for WifiSetupRequest {
                 .field("security", security)
                 .field("password", &redacted(password))
                 .finish(),
+        }
+    }
+}
+
+/// A request an overlay wants to send over `deck_alarm_management_v1`.
+///
+/// Each carries a `serial` the overlay picks.
+/// Once [`SystemOverlay::on_alarm_management_offered`] has run, each gets exactly one answer
+/// with the same serial; one sent before it is dropped.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AlarmManagementRequest {
+    Add {
+        serial: u32,
+        hour: u32,
+        minute: u32,
+        days: Days,
+    },
+    /// Move an alarm to another time and days, keeping the rest of it.
+    Edit {
+        serial: u32,
+        id: String,
+        hour: u32,
+        minute: u32,
+        days: Days,
+    },
+    SetEnabled {
+        serial: u32,
+        id: String,
+        enabled: bool,
+    },
+    Remove {
+        serial: u32,
+        id: String,
+    },
+    /// Ask when an alarm at this time and on these days would ring;
+    /// answered with [`SystemOverlay::on_draft_ring`], the others with [`SystemOverlay::on_alarm_result`].
+    QueryDraftRing {
+        serial: u32,
+        hour: u32,
+        minute: u32,
+        days: Days,
+    },
+}
+
+/// One of the device's alarms, as the compositor lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListedAlarm {
+    pub id: String,
+    pub hour: u32,
+    pub minute: u32,
+    pub days: Days,
+    pub enabled: bool,
+    /// `None` while the alarm is off, or while the device has no ring worked out for it.
+    pub next_ring: Option<AlarmNextRing>,
+}
+
+/// When an alarm rings next, worked out by bmc, which has the device's time zone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AlarmNextRing {
+    pub utc: SystemTime,
+    /// The weekday on the device's clock then.
+    pub weekday: Weekday,
+    pub kind: RingKind,
+}
+
+/// What an alarm's next ring is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RingKind {
+    /// The alarm's own time.
+    Scheduled,
+    /// A pending snooze.
+    Snoozed,
+}
+
+/// The weekdays an alarm rings on, none for once (the `deck_alarm_management_v1` wire bitfield).
+pub use ::deck_alarm_management_v1::client::deck_alarm_management_v1::Days;
+
+/// How an alarm request ended (the `deck_alarm_management_v1` wire enum).
+pub use ::deck_alarm_management_v1::client::deck_alarm_management_v1::AlarmOutcome;
+
+/// The compositor's answer to one alarm request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AlarmResult {
+    pub serial: u32,
+    /// An outcome from a newer compositor that this overlay does not know reads as `Failed`.
+    pub outcome: AlarmOutcome,
+    /// The alarm it concerned: for an add, the new one; `None` when none was made.
+    pub id: Option<String>,
+}
+
+/// The compositor's answer to one [`AlarmManagementRequest::QueryDraftRing`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DraftRing {
+    pub serial: u32,
+    /// `None` when the device has no ring ahead for it.
+    pub ring: Option<SystemTime>,
+}
+
+/// An incoming `deck_alarm_management_v1` event, queued in arrival order:
+/// the list that shows a change must reach the overlay before the answer that confirms it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum AlarmManagementEvent {
+    /// The global was bound, which the compositor advertises only on a device with alarms.
+    Offered,
+    /// One complete list.
+    Alarms(Vec<ListedAlarm>),
+    Result(AlarmResult),
+    DraftRing(DraftRing),
+}
+
+impl AlarmManagementEvent {
+    pub(crate) fn deliver(self, overlay: &mut dyn SystemOverlay) {
+        match self {
+            Self::Offered => overlay.on_alarm_management_offered(),
+            Self::Alarms(alarms) => overlay.on_alarms(&alarms),
+            Self::Result(result) => overlay.on_alarm_result(result),
+            Self::DraftRing(answer) => overlay.on_draft_ring(answer),
         }
     }
 }
@@ -1212,6 +1329,36 @@ pub trait SystemOverlay {
     /// The language requests made since the last drain, those made during this pass's render included.
     /// No opt-in: every overlay binds `deck_localization_v1` where it is advertised. Default: none.
     fn drain_localization_requests(&mut self) -> Vec<LocalizationRequest> {
+        Vec::new()
+    }
+
+    /// Whether this overlay binds `deck_alarm_management_v1`.
+    /// `false` (default) means the framework neither binds it
+    /// nor passes on its events and requests.
+    fn uses_alarm_management(&self) -> bool {
+        false
+    }
+
+    /// The device has alarms to manage, delivered before `tick`:
+    /// the compositor advertises `deck_alarm_management_v1` only where it does,
+    /// so binding it is the proof. Default: no-op.
+    fn on_alarm_management_offered(&mut self) {}
+
+    /// The device's complete alarm list, replacing the previous one: on bind and after every change,
+    /// before `tick`. Default: no-op.
+    fn on_alarms(&mut self, _alarms: &[ListedAlarm]) {}
+
+    /// The answer to an alarm request, once per request; an `Ok` arrives after the list that shows it.
+    /// Called before `tick`. Default: no-op.
+    fn on_alarm_result(&mut self, _result: AlarmResult) {}
+
+    /// The answer to an [`AlarmManagementRequest::QueryDraftRing`], once per question.
+    /// Called before `tick`. Default: no-op.
+    fn on_draft_ring(&mut self, _answer: DraftRing) {}
+
+    /// The alarm management requests made since the last drain,
+    /// those made during this pass's render included. Default: none.
+    fn drain_alarm_management_requests(&mut self) -> Vec<AlarmManagementRequest> {
         Vec::new()
     }
 

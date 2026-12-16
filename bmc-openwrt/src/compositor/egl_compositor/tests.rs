@@ -157,6 +157,7 @@ fn make_app_state() -> AppState {
     let (event_tx, _) = tokio::sync::broadcast::channel(64);
     let (settings_tx, _) = mpsc::unbounded_channel();
     let (alarm_tx, _) = mpsc::unbounded_channel();
+    let (alarm_management_tx, _) = mpsc::unbounded_channel();
     let (wifi_setup_tx, _) = mpsc::unbounded_channel();
     let (device_info_tx, _) = mpsc::unbounded_channel();
     let (_status_tx, status_rx) = mpsc::unbounded_channel();
@@ -172,6 +173,7 @@ fn make_app_state() -> AppState {
         event_tx,
         settings_tx,
         alarm_tx,
+        alarm_management_tx,
         wifi_setup_tx,
         device_info_tx,
         status_rx,
@@ -1990,6 +1992,30 @@ fn a_wifi_setup_request_reaches_bmc_on_the_next_loop_pass() {
     super::process_protocol_events(&mut state);
 
     assert_eq!(wifi_setup_rx.try_recv(), Ok(WifiSetupCommand::Scan));
+}
+
+#[test]
+fn an_alarm_change_reaches_bmc_on_the_next_loop_pass() {
+    use bmc::compositor::{AlarmEdit, AlarmManagementCommand, AlarmTicket};
+
+    let mut state = make_app_state();
+    let (alarm_management_tx, mut alarm_management_rx) = mpsc::unbounded_channel();
+    state.alarm_management_tx = alarm_management_tx;
+    let change = AlarmManagementCommand::Edit {
+        ticket: AlarmTicket(1),
+        edit: AlarmEdit::Remove {
+            id: "morning".to_owned(),
+        },
+    };
+    state
+        .compositor
+        .alarm_management
+        .pending_commands
+        .push(change.clone());
+
+    super::process_protocol_events(&mut state);
+
+    assert_eq!(alarm_management_rx.try_recv(), Ok(change));
 }
 
 /// Cycling enabled, two scenes, sitting on scene 1 and waiting to cycle.
