@@ -248,7 +248,7 @@ pub const PRICES: [(&str, &str, f64); 7] = [
 pub const CHANGES: [(&str, f64); 4] = [
     ("+1234.5%", 1_234.5),
     ("-100.0%", -99.96),
-    ("Negative, rounds to +0.0%", -0.04),
+    ("Negative, rounds to 0.0%", -0.04),
     ("+5.3%", 5.3),
 ];
 

@@ -36,17 +36,16 @@ use prices::reference::ReferenceOutcome;
 #[cfg(any(target_arch = "wasm32", test))]
 use prices::transition::{Transition, placeholder};
 
-/// Whether a system-snapshot change affects the current view's output. Number
-/// format drives the price text in both views; timezone, time format, and
-/// date format drive only the candlestick x-axis labels.
+/// Whether a system-snapshot change affects the current view's output.
+/// The number settings and the language write the price, the change and the period in both views.
+/// The language, timezone, time format and date settings also write the candlestick's x-axis labels.
 #[cfg(any(target_arch = "wasm32", test))]
 fn system_affects_render(
-    number_format_changed: bool,
-    tz_or_datetime_changed: bool,
+    figures_changed: bool,
+    dates_changed: bool,
     view: manifest_params::View,
 ) -> bool {
-    number_format_changed
-        || (matches!(view, manifest_params::View::Candlestick) && tz_or_datetime_changed)
+    figures_changed || (matches!(view, manifest_params::View::Candlestick) && dates_changed)
 }
 
 #[cfg(any(target_arch = "wasm32", test))]
@@ -58,10 +57,10 @@ fn effective_pair(params: &manifest_params::Params) -> &str {
 /// A negative value, which the manifest's `min` refuses, falls back to it too;
 /// one above the `max`, which mirrors [`model::MIN_PRICE_DECIMALS`], is held to it.
 #[cfg(any(target_arch = "wasm32", test))]
-fn price_decimals(params: &manifest_params::Params) -> Option<u32> {
+fn price_decimals(params: &manifest_params::Params) -> Option<usize> {
     params
         .precision
-        .and_then(|digits| u32::try_from(digits).ok())
+        .and_then(|digits| usize::try_from(digits).ok())
         .map(|digits| digits.min(model::MIN_PRICE_DECIMALS))
 }
 
@@ -335,7 +334,7 @@ mod tests {
     }
 
     #[wasm_test]
-    fn number_format_change_renders_in_both_views() {
+    fn a_figures_change_renders_in_both_views() {
         for view in [
             manifest_params::View::Sparkline,
             manifest_params::View::Candlestick,
@@ -366,7 +365,7 @@ mod tests {
     }
 
     #[wasm_test]
-    fn tz_or_datetime_change_renders_only_in_candlestick() {
+    fn a_dates_change_renders_only_in_candlestick() {
         assert!(system_affects_render(
             false,
             true,
@@ -595,12 +594,13 @@ mod wasm_glue {
     pub extern "C" fn on_system_update() {
         let prev = system::previous();
         let cur = system::current();
-        let number_format_changed = prev.number_format() != cur.number_format();
-        let tz_or_datetime_changed = prev.timezone() != cur.timezone()
+        let figures_changed = prices::format::figures_changed(&prev, &cur);
+        let dates_changed = prev.language() != cur.language()
+            || prev.timezone() != cur.timezone()
             || prev.time_format() != cur.time_format()
-            || prev.date_format() != cur.date_format();
+            || prev.date_layout() != cur.date_layout();
         let view = manifest_params::Params::current().view;
-        if system_affects_render(number_format_changed, tz_or_datetime_changed, view) {
+        if system_affects_render(figures_changed, dates_changed, view) {
             request_frame();
         }
     }
@@ -628,7 +628,7 @@ mod wasm_glue {
                         manifest_params::View::Sparkline => render::sparkline::series_view(
                             series,
                             symbol,
-                            params.period.as_manifest_value(),
+                            &render::period_text(period_of(&params)),
                             price_decimals(&params),
                             ws,
                         ),
@@ -636,7 +636,7 @@ mod wasm_glue {
                             series,
                             symbol,
                             period_of(&params),
-                            params.period.as_manifest_value(),
+                            &render::period_text(period_of(&params)),
                             price_decimals(&params),
                             ws,
                         ),
@@ -658,7 +658,7 @@ mod wasm_glue {
                     };
                     render::message_view(&message, ws)
                 }
-                State::Error => render::message_view(&fmt!("{symbol} unavailable"), ws),
+                State::Error => render::unavailable_view(symbol, ws),
             })
         };
         let _ = render_ui(ws.width, ws.height, node);

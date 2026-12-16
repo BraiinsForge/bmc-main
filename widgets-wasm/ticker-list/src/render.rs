@@ -25,13 +25,14 @@
 
 mod bmm101;
 
+use bmc_wasm_sdk::format::Trend;
 use bmc_wasm_sdk::*;
 
 use crate::layout::{Band, SizeBucket, band_for, size_bucket};
 use crate::model::{RowState, TickerRow};
 use prices::chart;
 use prices::closed_market::{CLOSED_CHART_ALPHA, pause_marker};
-use prices::format::{MIN_PRICE, MIN_PRICE_DECIMALS, PricePrecision, change_text, price_precision};
+use prices::format::{NOT_AVAILABLE, change, change_text, price_precision};
 
 const BACKGROUND: Color = BLACK;
 const PRIMARY: Color = Color::from_rgb(0xf4, 0xf4, 0xf4);
@@ -49,7 +50,6 @@ const ERROR_ROW_ALPHA: f32 = 0.6;
 /// The SDK stale pill's space between its icon and label.
 const STALE_ICON_GAP: f32 = 8.0;
 const NO_SYMBOLS: &str = "No symbols provided";
-const NOT_AVAILABLE: &str = "N/A";
 /// The thickness of a rule between rows and of Full's divider between halves.
 const HAIRLINE: f32 = 1.0;
 
@@ -150,14 +150,10 @@ fn slot<'a>(
 }
 
 fn price_text(row_data: &TickerRow) -> String {
-    match price_precision(&row_data.symbol, row_data.price) {
-        PricePrecision::Fraction(digits) => format_number!(row_data.price, digits),
-        PricePrecision::BelowMin => {
-            let mut out = String::from("<");
-            out.push_str(&format_number!(MIN_PRICE, MIN_PRICE_DECIMALS));
-            out
-        }
-    }
+    prices::format::price_text(
+        row_data.price,
+        price_precision(&row_data.symbol, row_data.price),
+    )
 }
 
 fn closed_marker(diameter: f32, color: Color) -> Node {
@@ -369,7 +365,10 @@ fn resolved_cells(
     name: Option<&str>,
     stale: Option<SystemTime>,
 ) -> Cells {
-    let rising = data.is_positive();
+    let Some(change) = change(data.change_pct) else {
+        return placeholder_cells(row_style, &data.symbol, Pending::Failed);
+    };
+    let rising = matches!(change.trend, Trend::Rises | Trend::Flat);
     let closed = data.is_closed_marked();
     let sub = row_style.sub_style(row_style.secondary());
     Cells {
@@ -400,7 +399,7 @@ fn resolved_cells(
             props!(cross_align: CrossAlign::End, gap: row_style.line_gap()),
             [
                 row_style.price(price_text(data), row_style.primary()),
-                row_style.change(change_text(data.change_pct), rising),
+                row_style.change(change_text(&change), rising),
             ],
         ),
     }
@@ -786,6 +785,43 @@ mod tests {
     }
 
     #[wasm_test]
+    fn a_change_the_language_cannot_write_leaves_its_row_unavailable() {
+        let mut list = fixtures::healthy();
+        let Some(RowState::Resolved { data }) = list.states.first_mut() else {
+            panic!("BUG: the healthy list's first row is resolved");
+        };
+        data.change_pct = f64::NAN;
+        let texts = texts(&view_of(&list, bmm101()));
+        let first = texts
+            .iter()
+            .position(|text| *text == list.symbols[0])
+            .expect("BUG: the first row draws its symbol");
+        assert_eq!(texts[first + 1], "Unavailable", "{texts:?}");
+    }
+
+    /// The colour the first row's change is drawn in, given `change_pct`.
+    fn change_color(change_pct: f64) -> Option<Color> {
+        let mut list = fixtures::healthy();
+        let Some(RowState::Resolved { data }) = list.states.first_mut() else {
+            panic!("BUG: the healthy list's first row is resolved");
+        };
+        data.change_pct = change_pct;
+        let written = change_text(&change(change_pct).expect("BUG: the language writes a change"));
+        let view = view_of(&list, WidgetSize::from_dimensions(638, 480));
+        style_of(&view, &written).map(|style| style.color)
+    }
+
+    #[wasm_test]
+    fn a_change_is_coloured_as_its_text_reads() {
+        assert_eq!(
+            change_color(-0.04),
+            Some(TREND_UP),
+            "rounds to an unsigned zero"
+        );
+        assert_eq!(change_color(-2.81), Some(TREND_DOWN));
+    }
+
+    #[wasm_test]
     fn full_fills_left_to_right_so_the_first_two_symbols_share_the_top_row() {
         let size = WidgetSize::from_dimensions(1_280, 480);
         let Node::Column(_, body) = view_of(&fixtures::healthy(), size) else {
@@ -809,9 +845,12 @@ mod tests {
             panic!("BUG: a chartless list stacks its rows in a column");
         };
         let first = texts(&rows[0]);
+        let is_its_change = |text: &String| {
+            text.starts_with('+') && text.chars().filter(char::is_ascii_digit).eq("81".chars())
+        };
         assert!(
-            first.iter().any(|text| text == "NVDA") && first.iter().any(|text| text == "+8.1%"),
-            "the first row holds its symbol and its own change: {first:?}"
+            first.iter().any(|text| text == "NVDA") && first.iter().any(is_its_change),
+            "the first row holds its symbol and its own change, +8.1 %: {first:?}"
         );
     }
 

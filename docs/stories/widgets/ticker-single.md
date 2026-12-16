@@ -26,24 +26,26 @@ price axis, a volume strip, and time labels. Price history comes from the Braiin
 - The *Time Period* parameter offers *1 Hour*, *1 Day*, *7 Days*, and *1 Month*, defaulting to *7 Days*.
 - The period sets both the chart window and the percentage change, which is measured from the first bar's opening price
   to the latest price.
-- The period is printed in the header at the `medium`, `large`, and `full` sizes. The `small` size omits it to keep room
-  for the price.
+- The period is printed in the header at the `medium`, `large`, and `full` sizes, written as the device language writes
+  a duration: `7 days`. The `small` size omits it to keep room for the price.
 - The chart resolution follows the period automatically: 1 minute, 15 minutes, 1 hour, and 1 day respectively.
 
 ### Read the price change at a glance
 
 > As a user, I want the direction of the move to be obvious without reading the numbers.
 
-- The change badge is always signed and carries one decimal, for example `+5.3%` or `-2.8%`.
-- A change that reads `+` is green and one that reads `-` is red, so a loss too small to show as `-0.1%` stays green;
-  the sparkline and its fill take the same colour.
+- The change badge carries one decimal and a rise its plus, for example `+5.3%` or `-2.8%`. A change that rounds to zero
+  has no sign: `0.0%`.
+- A change written without a minus is green and one with a minus is red, so a loss too small to show as `-0.1%` stays
+  green; the sparkline and its fill take the same colour.
 - The price itself is formatted with as many decimals as its magnitude warrants — none at 1000 and above, two at 1 and
   above, and progressively more for small values, down to `<0.000001` for anything smaller than that.
 - Currency pairs made of two fiat currencies below a rate of 1000 use five decimals, or three when quoted in JPY.
 - The optional *Precision* parameter (0 to 6) overrides that rule with a fixed number of decimals, for example `21.23`
   instead of `21.23456` for `USD-CZK`. The sparkline price and the candlestick badge use it exactly; the candlestick
   axis uses it too, but keeps enough decimals that neighbouring grid labels never read the same.
-- Number grouping and the decimal separator follow the device localization setting.
+- The digits and the percent are written as the device writes numbers: in the language's own form under *Follow the
+  language*, else in the chosen number format, with the percent placed as the language places it.
 
 ### Switch between a sparkline and a candlestick chart
 

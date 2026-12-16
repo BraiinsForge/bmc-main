@@ -22,7 +22,6 @@
 //! currency-icon table. No SDK draw types, so it all unit-tests on the host.
 
 use prices::candle::{CandleBar, Candles};
-use prices::format::change_rising;
 use prices::instrument::{base_symbol, split_pair};
 
 /// The rendered series: the OHLCV bars, the current price, the period change,
@@ -76,11 +75,6 @@ impl Series {
         points
     }
 
-    #[must_use]
-    pub fn is_positive(&self) -> bool {
-        change_rising(self.change_pct)
-    }
-
     /// A market-closed instrument that is not a `^`-prefixed index dims
     /// its chart and wears a pause marker over its icon.
     /// `Series` has no symbol, so the caller passes it.
@@ -102,9 +96,7 @@ impl Series {
     }
 }
 
-pub use prices::format::{
-    MIN_PRICE, MIN_PRICE_DECIMALS, PricePrecision, change_text, display_precision,
-};
+pub use prices::format::{MIN_PRICE_DECIMALS, change_text, display_precision};
 
 /// The currency icon: a glyph and a representative solid disc color. `None` for
 /// `^`-prefixed indices, which have no icon.
@@ -182,7 +174,6 @@ mod tests {
             .expect("BUG: two bars build a series");
         assert!((s.current - 110.0).abs() < 1e-9);
         assert!((s.change_pct - 10.0).abs() < 1e-9);
-        assert!(s.is_positive());
         assert_eq!(s.bars.len(), 2);
         // open[0]==close[0]==100 here, so the leading open just repeats.
         assert_eq!(s.sparkline_series(), vec![100.0, 100.0, 110.0]);
@@ -258,19 +249,17 @@ mod tests {
     }
 
     #[wasm_test]
-    fn falling_series_is_not_positive() {
+    fn falling_series_has_a_negative_change() {
         let s = Series::from_candles(bars(&[100.0, 90.0], 3_600))
             .expect("BUG: two bars build a series");
         assert!((s.change_pct - (-10.0)).abs() < 1e-9);
-        assert!(!s.is_positive());
     }
 
     #[wasm_test]
-    fn flat_series_is_zero_change_and_positive() {
+    fn flat_series_is_zero_change() {
         let s = Series::from_candles(bars(&[100.0, 100.0], 3_600))
             .expect("BUG: two bars build a series");
         assert!(s.change_pct.abs() < 1e-9);
-        assert!(s.is_positive());
     }
 
     #[wasm_test]

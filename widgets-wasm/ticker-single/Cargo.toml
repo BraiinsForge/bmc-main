@@ -14,5 +14,8 @@ scene = []
 bmc-wasm-sdk = { path = "../../bmc-wasm-runtime/sdk" }
 prices = { path = "../lib/prices" }
 
+[dev-dependencies]
+bmc-wasm-sdk = { path = "../../bmc-wasm-runtime/sdk", features = ["test-support"] }
+
 [lints]
 workspace = true

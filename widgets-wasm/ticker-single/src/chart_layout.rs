@@ -21,10 +21,8 @@
 //! Pure geometry and selection math for the candlestick chart view.
 //! No host calls — everything here is unit-testable on the host.
 
-use bmc_wasm_sdk::LocalDateTime;
-use bmc_wasm_sdk::system::{DateFormat, TimeFormat};
 use prices::candle::CandleBar;
-use prices::format::{MIN_PRICE_DECIMALS, push_uint};
+use prices::format::MIN_PRICE_DECIMALS;
 use prices::period::Period;
 
 /// Minimum horizontal slot per candle (body + gap) for readability.
@@ -206,15 +204,14 @@ pub fn nice_ticks(min: f64, max: f64, target: usize) -> Vec<f64> {
 /// coarse chosen precision never prints neighbouring ticks alike. Capped at
 /// [`MIN_PRICE_DECIMALS`].
 #[must_use]
-pub fn tick_decimals(ticks: &[f64]) -> u32 {
+pub fn tick_decimals(ticks: &[f64]) -> usize {
     let [first, second, ..] = ticks else {
         return 0;
     };
     let step = second - first;
     (0..MIN_PRICE_DECIMALS)
         .find(|&digits| {
-            let scaled =
-                step * 10f64.powi(i32::try_from(digits).expect("BUG: a handful of digits"));
+            let scaled = step * i32::try_from(digits).map_or(f64::INFINITY, |d| 10f64.powi(d));
             (scaled - scaled.round()).abs() < scaled.abs() * 1e-6
         })
         .unwrap_or(MIN_PRICE_DECIMALS)
@@ -241,14 +238,22 @@ pub fn volume_heights(bars: &[CandleBar], strip_h: f32) -> Vec<Option<f32>> {
         .collect()
 }
 
-/// Centres within this many pixels of the left edge would clip; an
-/// affected boundary may slide right within its own run instead.
+/// The least room a label's centre keeps from the left edge.
 const LEFT_CLIP_PX: f32 = 40.0;
+
+/// How the x-axis labels keep clear of each other and of the left edge.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LabelSpacing {
+    /// Least distance between two kept labels' centres.
+    pub min_px: f32,
+    /// Centres nearer the left edge than this would clip.
+    pub clip_px: f32,
+}
 
 /// Indices of bars that get an x-axis label: the first bar of each run
 /// of equal label texts (a year/month/day boundary), thinned so kept
 /// labels stay at least `min_px` apart, skipping empty texts. A boundary
-/// whose centre falls within [`LEFT_CLIP_PX`] of the left edge slides to
+/// whose centre falls within `clip_px` of the left edge slides to
 /// the first bar of its run that clears the edge (the text stays
 /// truthful), but yields entirely when the slide would land within
 /// `min_px` of the next true boundary or the run never clears the edge.
@@ -259,7 +264,8 @@ const LEFT_CLIP_PX: f32 = 40.0;
     clippy::cast_precision_loss,
     reason = "bar counts stay far below f32 precision loss"
 )]
-pub fn label_indices(texts: &[String], plot_w: f32, min_px: f32) -> Vec<usize> {
+pub fn label_indices(texts: &[String], plot_w: f32, spacing: LabelSpacing) -> Vec<usize> {
+    let LabelSpacing { min_px, clip_px } = spacing;
     if texts.is_empty() || plot_w <= 0.0 {
         return Vec::new();
     }
@@ -275,10 +281,10 @@ pub fn label_indices(texts: &[String], plot_w: f32, min_px: f32) -> Vec<usize> {
         if last_kept_x.is_some_and(|last| x - last < min_px) {
             continue;
         }
-        let kept = if x < LEFT_CLIP_PX {
+        let kept = if x < clip_px {
             let Some(j) = (i + 1..texts.len())
                 .take_while(|&j| texts[j] == *text)
-                .find(|&j| centre(j) >= LEFT_CLIP_PX)
+                .find(|&j| centre(j) >= clip_px)
             else {
                 continue;
             };
@@ -297,29 +303,42 @@ pub fn label_indices(texts: &[String], plot_w: f32, min_px: f32) -> Vec<usize> {
     out
 }
 
-/// Minimum centre-to-centre spacing for x-axis labels so adjacent
-/// centre-aligned texts do not overlap: the widest label's estimated pixel
-/// width plus a small gap. `max_chars` is the longest label's character count
-/// and `axis_font` its font size; `CHAR_W` approximates a proportional glyph's
-/// advance as a fraction of the font size. `floor` keeps narrow labels at their
-/// established spacing so only wide labels (e.g. `MonthYear` "Sep 2021") widen.
+/// A proportional glyph's advance, as a share of the font size.
+const NARROW_EM: f32 = 0.6;
+
+/// A full-width glyph's advance, such as `月`: a square em.
+const WIDE_EM: f32 = 1.0;
+
+/// Where Unicode's CJK blocks begin.
+/// Chinese is the only full-width script a language pack may use.
+const FIRST_WIDE: char = '\u{2E80}';
+
+/// Space kept between two neighbouring labels.
+const LABEL_GAP: f32 = 8.0;
+
+/// A label's width in ems, estimated because the canvas measures no text.
+fn label_ems(text: &str) -> f32 {
+    text.chars()
+        .map(|c| if c >= FIRST_WIDE { WIDE_EM } else { NARROW_EM })
+        .sum()
+}
+
+/// Spacing for centre-aligned x-axis labels, from the widest label:
+/// its width plus a gap between neighbours, and half its width from the left edge.
+/// `floor` keeps narrow labels at their established spacing,
+/// so only wide labels widen it.
 #[must_use]
 #[expect(
     clippy::cast_precision_loss,
-    reason = "label char counts and font sizes stay far below f32 precision loss"
+    reason = "font sizes stay far below f32 precision loss"
 )]
-pub fn label_min_px(max_chars: usize, axis_font: u32, floor: f32) -> f32 {
-    const CHAR_W: f32 = 0.6;
-    const LABEL_GAP: f32 = 8.0;
-    let estimated = max_chars as f32 * axis_font as f32 * CHAR_W + LABEL_GAP;
-    estimated.max(floor)
-}
-
-fn push_pad2(out: &mut String, n: u8) {
-    if n < 10 {
-        out.push('0');
+pub fn label_spacing(texts: &[String], axis_font: u32, floor: f32) -> LabelSpacing {
+    let ems = texts.iter().map(|t| label_ems(t)).fold(0.0, f32::max);
+    let widest = ems * axis_font as f32;
+    LabelSpacing {
+        min_px: (widest + LABEL_GAP).max(floor),
+        clip_px: (widest / 2.0).max(LEFT_CLIP_PX),
     }
-    push_uint(out, u64::from(n));
 }
 
 /// What an x-axis label shows, per the spec's period tiers.
@@ -339,84 +358,11 @@ pub fn label_kind(period: Period) -> LabelKind {
     }
 }
 
-const MONTHS: [&str; 12] = [
-    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-];
-
-fn month_abbr(month: u8) -> &'static str {
-    debug_assert!((1..=12).contains(&month), "BUG: month out of 1..=12 range");
-    MONTHS
-        .get(usize::from(month).wrapping_sub(1))
-        .unwrap_or(&"?")
-}
-
-/// Whether the operator's date format puts the month before the day: the
-/// `M/D/YYYY` order and the year-first ISO orders. Day-first formats (and an
-/// unset preference) read day-first.
-#[must_use]
-pub fn month_leads(format: Option<DateFormat>) -> bool {
-    matches!(
-        format,
-        Some(
-            DateFormat::MDYyyySlash
-                | DateFormat::YyyyMDSlash
-                | DateFormat::YyyyMmDdDot
-                | DateFormat::YyyyMmDdDash
-        )
-    )
-}
-
-/// Render one label from a wall-clock view. The 12-hour clock drops the
-/// meridiem, matching the SDK `format_time` convention; `month_first` (from
-/// [`month_leads`]) orders the day-month labels per the operator's date
-/// format.
-#[must_use]
-pub fn label_text(
-    kind: LabelKind,
-    ldt: &LocalDateTime,
-    time_format: TimeFormat,
-    month_first: bool,
-) -> String {
-    let mut out = String::new();
-    match kind {
-        LabelKind::Time => {
-            let hour = match time_format {
-                TimeFormat::Hour24 => ldt.hour,
-                TimeFormat::Hour12 => match ldt.hour % 12 {
-                    0 => 12,
-                    h => h,
-                },
-            };
-            push_pad2(&mut out, hour);
-            out.push(':');
-            push_pad2(&mut out, ldt.minute);
-        }
-        LabelKind::DayMonth if month_first => {
-            out.push_str(month_abbr(ldt.month));
-            out.push(' ');
-            push_pad2(&mut out, ldt.day);
-        }
-        LabelKind::DayMonth => {
-            push_pad2(&mut out, ldt.day);
-            out.push(' ');
-            out.push_str(month_abbr(ldt.month));
-        }
-        LabelKind::MonthYear => {
-            out.push_str(month_abbr(ldt.month));
-            out.push(' ');
-            push_uint(&mut out, u64::from(ldt.year));
-        }
-        LabelKind::Year => push_uint(&mut out, u64::from(ldt.year)),
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
-    use bmc_wasm_sdk::LocalDateTime;
-    use bmc_wasm_sdk::system::TimeFormat;
     use bmc_wasm_sdk::wasm_test;
     use prices::candle::CandleBar;
+    use prices::format::push_uint;
     use prices::period::Period;
 
     #[wasm_test]
@@ -436,18 +382,6 @@ mod tests {
         assert_eq!(tick_decimals(&[]), 0);
     }
 
-    #[wasm_test]
-    fn month_abbr_maps_valid_months() {
-        assert_eq!(month_abbr(1), "Jan");
-        assert_eq!(month_abbr(12), "Dec");
-    }
-
-    #[wasm_test]
-    #[should_panic(expected = "BUG: month out of 1..=12 range")]
-    fn month_abbr_asserts_on_zero() {
-        let _ = month_abbr(0);
-    }
-
     use super::*;
 
     fn bar(
@@ -465,18 +399,6 @@ mod tests {
             low,
             close,
             volume,
-        }
-    }
-
-    fn ldt(hour: u8, minute: u8) -> LocalDateTime {
-        LocalDateTime {
-            year: 2026,
-            month: 6,
-            day: 5,
-            hour,
-            minute,
-            second: 0,
-            weekday: 4,
         }
     }
 
@@ -599,7 +521,7 @@ mod tests {
             }
         }
         assert_eq!(texts.len(), 142);
-        let kept = label_indices(&texts, 1144.0, 70.0);
+        let kept = label_indices(&texts, 1144.0, spaced(70.0));
         // slot ≈ 8.06px: the 2014 (centre ≈ 4px) and 2015 (centre ≈ 36px)
         // boundaries fall inside the 40px left margin. The 40px rule is a
         // clipping constraint, not a density one: 2015 slides right within
@@ -625,7 +547,7 @@ mod tests {
         let mut texts = Vec::new();
         for day in 6_u8..=12 {
             let mut t = String::new();
-            push_pad2(&mut t, day);
+            push_uint(&mut t, u64::from(day));
             t.push_str(" Jun");
             for _ in 0..24 {
                 texts.push(t.clone());
@@ -633,7 +555,7 @@ mod tests {
         }
         assert_eq!(texts.len(), 168);
         assert_eq!(
-            label_indices(&texts, 1144.0, 70.0),
+            label_indices(&texts, 1144.0, spaced(70.0)),
             vec![6, 24, 48, 72, 96, 120, 144]
         );
     }
@@ -650,16 +572,16 @@ mod tests {
             })
             .collect();
         assert_eq!(
-            label_indices(&texts, 700.0, 70.0),
+            label_indices(&texts, 700.0, spaced(70.0)),
             vec![6, 16, 26, 36, 46, 56, 66, 76, 86, 96]
         );
     }
 
     #[wasm_test]
     fn label_indices_yield_the_edge_label_to_a_close_true_boundary() {
-        assert!(label_indices(&[], 700.0, 70.0).is_empty());
+        assert!(label_indices(&[], 700.0, spaced(70.0)).is_empty());
         let empties = vec![String::new(); 5];
-        assert!(label_indices(&empties, 700.0, 70.0).is_empty());
+        assert!(label_indices(&empties, 700.0, spaced(70.0)).is_empty());
         // 60px slots: "A"'s boundary (index 0, centre 30px) is edge-clipped
         // and could slide to index 1 (centre 90px), but that lands within
         // 70px of the true "B" boundary (centre 150px) — the true boundary
@@ -668,28 +590,82 @@ mod tests {
             .iter()
             .map(|s| (*s).to_owned())
             .collect();
-        assert_eq!(label_indices(&texts, 240.0, 70.0), vec![2]);
-        assert!(label_indices(&texts, 0.0, 70.0).is_empty());
+        assert_eq!(label_indices(&texts, 240.0, spaced(70.0)), vec![2]);
+        assert!(label_indices(&texts, 0.0, spaced(70.0)).is_empty());
         // a label never slides past its own run: "A"'s run ends at index 0,
         // so it cannot borrow a "B" bar to clear the edge.
         let texts: Vec<String> = ["A", "B", "B", "B"]
             .iter()
             .map(|s| (*s).to_owned())
             .collect();
-        assert_eq!(label_indices(&texts, 240.0, 70.0), vec![1]);
+        assert_eq!(label_indices(&texts, 240.0, spaced(70.0)), vec![1]);
+    }
+
+    fn labels(texts: &[&str]) -> Vec<String> {
+        texts.iter().map(|t| (*t).to_owned()).collect()
+    }
+
+    fn spaced(min_px: f32) -> LabelSpacing {
+        LabelSpacing {
+            min_px,
+            clip_px: LEFT_CLIP_PX,
+        }
     }
 
     #[wasm_test]
-    fn label_min_px_widens_for_wide_labels_and_floors_narrow_ones() {
-        // "Sep 2021" (8 chars) at axis_font 20 must demand more than the 70px
-        // floor so adjacent centre-aligned labels do not overlap.
-        let wide = label_min_px(8, 20, 70.0);
-        assert!(wide > 70.0, "wide MonthYear label must widen spacing");
-        assert!((wide - (8.0 * 20.0 * 0.6 + 8.0)).abs() < 1e-3);
-        // "2021" (4 chars) estimates below the floor, so the floor wins.
-        assert_eq!(label_min_px(4, 20, 70.0), 70.0);
-        // Spacing scales down with the font (smaller size bands).
-        assert!(label_min_px(8, 10, 70.0) < wide);
+    fn labels_are_spaced_by_the_widest_label() {
+        let spacing = label_spacing(&labels(&["1 AM", "10:30 PM"]), 20, 70.0);
+        assert!(
+            (spacing.min_px - (8.0 * 0.6 * 20.0 + 8.0)).abs() < 1e-3,
+            "eight narrow characters at 20 px plus the gap, got {spacing:?}"
+        );
+    }
+
+    #[wasm_test]
+    fn a_full_width_character_counts_as_an_em() {
+        let spacing = label_spacing(&labels(&["6月5日"]), 20, 0.0);
+        assert!(
+            (spacing.min_px - ((0.6 + 1.0 + 0.6 + 1.0) * 20.0 + 8.0)).abs() < 1e-3,
+            "two digits and two full-width characters at 20 px plus the gap, got {spacing:?}"
+        );
+    }
+
+    #[wasm_test]
+    fn narrow_labels_keep_the_established_spacing() {
+        assert_eq!(label_spacing(&labels(&["5 Jun"]), 20, 70.0), spaced(70.0));
+    }
+
+    #[wasm_test]
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "bar counts stay far below f32 precision loss"
+    )]
+    fn a_wide_label_keeps_clear_of_the_left_edge() {
+        // Eight bars a day in 33 px slots: the second bar's centre is 49.5 px from the edge.
+        // `11月14日` at 30 px is about 132 px wide, so half of it overhangs a centre nearer than 66 px.
+        let mut texts = Vec::new();
+        for day in 14_u8..=20 {
+            let mut t = String::from("11月");
+            push_uint(&mut t, u64::from(day));
+            t.push('日');
+            texts.extend(std::iter::repeat_n(t, 8));
+        }
+        let slot = 33.0;
+        let plot_w = slot * texts.len() as f32;
+        let spacing = label_spacing(&texts, 30, 70.0);
+
+        let half_width = (4.0 * 0.6 + 2.0 * 1.0) * 30.0 / 2.0;
+
+        let kept = label_indices(&texts, plot_w, spacing);
+
+        assert!(!kept.is_empty());
+        for i in kept {
+            let centre = slot * (i as f32 + 0.5);
+            assert!(
+                centre >= half_width,
+                "label {i} centred {centre} px from the edge, within its half width {half_width}"
+            );
+        }
     }
 
     #[wasm_test]
@@ -698,51 +674,5 @@ mod tests {
         assert_eq!(label_kind(Period::D1), LabelKind::Time);
         assert_eq!(label_kind(Period::D7), LabelKind::DayMonth);
         assert_eq!(label_kind(Period::Mo1), LabelKind::DayMonth);
-    }
-
-    #[wasm_test]
-    fn label_text_per_kind_and_clock_format() {
-        assert_eq!(
-            label_text(LabelKind::Time, &ldt(14, 5), TimeFormat::Hour24, false),
-            "14:05"
-        );
-        assert_eq!(
-            label_text(LabelKind::Time, &ldt(14, 5), TimeFormat::Hour12, false),
-            "02:05"
-        );
-        assert_eq!(
-            label_text(LabelKind::Time, &ldt(0, 30), TimeFormat::Hour12, false),
-            "12:30"
-        );
-        assert_eq!(
-            label_text(LabelKind::DayMonth, &ldt(0, 0), TimeFormat::Hour24, false),
-            "05 Jun"
-        );
-        assert_eq!(
-            label_text(LabelKind::MonthYear, &ldt(0, 0), TimeFormat::Hour24, false),
-            "Jun 2026"
-        );
-        assert_eq!(
-            label_text(LabelKind::Year, &ldt(0, 0), TimeFormat::Hour24, false),
-            "2026"
-        );
-    }
-
-    #[wasm_test]
-    fn month_first_formats_flip_only_the_day_month_label() {
-        // An `M/D/YYYY` (or year-first) operator reads "Jun 05", not "05 Jun";
-        // the month-year and year labels have no day to reorder.
-        assert!(month_leads(Some(DateFormat::MDYyyySlash)));
-        assert!(month_leads(Some(DateFormat::YyyyMmDdDash)));
-        assert!(!month_leads(Some(DateFormat::DdMmYyyyDot)));
-        assert!(!month_leads(None));
-        assert_eq!(
-            label_text(LabelKind::DayMonth, &ldt(0, 0), TimeFormat::Hour24, true),
-            "Jun 05"
-        );
-        assert_eq!(
-            label_text(LabelKind::MonthYear, &ldt(0, 0), TimeFormat::Hour24, true),
-            "Jun 2026"
-        );
     }
 }

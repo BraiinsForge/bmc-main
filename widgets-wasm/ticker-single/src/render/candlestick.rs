@@ -27,9 +27,8 @@ use super::*;
 use bmc_wasm_sdk::calendar::tz_convert;
 
 use crate::chart_layout::{
-    candle_shapes, clamp_center_y, label_indices, label_kind, label_min_px, label_text,
-    max_candles, merge_bars, month_leads, nice_ticks, price_range, price_to_y, tick_decimals,
-    volume_heights,
+    LabelKind, candle_shapes, clamp_center_y, label_indices, label_kind, label_spacing,
+    max_candles, merge_bars, nice_ticks, price_range, price_to_y, tick_decimals, volume_heights,
 };
 use prices::period::Period;
 
@@ -54,6 +53,19 @@ fn dashed_line(x: f32, y: f32, width: f32, color: Color) -> Draw {
     )
 }
 
+/// One x-axis label, as the owner's date layout or the language writes it.
+fn label_text(kind: LabelKind, at: LocalDateTime) -> String {
+    let shape = match kind {
+        LabelKind::Time => return at.format_time(TimePrecision::Minute).unwrap_or_default(),
+        LabelKind::DayMonth => DateShape::DayMonth,
+        LabelKind::MonthYear => DateShape::MonthYear,
+        LabelKind::Year => DateShape::Year,
+    };
+    at.date()
+        .format(shape, NameWidth::Abbreviated)
+        .unwrap_or_default()
+}
+
 /// The loaded view: header on top, candle chart on a canvas below.
 /// `decimals` fixes the badge's fraction digits and the axis's floor;
 /// `None` keeps the shared rule.
@@ -71,16 +83,15 @@ pub fn series_view(
     symbol: &str,
     period: Period,
     period_label: &str,
-    decimals: Option<u32>,
+    decimals: Option<usize>,
     ws: WidgetSize,
 ) -> Node {
     let band = band_for(ws.variant).scaled(ws.fit());
     let (w, h) = (ws.width as f32, ws.height as f32);
-    let trend = if series.is_positive() {
-        TREND_UP
-    } else {
-        TREND_DOWN
+    let Some(change) = prices::format::change(series.change_pct) else {
+        return unavailable_view(symbol, ws);
     };
+    let trend = trend(&change);
     let closed = series.is_closed_marked(symbol);
     let alpha = if closed { CLOSED_CHART_ALPHA } else { 1.0 };
 
@@ -192,21 +203,18 @@ pub fn series_view(
 
         if band.show_x_labels {
             let tz_name = system::current().timezone().unwrap_or("UTC").to_owned();
-            let time_format = system::current().time_format().unwrap_or_default();
-            let month_first = month_leads(system::current().date_format());
             let kind = label_kind(period);
             let labels_y = plot_h + volume_h + labels_h / 2.0;
             let texts: Vec<String> = bars
                 .iter()
                 .map(|b| {
                     tz_convert(b.t_secs, &tz_name)
-                        .map(|ldt| label_text(kind, &ldt, time_format, month_first))
+                        .map(|at| label_text(kind, at))
                         .unwrap_or_default()
                 })
                 .collect();
-            let max_chars = texts.iter().map(|t| t.chars().count()).max().unwrap_or(0);
-            let min_px = label_min_px(max_chars, band.axis_font, X_LABEL_MIN_PX);
-            for i in label_indices(&texts, plot_w, min_px) {
+            let spacing = label_spacing(&texts, band.axis_font, X_LABEL_MIN_PX);
+            for i in label_indices(&texts, plot_w, spacing) {
                 draws.push(Draw::text(
                     shapes[i].x_center,
                     labels_y,
@@ -222,7 +230,15 @@ pub fn series_view(
         }
     }
 
-    let header = super::header_row(series, symbol, period_label, &band, trend, closed, header_h);
+    let header = super::header_row(
+        series,
+        symbol,
+        period_label,
+        &band,
+        &change,
+        closed,
+        header_h,
+    );
     col(
         props!(background: BACKGROUND, width: w, height: h),
         [header, canvas(props!(width: w, height: canvas_h), draws)],
@@ -234,7 +250,44 @@ mod tests {
     use bmc_wasm_sdk::wasm_test;
 
     use super::*;
+    use bmc_wasm_sdk::system::TimeFormat;
     use prices::candle::CandleBar;
+
+    fn june_5th(hour: u8, minute: u8) -> LocalDateTime {
+        LocalDateTime {
+            year: 2026,
+            month: 6,
+            day: 5,
+            hour,
+            minute,
+            second: 0,
+            weekday: 4,
+        }
+    }
+
+    #[wasm_test]
+    fn a_day_label_is_the_day_and_month_the_language_writes() {
+        system::set_current(
+            system::SnapshotBuilder::new()
+                .date_layout(system::DateLayout::FollowLanguage)
+                .language("en-US")
+                .build(),
+        );
+        let label = label_text(LabelKind::DayMonth, june_5th(0, 0));
+
+        assert_eq!(label, "Jun 5");
+    }
+
+    #[wasm_test]
+    fn a_time_label_is_written_to_the_minute() {
+        system::set_current(
+            system::SnapshotBuilder::new()
+                .time_format(TimeFormat::Hour24)
+                .build(),
+        );
+
+        assert_eq!(label_text(LabelKind::Time, june_5th(14, 5)), "14:05");
+    }
 
     fn series() -> Series {
         let bars = vec![
@@ -261,6 +314,50 @@ mod tests {
             change_pct: 100.0 / 3.0,
             quote_currency: Some("USD".to_owned()),
             market_open: true,
+        }
+    }
+
+    #[wasm_test]
+    fn a_change_the_language_cannot_write_shows_the_symbol_unavailable() {
+        let ws = WidgetSize::from_dimensions(1_280, 720);
+        let mut broken = series();
+        broken.change_pct = f64::NAN;
+        assert_eq!(
+            format!(
+                "{:?}",
+                series_view(&broken, "AAPL", Period::D7, "7d", None, ws)
+            ),
+            format!("{:?}", unavailable_view("AAPL", ws))
+        );
+    }
+
+    fn axis_label_casings(period: Period) -> Vec<TextTransform> {
+        let ws = WidgetSize::from_dimensions(1_280, 720);
+        let draws = canvas_draws(series_view(&series(), "AAPL", period, "", None, ws));
+        draws
+            .iter()
+            .filter_map(|draw| match draw {
+                Draw::Text { style, .. } => Some(style.text_transform),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[wasm_test]
+    fn axis_labels_are_drawn_as_the_language_writes_them() {
+        system::set_current(
+            system::SnapshotBuilder::new()
+                .timezone("UTC")
+                .time_format(TimeFormat::Hour12)
+                .build(),
+        );
+
+        for period in [Period::D1, Period::D7] {
+            let casings = axis_label_casings(period);
+            assert!(
+                !casings.is_empty() && casings.iter().all(|c| *c == TextTransform::None),
+                "{period:?}: {casings:?}"
+            );
         }
     }
 

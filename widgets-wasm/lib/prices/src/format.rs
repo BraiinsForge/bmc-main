@@ -18,18 +18,22 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
-//! Host-pure price/percent formatting shared by both ticker widgets. Builds
-//! strings without `std::format!` (the `no-fmt-in-wasm` gate); the grouped
-//! magnitude itself goes through the SDK `format_number!` host call in the
-//! widget render path, while sign/decimal composition stays here and host-tested.
+//! Prices and changes as both ticker widgets write them:
+//! the precision is the widgets' own rule, the digits the device's number setting,
+//! and the percent the device language's.
 
-/// How to render a price: a fixed fraction-digit count for the host
-/// formatter, or a "below the smallest bucket" marker the caller renders as
-/// a `<0.000001`-style literal.
+use bmc_wasm_sdk::figure::{Digits, Figure};
+use bmc_wasm_sdk::format::Change;
+use bmc_wasm_sdk::prelude::*;
+use bmc_wasm_sdk::system::Snapshot;
+use bmc_wasm_sdk::types::Ratio;
+
+/// How [`price_text`] writes a price: to a fixed number
+/// of fraction digits, or as `<0.000001` below [`MIN_PRICE`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PricePrecision {
     /// Format with exactly this many fraction digits (host pads with zeros).
-    Fraction(u32),
+    Fraction(usize),
     /// The price is positive but under [`MIN_PRICE`]; show `< MIN_PRICE`.
     BelowMin,
 }
@@ -39,11 +43,11 @@ pub enum PricePrecision {
 pub const MIN_PRICE: f64 = 1e-6;
 
 /// Fraction digits that spell [`MIN_PRICE`]; no price shows more.
-pub const MIN_PRICE_DECIMALS: u32 = 6;
+pub const MIN_PRICE_DECIMALS: usize = 6;
 
-/// Fiat codes recognised for the FX-pair precision override. Both sides of a
-/// `BASE-QUOTE` symbol must match for the override to apply, so `BTC-USD`
-/// stays on the magnitude rule.
+/// Fiat codes recognised for the FX-pair precision override.
+/// Both sides of a `BASE-QUOTE` symbol must match for the override to apply,
+/// so `BTC-USD` stays on the magnitude rule.
 const FIAT_CODES: &[&str] = &[
     "USD", "EUR", "JPY", "GBP", "CHF", "CAD", "AUD", "NZD", "CNY", "HKD", "SGD", "SEK", "NOK",
     "DKK", "PLN", "CZK", "HUF", "RON", "TRY", "ZAR", "MXN", "BRL", "INR", "KRW", "THB", "ILS",
@@ -77,13 +81,13 @@ pub fn price_precision(symbol: &str, value: f64) -> PricePrecision {
         return PricePrecision::Fraction(digits);
     }
     let digits = bucket_digits(v);
-    let scale = 10f64.powi(i32::try_from(digits).expect("BUG: bucket digits fit i32"));
+    let scale = i32::try_from(digits).map_or(f64::INFINITY, |d| 10f64.powi(d));
     let rounded = (v * scale).round() / scale;
     PricePrecision::Fraction(bucket_digits(rounded))
 }
 
 /// Fraction digits for a positive in-range magnitude.
-fn bucket_digits(v: f64) -> u32 {
+fn bucket_digits(v: f64) -> usize {
     if v >= 1_000.0 {
         0
     } else if v >= 1.0 {
@@ -102,7 +106,7 @@ fn bucket_digits(v: f64) -> u32 {
 /// Exactly `decimals` fraction digits when the operator chose them,
 /// else the shared magnitude rule.
 #[must_use]
-pub fn display_precision(symbol: &str, value: f64, decimals: Option<u32>) -> PricePrecision {
+pub fn display_precision(symbol: &str, value: f64, decimals: Option<usize>) -> PricePrecision {
     match decimals {
         Some(digits) => PricePrecision::Fraction(digits),
         None => price_precision(symbol, value),
@@ -139,46 +143,58 @@ pub fn price_change(first: f64, current: f64) -> f64 {
     }
 }
 
-/// Whether a change reads as a rise: the sign [`change_text`] prints,
-/// so a loss that rounds to `+0.0%` is not drawn falling.
+/// The fraction digits of a change in [`change`].
+const CHANGE_DECIMALS: usize = 1;
+
+/// A ticker's change as written, and which way it reads:
+/// `+5.3%` and `-2.8%`, each with its sign,
+/// the percent placed as the device language places it.
+/// A change that rounds to zero has no sign.
+/// `None` where the language cannot write it.
 #[must_use]
-pub fn change_rising(change_pct: f64) -> bool {
-    change_pct >= 0.0 || (change_pct.abs() * 10.0).round() == 0.0
+pub fn change(change_pct: f64) -> Option<Change> {
+    Ratio::from_percent(change_pct)
+        .figure(CHANGE_DECIMALS)
+        .format_change()
 }
 
-/// The signed change badge text, one decimal, e.g. `+5.3%` / `-2.8%`.
-/// Uses a plain `.` decimal separator regardless of locale. `0.0` → `+0.0%`.
+/// A written [`change`] as one text.
 #[must_use]
-pub fn change_text(change_pct: f64) -> String {
-    let mut out = String::new();
-    out.push(if change_rising(change_pct) { '+' } else { '-' });
-    push_fixed1(&mut out, change_pct.abs());
-    out.push('%');
-    out
+pub fn change_text(change: &Change) -> String {
+    change.written.text()
 }
 
-/// Append `magnitude` (non-negative) to `out` with exactly one decimal,
-/// using `.` as the separator.
-fn push_fixed1(out: &mut String, magnitude: f64) {
-    #[expect(
-        clippy::cast_possible_truncation,
-        reason = "magnitude is a non-negative percentage; one-decimal scaling stays well within i64"
-    )]
-    let scaled = (magnitude * 10.0).round() as i64;
-    let int_part = scaled / 10;
-    let frac = scaled % 10;
-    push_uint(
-        out,
-        u64::try_from(int_part).expect("BUG: int_part is non-negative"),
-    );
-    out.push('.');
-    out.push(char::from(
-        b'0' + u8::try_from(frac).expect("BUG: frac is a single 0..=9 digit"),
-    ));
+/// Whether a system update rewrites the tickers'
+/// figures and words: a new language or number style.
+#[must_use]
+pub fn figures_changed(previous: &Snapshot, current: &Snapshot) -> bool {
+    previous.language() != current.language() || previous.number_style() != current.number_style()
 }
 
-/// Append a non-negative integer to `out` in base 10, without `std::format!`
-/// (the no-fmt-in-wasm gate). Shared by the price/percent formatters.
+/// A price to `precision`, its digits as the device's
+/// number setting writes them, or `<0.000001` below [`MIN_PRICE`].
+#[must_use]
+pub fn price_text(value: f64, precision: PricePrecision) -> String {
+    match precision {
+        PricePrecision::Fraction(digits) => digits_text(value, digits),
+        PricePrecision::BelowMin => {
+            let mut out = String::from("<");
+            out.push_str(&digits_text(MIN_PRICE, MIN_PRICE_DECIMALS));
+            out
+        }
+    }
+}
+
+fn digits_text(value: f64, decimals: usize) -> String {
+    Figure::number(value, Digits::Decimals(decimals))
+        .format_text()
+        .unwrap_or_else(|| NOT_AVAILABLE.to_owned())
+}
+
+/// What a price or change the language cannot write reads as.
+pub const NOT_AVAILABLE: &str = "N/A";
+
+/// Append `n` in base 10 without `std::format!` (the no-fmt-in-wasm gate).
 pub fn push_uint(out: &mut String, mut n: u64) {
     if n == 0 {
         out.push('0');
@@ -198,11 +214,47 @@ pub fn push_uint(out: &mut String, mut n: u64) {
 
 #[cfg(test)]
 mod tests {
+    use bmc_wasm_sdk::system::{DateFormat, NumberFormat, NumberStyle, SnapshotBuilder};
     use bmc_wasm_sdk::wasm_test;
 
     use super::*;
 
     use PricePrecision::{BelowMin, Fraction};
+
+    #[wasm_test]
+    fn the_language_and_the_number_settings_each_rewrite_the_figures() {
+        let snapshot = |numbers: NumberStyle, dates: DateFormat, language: &str| {
+            SnapshotBuilder::new()
+                .number_style(numbers)
+                .date_format(dates)
+                .language(language)
+                .build()
+        };
+        let (comma, dot, follow) = (
+            NumberStyle::Fixed(NumberFormat::CommaGroupDotDecimal),
+            NumberStyle::Fixed(NumberFormat::DotGroupCommaDecimal),
+            NumberStyle::FollowLanguage,
+        );
+        let (slashes, dots) = (DateFormat::DdMmYyyySlash, DateFormat::DdMmYyyyDot);
+        let before = snapshot(comma, slashes, "en-GB");
+
+        assert!(
+            figures_changed(&before, &snapshot(comma, slashes, "zh")),
+            "a new language"
+        );
+        assert!(
+            figures_changed(&before, &snapshot(dot, slashes, "en-GB")),
+            "a new number format"
+        );
+        assert!(
+            figures_changed(&before, &snapshot(follow, slashes, "en-GB")),
+            "numbers now following the language"
+        );
+        assert!(
+            !figures_changed(&before, &snapshot(comma, dots, "en-GB")),
+            "a date setting writes no figure"
+        );
+    }
 
     #[wasm_test]
     fn large_and_mid_prices_keep_classic_decimals() {
@@ -230,7 +282,7 @@ mod tests {
 
     #[wasm_test]
     fn min_price_decimals_spell_min_price() {
-        let decimals = i32::try_from(MIN_PRICE_DECIMALS).expect("BUG: a handful of digits");
+        let decimals = i32::try_from(MIN_PRICE_DECIMALS).expect("BUG: six decimals fit i32");
         assert!((10f64.powi(-decimals) - MIN_PRICE).abs() < f64::EPSILON);
     }
 
@@ -289,24 +341,66 @@ mod tests {
         );
     }
 
-    #[wasm_test]
-    fn change_text_is_signed_one_decimal() {
-        assert_eq!(change_text(5.31), "+5.3%");
-        assert_eq!(change_text(-2.81), "-2.8%");
-        assert_eq!(change_text(0.0), "+0.0%");
-        assert_eq!(change_text(0.39), "+0.4%");
-        assert_eq!(change_text(-0.04), "+0.0%");
+    fn written(change_pct: f64) -> String {
+        change_text(&change(change_pct).expect("BUG: the language writes a change"))
     }
 
     #[wasm_test]
-    fn a_change_reads_as_a_rise_exactly_when_its_text_is_plus() {
-        for change in [5.31, 0.0, -0.04, -0.05, -0.06, -2.81] {
-            assert_eq!(
-                change_rising(change),
-                change_text(change).starts_with('+'),
-                "{change}"
+    fn change_text_is_signed_one_decimal() {
+        let digits = |change: f64| -> String {
+            written(change)
+                .chars()
+                .filter(char::is_ascii_digit)
+                .collect()
+        };
+        assert_eq!(
+            [5.31, -2.81, 0.0, 0.39, -0.04].map(digits),
+            ["53", "28", "00", "04", "00"]
+        );
+        assert!(written(5.31).starts_with('+'));
+        for unsigned in [0.0, -0.04] {
+            assert!(
+                written(unsigned).starts_with('0'),
+                "{unsigned} rounds to an unsigned zero"
             );
         }
+    }
+
+    #[wasm_test]
+    fn a_figure_the_language_cannot_write_is_not_available() {
+        assert_eq!(change(f64::NAN), None);
+        assert_eq!(price_text(f64::NAN, Fraction(2)), NOT_AVAILABLE);
+    }
+
+    #[wasm_test]
+    fn a_change_is_written_as_a_percent() {
+        assert!(written(5.31).contains('%'), "{}", written(5.31));
+    }
+
+    #[wasm_test]
+    fn a_price_keeps_the_fraction_digits_it_is_given() {
+        let digits = |precision| -> String {
+            price_text(1.5, precision)
+                .chars()
+                .filter(char::is_ascii_digit)
+                .collect()
+        };
+        assert_eq!(
+            [Fraction(0), Fraction(2), Fraction(5)].map(digits),
+            ["2", "150", "150000"]
+        );
+    }
+
+    #[wasm_test]
+    fn a_dust_price_reads_below_the_smallest_shown() {
+        let text = price_text(0.000_000_49, BelowMin);
+        assert!(text.starts_with('<'), "{text}");
+        assert_eq!(
+            text.chars()
+                .filter(char::is_ascii_digit)
+                .collect::<String>(),
+            "0000001"
+        );
     }
 
     #[wasm_test]

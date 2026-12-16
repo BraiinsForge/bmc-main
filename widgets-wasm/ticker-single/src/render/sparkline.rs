@@ -37,7 +37,7 @@ pub fn series_view(
     series: &Series,
     symbol: &str,
     period_label: &str,
-    decimals: Option<u32>,
+    decimals: Option<usize>,
     ws: WidgetSize,
 ) -> Node {
     let band = band_for(ws.variant).scaled(ws.fit());
@@ -46,17 +46,24 @@ pub fn series_view(
         reason = "viewport dimensions are <= 1280, exact in f32"
     )]
     let (w, h) = (ws.width as f32, ws.height as f32);
-    let trend = if series.is_positive() {
-        TREND_UP
-    } else {
-        TREND_DOWN
+    let Some(change) = prices::format::change(series.change_pct) else {
+        return unavailable_view(symbol, ws);
     };
+    let trend = trend(&change);
     let closed = series.is_closed_marked(symbol);
     let alpha = if closed { CLOSED_CHART_ALPHA } else { 1.0 };
 
     let header_h = header_height(&band);
     let canvas_h = (h - header_h).max(0.0);
-    let header = super::header_row(series, symbol, period_label, &band, trend, closed, header_h);
+    let header = super::header_row(
+        series,
+        symbol,
+        period_label,
+        &band,
+        &change,
+        closed,
+        header_h,
+    );
 
     // ── chart + price canvas ────────────────────────────────────────────
     let mut draws = Vec::new();
@@ -256,6 +263,29 @@ mod tests {
             expected_marker,
             "the disc paints under a two-bar pause glyph"
         );
+    }
+
+    #[wasm_test]
+    fn a_change_the_language_cannot_write_shows_the_symbol_unavailable() {
+        let ws = WidgetSize::from_dimensions(1_280, 480);
+        let mut broken = series();
+        broken.change_pct = f64::NAN;
+        assert_eq!(
+            format!("{:?}", series_view(&broken, "BTC-USD", "1D", None, ws)),
+            format!("{:?}", unavailable_view("BTC-USD", ws))
+        );
+    }
+
+    #[wasm_test]
+    fn a_change_is_coloured_as_its_text_reads() {
+        let ws = WidgetSize::from_dimensions(1_280, 480);
+        let stroke = |change_pct| {
+            let mut s = series();
+            s.change_pct = change_pct;
+            chart_stroke_color(&canvas_draws(series_view(&s, "BTC-USD", "1D", None, ws)))
+        };
+        assert_eq!(stroke(-0.04), TREND_UP, "rounds to an unsigned zero");
+        assert_eq!(stroke(-2.81), TREND_DOWN);
     }
 
     #[wasm_test]
