@@ -43,9 +43,7 @@ use bmc_overlay_device_info::{
 };
 use bmc_overlay_offline::{Connectivity, OfflineView, Status, decide, render_offline};
 use bmc_overlay_settings_tray::ui::settings::clock::HourFormat;
-use bmc_overlay_settings_tray::ui::{
-    Action, BRIGHTNESS_UP_KEY, Hold, Phase, Status as TrayStatus, TrayLayout,
-};
+use bmc_overlay_settings_tray::ui::{Action, BRIGHTNESS_UP_KEY, Hold, Phase, Status as TrayStatus};
 use bmc_overlay_settings_tray::{
     NightModeView, SettingsTrayRenderState, SettingsTrayView, render_settings_tray,
 };
@@ -1540,33 +1538,39 @@ mod wifi_setup_bmm101 {
     }
 }
 
-/// One card for each Settings page and its states: the Network and System holds,
-/// the alarm list's and the alarm editor's.
+/// A tray state's caption, its view, and what the card keeps between frames.
+type TrayCard = (
+    &'static str,
+    SettingsTrayView,
+    &'static LocalKey<RefCell<TrayCardStates>>,
+);
+
+/// Settings open on `category`'s page.
+fn settings_page(
+    stage: TrayStage,
+    caps: SettingsCaps,
+    category: bmc_overlay_settings_tray::ui::settings::Category,
+) -> SettingsTrayView {
+    let mut view = tray_view(stage, caps);
+    view.screen = bmc_overlay_settings_tray::ui::settings::Screen::Settings(category);
+    view.system_version = Some("26.12.0".to_owned());
+    view.product_name = Some("Braiins Deck".to_owned());
+    view
+}
+
+/// One card for each Settings page and its states: the Network and System holds and the alarm list's.
 #[expect(
     clippy::too_many_lines,
     reason = "a flat catalogue: one card per state, which reads worse split \
               across helpers than listed page by page"
 )]
-fn settings_cards(
-    stage: TrayStage,
-    caps: SettingsCaps,
-) -> Vec<(
-    &'static str,
-    SettingsTrayView,
-    &'static LocalKey<RefCell<TrayCardStates>>,
-)> {
+fn settings_cards(stage: TrayStage, caps: SettingsCaps) -> Vec<TrayCard> {
     use bmc_forge_ui::motion::HoldSample;
     use bmc_forge_ui::toggle_tile::TileFeedback;
     use bmc_overlay_settings_tray::ui::settings::alarms::{AlarmData, Failure, RefusedSwitch};
     use bmc_overlay_settings_tray::ui::settings::system::RestartHint;
-    use bmc_overlay_settings_tray::ui::settings::{Category, ReconfigureHint, Screen};
-    let on = |category| {
-        let mut view = tray_view(stage, caps);
-        view.screen = Screen::Settings(category);
-        view.system_version = Some("26.12.0".to_owned());
-        view.product_name = Some("Braiins Deck".to_owned());
-        view
-    };
+    use bmc_overlay_settings_tray::ui::settings::{Category, ReconfigureHint};
+    let on = |category| settings_page(stage, caps, category);
     let alarms = |list: Option<Vec<ListedAlarm>>, edit: fn(&mut SettingsTrayView)| {
         let mut view = on(Category::Alarms);
         view.alarm_data = AlarmData {
@@ -1701,9 +1705,6 @@ fn settings_cards(
             &TRAY_ALARMS_SNOOZED,
         ),
     ]
-    .into_iter()
-    .chain(alarm_editor_cards(&on(Category::Alarms)))
-    .collect()
 }
 
 /// `page` with the alarm editor open over it, on a Thursday at 21:00 an hour east of UTC.
@@ -1748,13 +1749,7 @@ const ALARM_WEEKDAYS: u8 = bmc_overlay_settings_tray::ui::settings::clock::Weekd
     reason = "a flat catalogue: one card per editor state, which reads worse split \
               across helpers than listed in one place"
 )]
-fn alarm_editor_cards(
-    alarms_page: &SettingsTrayView,
-) -> Vec<(
-    &'static str,
-    SettingsTrayView,
-    &'static LocalKey<RefCell<TrayCardStates>>,
-)> {
+fn alarm_editor_cards(alarms_page: &SettingsTrayView) -> Vec<TrayCard> {
     use bmc_forge_ui::time_wheel::{Arrow, Roll, Step, StepField};
     use bmc_overlay_settings_tray::alarm_editor::Draft;
     use bmc_overlay_settings_tray::ui::settings::alarms::Failure;
@@ -1970,17 +1965,9 @@ fn three_alarms_one_snoozed() -> Vec<ListedAlarm> {
     alarms
 }
 
-/// Every tray state on one stage: the tray at rest, each control group's variants,
-/// and the worst case with every group on at once.
-/// The capability knobs start at the stage's set and turn each bit on or off.
-#[expect(
-    clippy::too_many_lines,
-    reason = "a flat catalogue: one card per tray state, which reads worse \
-              split across helpers than listed in one place"
-)]
-fn settings_tray_screens(ctx: &mut SceneCtx, ui: &mut Ui, stage: TrayStage) {
-    let flat = ctx.toggle("Flat backdrop", false).get();
-    let caps = SettingsCaps {
+/// The stage's capabilities, each with a knob that starts at what the stage has.
+fn caps_knobs(ctx: &mut SceneCtx, stage: TrayStage) -> SettingsCaps {
+    SettingsCaps {
         brightness: ctx
             .toggle("Brightness capability", stage.caps.brightness)
             .get(),
@@ -1990,10 +1977,72 @@ fn settings_tray_screens(ctx: &mut SceneCtx, ui: &mut Ui, stage: TrayStage) {
         wifi_setup: ctx
             .toggle("Wi-Fi setup capability", stage.caps.wifi_setup)
             .get(),
-    };
-    let resting = tray_view(stage, caps);
+    }
+}
+
+/// The Settings pages in their states. A scene apart from the main page's and the alarm editor's:
+/// all three in one column outgrow the texture a capture renders into.
+fn settings_screens(ctx: &mut SceneCtx, ui: &mut Ui, stage: TrayStage) {
+    let flat = ctx.toggle("Flat backdrop", false).get();
+    let caps = caps_knobs(ctx, stage);
+    tray_cards(
+        ctx,
+        ui,
+        stage,
+        flat,
+        "Settings",
+        &settings_cards(stage, caps),
+    );
+}
+
+fn alarm_editor_screens(ctx: &mut SceneCtx, ui: &mut Ui, stage: TrayStage) {
+    use bmc_overlay_settings_tray::ui::settings::Category;
+    let flat = ctx.toggle("Flat backdrop", false).get();
+    let cards = alarm_editor_cards(&settings_page(stage, stage.caps, Category::Alarms));
+    tray_cards(ctx, ui, stage, flat, "Alarm editor", &cards);
+}
+
+fn tray_cards(
+    ctx: &mut SceneCtx,
+    ui: &mut Ui,
+    stage: TrayStage,
+    flat: bool,
+    heading: &str,
+    cards: &[TrayCard],
+) {
     let size = stage.viewport.size();
-    let shape = stage.viewport.shape;
+    ui.heading(heading);
+    let sizes = matrix_sizes(size, cards.len());
+    ctx.matrix_with(ui, &sizes, |ctx, ui, at| {
+        let (caption, view, state) = &cards[at];
+        ui.vertical(|ui| {
+            ui.label(*caption);
+            ctx.custom_stage(
+                ui,
+                size,
+                settings_tray_cell(
+                    view.clone(),
+                    stage.viewport.shape,
+                    stage.product,
+                    state,
+                    flat,
+                ),
+            );
+        });
+    });
+}
+
+/// The tray at rest on one stage, each control group's variants,
+/// and the worst case with every group on at once.
+#[expect(
+    clippy::too_many_lines,
+    reason = "a flat catalogue: one card per tray state, which reads worse \
+              split across helpers than listed in one place"
+)]
+fn settings_tray_screens(ctx: &mut SceneCtx, ui: &mut Ui, stage: TrayStage) {
+    let flat = ctx.toggle("Flat backdrop", false).get();
+    let caps = caps_knobs(ctx, stage);
+    let resting = tray_view(stage, caps);
     let has_volume = resting.show_volume;
     let variant = |edit: fn(&mut SettingsTrayView)| {
         let mut view = tray_view(stage, caps);
@@ -2141,23 +2190,7 @@ fn settings_tray_screens(ctx: &mut SceneCtx, ui: &mut Ui, stage: TrayStage) {
             &TRAY_OFFLINE,
         ),
     ]);
-    if TrayLayout::from_viewport(stage.viewport) == TrayLayout::Deck {
-        cards.extend(settings_cards(stage, caps));
-    }
-
-    ui.heading("Settings tray");
-    let sizes = matrix_sizes(size, cards.len());
-    ctx.matrix_with(ui, &sizes, |ctx, ui, at| {
-        let (caption, view, state) = &cards[at];
-        ui.vertical(|ui| {
-            ui.label(*caption);
-            ctx.custom_stage(
-                ui,
-                size,
-                settings_tray_cell(view.clone(), shape, stage.product, state, flat),
-            );
-        });
-    });
+    tray_cards(ctx, ui, stage, flat, "Settings tray", &cards);
 }
 
 #[scene]
@@ -2438,13 +2471,23 @@ mod upgrade_bmm101 {
 mod settings_tray_bmc100 {
     use bmc_gallery::prelude::{SceneCtx, Ui, scene, scene_meta};
 
-    use super::{BMC100_TRAY, settings_tray_screens};
+    use super::{BMC100_TRAY, alarm_editor_screens, settings_screens, settings_tray_screens};
 
     scene_meta! { title: "Overlays / Settings Tray / BMC100" }
 
     #[scene("Settings Tray", default)]
     fn bmc100(ctx: &mut SceneCtx, ui: &mut Ui) {
         settings_tray_screens(ctx, ui, BMC100_TRAY);
+    }
+
+    #[scene("Settings")]
+    fn settings(ctx: &mut SceneCtx, ui: &mut Ui) {
+        settings_screens(ctx, ui, BMC100_TRAY);
+    }
+
+    #[scene("Alarm Editor")]
+    fn alarm_editor(ctx: &mut SceneCtx, ui: &mut Ui) {
+        alarm_editor_screens(ctx, ui, BMC100_TRAY);
     }
 }
 
