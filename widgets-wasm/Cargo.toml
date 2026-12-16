@@ -23,6 +23,7 @@ members = [
     "home-assistant-tile",
     "image",
     "iss-position",
+    "lib/clocks",
     "lib/home-assistant",
     "lib/miner-info",
     "lib/mining",

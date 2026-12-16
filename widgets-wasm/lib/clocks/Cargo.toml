@@ -1,0 +1,17 @@
+[package]
+name = "clocks"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+publish = false
+
+# The bell the alarm row embeds with `include_svg!`,
+# which resolves against this crate.
+[package.metadata.nix]
+include = ["assets/**"]
+
+[dependencies]
+bmc-wasm-sdk = { path = "../../../bmc-wasm-runtime/sdk" }
+
+[lints]
+workspace = true

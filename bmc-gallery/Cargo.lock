@@ -1655,6 +1655,14 @@ name = "clock"
 version = "0.1.0"
 dependencies = [
  "bmc-wasm-sdk",
+ "clocks",
+]
+
+[[package]]
+name = "clocks"
+version = "0.1.0"
+dependencies = [
+ "bmc-wasm-sdk",
 ]
 
 [[package]]

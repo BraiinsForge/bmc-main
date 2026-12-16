@@ -19,18 +19,18 @@
 // the grant above.
 
 //! Digital clock render mode — big numerals with an optional header
-//! (date + timezone) and a fixed-height footer (AM/PM or alarm).
+//! (date + timezone) and a fixed-height footer (day period or alarm).
 //! BMM101's frame instead carries the timezone alone above the numerals
-//! and the numeric date alone below, with AM/PM beside them.
+//! and the numeric date alone below, with the day period beside them.
 
-use bmc_wasm_sdk::system::TimeFormat;
+use bmc_wasm_sdk::prelude::*;
 use bmc_wasm_sdk::*;
+use clocks::alarm;
 
 use crate::manifest_params::Params;
 use crate::model::{Frame, SizeBucket};
 use crate::screens::parts::{
-    AlarmAnchor, ClockPalette, DateOrder, TzLabel, alarm_row_draws, date_order, font_weight,
-    local_or_system, push_tz_caption, resolve_tz_for_label, time_font_family, tz_offset,
+    ClockPalette, TzLabel, font_weight, push_tz_caption, resolve_tz_for_label, time_font_family,
 };
 
 // ── Per-size template parameters ───────────────────────────────────────
@@ -169,22 +169,24 @@ pub(crate) fn render(
     }
     let size = pick_size(frame.bucket.variant()).scaled(frame.size.fit());
     let size = &size;
-    let is_12h = matches!(system::current().time_format(), Some(TimeFormat::Hour12));
+    let time = time_at(now, params, tz);
 
     let label = resolve_tz_for_label(tz, now.unix_secs);
-    let offset_secs = tz_offset(&label);
 
-    let header_node = header(now, params, size, &label, palette);
+    let header_node = header(now, params, size, tz, &label, palette);
     let metrics = TimeRow {
         font_size: size.time_font_size,
-        inline_ampm: (size.ampm_inline && is_12h).then_some(InlineAmPm {
+        inline_ampm: size.ampm_inline.then_some(InlineAmPm {
             font_size: size.ampm_font_size,
             gap: 32.0,
         }),
     };
-    let time_node = time_row(now, params, metrics, tz, offset_secs, palette);
-    let ampm_row_node =
-        (!size.ampm_inline && is_12h).then(|| ampm_line(now, size, offset_secs, palette));
+    let ampm_row_node = time
+        .day_period
+        .as_ref()
+        .filter(|_| !size.ampm_inline)
+        .map(|day_period| ampm_line(&day_period.text, size, palette));
+    let time_node = time_row(params, metrics, time, palette);
     let alarm_node = size
         .show_alarm
         .then(|| alarm_row(size, params, palette))
@@ -240,9 +242,7 @@ const BMM101_EDGE_PADDING: f32 = 16.0;
 const BMM101_AMPM_GAP: f32 = 8.0;
 
 fn bmm101(now: SystemTime, params: &Params, tz: Option<&Tz>, palette: &ClockPalette) -> Node {
-    let is_12h = matches!(system::current().time_format(), Some(TimeFormat::Hour12));
     let label = resolve_tz_for_label(tz, now.unix_secs);
-    let offset_secs = tz_offset(&label);
 
     let caption = |line: String, color: Color| {
         text(
@@ -259,13 +259,9 @@ fn bmm101(now: SystemTime, params: &Params, tz: Option<&Tz>, palette: &ClockPale
         caption(line, color)
     });
     let date = params.show_date.then(|| {
-        let line = format_date(
-            now,
-            FormatDateOpts {
-                timezone: tz.cloned(),
-                ..FormatDateOpts::default()
-            },
-        );
+        let line = now
+            .format_date(tz, DateShape::Numeric, NameWidth::Abbreviated)
+            .unwrap_or_default();
         caption(line, palette.text)
     });
     let metrics = TimeRow {
@@ -274,12 +270,12 @@ fn bmm101(now: SystemTime, params: &Params, tz: Option<&Tz>, palette: &ClockPale
         } else {
             BMM101_TIME_FONT_SIZE_NO_SECONDS
         },
-        inline_ampm: is_12h.then_some(InlineAmPm {
+        inline_ampm: Some(InlineAmPm {
             font_size: BMM101_CAPTION_FONT_SIZE,
             gap: BMM101_AMPM_GAP,
         }),
     };
-    let time = time_row(now, params, metrics, tz, offset_secs, palette);
+    let time = time_row(params, metrics, time_at(now, params, tz), palette);
 
     // Fixed-height caption slots either side of the flex-spaced time row,
     // so the digits stay centred as the readouts toggle.
@@ -311,29 +307,28 @@ fn header(
     now: SystemTime,
     params: &Params,
     size: &DigitalSizeParams,
+    tz: Option<&Tz>,
     label: &TzLabel,
     palette: &ClockPalette,
 ) -> Option<Node> {
     if !params.show_date && !params.show_timezone {
         return None;
     }
-    let offset_secs = tz_offset(label);
-    let date_str: Option<String> = params
-        .show_date
-        .then(|| compose_date(now, size, offset_secs));
-    let tz = params
+    let date_str: Option<String> = params.show_date.then(|| compose_date(now, size, tz));
+    let zone_caption = params
         .show_timezone
         .then(|| compose_timezone(label, palette));
     let date_style = style!(
         size: u32::from(size.header_font_size),
         weight: FontWeight::REGULAR,
         color: palette.text,
+        text_transform: TextTransform::FirstLetter,
     );
     let mut row_children: Vec<Node> = Vec::with_capacity(2);
     if let Some(s) = date_str {
         row_children.push(text(s, date_style));
     }
-    if let Some((s, color)) = tz {
+    if let Some((s, color)) = zone_caption {
         let tz_style = style!(
             size: u32::from(size.header_font_size),
             weight: FontWeight::REGULAR,
@@ -347,31 +342,17 @@ fn header(
     ))
 }
 
-/// Compose the date string from per-size visibility flags.
-/// Uses strftime so the weekday / month-name come from
-/// the host's chrono (correct locale + correct timezone).
-fn compose_date(now: SystemTime, size: &DigitalSizeParams, offset_secs: i32) -> String {
-    let shifted = now.unix_secs + i64::from(offset_secs);
-    let fmt = system::current().date_format().unwrap_or_default();
-    strftime(
-        shifted,
-        date_pattern(fmt, size.show_weekday, size.show_year),
-    )
-}
-
-/// Pick a strftime pattern for the long-form date row.
-fn date_pattern(format: system::DateFormat, show_weekday: bool, show_year: bool) -> &'static str {
-    use DateOrder::{DayFirst, MonthFirst};
-    match (date_order(format), show_weekday, show_year) {
-        (MonthFirst, true, false) => "%a, %B %-d",
-        (MonthFirst, true, true) => "%a, %B %-d, %Y",
-        (MonthFirst, false, false) => "%b %-d",
-        (MonthFirst, false, true) => "%B %-d, %Y",
-        (DayFirst, true, false) => "%a %-d %B",
-        (DayFirst, true, true) => "%a %-d %B %Y",
-        (DayFirst, false, false) => "%-d %b",
-        (DayFirst, false, true) => "%-d %B %Y",
-    }
+/// The date row with the weekday and the year the size has room for.
+fn compose_date(now: SystemTime, size: &DigitalSizeParams, tz: Option<&Tz>) -> String {
+    use DateShape as S;
+    let shape = match (size.show_weekday, size.show_year) {
+        (true, true) => S::WeekdayDayMonthYear,
+        (true, false) => S::WeekdayDayMonth,
+        (false, true) => S::DayMonthYear,
+        (false, false) => S::DayMonth,
+    };
+    now.format_date(tz, shape, NameWidth::Abbreviated)
+        .unwrap_or_default()
 }
 
 /// `City (±H)`, or a red `City (unknown)` so an operator typo shows at a glance.
@@ -385,42 +366,50 @@ fn compose_timezone(label: &TzLabel, palette: &ClockPalette) -> (String, Color) 
     (line, color)
 }
 
-// ── Time row (time text + optional inline AM/PM) ───────────────────────
+// ── Time row (digits + optional inline day period) ─────────────────────
 
-/// AM/PM beside the digits: its font size and its gap from them.
+/// The day period beside the digits: its font size and its gap from them.
 #[derive(Clone, Copy)]
 struct InlineAmPm {
     font_size: u16,
     gap: f32,
 }
 
-/// The digits' size, and AM/PM beside them where the size draws it inline
-/// and the clock is 12-hour.
+/// The digits' size, and how the size draws a 12-hour
+/// clock's day period beside them, where it draws it inline.
 #[derive(Clone, Copy)]
 struct TimeRow {
     font_size: u16,
     inline_ampm: Option<InlineAmPm>,
 }
 
+fn time_at(now: SystemTime, params: &Params, tz: Option<&Tz>) -> format::Clock {
+    let precision = if params.show_seconds {
+        TimePrecision::Second
+    } else {
+        TimePrecision::Minute
+    };
+    now.format_clock(tz, precision)
+        .unwrap_or_else(|| format::Clock::from_pieces(&[]))
+}
+
+fn day_period_style(font_size: u16, palette: &ClockPalette) -> StyleResult {
+    style!(
+        size: u32::from(font_size),
+        weight: FontWeight::REGULAR,
+        color: palette.text,
+    )
+}
+
 fn time_row(
-    now: SystemTime,
     params: &Params,
     metrics: TimeRow,
-    tz: Option<&Tz>,
-    offset_secs: i32,
+    time: format::Clock,
     palette: &ClockPalette,
 ) -> Node {
     let weight = font_weight(params.numbers_font_style);
-    let time_str = format_time(
-        now,
-        FormatTimeOpts {
-            timezone: tz.cloned(),
-            with_seconds: params.show_seconds,
-            ..FormatTimeOpts::default()
-        },
-    );
     let time_node = text(
-        time_str,
+        time.digits,
         style!(
             size: u32::from(metrics.font_size),
             weight: weight,
@@ -429,91 +418,59 @@ fn time_row(
         ),
     );
 
-    if let Some(ampm) = metrics.inline_ampm {
-        let glyph = ampm_glyph(now, offset_secs);
-        // Keep the time text at the parent's horizontal centre when AM/PM
-        // appears: reserve a fixed slot for AM/PM on the right and mirror
-        // it with an empty slot of the same width on the left. The symmetric
-        // row then centres the time at the geometric middle, so switching
-        // 24h ↔ 12h doesn't shift the digits.
-        let ampm_slot_w = f32::from(ampm.font_size) * 1.5;
-        let ampm_text = text(
-            glyph,
-            style!(
-                size: u32::from(ampm.font_size),
-                weight: FontWeight::REGULAR,
-                color: palette.text,
-            ),
-        );
-        let left_reserve = col(props!(width: ampm_slot_w), Vec::<Node>::new());
-        // Lift AM/PM by half its own height: cross_align: Center aligns the
-        // text-box top to the row mid-line, but we want AM/PM's centre there.
-        // A bottom filler of the font size makes the slot taller by that
-        // amount, and centering shifts the (top-anchored) text up by half it.
-        let ampm_lift = f32::from(ampm.font_size);
-        let right_slot = col(
-            props!(width: ampm_slot_w, cross_align: CrossAlign::Start),
-            [ampm_text, spacer_px(ampm_lift)],
-        );
-        center(
-            props!(),
-            [row(
-                props!(gap: ampm.gap, cross_align: CrossAlign::Center),
-                [left_reserve, time_node, right_slot],
-            )],
-        )
-    } else {
-        center(props!(), [time_node])
-    }
+    let (Some(ampm), Some(day_period)) = (metrics.inline_ampm, time.day_period) else {
+        return center(props!(), [time_node]);
+    };
+    // Keep the digits at the horizontal centre when the day period appears:
+    // the row spans the face, and the two sides share what the digits leave,
+    // the day period in the side its language writes it on, against the digits.
+    // So switching 24h ↔ 12h doesn't shift them, whatever the day period's length.
+    //
+    // The row centres each side's box on the digits' mid-line.
+    // A filler of the font size under the day period raises its centre by half
+    // the font size, the design's placement level with the digits' upper half.
+    let lift = f32::from(ampm.font_size);
+    let side = |align: CrossAlign, children: Vec<Node>| {
+        col(props!(flex: 1.0, cross_align: align), children)
+    };
+    let day_period_node = vec![
+        text(day_period.text, day_period_style(ampm.font_size, palette)),
+        spacer_px(lift),
+    ];
+    let (before, after) = match day_period.side {
+        format::Side::Before => (day_period_node, Vec::new()),
+        format::Side::After => (Vec::new(), day_period_node),
+    };
+    row(
+        props!(gap: ampm.gap, cross_align: CrossAlign::Center),
+        [
+            side(CrossAlign::End, before),
+            time_node,
+            side(CrossAlign::Start, after),
+        ],
+    )
 }
 
-fn ampm_line(
-    now: SystemTime,
-    size: &DigitalSizeParams,
-    offset_secs: i32,
-    palette: &ClockPalette,
-) -> Node {
+fn ampm_line(day_period: &str, size: &DigitalSizeParams, palette: &ClockPalette) -> Node {
     center(
         props!(),
         [text(
-            ampm_glyph(now, offset_secs),
-            style!(
-                size: u32::from(size.ampm_font_size),
-                weight: FontWeight::REGULAR,
-                color: palette.text
-            ),
+            day_period.to_owned(),
+            day_period_style(size.ampm_font_size, palette),
         )],
     )
 }
 
-/// `"AM"` / `"PM"` for the given moment in the effective timezone.
-fn ampm_glyph(now: SystemTime, offset_secs: i32) -> &'static str {
-    if local_or_system(now, offset_secs).hour >= 12 {
-        "PM"
-    } else {
-        "AM"
-    }
-}
-
 // ── Alarm row ──────────────────────────────────────────────────────────
 
-/// Build the digital alarm-row node: a fixed-size canvas
-/// wrapping `alarm_row_draws`. `None` when no alarm is set.
+/// The alarm row centred in the footer. `None` when no alarm is set.
 fn alarm_row(size: &DigitalSizeParams, params: &Params, palette: &ClockPalette) -> Option<Node> {
-    let bell = f32::from(size.header_font_size);
-    let mut draws: Vec<Draw> = Vec::with_capacity(2);
-    let total_w = alarm_row_draws(
-        AlarmAnchor::LeftX(0.0),
-        bell / 2.0,
-        bell,
+    let row = alarm::alarm_row(
+        f32::from(size.header_font_size),
         font_weight(params.numbers_font_style),
         palette.alarm_bell,
-        &mut draws,
     )?;
-    Some(center(
-        props!(),
-        [canvas(props!(width: total_w, height: bell), draws)],
-    ))
+    Some(center(props!(), [row]))
 }
 
 // ── Spacer ─────────────────────────────────────────────────────────────

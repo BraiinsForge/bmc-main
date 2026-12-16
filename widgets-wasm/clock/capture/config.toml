@@ -6,6 +6,11 @@ target = "bmc100:full"
 path = "fixtures/bmc100-full-long-month.jsonl.gz"
 target = "bmc100:full"
 
+# Fails when `capture` replays without the language packs.
+[fixtures.bmc100-full-chinese]
+path = "fixtures/bmc100-full-chinese.jsonl.gz"
+target = "bmc100:full"
+
 # A fixture carries no geometry, so one recording serves every viewport. The
 # clock fetches nothing at all, so there is no recorded response for a replay
 # to miss — only the face style and readouts come from the take's params.

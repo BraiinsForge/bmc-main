@@ -21,13 +21,15 @@
 //! Rectangular analog dial — per-resolution dial SVGs stretched to fill
 //! the widget viewport, with numerals and timezone label overlaid.
 
+use bmc_wasm_sdk::prelude::*;
 use bmc_wasm_sdk::*;
+use clocks::alarm::{AlarmAnchor, alarm_cell, alarm_row};
 
 use crate::manifest_params::Params;
 use crate::model::{ClockHandTransition, Frame};
 use crate::screens::parts::{
-    AlarmAnchor, ClockPalette, DateOrder, TzLabel, alarm_row_draws, date_order, f32_from_u32,
-    font_weight, push_utc_offset, resolve_tz_for_label, tz_offset,
+    ClockPalette, TzLabel, f32_from_u32, font_weight, push_utc_offset, resolve_tz_for_label,
+    tz_offset,
 };
 
 use super::{HandAngles, local_clock_components};
@@ -130,15 +132,6 @@ fn pick_size(variant: SizeVariant) -> &'static AnalogRectSizeParams {
         SizeVariant::Large => &ANALOG_RECT_LARGE,
         SizeVariant::Medium => &ANALOG_RECT_MEDIUM,
         SizeVariant::Small => &ANALOG_RECT_SMALL,
-    }
-}
-
-/// Abbreviates the month, unlike the digital date row,
-/// to match the stable rectangular clock's date format.
-fn analog_date_pattern(format: system::DateFormat) -> &'static str {
-    match date_order(format) {
-        DateOrder::MonthFirst => "%a, %b %-d",
-        DateOrder::DayFirst => "%a %-d %b",
     }
 }
 
@@ -252,9 +245,9 @@ pub(crate) fn render(
 
     // Date row (Full only when show_date) — weekday + day-of-month + month name.
     if size.show_date_row && params.show_date {
-        let shifted = now.unix_secs + i64::from(offset_secs);
-        let fmt = system::current().date_format().unwrap_or_default();
-        let date_str = strftime(shifted, analog_date_pattern(fmt));
+        let date_str = now
+            .format_date(tz, DateShape::WeekdayDayMonth, NameWidth::Abbreviated)
+            .unwrap_or_default();
         draws.push(Draw::text(
             viewport_w * (1.0 - SIDE_ROW_X_INSET_FRACTION),
             centre_y,
@@ -265,6 +258,7 @@ pub(crate) fn render(
                 color: palette.text,
                 align: TextAlign::Right,
                 valign: VerticalAlign::Center,
+                text_transform: TextTransform::FirstLetter,
             ),
         ));
     }
@@ -304,16 +298,21 @@ pub(crate) fn render(
     }
 
     // Alarm row (Full only when an alarm is scheduled).
-    if size.show_alarm {
-        let _ = alarm_row_draws(
-            AlarmAnchor::LeftX(viewport_w * SIDE_ROW_X_INSET_FRACTION),
-            centre_y,
-            (40.0 * fit).round(),
-            numerals_weight,
-            palette.alarm_bell,
-            &mut draws,
-        );
-    }
+    let alarm = size
+        .show_alarm
+        .then(|| {
+            let bell = (40.0 * fit).round();
+            alarm_row(bell, numerals_weight, palette.alarm_bell).map(|row| {
+                alarm_cell(
+                    AlarmAnchor::LeftX(viewport_w * SIDE_ROW_X_INSET_FRACTION),
+                    centre_y,
+                    viewport_w,
+                    bell,
+                    row,
+                )
+            })
+        })
+        .flatten();
 
     let h_ang = angles.sweep_hour(hour12, minute);
     let m_ang = angles.sweep_minute(minute);
@@ -332,5 +331,5 @@ pub(crate) fn render(
         &mut hands,
     );
 
-    super::dial_and_hands(viewport_w, viewport_h, draws, hands)
+    super::dial_and_hands(viewport_w, viewport_h, draws, hands, alarm)
 }

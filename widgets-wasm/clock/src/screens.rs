@@ -87,7 +87,7 @@ mod tests {
     use bmc_wasm_sdk::assets::ensure_registered;
     use bmc_wasm_sdk::system::{SnapshotBuilder, TimeFormat};
     use bmc_wasm_sdk::wasm_test;
-    use bmc_wasm_sdk::{Draw, SvgId};
+    use bmc_wasm_sdk::{CrossAlign, Draw, SvgId, TextStyle, TextTransform};
 
     use super::*;
     use crate::model::SizeBucket;
@@ -136,6 +136,24 @@ mod tests {
         }
     }
 
+    /// The style of the paragraph that draws `wanted`.
+    fn style_of(node: &Node, wanted: &str) -> Option<TextStyle> {
+        match node {
+            Node::Column(_, children) | Node::Row(_, children) | Node::Center(_, children) => {
+                children.iter().find_map(|child| style_of(child, wanted))
+            }
+            Node::Paragraph {
+                spans, base_style, ..
+            } => (spans
+                .iter()
+                .map(|span| span.text.as_str())
+                .collect::<String>()
+                == wanted)
+                .then_some(*base_style),
+            _ => None,
+        }
+    }
+
     /// The id every SVG draw in the tree was registered under, wrapped draws included.
     fn svg_ids(node: &Node) -> Vec<Option<SvgId>> {
         let mut out = Vec::new();
@@ -178,10 +196,7 @@ mod tests {
             fixtures::at_bucket(SizeBucket::Full, SEPTEMBER_NOON, fixtures::default_params());
         let texts = texts(&clock_view(&view, &mut HandAngles::default()));
         assert!(texts.contains(&"12:30:00".to_owned()), "{texts:?}");
-        assert!(
-            texts.contains(&"Mon 14 September 2026".to_owned()),
-            "{texts:?}"
-        );
+        assert!(texts.contains(&"Mon 14 Sept 2026".to_owned()), "{texts:?}");
         assert!(texts.contains(&"Prague (+2)".to_owned()), "{texts:?}");
     }
 
@@ -217,7 +232,7 @@ mod tests {
     }
 
     /// The frame BMM101 was designed for: the zone above the digits,
-    /// the numeric date below, `AM` beside them — and no weekday, no alarm.
+    /// the numeric date below, the day period beside them — and no weekday, no alarm.
     #[wasm_test]
     fn the_bmm101_face_splits_the_captions_around_the_digits() {
         system::set_current(
@@ -245,8 +260,89 @@ mod tests {
         };
         assert_eq!(caption_slot(&slots[1]), ["Prague (+1)"]);
         assert_eq!(caption_slot(&slots[5]), ["24.12.2025"]);
-        assert_eq!(texts(&slots[3]), ["12:39:30", "AM"]);
+        assert_eq!(texts(&slots[3]), ["12:39:30", "am"]);
         assert!(!texts(&root).contains(&"06:30".to_owned()), "no alarm row");
+    }
+
+    #[wasm_test]
+    fn without_seconds_the_digits_stop_at_the_minute() {
+        system::set_current(
+            SnapshotBuilder::new()
+                .timezone("Europe/Prague")
+                .time_format(TimeFormat::Hour12)
+                .build(),
+        );
+        let params = Params {
+            show_seconds: false,
+            ..fixtures::default_params()
+        };
+        let view = fixtures::at_bucket(SizeBucket::Bmm101, fixtures::DESIGN_MOMENT, params);
+        let Node::Column(_, slots) = clock_view(&view, &mut HandAngles::default()) else {
+            panic!("BUG: the digital face is a column of slots");
+        };
+        assert_eq!(texts(&slots[3]), ["12:39", "am"]);
+    }
+
+    /// Just before UTC midnight the override's day is not the system zone's.
+    #[wasm_test]
+    fn the_date_row_reads_the_day_in_the_override_zone() {
+        install_prague(false);
+        let params = Params {
+            timezone_override: Some("Europe/London".to_owned()),
+            ..fixtures::default_params()
+        };
+        let view = fixtures::at_bucket(SizeBucket::Full, fixtures::DESIGN_MOMENT, params);
+        let face = clock_view(&view, &mut HandAngles::default());
+        let texts = texts(&face);
+        assert!(texts.contains(&"Tue 23 Dec 2025".to_owned()), "{texts:?}");
+        assert_eq!(
+            style_of(&face, "Tue 23 Dec 2025").map(|style| style.text_transform),
+            Some(TextTransform::FirstLetter)
+        );
+    }
+
+    #[wasm_test]
+    fn an_english_day_period_follows_the_digits() {
+        system::set_current(
+            SnapshotBuilder::new()
+                .timezone("Europe/Prague")
+                .time_format(TimeFormat::Hour12)
+                .language("en-US")
+                .build(),
+        );
+        let view =
+            fixtures::at_bucket(SizeBucket::Full, SEPTEMBER_NOON, fixtures::default_params());
+        let english = texts(&clock_view(&view, &mut HandAngles::default()));
+
+        let at = |wanted: &str| {
+            english
+                .iter()
+                .position(|text| text == wanted)
+                .unwrap_or_else(|| panic!("{wanted:?} is drawn: {english:?}"))
+        };
+        assert!(at("12:30:00") < at("PM"), "{english:?}");
+    }
+
+    /// British English writes `pm`.
+    #[wasm_test]
+    fn a_british_day_period_is_drawn_as_written() {
+        system::set_current(
+            SnapshotBuilder::new()
+                .timezone("Europe/Prague")
+                .time_format(TimeFormat::Hour12)
+                .language("en-GB")
+                .build(),
+        );
+        let view =
+            fixtures::at_bucket(SizeBucket::Full, SEPTEMBER_NOON, fixtures::default_params());
+        let face = clock_view(&view, &mut HandAngles::default());
+
+        assert_eq!(
+            style_of(&face, "pm").map(|style| style.text_transform),
+            Some(TextTransform::None),
+            "{:?}",
+            texts(&face)
+        );
     }
 
     /// A hidden readout leaves its slot in place, so the digits do not move.
@@ -307,7 +403,7 @@ mod tests {
         for numeral in ["12", "3", "6", "9"] {
             assert!(texts.contains(&numeral.to_owned()), "{texts:?}");
         }
-        assert!(texts.contains(&"Mon 14 Sep".to_owned()), "{texts:?}");
+        assert!(texts.contains(&"Mon 14 Sept".to_owned()), "{texts:?}");
         let Node::Center(_, layers) = &face else {
             panic!("BUG: an analog face is its dial and hands, centred");
         };
@@ -327,6 +423,36 @@ mod tests {
                 "the hands canvas draws {}: {hand_ids:?}",
                 hand.name
             );
+        }
+    }
+
+    /// The alarm row is laid over the dial, under the hands, against its face's anchor:
+    /// the rectangular dial's left inset, the round dial's left edge.
+    #[wasm_test]
+    fn an_analog_alarm_row_lies_against_its_face_anchor() {
+        install_prague(true);
+        for (clock_style, align) in [
+            (ClockStyle::AnalogRect, CrossAlign::Start),
+            (ClockStyle::AnalogRound, CrossAlign::End),
+        ] {
+            let params = Params {
+                clock_style,
+                ..fixtures::default_params()
+            };
+            let view = fixtures::at_bucket(SizeBucket::Full, SEPTEMBER_NOON, params);
+            let Node::Center(_, layers) = clock_view(&view, &mut HandAngles::default()) else {
+                panic!("BUG: an analog face is its layers, centred");
+            };
+            let [
+                Node::Canvas { .. },
+                cell @ Node::Column(props, _),
+                Node::Canvas { .. },
+            ] = layers.as_slice()
+            else {
+                panic!("BUG: {clock_style:?}: the dial, the alarm cell, the hands");
+            };
+            assert_eq!(props.cross_align, align, "{clock_style:?}");
+            assert!(texts(cell).contains(&"06:30".to_owned()), "{clock_style:?}");
         }
     }
 

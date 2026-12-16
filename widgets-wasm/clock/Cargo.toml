@@ -16,6 +16,7 @@ crate-type = ["cdylib", "lib"]
 
 [dependencies]
 bmc-wasm-sdk = { path = "../../bmc-wasm-runtime/sdk" }
+clocks = { path = "../lib/clocks" }
 
 [dev-dependencies]
 bmc-wasm-sdk = { path = "../../bmc-wasm-runtime/sdk", features = ["test-support"] }

@@ -42,7 +42,7 @@ const BFM100_DIAMETER: u32 = 480;
 /// The evening first: its hands stand apart, where noon stacks all three on the caption.
 const MOMENTS: [(SystemTime, &str); 3] = [
     (fixtures::MAY_EVENING, "Fri 1 May 2026, 21:05:09"),
-    (fixtures::SEPTEMBER_NOON, "Mon 14 Sep 2026, 12:30:00"),
+    (fixtures::SEPTEMBER_NOON, "Mon 14 Sept 2026, 12:30:00"),
     (fixtures::DESIGN_MOMENT, "Wed 24 Dec 2025, 00:39:30"),
 ];
 
