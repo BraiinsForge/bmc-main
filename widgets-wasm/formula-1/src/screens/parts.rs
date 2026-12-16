@@ -23,8 +23,9 @@
 
 use bmc_wasm_sdk::*;
 
-use bmc_wasm_sdk::system::{self, DateFormat, TimeFormat};
-use bmc_wasm_sdk::typography::{ENDASH, unbroken};
+use bmc_wasm_sdk::figure::{Digits, Figure};
+use bmc_wasm_sdk::prelude::*;
+use bmc_wasm_sdk::typography::unbroken;
 
 use crate::images::{self, ImageKind};
 use crate::model::{ImageUrl, SizeBucket};
@@ -46,7 +47,7 @@ pub mod color {
 /// What a labelled row reads as where the payload named no value.
 ///
 /// Never written at a call site: absence travels as `None`,
-/// and [`stat_row`] alone draws this — so a blank cannot be
+/// and [`stat_value`] alone draws this — so a blank cannot be
 /// painted as though it held something.
 const UNKNOWN: &str = "N/A";
 
@@ -250,28 +251,35 @@ pub enum LabelWeight {
 
 /// Which half of a [`stat_row`] gives way when the row runs out:
 /// the server's string, while the other half holds its whole width.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug)]
 pub enum Yields {
     Label,
     Value,
 }
 
-/// One half of a [`stat_row`]: cut with "…" where it yields,
-/// else one unbreakable line.
-fn stat_half(content: &str, yields: bool) -> (String, TextOverflow) {
-    if yields {
-        (content.to_owned(), TextOverflow::Ellipsis)
-    } else {
-        (unbroken(content), TextOverflow::Wrap)
+/// How one half of a [`stat_row`] meets the end of its room.
+#[derive(Clone, Copy, Debug)]
+enum Half {
+    /// Cut with "…".
+    Yields,
+    /// One unbreakable line.
+    Holds,
+}
+
+fn stat_half(content: &str, half: Half) -> (String, TextOverflow) {
+    match half {
+        Half::Yields => (content.to_owned(), TextOverflow::Ellipsis),
+        Half::Holds => (unbroken(content), TextOverflow::Wrap),
     }
 }
 
-/// A stat's value, or [`UNKNOWN`] dimmed where the payload named none —
-/// the one place either is drawn, so absence always reads as absence.
-fn stat_value(value: Option<&str>, size: u32, yields: bool) -> Node {
+/// A stat's value, or [`UNKNOWN`] dimmed where the payload
+/// named none or the language cannot write it.
+/// The one place either is drawn, so absence always reads as absence.
+fn stat_value(value: Option<&str>, size: u32, half: Half) -> Node {
     let (content, overflow, tone) = match value {
         Some(value) => {
-            let (content, overflow) = stat_half(value, yields);
+            let (content, overflow) = stat_half(value, half);
             (content, overflow, color::TEXT)
         }
         None => (UNKNOWN.to_owned(), TextOverflow::Wrap, color::TEXT_MUTED),
@@ -291,7 +299,11 @@ pub fn stat_row(
     weight: LabelWeight,
     yields: Yields,
 ) -> Node {
-    let (label, overflow) = stat_half(label, yields == Yields::Label);
+    let (label_half, value_half) = match yields {
+        Yields::Label => (Half::Yields, Half::Holds),
+        Yields::Value => (Half::Holds, Half::Yields),
+    };
+    let (label, overflow) = stat_half(label, label_half);
     let label = match weight {
         LabelWeight::Strong => text(
             label,
@@ -309,7 +321,7 @@ pub fn stat_row(
             cross_align: CrossAlign::Center,
             justify_content: Justify::SpaceBetween
         ),
-        [label, stat_value(value, size, yields == Yields::Value)],
+        [label, stat_value(value, size, value_half)],
     )
 }
 
@@ -326,62 +338,41 @@ pub fn stat_col(rows: Vec<Node>) -> Node {
     col(props!(flex: 1.0), children)
 }
 
-/// A wall clock in the operator's 12- or 24-hour preference.
+/// When a session starts, `Fri, 13:00`: its weekday and wall clock.
 #[must_use]
-pub fn clock(at: LocalDateTime) -> String {
-    let minute = at.minute;
-    // `fmt!` takes no width specifier, so the leading zero is our own.
-    let lead = if minute < 10 { "0" } else { "" };
-    match system::current().time_format().unwrap_or_default() {
-        TimeFormat::Hour24 => fmt!("{}:{}{}", at.hour, lead, minute),
-        TimeFormat::Hour12 => {
-            let (hour, half) = match at.hour {
-                0 => (12, "AM"),
-                hour @ 1..=11 => (hour, "AM"),
-                12 => (12, "PM"),
-                hour => (hour - 12, "PM"),
-            };
-            fmt!("{}:{}{} {}", hour, lead, minute, half)
-        }
-    }
+pub fn session_when(at: LocalDateTime) -> Option<String> {
+    at.format(
+        DateShape::Weekday,
+        NameWidth::Abbreviated,
+        TimePrecision::Minute,
+    )
 }
 
-/// A day as `14 Jul`, or `Jul 14` where the operator puts the month first.
-fn day_and_month(at: CalendarDate, month_first: bool) -> String {
-    let (day, month) = (at.day, at.month_short());
-    if month_first {
-        fmt!("{} {}", month, day)
-    } else {
-        fmt!("{} {}", day, month)
-    }
+/// `14 Jul`
+fn day_and_month(at: CalendarDate) -> Option<String> {
+    at.format(DateShape::DayMonth, NameWidth::Abbreviated)
 }
 
 /// A race weekend's span, which drops to one day when it is only one.
-/// The opening day carries no month unless the weekend crosses one.
 #[must_use]
-pub fn date_range(start: CalendarDate, end: Option<CalendarDate>) -> String {
-    // The sport writes a round day-first; only the US setting reverses that,
-    // and a year-first ordering needs a year this label does not carry.
-    let month_first = matches!(
-        system::current().date_format().unwrap_or_default(),
-        DateFormat::MDYyyySlash
-    );
-    let Some(end) = end.filter(|end| *end != start) else {
-        return day_and_month(start, month_first);
-    };
-    let opening = if month_first || start.month != end.month {
-        day_and_month(start, month_first)
-    } else {
-        fmt!("{}", start.day)
-    };
-    fmt!("{} {ENDASH} {}", opening, day_and_month(end, month_first))
+pub fn date_range(start: CalendarDate, end: Option<CalendarDate>) -> Option<String> {
+    end.filter(|end| *end != start)
+        .and_then(|end| start.format_range(end, DateShape::DayMonth, NameWidth::Abbreviated))
+        .or_else(|| day_and_month(start))
 }
 
-/// A championship total in the operator's number format.
+/// A championship total.
 /// Nexus sends a decimal, but no points rule has awarded a fraction since 2022.
 #[must_use]
-pub fn points(total: f64) -> String {
-    format_number!(total, 0)
+pub fn points(total: f64) -> Option<String> {
+    count(total)
+}
+
+/// A whole number with no unit, its digits
+/// as the device writes them: `1,234`.
+#[must_use]
+pub fn count(value: impl Into<f64>) -> Option<String> {
+    Figure::number(value.into(), Digits::Decimals(0)).format_text()
 }
 
 /// The largest box of `bitmap`'s own proportions that fits inside
@@ -525,13 +516,14 @@ pub fn image_placeholder(size: f32, livery: Option<Color>) -> Node {
 
 #[cfg(test)]
 mod tests {
-    use bmc_wasm_sdk::system::NumberFormat;
+    use bmc_wasm_sdk::system::{self, DateFormat, NumberFormat};
+    use bmc_wasm_sdk::typography::ENDASH;
     use bmc_wasm_sdk::wasm_test;
-    use bmc_wasm_sdk::{Node, TextOverflow, cache, encode_image_meta};
+    use bmc_wasm_sdk::{Node, TextOverflow, TextTransform, cache, encode_image_meta};
 
     use super::{
-        CalendarDate, DateFormat, ENDASH, LabelWeight, Yields, clock, contained, date_range, flag,
-        font, points, stat_row, system, unbroken,
+        CalendarDate, LabelWeight, Yields, contained, count, date_range, flag, font, points,
+        session_when, stat_row, unbroken,
     };
     use crate::images::{ImageKind, tag_for};
     use crate::model::ImageUrl;
@@ -616,29 +608,47 @@ mod tests {
                 .build(),
         );
         assert_eq!(
-            points(325.0),
-            "325",
+            points(325.0).as_deref(),
+            Some("325"),
             "a whole total must not print its zero decimal"
         );
         assert_eq!(
-            points(12.6),
-            "13",
+            points(12.6).as_deref(),
+            Some("13"),
             "a stray fraction rounds rather than truncates"
         );
+    }
+
+    #[wasm_test]
+    fn a_count_the_language_cannot_write_is_none_for_the_row_to_draw() {
+        assert_eq!(count(f64::NAN), None);
     }
 
     #[wasm_test]
     fn a_weekend_spanning_days_names_its_month_once() {
         dates(DateFormat::DdMmYyyyDot);
         let range = date_range(weekend_day(21), Some(weekend_day(23)));
-        assert_eq!(range, format!("21 {ENDASH} 23 Aug"));
+        assert_eq!(range, Some(format!("21 {ENDASH} 23 Aug")));
     }
 
     #[wasm_test]
     fn a_weekend_of_one_day_reads_as_that_day() {
         dates(DateFormat::DdMmYyyyDot);
-        assert_eq!(date_range(weekend_day(23), None), "23 Aug");
-        assert_eq!(date_range(weekend_day(23), Some(weekend_day(23))), "23 Aug",);
+        assert_eq!(date_range(weekend_day(23), None).as_deref(), Some("23 Aug"));
+        assert_eq!(
+            date_range(weekend_day(23), Some(weekend_day(23))).as_deref(),
+            Some("23 Aug")
+        );
+    }
+
+    #[wasm_test]
+    fn a_weekend_the_language_cannot_write_is_none_for_the_row_to_draw() {
+        dates(DateFormat::DdMmYyyyDot);
+        let unwritable = CalendarDate {
+            year: 10_000,
+            ..day_of(8, 23)
+        };
+        assert_eq!(date_range(unwritable, None), None);
     }
 
     #[wasm_test]
@@ -648,26 +658,92 @@ mod tests {
         dates(DateFormat::DdMmYyyyDot);
         assert_eq!(
             date_range(across.0, across.1),
-            format!("30 Oct {ENDASH} 1 Nov"),
+            Some(format!("30 Oct {ENDASH} 1 Nov")),
             "dropping the opening month reads as two days of November",
         );
 
         dates(DateFormat::MDYyyySlash);
         assert_eq!(
             date_range(across.0, across.1),
-            format!("Oct 30 {ENDASH} Nov 1")
+            Some(format!("Oct 30 {ENDASH} Nov 1"))
         );
         assert_eq!(
             date_range(weekend_day(21), Some(weekend_day(23))),
-            format!("Aug 21 {ENDASH} Aug 23"),
+            Some(format!("Aug 21 {ENDASH} Aug 23")),
             "month-first names the month on both ends within one month too",
         );
     }
 
+    /// American English writes the shared month once, first: `Aug 21 – 23`.
     #[wasm_test]
-    fn the_clock_keeps_the_leading_zero_of_a_minute() {
-        assert_eq!(clock(weekend_time(23, 13, 0)), "13:00");
-        assert_eq!(clock(weekend_time(21, 9, 5)), "9:05");
+    fn following_the_language_the_language_writes_the_weekend() {
+        system::set_current(
+            system::SnapshotBuilder::new()
+                .date_layout(system::DateLayout::FollowLanguage)
+                .language("en-US")
+                .build(),
+        );
+        let range = date_range(weekend_day(21), Some(weekend_day(23)))
+            .expect("BUG: American English writes a weekend");
+
+        assert!(
+            range.starts_with("Aug 21") && range.ends_with("23"),
+            "{range:?}"
+        );
+        assert_eq!(range.matches("Aug").count(), 1, "{range:?}");
+    }
+
+    #[wasm_test]
+    fn a_session_starts_on_its_weekday_at_its_wall_clock() {
+        dates(DateFormat::DdMmYyyyDot);
+        assert_eq!(
+            session_when(weekend_time(23, 13, 0)).as_deref(),
+            Some("Sun, 13:00")
+        );
+        assert_eq!(
+            session_when(weekend_time(21, 9, 5)).as_deref(),
+            Some("Fri, 09:05")
+        );
+    }
+
+    /// British English writes `pm`, and the session draws it so.
+    #[wasm_test]
+    fn a_session_draws_its_day_period_as_the_language_writes_it() {
+        system::set_current(
+            system::SnapshotBuilder::new()
+                .time_format(system::TimeFormat::Hour12)
+                .language("en-GB")
+                .build(),
+        );
+        let session = stat_row(
+            "Race",
+            session_when(weekend_time(23, 13, 0)).as_deref(),
+            font::ROW,
+            LabelWeight::Muted,
+            Yields::Label,
+        );
+        let Node::Row(_, halves) = session else {
+            panic!("BUG: a stat row is a row");
+        };
+        let Some(Node::Paragraph {
+            base_style, spans, ..
+        }) = halves.last()
+        else {
+            panic!("BUG: a stat row's value is a paragraph");
+        };
+        let written: String = spans.iter().map(|span| span.text.as_str()).collect();
+        assert!(written.ends_with("pm"), "{written:?}");
+        assert_eq!(
+            (
+                base_style.text_transform,
+                spans
+                    .iter()
+                    .map(|span| span.text_transform)
+                    .collect::<Vec<_>>()
+            ),
+            (TextTransform::None, vec![None]),
+            "{written:?}"
+        );
     }
 
     /// The half that holds can't wrap, so it keeps its whole width

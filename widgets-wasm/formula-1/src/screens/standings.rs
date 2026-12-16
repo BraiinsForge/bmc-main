@@ -168,8 +168,8 @@ fn standings_row(entry: &StandingsRow, cols: Columns) -> Node {
     let mut cells = vec![
         cell(
             cols.position,
-            match entry.position {
-                Some(place) => plain(fmt!("{}.", place), size),
+            match entry.position.and_then(parts::count) {
+                Some(place) => plain(fmt!("{place}."), size),
                 None => muted(parts::NO_TABLE_VALUE, size),
             },
         ),
@@ -203,8 +203,8 @@ fn standings_row(entry: &StandingsRow, cols: Columns) -> Node {
         ));
     }
 
-    let (points, points_color) = match entry.points {
-        Some(total) => (parts::points(total), color::TEXT),
+    let (points, points_color) = match entry.points.and_then(parts::points) {
+        Some(total) => (total, color::TEXT),
         None => (parts::NO_TABLE_VALUE.to_owned(), color::TEXT_MUTED),
     };
     // The points take the slack, pinning them to the right edge.

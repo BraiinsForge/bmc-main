@@ -355,10 +355,15 @@ fn chevron(change: i8, tone: Color) -> Node {
 /// The places a driver has gained or lost: a chevron in its own colour,
 /// and the count in the row's. A driver holding station shows a bar
 /// and a zero rather than an empty cell, as the port does.
-/// A change the payload left out gets no chevron, which would claim a direction.
+/// A change the payload left out, or the language cannot write,
+/// gets no chevron, which would claim a direction.
 fn change_cell(change: Option<i8>, size: u32) -> Node {
+    let missing = || plain(parts::NO_TABLE_VALUE, size, color::TEXT_MUTED);
     let Some(change) = change else {
-        return plain(parts::NO_TABLE_VALUE, size, color::TEXT_MUTED);
+        return missing();
+    };
+    let Some(places) = parts::count(change.unsigned_abs()) else {
+        return missing();
     };
     let tone = match change {
         1.. => live_color::GAINED,
@@ -367,10 +372,7 @@ fn change_cell(change: Option<i8>, size: u32) -> Node {
     };
     row(
         props!(gap: space::GAP, cross_align: CrossAlign::Center),
-        [
-            chevron(change, tone),
-            plain(fmt!("{}", change.unsigned_abs()), size, color::TEXT),
-        ],
+        [chevron(change, tone), plain(places, size, color::TEXT)],
     )
 }
 
@@ -439,7 +441,8 @@ fn tire_cell(row_data: &TimingRow) -> Node {
             badge(
                 row_data
                     .tire_age
-                    .map_or_else(|| "?".to_owned(), |age| fmt!("{}", age)),
+                    .and_then(parts::count)
+                    .unwrap_or_else(|| "?".to_owned()),
                 None,
                 Some(live_color::AGE),
                 live_color::AGE_TEXT,
@@ -477,8 +480,8 @@ fn cell(which: Cell, row_data: &TimingRow, bucket: SizeBucket) -> Node {
         color::TEXT
     };
     match which {
-        Cell::Position => match row_data.position {
-            Some(place) => plain(fmt!("{}", place), size, identity),
+        Cell::Position => match row_data.position.and_then(parts::count) {
+            Some(place) => plain(place, size, identity),
             None => plain(parts::NO_TABLE_VALUE, size, parts::color::TEXT_MUTED),
         },
         Cell::TeamLogo => {
@@ -644,8 +647,11 @@ fn header(
 ) -> Node {
     let info = match board {
         // A half-known count reads as a wrong one, so the header drops it.
-        Board::Race => match (data.current_lap, data.total_laps) {
-            (Some(lap), Some(total)) => fmt!("LAP {}/{}", lap, total),
+        Board::Race => match (
+            data.current_lap.and_then(parts::count),
+            data.total_laps.and_then(parts::count),
+        ) {
+            (Some(lap), Some(total)) => fmt!("LAP {lap}/{total}"),
             _ => String::new(),
         },
         Board::Quali | Board::Practice => data.session_label.clone(),
