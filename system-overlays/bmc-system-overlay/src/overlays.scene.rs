@@ -1906,7 +1906,7 @@ fn alarm_cards_now() -> std::time::SystemTime {
 /// An alarm that rings next on `next`'s weekday, its minutes from now, or that is off with no `next`.
 fn sample_alarm(
     id: &str,
-    (hour, minute): (u8, u8),
+    (hour, minute): (u32, u32),
     days_mask: u8,
     next: Option<(Weekday, u64)>,
 ) -> SettingsAlarm {

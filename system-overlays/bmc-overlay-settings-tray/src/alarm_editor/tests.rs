@@ -97,7 +97,7 @@ fn nothing() -> TouchInput {
     }
 }
 
-fn alarm_at(hour: u8, minute: u8) -> SettingsAlarm {
+fn alarm_at(hour: u32, minute: u32) -> SettingsAlarm {
     SettingsAlarm {
         id: "a1".to_owned(),
         hour,
@@ -127,7 +127,7 @@ fn press(editor: &mut AlarmEditor, touches: &TouchInput, t: Instant) -> Option<A
     action
 }
 
-fn time(editor: &AlarmEditor, t: Instant) -> (u8, u8) {
+fn time(editor: &AlarmEditor, t: Instant) -> (u32, u32) {
     let draft = editor.view(t).draft;
     (draft.hour, draft.minute)
 }
@@ -797,7 +797,7 @@ fn epoch_day(hour: u64, minute: u64) -> SystemTime {
     SystemTime::UNIX_EPOCH + Duration::from_secs(hour * 3_600 + minute * 60)
 }
 
-fn draft(hour: u8, minute: u8, days_mask: u8) -> Draft {
+fn draft(hour: u32, minute: u32, days_mask: u8) -> Draft {
     Draft {
         hour,
         minute,

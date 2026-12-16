@@ -43,7 +43,7 @@ use crate::ui::settings::alarms::editor::{
 };
 use crate::ui::settings::clock::Weekday;
 
-const NEW_ALARM_HOUR: u8 = 7;
+const NEW_ALARM_HOUR: u32 = 7;
 /// A held arrow starts repeating after this.
 const HOLD_DELAY: Duration = Duration::from_millis(400);
 /// Then it steps once per this.
@@ -88,8 +88,8 @@ const FIELDS: [StepField; 2] = [StepField::Hour, StepField::Minute];
 /// The time and days being edited.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Draft {
-    pub hour: u8,
-    pub minute: u8,
+    pub hour: u32,
+    pub minute: u32,
     /// Monday in bit 0 through Sunday in bit 6; none rings once.
     pub days_mask: u8,
 }
@@ -138,8 +138,8 @@ impl Draft {
     /// so it moves as the wheel shows it: minutes carry into the hour.
     fn selected(self, roll: Option<Roll>, tap: Option<Tap>) -> Self {
         let wheel = TimeWheel {
-            hour: self.hour.into(),
-            minute: self.minute.into(),
+            hour: self.hour,
+            minute: self.minute,
             // What the wheel draws plays no part in the time it selects.
             clock: Clock::H24,
             key: WHEEL_KEY,
@@ -152,8 +152,8 @@ impl Draft {
         };
         let (hour, minute) = wheel.selected(tap);
         Self {
-            hour: u8::try_from(hour).expect("BUG: the wheel selects an hour of the day"),
-            minute: u8::try_from(minute).expect("BUG: the wheel selects a minute of the hour"),
+            hour,
+            minute,
             ..self
         }
     }
@@ -243,8 +243,8 @@ pub enum Action {
     /// Add the alarm (`id` is `None`) or move it to this time and these days.
     Save {
         id: Option<String>,
-        hour: u8,
-        minute: u8,
+        hour: u32,
+        minute: u32,
         days_mask: u8,
     },
     Delete(String),

@@ -277,7 +277,7 @@ mod tests {
     };
     use crate::ui::settings::alarms::{Failure, RefusedSwitch};
 
-    fn alarm(id: &str, hour: u8, enabled: bool) -> SettingsAlarm {
+    fn alarm(id: &str, hour: u32, enabled: bool) -> SettingsAlarm {
         SettingsAlarm {
             id: id.to_owned(),
             hour,
@@ -289,7 +289,7 @@ mod tests {
     }
 
     /// `count` alarms an hour apart, `a0` the earliest.
-    fn alarms(count: u8) -> Vec<SettingsAlarm> {
+    fn alarms(count: u32) -> Vec<SettingsAlarm> {
         (0..count)
             .map(|index| alarm(&format!("a{index}"), index, true))
             .collect()

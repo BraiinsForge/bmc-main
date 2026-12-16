@@ -35,7 +35,7 @@ const HIT: TouchHit = TouchHit {
     height: 10.0,
 };
 
-fn alarm(id: &str, hour: u8) -> SettingsAlarm {
+fn alarm(id: &str, hour: u32) -> SettingsAlarm {
     SettingsAlarm {
         id: id.to_owned(),
         hour,
@@ -294,7 +294,7 @@ fn a_new_alarm_lands_on_the_page_that_shows_it() {
         .map(|hour| {
             alarm(
                 &format!("a{hour}"),
-                u8::try_from(hour).expect("BUG: a page holds a few alarms"),
+                u32::try_from(hour).expect("BUG: a page holds a few alarms"),
             )
         })
         .collect();
@@ -401,7 +401,7 @@ fn a_new_visit_starts_the_list_on_its_first_page() {
         .map(|hour| {
             alarm(
                 &format!("a{hour}"),
-                u8::try_from(hour).expect("BUG: a page holds a few alarms"),
+                u32::try_from(hour).expect("BUG: a page holds a few alarms"),
             )
         })
         .collect();
@@ -418,7 +418,7 @@ fn an_edit_answered_without_an_id_shows_the_page_of_the_alarm_it_edited() {
         .map(|hour| {
             alarm(
                 &format!("a{hour}"),
-                u8::try_from(hour).expect("BUG: a page holds a few alarms"),
+                u32::try_from(hour).expect("BUG: a page holds a few alarms"),
             )
         })
         .collect();

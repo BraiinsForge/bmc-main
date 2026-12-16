@@ -160,7 +160,7 @@ pub enum HourFormat {
 
 /// A time of day, "07:00" on a 24-hour clock and "7:00 AM" on a 12-hour one.
 #[must_use]
-pub fn time_label(intl: &Intl, hour: u8, minute: u8, clock: HourFormat) -> String {
+pub fn time_label(intl: &Intl, hour: u32, minute: u32, clock: HourFormat) -> String {
     if clock == HourFormat::H24 {
         return format!("{hour:02}:{minute:02}");
     }
@@ -256,7 +256,7 @@ mod tests {
     #[test]
     fn an_hour_off_the_dial_from_the_wire_reads_without_overflowing() {
         assert_eq!(
-            time_label(&english(), u8::MAX, 0, HourFormat::H12),
+            time_label(&english(), u32::MAX, 0, HourFormat::H12),
             "3:00 PM"
         );
     }

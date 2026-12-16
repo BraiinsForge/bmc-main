@@ -266,16 +266,16 @@ pub enum SettingsRequest {
     ReconfigureWifi,
     AddAlarm {
         serial: u32,
-        hour: u8,
-        minute: u8,
+        hour: u32,
+        minute: u32,
         days_mask: u8,
     },
     /// Move an alarm to another time and days, keeping the rest of it.
     EditAlarm {
         serial: u32,
         id: String,
-        hour: u8,
-        minute: u8,
+        hour: u32,
+        minute: u32,
         days_mask: u8,
     },
     SetAlarmEnabled {
@@ -308,8 +308,8 @@ pub struct SettingsCaps {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettingsAlarm {
     pub id: String,
-    pub hour: u8,
-    pub minute: u8,
+    pub hour: u32,
+    pub minute: u32,
     /// Monday in bit 0 through Sunday in bit 6; none rings once.
     pub days_mask: u8,
     pub enabled: bool,

@@ -989,25 +989,14 @@ impl LayerSurfaceClient {
                 hour,
                 minute,
                 days_mask,
-            } => settings.add_alarm(
-                serial,
-                u32::from(hour),
-                u32::from(minute),
-                u32::from(days_mask),
-            ),
+            } => settings.add_alarm(serial, hour, minute, u32::from(days_mask)),
             SettingsRequest::EditAlarm {
                 serial,
                 id,
                 hour,
                 minute,
                 days_mask,
-            } => settings.edit_alarm(
-                serial,
-                id,
-                u32::from(hour),
-                u32::from(minute),
-                u32::from(days_mask),
-            ),
+            } => settings.edit_alarm(serial, id, hour, minute, u32::from(days_mask)),
             SettingsRequest::SetAlarmEnabled {
                 serial,
                 id,
@@ -1340,10 +1329,9 @@ struct WireAlarm {
     snoozed: u32,
 }
 
-/// An `alarm` event as the overlay reads it. Out-of-range numbers saturate,
-/// and a next ring on a weekday that does not exist is dropped, as nothing could word it.
+/// An `alarm` event as the overlay reads it.
+/// A next ring on a weekday that does not exist is dropped, as nothing could word it.
 fn settings_alarm(wire: WireAlarm) -> crate::overlay::SettingsAlarm {
-    let narrow = |value: u32| u8::try_from(value).unwrap_or(u8::MAX);
     let next_ring = if wire.next_ring_utc == 0 {
         None
     } else if let Ok(weekday) = crate::overlay::Weekday::try_from(wire.next_ring_weekday) {
@@ -1363,9 +1351,9 @@ fn settings_alarm(wire: WireAlarm) -> crate::overlay::SettingsAlarm {
     };
     crate::overlay::SettingsAlarm {
         id: wire.id,
-        hour: narrow(wire.hour),
-        minute: narrow(wire.minute),
-        days_mask: narrow(wire.days_mask),
+        hour: wire.hour,
+        minute: wire.minute,
+        days_mask: u8::try_from(wire.days_mask).unwrap_or(u8::MAX),
         enabled: wire.enabled != 0,
         next_ring,
     }

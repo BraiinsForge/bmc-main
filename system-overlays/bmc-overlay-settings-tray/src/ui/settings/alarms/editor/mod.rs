@@ -366,8 +366,8 @@ fn body(screen: &SettingsScreen<'_>, editor: &EditorView) -> Node {
         HourFormat::H12 => Clock::H12(Periods { am: &am, pm: &pm }),
     };
     let time = TimeWheel {
-        hour: editor.draft.hour.into(),
-        minute: editor.draft.minute.into(),
+        hour: editor.draft.hour,
+        minute: editor.draft.minute,
         clock,
         key: WHEEL_KEY,
         icons: ArrowIcons {

@@ -42,7 +42,7 @@ fn now() -> SystemTime {
     SystemTime::UNIX_EPOCH + Duration::from_secs(NOW_SECS)
 }
 
-fn alarm(id: &str, hour: u8, days_mask: u8, enabled: bool) -> SettingsAlarm {
+fn alarm(id: &str, hour: u32, days_mask: u8, enabled: bool) -> SettingsAlarm {
     SettingsAlarm {
         id: id.to_owned(),
         hour,
