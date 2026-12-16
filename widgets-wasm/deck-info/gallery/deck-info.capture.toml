@@ -1,0 +1,22 @@
+# The widget at every size, with the Deck's address and without one.
+
+size = "1280x1100"
+sheet = "sheet.png"
+report = "capture.json"
+settle = true
+
+[[shot]]
+name = "address"
+scene = "bmc_gallery::deck_info::Deck Info"
+frames = 4
+
+[shot.knobs]
+Network = "Address"
+
+[[shot]]
+name = "no-address"
+scene = "bmc_gallery::deck_info::Deck Info"
+frames = 4
+
+[shot.knobs]
+Network = "No address"

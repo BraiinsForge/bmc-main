@@ -1,0 +1,10 @@
+# Deck Info dev tasks: `just widgets::deck-info::capture`, or bare
+# `just capture` from this directory.
+
+import '../../common.justfile'
+
+root_justfile := parent_directory(parent_directory(source_directory())) / "justfile"
+
+# Render gallery scenes headlessly; NAME picks one recipe, default all.
+capture NAME="*":
+    @just --justfile {{ root_justfile }} wasm::scenes deck-info "{{ NAME }}"

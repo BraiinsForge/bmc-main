@@ -878,6 +878,7 @@ dependencies = [
  "bmc-wasm-sdk",
  "braiins-pool",
  "clock",
+ "deck-info",
  "femtovg",
  "fleet-management",
  "formula-1",
@@ -2050,6 +2051,14 @@ dependencies = [
  "wayland-client",
  "wayland-scanner",
  "wayland-server",
+]
+
+[[package]]
+name = "deck-info"
+version = "0.1.0"
+dependencies = [
+ "bmc-forge-ui",
+ "bmc-wasm-sdk",
 ]
 
 [[package]]
