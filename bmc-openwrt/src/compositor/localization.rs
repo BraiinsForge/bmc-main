@@ -19,7 +19,7 @@
 // the grant above.
 
 //! `deck_localization_v1` server side.
-//! The offered languages, then the device language, the clock and the first day of the week
+//! The offered languages, then the device language, the clock, the first day of the week and the time zone
 //! are replayed to every overlay that binds and pushed on every change;
 //! a language an overlay asks for waits here until the loop forwards it to bmc.
 
@@ -47,6 +47,8 @@ pub struct LocalizationState {
     offered: Option<String>,
     time_system: Option<WireTimeSystem>,
     first_day_of_week: Option<Weekday>,
+    /// An IANA name.
+    time_zone: Option<String>,
     /// The tag an overlay asked for since the loop last took it; the newest request wins.
     pending: Option<String>,
     /// Whether a request awaits its answer: the next announcement goes out
@@ -62,8 +64,8 @@ impl LocalizationState {
             SettingUpdate::Languages(languages) => self.set_languages(languages),
             SettingUpdate::TimeFormat(system) => self.set_time_system(*system),
             SettingUpdate::FirstDayOfWeek(day) => self.set_first_day_of_week(*day),
-            SettingUpdate::Timezone(_)
-            | SettingUpdate::NightMode(_)
+            SettingUpdate::Timezone(name) => self.set_time_zone(name),
+            SettingUpdate::NightMode(_)
             | SettingUpdate::DateFormat(_)
             | SettingUpdate::NumberFormat(_)
             | SettingUpdate::TemperatureUnit(_)
@@ -119,6 +121,14 @@ impl LocalizationState {
         self.first_day_of_week = Some(day);
     }
 
+    fn set_time_zone(&mut self, name: &str) {
+        self.resources.retain(Resource::is_alive);
+        for resource in &self.resources {
+            send_time_zone(resource, name);
+        }
+        self.time_zone = Some(name.to_owned());
+    }
+
     /// Hold the language an overlay asked for until the loop takes it.
     fn request_language(&mut self, tag: String) {
         if self.offered.is_none() {
@@ -148,6 +158,12 @@ fn send_time_system(resource: &DeckLocalizationV1, system: WireTimeSystem) {
 fn send_first_day_of_week(resource: &DeckLocalizationV1, day: Weekday) {
     if resource.version() >= deck_localization_v1::EVT_FIRST_DAY_OF_WEEK_SINCE {
         resource.first_day_of_week(day);
+    }
+}
+
+fn send_time_zone(resource: &DeckLocalizationV1, name: &str) {
+    if resource.version() >= deck_localization_v1::EVT_TIME_ZONE_SINCE {
+        resource.time_zone(wire_text(name));
     }
 }
 
@@ -198,6 +214,9 @@ impl GlobalDispatch<DeckLocalizationV1, ()> for CompositorState {
         if let Some(day) = state.localization.first_day_of_week {
             send_first_day_of_week(&resource, day);
         }
+        if let Some(name) = &state.localization.time_zone {
+            send_time_zone(&resource, name);
+        }
         state.localization.resources.push(resource);
     }
 }
@@ -247,8 +266,8 @@ mod tests {
         localization: Option<client_api::DeckLocalizationV1>,
         languages: Vec<Option<String>>,
         offered: Vec<String>,
-        /// The clock and the first day of the week, one line each, in arrival order.
-        habits: Vec<String>,
+        /// The clock, the first day of the week and the time zone, one line each, in arrival order.
+        time_settings: Vec<String>,
         /// Interface version to bind; `None` takes the newest.
         bind_version: Option<u32>,
         /// Every event's name, in the order it arrived.
@@ -313,11 +332,15 @@ mod tests {
                 }
                 client_api::Event::TimeSystem { value } => {
                     state.heard.push("time_system");
-                    state.habits.push(format!("{value:?}"));
+                    state.time_settings.push(format!("{value:?}"));
                 }
                 client_api::Event::FirstDayOfWeek { day } => {
                     state.heard.push("first_day_of_week");
-                    state.habits.push(format!("{day:?}"));
+                    state.time_settings.push(format!("{day:?}"));
+                }
+                client_api::Event::TimeZone { name } => {
+                    state.heard.push("time_zone");
+                    state.time_settings.push(name);
                 }
                 other => panic!("BUG: unexpected deck_localization_v1 event {other:?}"),
             }
@@ -585,35 +608,41 @@ mod tests {
         for setting in [
             SettingUpdate::TimeFormat(TimeSystem::Hour12),
             SettingUpdate::FirstDayOfWeek(WeekDay::Sunday),
+            SettingUpdate::Timezone("Europe/Prague".to_owned()),
         ] {
             compositor.localization.on_setting(&setting);
         }
     }
 
+    const TIME_SETTINGS: [&str; 3] = ["Value(Hour12)", "Value(Sunday)", "Europe/Prague"];
+
     #[test]
-    fn a_device_that_offers_no_languages_still_tells_its_clock_and_week() {
+    fn a_device_that_offers_no_languages_still_tells_its_time_settings() {
         let (mut display, mut compositor) = compositor();
         announce_time_settings(&mut compositor);
 
         let late = bind(&mut display, &mut compositor);
 
-        assert_eq!(late.client.heard, ["time_system", "first_day_of_week"]);
-        assert_eq!(late.client.habits, ["Value(Hour12)", "Value(Sunday)"]);
+        assert_eq!(
+            late.client.heard,
+            ["time_system", "first_day_of_week", "time_zone"]
+        );
+        assert_eq!(late.client.time_settings, TIME_SETTINGS);
     }
 
     #[test]
-    fn a_changed_clock_and_week_reach_a_bound_overlay() {
+    fn changed_time_settings_reach_a_bound_overlay() {
         let (mut display, mut compositor) = compositor();
         let mut bound = bind(&mut display, &mut compositor);
 
         announce_time_settings(&mut compositor);
         bound.collect_next(&mut display, &mut compositor);
 
-        assert_eq!(bound.client.habits, ["Value(Hour12)", "Value(Sunday)"]);
+        assert_eq!(bound.client.time_settings, TIME_SETTINGS);
     }
 
     #[test]
-    fn a_v1_bind_is_told_of_no_clock_or_week() {
+    fn a_v1_bind_is_told_of_no_time_settings() {
         let (mut display, mut compositor) = compositor();
         announce_time_settings(&mut compositor);
 

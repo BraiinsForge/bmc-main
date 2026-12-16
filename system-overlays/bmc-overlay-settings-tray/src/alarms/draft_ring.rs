@@ -37,13 +37,15 @@ pub(super) struct DraftRing {
 #[derive(Debug)]
 struct Question {
     serial: u32,
-    draft: Draft,
+    /// The draft asked about, `None` once the time zone changed since,
+    /// as the answer on its way may still be in the old one.
+    draft: Option<Draft>,
     since: Instant,
 }
 
 #[derive(Debug)]
 struct Answer {
-    /// The draft it holds for, `None` once the alarms or the time zone changed since.
+    /// The draft it holds for, `None` once the time zone changed since.
     draft: Option<Draft>,
     ring: Option<SystemTime>,
 }
@@ -63,7 +65,7 @@ impl DraftRing {
     pub(super) fn asked(&mut self, serial: u32, draft: Draft, now: Instant) {
         if let Some(unanswered) = self.out.replace(Question {
             serial,
-            draft,
+            draft: Some(draft),
             since: now,
         }) {
             tracing::warn!(
@@ -76,7 +78,7 @@ impl DraftRing {
     pub(super) fn on_answer(&mut self, serial: u32, ring: Option<SystemTime>) {
         if let Some(question) = self.out.take_if(|question| question.serial == serial) {
             self.answer = Some(Answer {
-                draft: Some(question.draft),
+                draft: question.draft,
                 ring,
             });
         }
@@ -84,6 +86,9 @@ impl DraftRing {
 
     /// Asks anew about the same draft, the last answer showing meanwhile.
     pub(super) fn ask_again(&mut self) {
+        if let Some(question) = self.out.as_mut() {
+            question.draft = None;
+        }
         if let Some(answer) = self.answer.as_mut() {
             answer.draft = None;
         }

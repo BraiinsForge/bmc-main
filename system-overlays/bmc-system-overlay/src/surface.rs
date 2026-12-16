@@ -355,6 +355,28 @@ impl State {
         self.pending_localization.language = Some(language);
     }
 
+    fn note_localization_event(&mut self, event: deck_localization_v1::Event) {
+        use deck_localization_v1::Event;
+        match event {
+            Event::Language { value } => {
+                self.note_language(value.as_deref());
+            }
+            Event::Languages { tags } => self.note_languages(&tags),
+            Event::TimeSystem { value } => match value {
+                WEnum::Value(system) => self.pending_localization.time_system = Some(system),
+                WEnum::Unknown(raw) => tracing::warn!(raw, "unknown time system"),
+            },
+            Event::FirstDayOfWeek { day } => match day {
+                WEnum::Value(day) => self.pending_localization.first_day_of_week = Some(day),
+                WEnum::Unknown(raw) => tracing::warn!(raw, "first day of the week is no weekday"),
+            },
+            Event::TimeZone { name } => {
+                self.pending_localization.time_zone = Some(name);
+            }
+            other => tracing::debug!(?other, "unhandled deck_localization_v1 event"),
+        }
+    }
+
     fn note_languages(&mut self, tags: &str) {
         let languages = tags
             .split_whitespace()
@@ -1426,21 +1448,7 @@ impl Dispatch<DeckLocalizationV1, ()> for State {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        match event {
-            deck_localization_v1::Event::Language { value } => {
-                state.note_language(value.as_deref());
-            }
-            deck_localization_v1::Event::Languages { tags } => state.note_languages(&tags),
-            deck_localization_v1::Event::TimeSystem { value } => match value {
-                WEnum::Value(system) => state.pending_localization.time_system = Some(system),
-                WEnum::Unknown(raw) => tracing::warn!(raw, "unknown time system"),
-            },
-            deck_localization_v1::Event::FirstDayOfWeek { day } => match day {
-                WEnum::Value(day) => state.pending_localization.first_day_of_week = Some(day),
-                WEnum::Unknown(raw) => tracing::warn!(raw, "first day of the week is no weekday"),
-            },
-            other => tracing::debug!(?other, "unhandled deck_localization_v1 event"),
-        }
+        state.note_localization_event(event);
     }
 }
 
@@ -2148,6 +2156,36 @@ mod tests {
         assert_eq!(
             state.pending_localization.languages,
             Some(vec![Language::EN_GB, Language::ZH])
+        );
+    }
+
+    #[test]
+    fn the_time_settings_are_kept_for_the_overlay() {
+        use ::deck_localization_v1::client::deck_localization_v1::Event;
+        let mut state = State::default();
+
+        for event in [
+            Event::TimeSystem {
+                value: WEnum::Value(crate::overlay::TimeSystem::Hour12),
+            },
+            Event::FirstDayOfWeek {
+                day: WEnum::Value(crate::overlay::Weekday::Sunday),
+            },
+            Event::TimeZone {
+                name: "Europe/Prague".to_owned(),
+            },
+        ] {
+            state.note_localization_event(event);
+        }
+
+        assert_eq!(
+            state.pending_localization,
+            crate::overlay::LocalizationEvents {
+                time_system: Some(crate::overlay::TimeSystem::Hour12),
+                first_day_of_week: Some(crate::overlay::Weekday::Sunday),
+                time_zone: Some("Europe/Prague".to_owned()),
+                ..crate::overlay::LocalizationEvents::default()
+            }
         );
     }
 

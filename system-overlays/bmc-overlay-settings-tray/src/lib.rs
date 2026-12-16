@@ -1182,6 +1182,10 @@ impl SystemOverlay for SettingsTrayOverlay {
         }
     }
 
+    fn on_time_zone(&mut self, _name: &str) {
+        self.alarms.on_time_zone();
+    }
+
     fn on_alarms(&mut self, alarms: &[ListedAlarm]) {
         let now = Instant::now();
         let shown = self.alarms.list_view(now);

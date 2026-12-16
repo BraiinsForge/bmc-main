@@ -19,7 +19,7 @@
 // the grant above.
 
 //! Vendored `deck-localization-v1.xml` Wayland protocol: the device language,
-//! and from version 2 the clock and the first day of the week, for the system overlays.
+//! and from version 2 the clock, the first day of the week and the time zone, for the system overlays.
 
 /// Server-side protocol bindings (for the compositor).
 pub mod server {

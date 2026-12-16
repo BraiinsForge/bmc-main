@@ -72,9 +72,9 @@ Optional:
     the capabilities, never on this string.
   - `on_platform_system_version(version)` — The system version the web app shows, delivered once after the product name;
     a compositor below v5, or a device that cannot tell its version, never sends it.
-- `on_time_system(system)` / `on_first_day_of_week(day)` — The user's clock and first day of the week, over
-  `deck_localization_v1`, which the framework binds for every overlay. Delivered before `tick`, on bind and on every
-  change. A value this framework does not know is dropped.
+- `on_time_system(system)` / `on_first_day_of_week(day)` / `on_time_zone(name)` — The user's clock, first day of the
+  week and time zone, over `deck_localization_v1`, which the framework binds for every overlay. Delivered before `tick`,
+  on bind and on every change. A value this framework does not know is dropped.
 - `uses_alarm_management() -> bool` — Whether to bind `deck_alarm_management_v1`, which gates the hooks below.
   - `on_alarm_management_offered` — The global was bound, which the compositor advertises only where the device has
     alarms. Delivered before the global's first event.
@@ -160,19 +160,20 @@ context, runs `init`, and arms the screen edge if the overlay opted in.
 Each host loop pass touches every overlay in a fixed order (`bmc-wasm-host/src/main_loop.rs`):
 
 1. `dispatch(egl)` — drain Wayland events: deliver touch, pick up reveal/hide, settings events (including preemption),
-   alarm ring/stop, device-info and Wi-Fi setup events, translate `wl_buffer.release` into freed export slots, and react
-   to a configure-driven resize.
+   alarm ring/stop, the alarm list and answers, platform, localization, device-info and Wi-Fi setup events, translate
+   `wl_buffer.release` into freed export slots, and react to a configure-driven resize.
 2. `tick(now)` — run the overlay's background work and recompute visibility. For a screen-edge overlay, visible means
    *revealed by the compositor* **and** the overlay's own `tick` says it wants to be on screen.
 3. `needs_hide()` → `hide(egl)` — if mapped but no longer visible, attach a NULL buffer, round-trip the unmap, free the
    export buffers, and (for an edge overlay) re-arm the edge.
 4. `needs_render(now)` → `render_hosted_overlay(...)` — if it should draw this pass, render through the shared renderer
    and submit to the overlay's own layer surface.
-5. `forward_settings_requests()` / `forward_alarm_requests()` / `forward_wifi_setup_requests()` /
-   `forward_device_info_requests()` — drain and send any `deck_settings_v1` / `deck_alarm_v1` /
-   `deck_alarm_management_v1` / `deck_wifi_setup_v1` / `deck_device_info_v1` requests the overlay produced (a
-   brightness drag, a Stop/Snooze tap, a tap on a network or on Continue is read during `render`, so this runs *after*
-   render so the request goes out the same pass).
+5. `forward_settings_requests()` / `forward_alarm_requests()` / `forward_alarm_management_requests()` /
+   `forward_wifi_setup_requests()` / `forward_localization_requests()` / `forward_device_info_requests()` — drain and
+   send any `deck_settings_v1` / `deck_alarm_v1` / `deck_alarm_management_v1` / `deck_wifi_setup_v1` /
+   `deck_localization_v1` / `deck_device_info_v1` requests the overlay produced (a brightness drag, a Stop/Snooze tap, a
+   tap on a network or on Continue is read during `render`, so this runs *after* render so the request goes out the same
+   pass).
 
 A failed or disconnected overlay is shut down (freeing its GPU resources) and dropped from the list; a `retain` would
 skip `shutdown(egl)` and leak, because the render target does not free on `Drop`.

@@ -238,6 +238,11 @@ impl Alarms {
         self.draft_ring.shown(now)
     }
 
+    /// The device moved to another time zone, where the open editor's draft rings at another instant.
+    pub(crate) fn on_time_zone(&mut self) {
+        self.draft_ring.ask_again();
+    }
+
     fn sent_by_editor(&mut self, serial: u32) {
         if let Some(editor) = self.editor.as_mut() {
             editor.sent(serial);
@@ -247,8 +252,6 @@ impl Alarms {
     /// A complete list from bmc.
     pub(crate) fn on_list(&mut self, alarms: &[ListedAlarm]) {
         self.list.on_list(alarms);
-        // bmc sends the list anew when the time zone changes, which moves the draft's ring too.
-        self.draft_ring.ask_again();
         if let Some(Action::Close) = self
             .editor
             .as_mut()

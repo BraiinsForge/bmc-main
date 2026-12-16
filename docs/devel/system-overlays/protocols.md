@@ -7,11 +7,12 @@ System overlays use small Wayland protocols beyond `wlr-layer-shell`, each its o
 `system-overlays/`. Each crate carries the `.xml` and generates both server and client bindings with `wayland_scanner`
 (`generate_server_code!` / `generate_client_code!`), matching the `bmc-widget-protocol` convention.
 
-The first two are forks with deliberately renamed interfaces. The device-info, alarm, upgrade, platform and Wi-Fi setup
-protocols are Deck-owned. The `deck_` prefix follows the `deck_widget` precedent of not impersonating someone else's
-protocol: the contracts differ from their upstreams, so keeping the upstream interface names would mislead the next
-reader into assuming upstream semantics. The compositor-side dispatch for each is in
-[`compositor-integration.md`](compositor-integration.md); the client-side binding is in [`framework.md`](framework.md).
+The first two are forks with deliberately renamed interfaces. The device-info, alarm, alarm management, upgrade,
+platform, localization and Wi-Fi setup protocols are Deck-owned. The `deck_` prefix follows the `deck_widget` precedent
+of not impersonating someone else's protocol: the contracts differ from their upstreams, so keeping the upstream
+interface names would mislead the next reader into assuming upstream semantics. The compositor-side dispatch for each is
+in [`compositor-integration.md`](compositor-integration.md); the client-side binding is in
+[`framework.md`](framework.md).
 
 ## `deck_screen_edge_v1`
 
@@ -390,8 +391,8 @@ out where the zone is: a UTC instant (Unix seconds; Wayland has no 64-bit intege
 shows then, both 0 while the alarm is off or bmc has no ring worked out for it, and whether that ring is a pending
 snooze. For a draft that bmc has not seen, the editor's "Rings in" line asks with `query_draft_ring`, and bmc answers
 from the cron rule the alarm would be scheduled by, so the line holds across a DST switch too. The tray asks again when
-the draft changes, one question at a time. Days travel as a mask, Monday in bit 0 through Sunday in bit 6, and an empty
-mask rings once.
+the draft or the device's time zone (`deck_localization_v1`) changes, one question at a time. Days travel as a mask,
+Monday in bit 0 through Sunday in bit 6, and an empty mask rings once.
 
 Every alarm request carries a `serial` the overlay picks and gets exactly one `alarm_result` back with it, so a Save, a
 switch flip or a delete knows how it ended and an add learns the new alarm's id. The list that shows a change goes out
@@ -417,7 +418,9 @@ it carries.
 | `set_language(value)`    | request | 1     | Answered by a `language` event to every binding                      |
 | `time_system(value)`     | event   | 2     | The 12- or 24-hour clock; on bind and on change                      |
 | `first_day_of_week(day)` | event   | 2     | The `weekday` enum, Monday 1 to Sunday 7; on bind and on change      |
+| `time_zone(name)`        | event   | 2     | The IANA name; on bind and on change                                 |
 
 A device without the i18n marker (see [`docs/deployment.md`](../../deployment.md)) offers no languages: it sends no
-`languages` and ignores `set_language`. Its clock and first day of the week are settings all the same, so the global is
-there. Before version 2 the compositor of such a device advertised none.
+`languages`, need not send a `language` (an overlay then speaks English), and ignores `set_language`. Its clock, first
+day of the week and time zone are settings all the same, so the global is there. Before version 2 the compositor of such
+a device advertised none.

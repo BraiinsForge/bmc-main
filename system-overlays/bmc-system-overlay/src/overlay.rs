@@ -1267,6 +1267,10 @@ pub trait SystemOverlay {
     /// Default: no-op.
     fn on_first_day_of_week(&mut self, _day: Weekday) {}
 
+    /// The device's time zone, as an IANA name: on connect and on every change, before `tick`.
+    /// Default: no-op.
+    fn on_time_zone(&mut self, _name: &str) {}
+
     /// One-shot notification that a restart request was declined. Called
     /// before `tick`. Default: no-op.
     fn on_restart_declined(&mut self, _reason: RestartDeclined) {}
@@ -1478,6 +1482,7 @@ pub(crate) struct LocalizationEvents {
     pub language: Option<Option<Language>>,
     pub time_system: Option<TimeSystem>,
     pub first_day_of_week: Option<Weekday>,
+    pub time_zone: Option<String>,
 }
 
 /// Hand the overlay the received localization events, and word its frames in the language:
@@ -1494,6 +1499,9 @@ pub(crate) fn deliver_localization(
     }
     if let Some(day) = events.first_day_of_week {
         overlay.on_first_day_of_week(day);
+    }
+    if let Some(name) = events.time_zone {
+        overlay.on_time_zone(&name);
     }
     if let Some(offered) = events.languages {
         overlay.on_languages(&offered);
@@ -1690,6 +1698,7 @@ mod tests {
         system_version: Option<String>,
         time_system: Option<TimeSystem>,
         first_day_of_week: Option<Weekday>,
+        time_zone: Option<String>,
         #[expect(
             clippy::option_option,
             reason = "outer Option records a delivery; inner Option is what it carried"
@@ -1744,6 +1753,10 @@ mod tests {
             self.first_day_of_week = Some(day);
         }
 
+        fn on_time_zone(&mut self, name: &str) {
+            self.time_zone = Some(name.to_owned());
+        }
+
         fn on_language(&mut self, language: Option<Language>) {
             self.language = Some(language);
         }
@@ -1793,9 +1806,9 @@ mod tests {
         assert_eq!(overlay.product_name, None);
     }
 
-    /// A device without languages announces none, which must not hold these two back.
+    /// A device without languages announces none, which must not hold these back.
     #[test]
-    fn the_clock_and_the_week_reach_an_overlay_without_a_language() {
+    fn the_time_settings_reach_an_overlay_without_a_language() {
         let mut overlay = RecordingPlatformOverlay::default();
         deliver_localization(
             &mut overlay,
@@ -1804,11 +1817,13 @@ mod tests {
             LocalizationEvents {
                 time_system: Some(TimeSystem::Hour12),
                 first_day_of_week: Some(Weekday::Sunday),
+                time_zone: Some("Europe/Prague".to_owned()),
                 ..LocalizationEvents::default()
             },
         );
         assert_eq!(overlay.time_system, Some(TimeSystem::Hour12));
         assert_eq!(overlay.first_day_of_week, Some(Weekday::Sunday));
+        assert_eq!(overlay.time_zone.as_deref(), Some("Europe/Prague"));
         assert_eq!(overlay.language, None);
     }
 

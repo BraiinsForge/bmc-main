@@ -633,9 +633,33 @@ fn a_draft_with_no_ring_is_not_asked_about_over_and_over() {
 }
 
 #[test]
-fn a_new_list_asks_about_the_draft_again() {
+fn a_new_time_zone_asks_about_the_draft_again() {
     let t0 = Instant::now();
     let mut screens = with_known_ring(t0);
-    screens.on_list(&[]);
+    screens.on_time_zone();
+    assert!(screens.ask_draft_ring(t0, WALL).is_some());
+}
+
+/// Other alarms do not move when the draft rings.
+#[test]
+fn a_new_list_asks_nothing_about_the_draft() {
+    let t0 = Instant::now();
+    let mut screens = with_known_ring(t0);
+    screens.on_list(&[alarm("a", 7)]);
+    assert_eq!(screens.ask_draft_ring(t0, WALL), None);
+}
+
+#[test]
+fn an_answer_on_its_way_when_the_time_zone_changed_is_asked_for_again() {
+    let t0 = Instant::now();
+    let mut screens = listed(&[]);
+    let _ = screens.on_touches(&tap(ADD_KEY), &[], t0);
+    let question = screens.ask_draft_ring(t0, WALL);
+    screens.on_time_zone();
+    answer_ring(
+        &mut screens,
+        question.as_ref(),
+        Some(WALL + Duration::from_hours(1)),
+    );
     assert!(screens.ask_draft_ring(t0, WALL).is_some());
 }
