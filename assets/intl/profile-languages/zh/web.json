@@ -535,6 +535,11 @@
     "source": "Snooze",
     "translation": "贪睡"
   },
+  "A5ESCmd9Mr": {
+    "source": "Follow the language",
+    "translation": "跟随语言",
+    "description": "Date format option: dates written as the device language writes them, instead of in a fixed layout such as DD.MM.YYYY"
+  },
   "A97Uu0JdVs": {
     "source": "Packages updated",
     "translation": "软件包已更新"
@@ -1692,6 +1697,11 @@
   "fVO6CYenwq": {
     "source": "Time must be in HH:MM format!",
     "translation": "时间必须为 HH:MM 格式！"
+  },
+  "fa30EPR6lp": {
+    "source": "Follow the language",
+    "translation": "跟随语言",
+    "description": "Number format option: numbers written as the device language writes them, instead of in a fixed format such as 1,234,567.89"
   },
   "fs2vLGEYKg": {
     "source": "Sound volume saved",

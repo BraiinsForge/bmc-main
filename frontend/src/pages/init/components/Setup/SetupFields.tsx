@@ -24,6 +24,7 @@ import { useIntl } from 'react-intl';
 import { Key } from 'ts-key-enum';
 
 import * as pb from '@/proto';
+import { useStore } from '@/store';
 import { blockEvent } from '@/lib/react';
 import type { iField } from '@/lib/form';
 
@@ -83,6 +84,7 @@ function renderTimezone(tz: pb.Timezone): ReactElement {
 export function LocalizationFields(props: LocalizationFieldsProps & { $: IdOf }) {
     const { $, timeFormat, timezone, dateFormat, numberFormat, temperatureUnits, unitSystem } = props;
     const intl = useIntl();
+    const i18n = useStore(x => x.i18n);
     const { formatMessage } = intl;
     const notAvailable = pb.notAvailable(intl);
 
@@ -166,11 +168,11 @@ export function LocalizationFields(props: LocalizationFieldsProps & { $: IdOf })
                     label=""
                     titleText=""
                     hideLabel
-                    items={pb.dateFormatOptions}
+                    items={pb.dateFormatOptions({ i18n })}
                     selectedItem={dateFormat.value ?? undefined}
                     onChange={onDateFormatChange}
-                    itemToString={x => pb.dateFormatToString(x) ?? notAvailable}
-                    renderSelectedItem={x => pb.dateFormatToString(x) ?? notAvailable}
+                    itemToString={x => pb.dateFormatLabel(intl, x) ?? notAvailable}
+                    renderSelectedItem={x => pb.dateFormatLabel(intl, x) ?? notAvailable}
                     disabled={dateFormat.disabled}
                     invalid={!!dateFormat.error}
                     invalidText={dateFormat.error}
@@ -188,11 +190,11 @@ export function LocalizationFields(props: LocalizationFieldsProps & { $: IdOf })
                     titleText=""
                     hideLabel
                     id={$('number-format')}
-                    items={pb.numberFormatOptions}
+                    items={pb.numberFormatOptions({ i18n })}
                     selectedItem={numberFormat.value ?? undefined}
                     onChange={onNumberFormatChange}
-                    itemToString={x => pb.numberFormatToString(x) ?? notAvailable}
-                    renderSelectedItem={x => pb.numberFormatToString(x) ?? notAvailable}
+                    itemToString={x => pb.numberFormatLabel(intl, x) ?? notAvailable}
+                    renderSelectedItem={x => pb.numberFormatLabel(intl, x) ?? notAvailable}
                     disabled={numberFormat.disabled}
                     invalid={!!numberFormat.error}
                     invalidText={numberFormat.error}

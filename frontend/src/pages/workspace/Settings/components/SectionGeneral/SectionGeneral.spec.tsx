@@ -23,6 +23,8 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react/pure'
 import { IntlProvider } from 'react-intl';
 
 import * as pb from '@/proto';
+import { store } from '@/store';
+import { deckSystemWire } from '@/pages/workspace/Display/capabilities.fixture';
 import { SectionGeneral, type SectionGeneralProps } from './SectionGeneral';
 
 function field<T>(value: T) {
@@ -37,6 +39,8 @@ const languages = [
 function renderSection(
     language: SectionGeneralProps['language'],
     timezone: SectionGeneralProps['timezone'] = null,
+    dateFormat: pb.DateFormat = pb.DateFormat.DD_MM_YYYY_DASH,
+    numberFormat: pb.NumberFormat = pb.NumberFormat.SPACE_GROUP_DOT_DECIMAL,
 ): void {
     render(
         <IntlProvider locale="en">
@@ -44,11 +48,11 @@ function renderSection(
                 timeFormat={field(pb.TimeFormat.TIME_FORMAT_24_HOUR)}
                 timezone={timezone}
                 language={language}
-                dateFormat={field(pb.DateFormat.DD_MM_YYYY_DASH)}
+                dateFormat={field(dateFormat)}
                 firstWeekDay={field(pb.Weekday.MONDAY)}
                 temperatureUnits={field(pb.TemperatureUnit.CELSIUS)}
                 unitSystem={field(pb.UnitSystem.METRIC)}
-                numberFormat={field(pb.NumberFormat.SPACE_GROUP_DOT_DECIMAL)}
+                numberFormat={field(numberFormat)}
                 systemActionsOwned={false}
                 onFactoryReset={rstest.fn()}
                 onSystemReboot={rstest.fn()}
@@ -58,7 +62,20 @@ function renderSection(
     );
 }
 
-afterEach(cleanup);
+/**
+ * Boots the store as a device whose languages
+ * are on, or as one without them.
+ */
+function bootOffering(i18n: boolean): void {
+    Object.assign(window, { SYSTEM: { ...deckSystemWire(), i18n } });
+    store.boot();
+    Reflect.deleteProperty(window, 'SYSTEM');
+}
+
+afterEach(() => {
+    cleanup();
+    bootOffering(false);
+});
 
 describe('SectionGeneral control names', () => {
     test.each(['Timezone', 'Date Format', 'First Day of the Week', 'Number Format'])(
@@ -70,6 +87,58 @@ describe('SectionGeneral control names', () => {
             expect(screen.getByRole('combobox', { name })).toBeTruthy();
         },
     );
+});
+
+describe('SectionGeneral date format picker', () => {
+    test('a device whose dates follow the language shows it closed', () => {
+        renderSection(null, null, pb.DateFormat.FOLLOW_LANGUAGE);
+
+        expect(screen.getByRole('combobox', { name: 'Date Format' }).textContent).toContain('Follow the language');
+    });
+
+    test('a device without the languages offers no layout that follows them', async () => {
+        renderSection(null);
+
+        fireEvent.click(screen.getByText('DD-MM-YYYY'));
+
+        expect(await screen.findByText('M/D/YYYY')).toBeDefined();
+        expect(screen.queryByText('Follow the language')).toBeNull();
+    });
+
+    test('a device with the languages offers the layout that follows them', async () => {
+        bootOffering(true);
+        renderSection(null);
+
+        fireEvent.click(screen.getByText('DD-MM-YYYY'));
+
+        expect(await screen.findByText('Follow the language')).toBeDefined();
+    });
+});
+
+describe('SectionGeneral number format picker', () => {
+    test('a device whose numbers follow the language shows it closed', () => {
+        renderSection(null, null, undefined, pb.NumberFormat.FOLLOW_LANGUAGE);
+
+        expect(screen.getByRole('combobox', { name: 'Number Format' }).textContent).toContain('Follow the language');
+    });
+
+    test('a device without the languages offers no format that follows them', async () => {
+        renderSection(null);
+
+        fireEvent.click(screen.getByText('1 234 567.89'));
+
+        expect(await screen.findByText('1,234,567.89')).toBeDefined();
+        expect(screen.queryByText('Follow the language')).toBeNull();
+    });
+
+    test('a device with the languages offers the format that follows them', async () => {
+        bootOffering(true);
+        renderSection(null);
+
+        fireEvent.click(screen.getByText('1 234 567.89'));
+
+        expect(await screen.findByText('Follow the language')).toBeDefined();
+    });
 });
 
 describe('SectionGeneral language picker', () => {

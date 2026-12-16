@@ -932,11 +932,25 @@ describe('Settings formatting preferences', () => {
         ['time', 'setTimeFormat', null, '12-hour', { timeFormat: pb.TimeFormat.TIME_FORMAT_12_HOUR }],
         ['date', 'setDateFormat', 'DD.MM.YYYY', 'M/D/YYYY', { dateFormat: pb.DateFormat.M_D_YYYY_SLASH }],
         [
+            'Follow date',
+            'setDateFormat',
+            'DD.MM.YYYY',
+            'Follow the language',
+            { dateFormat: pb.DateFormat.FOLLOW_LANGUAGE },
+        ],
+        [
             'number',
             'setNumberFormat',
             '1 234 567,89',
             '1,234,567.89',
             { numberFormat: pb.NumberFormat.COMMA_GROUP_DOT_DECIMAL },
+        ],
+        [
+            'Follow number',
+            'setNumberFormat',
+            '1 234 567,89',
+            'Follow the language',
+            { numberFormat: pb.NumberFormat.FOLLOW_LANGUAGE },
         ],
         ['first day', 'setFirstDayOfWeek', 'Monday', 'Sunday', { firstDayOfWeek: pb.Weekday.SUNDAY }],
     ] as const)('a %s preference is read once again after its save', async (_case, setter, open, option, saved) => {
