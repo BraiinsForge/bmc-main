@@ -24,7 +24,10 @@ bmc-forge-ui.workspace = true
 bmc-intl.workspace = true
 bmc-net-observe.workspace = true
 bmc-render.workspace = true
+bmc-shared-time.workspace = true
+bmc-shared-utils.workspace = true
 bmc-system-overlay.workspace = true
+chrono.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]

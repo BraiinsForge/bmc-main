@@ -660,8 +660,8 @@ pub trait Compositor: Send + Sync {
         Ok(())
     }
 
-    /// Report the night-mode state and its "HH:MM" boundary to the
-    /// settings-tray overlay via the `deck_settings_v1` `night_mode` event.
+    /// Report the night-mode state and when it ends, as display text in the device language,
+    /// to the settings-tray overlay via the `deck_settings_v1` `night_mode` event.
     /// `until` is `None` while night mode is disabled. Default: no-op.
     fn broadcast_night_mode(
         &self,

@@ -51,7 +51,7 @@ fn page(edit: impl FnOnce(&mut MainPage<'_>)) -> Node {
         dragging: None,
         night: Some(night(Toggle::On, false)),
         alarms: Some(AlarmsTile {
-            detail: Some("Next: Tue 07:00"),
+            detail: Some("Next: Tue, 07:00"),
         }),
         connection: Connection::Wifi(Some("Home")),
         ip: Some("192.168.1.42"),

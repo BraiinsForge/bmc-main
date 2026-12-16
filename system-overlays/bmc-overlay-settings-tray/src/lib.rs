@@ -46,6 +46,7 @@ use std::time::{Duration, Instant, SystemTime};
 use crate::ui::settings::clock::HourFormat;
 use bmc_intl::{Intl, format_lazy};
 use bmc_render::renderer::Renderer;
+use bmc_shared_utils::typography::NARROW_NBSP;
 use bmc_system_overlay::{
     AlarmManagementRequest, AlarmResult, Anchor, DraftRing, FrameKind, InputRegion, Layer,
     LayerConfig, Layering, ListedAlarm, NextFrame, OverlayFrame, OverlayViewport, PlatformCaps,
@@ -112,8 +113,8 @@ impl Env for OsEnv {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NightModeView {
     pub active: bool,
-    /// "HH:MM" boundary of the current state; `None` while night mode is
-    /// disabled.
+    /// When the current state ends, as display text in the device language;
+    /// `None` while night mode is disabled.
     pub until: Option<String>,
 }
 
@@ -472,8 +473,8 @@ pub struct SettingsTrayOverlay {
     dragging: Option<ui::main_page::MainSlider>,
     /// Latest night-mode state from the `night_mode` event; the Deck's page shows `night_request` over it.
     night_active: bool,
-    /// "HH:MM" boundary from the `night_mode` event; `None` while night mode
-    /// is disabled or not yet reported.
+    /// When the current state ends, from the `night_mode` event;
+    /// `None` while night mode is disabled or not yet reported.
     night_until: Option<String>,
     hostname: Option<String>,
     ip: Option<String>,
@@ -1449,7 +1450,7 @@ impl SystemOverlay for SettingsTrayOverlay {
         view.wifi_button = true;
         view.night_mode = Some(NightModeView {
             active: false,
-            until: Some("06:30".to_owned()),
+            until: Some(format!("10:30{NARROW_NBSP}pm")),
         });
         view.show_restart = true;
         let _ = render_settings_tray(

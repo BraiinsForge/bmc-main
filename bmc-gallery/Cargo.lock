@@ -874,10 +874,12 @@ dependencies = [
  "bmc-platform",
  "bmc-render",
  "bmc-render-keyboard",
+ "bmc-shared-time",
  "bmc-shared-utils",
  "bmc-system-overlay",
  "bmc-wasm-sdk",
  "braiins-pool",
+ "chrono",
  "clock",
  "femtovg",
  "fleet-management",
@@ -1065,7 +1067,10 @@ dependencies = [
  "bmc-intl",
  "bmc-net-observe",
  "bmc-render",
+ "bmc-shared-time",
+ "bmc-shared-utils",
  "bmc-system-overlay",
+ "chrono",
  "tracing",
 ]
 

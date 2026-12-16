@@ -180,7 +180,7 @@ fn hold_hint(intl: &Intl, hold: Duration) -> String {
 }
 
 fn night_mode_group(intl: &Intl, tier: Tier, icons: ControlIcons, night: NightMode<'_>) -> Node {
-    // The boundary reads as "current state lasts until HH:MM" in both states:
+    // The boundary reads as "current state lasts until <time>" in both states:
     // the end of the night window while active, its next start while inactive
     // (absent when the schedule is disabled).
     let sublabel = night.until.map_or_else(String::new, |until| {
@@ -367,6 +367,7 @@ pub(super) fn control_rows(tier: Tier, pairs: Vec<Node>, singles: Vec<Node>) -> 
 mod tests {
     use bmc_render::tree::Draw;
     use bmc_render::ui::{Color, Fill, TRANSPARENT};
+    use bmc_shared_utils::typography::NARROW_NBSP;
 
     use super::*;
     use crate::ui::notice::DIMMED;
@@ -526,10 +527,14 @@ mod tests {
 
     #[test]
     fn night_mode_active_fills_blue_and_never_inverts() {
+        let (morning, evening) = (
+            format!("6:30{NARROW_NBSP}am"),
+            format!("10:30{NARROW_NBSP}pm"),
+        );
         let night = |active| Controls {
             night_mode: Some(NightMode {
                 active,
-                until: Some("06:30"),
+                until: Some(if active { &morning } else { &evening }),
             }),
             ..Controls::default()
         };

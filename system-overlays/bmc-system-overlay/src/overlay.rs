@@ -1259,8 +1259,9 @@ pub trait SystemOverlay {
     /// no-op.
     fn on_capabilities(&mut self, _caps: SettingsCaps) {}
 
-    /// Night-mode state reported by the compositor. `until` is the "HH:MM"
-    /// boundary of the current state, `None` while night mode is disabled.
+    /// Night-mode state reported by the compositor.
+    /// `until` is when the current state ends, as display text in the device language,
+    /// `None` while night mode is disabled.
     /// Called before `tick`. Default: no-op.
     fn on_night_mode(&mut self, _active: bool, _until: Option<&str>) {}
 
@@ -1317,9 +1318,10 @@ pub trait SystemOverlay {
         false
     }
 
-    /// Active alarm reported by the compositor. `period` is the AM/PM marker
-    /// for 12-hour time, empty in 24-hour mode. `snooze_allowed` is `false`
-    /// when the alarm has no snooze options configured.
+    /// Active alarm reported by the compositor.
+    /// `time` and `period` are display text in the device language,
+    /// `period` the day period of a 12-hour time (`am`, `上午`), empty in 24-hour mode.
+    /// `snooze_allowed` is `false` when the alarm has no snooze options configured.
     fn on_alarm_ring(&mut self, _time: &str, _period: &str, _label: &str, _snooze_allowed: bool) {}
 
     /// Compositor requested to stop the alarm.

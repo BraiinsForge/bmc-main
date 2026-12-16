@@ -132,6 +132,17 @@ const BFM100_TRAY: TrayStage = TrayStage {
     product: Product::Bfm100,
 };
 
+/// A night-mode boundary as bmc sends it: on a 12-hour clock, in the gallery's language.
+fn night_boundary(hour: u32, minute: u32) -> String {
+    let time = chrono::NaiveTime::from_hms_opt(hour, minute, 0)
+        .unwrap_or_else(|| panic!("BUG: {hour}:{minute:02} is no time of day"));
+    intl().time(
+        time,
+        bmc_shared_time::time::TimeSystem::Hour12,
+        bmc_intl::TimePrecision::Minute,
+    )
+}
+
 /// The tray at rest on one stage: connected,
 /// night mode scheduled, nothing held.
 fn tray_view(stage: TrayStage, caps: SettingsCaps) -> SettingsTrayView {
@@ -144,7 +155,7 @@ fn tray_view(stage: TrayStage, caps: SettingsCaps) -> SettingsTrayView {
         volume: 40,
         night_mode: Some(NightModeView {
             active: false,
-            until: Some("22:00".to_owned()),
+            until: Some(night_boundary(22, 0)),
         }),
         ..SettingsTrayView::resting()
     };
@@ -164,7 +175,7 @@ fn all_groups_view(base: SettingsTrayView) -> SettingsTrayView {
     view.show_restart = true;
     view.night_mode = Some(NightModeView {
         active: true,
-        until: Some("06:30".to_owned()),
+        until: Some(night_boundary(6, 30)),
     });
     view.status = None;
     view
@@ -2147,7 +2158,7 @@ fn settings_tray_screens(ctx: &mut SceneCtx, ui: &mut Ui, stage: TrayStage) {
             variant(|view| {
                 view.night_mode = Some(NightModeView {
                     active: true,
-                    until: Some("06:30".to_owned()),
+                    until: Some(night_boundary(6, 30)),
                 });
             }),
             &TRAY_NIGHT_MODE_ACTIVE,
@@ -2330,15 +2341,28 @@ fn alarm(ctx: &mut SceneCtx, ui: &mut Ui) {
         ),
     );
 
+    let evening = chrono::NaiveTime::from_hms_opt(19, 30, 0).expect("BUG: 19:30 is a time of day");
+    let clock = intl().clock(
+        evening,
+        bmc_shared_time::time::TimeSystem::Hour12,
+        bmc_intl::TimePrecision::Minute,
+    );
+    let (time, period) = (
+        clock.digits,
+        clock
+            .day_period
+            .map(|period| period.text)
+            .unwrap_or_default(),
+    );
     ui.heading("Alarm");
-    ui.label("12-hour time with AM/PM marker");
+    ui.label("12-hour time with its day period");
     ctx.custom_stage(
         ui,
         (DISPLAY_W, DISPLAY_H),
         alarm_cell(
             AlarmView {
-                time: "07:30".to_owned(),
-                period: "PM".to_owned(),
+                time,
+                period,
                 label: "Wake up".to_owned(),
                 snooze_allowed: true,
                 rings,

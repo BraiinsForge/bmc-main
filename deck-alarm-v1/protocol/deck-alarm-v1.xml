@@ -37,13 +37,14 @@
 
     <event name="alarm_ringing">
       <description summary="the alarm started ringing">
-        Sent when an alarm fires. Carries what the overlay renders: the alarm's
-        scheduled time, its label, and whether snoozing is allowed. The overlay
-        maps its full-screen surface on this event and unmaps after the user
-        dismisses or snoozes.
+        Sent when an alarm fires. Carries what the overlay renders:
+        the alarm's scheduled time and its day period, its label,
+        and whether snoozing is allowed.
+        The overlay maps its full-screen surface on this event
+        and unmaps after the user dismisses or snoozes.
       </description>
-      <arg name="time" type="string" summary="scheduled alarm time in the user's time system, e.g. 07:30"/>
-      <arg name="period" type="string" summary="AM/PM marker for 12-hour time, empty in 24-hour mode"/>
+      <arg name="time" type="string" summary="scheduled alarm time on the owner's 12- or 24-hour clock, as display text in the device language, e.g. 7:30"/>
+      <arg name="period" type="string" summary="day period of a 12-hour time as the device language writes it, e.g. am or 上午; empty in 24-hour mode"/>
       <arg name="label" type="string" summary="alarm label, empty if unset"/>
       <arg name="snooze_allowed" type="uint" enum="snooze" summary="whether the alarm may be snoozed"/>
     </event>

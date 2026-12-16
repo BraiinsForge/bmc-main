@@ -64,6 +64,8 @@ The language the device speaks, for its display and its web UI.
 - The date format offers *Follow the language* beside the fixed layouts.
 - Under it, the web UI writes dates as the language does.
 - A language change rewrites them at once.
+- The time of day follows the language under any date format, except in widgets. The owner sets only 12 or 24 hours:
+  *9:41 PM*, British *9:41 pm*.
 - A fresh setup starts on *Follow the language*. A device that saved a layout keeps it.
 
 ### Read figures as my language writes them
@@ -101,11 +103,11 @@ The web UI's file sizes keep one form in every language, *1,5 kB*.
 
 - The languages sit behind the marker file `/etc/bmc/i18n`, which no device has by default. Without it the device and
   its web UI speak American English as before, though the web UI still writes dates, times and figures by the device's
-  settings. No picker offers *Follow the language* then, and a device set to it writes *24.12.2026* and *1 234 567,89*.
+  settings. Both write a 12-hour time as *9:41 PM*. No picker offers *Follow the language* then, and a device set to it
+  writes *24.12.2026* and *1 234 567,89*.
 - The web UI follows the marker at once, the device's screens after the device's application restarts.
 - A widget's own text stays as the widget writes it; only the relative times the device draws for it follow the
-  language.
-- The AM/PM marks stay in English on the device.
+  language. Its AM/PM marks stay in English.
 - The web UI's alarm pages write a time as *9:41 PM* or *09:41* in every language, the shapes people type a time in.
 - Other errors the device reports stay in English.
 - Chinese is drawn at the sizes Latin text uses.

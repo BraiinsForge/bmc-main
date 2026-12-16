@@ -586,6 +586,16 @@ impl LocalizationConfig {
         };
         (date_format, number_format)
     }
+
+    /// The language the display speaks: the stored one while `offered` lists it,
+    /// else the default, and [`Language::WITHOUT_LANGUAGES`] while none are offered.
+    #[must_use]
+    pub fn spoken_language(&self, offered: Option<&[Language]>) -> Language {
+        match offered {
+            Some(offered) => crate::i18n::listed(offered, self.language).unwrap_or_default(),
+            None => Language::WITHOUT_LANGUAGES,
+        }
+    }
 }
 
 /// A stored language that does not parse is dropped with a warning instead of failing the load,

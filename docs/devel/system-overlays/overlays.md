@@ -445,9 +445,9 @@ surface, the compositor treats it as a modal blocker: it suppresses scene naviga
 Visibility is a single `Option<Ring>`; `tick` reports `visible` exactly while it is `Some`, so the overlay is purely
 event-driven with no timed wake:
 
-- **`on_alarm_ring(time, label, snooze_allowed)`** (the `deck_alarm_v1.alarm_ringing` event) fills the ring state and
-  maps the surface. `snooze_allowed` is decided in `bmc` — `not_allowed` when the alarm has no snooze options *or* its
-  per-firing snooze count has reached the configured limit — and hides the Snooze button.
+- **`on_alarm_ring(time, period, label, snooze_allowed)`** (the `deck_alarm_v1.alarm_ringing` event) fills the ring
+  state and maps the surface. `snooze_allowed` is decided in `bmc` — `not_allowed` when the alarm has no snooze options
+  *or* its per-firing snooze count has reached the configured limit — and hides the Snooze button.
 - A **Stop Alarm** tap queues `AlarmRequest::Dismiss`; a **Snooze** tap queues `AlarmRequest::Snooze`. The framework
   drains these after `render` and sends them over `deck_alarm_v1`; `bmc` acts and the resulting stop comes back as the
   `alarm_stopped` event.

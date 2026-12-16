@@ -884,6 +884,11 @@
     "translation": "设备未开始连接，请重试。",
     "description": "Device-info Wi-Fi setup, the body of the dialog when the device refused to join for a reason this screen has no words for"
   },
+  "NILxT5XX21": {
+    "source": "Next: {when}",
+    "translation": "下次：{when}",
+    "description": "Settings tray, when the next alarm rings: under Alarms in Settings and on the main page's Alarms tile; when is the weekday and the time of day, such as Tue, 07:00"
+  },
   "NLjMorW7LO": {
     "source": "Lost track of the upgrade; it may still be running.",
     "translation": "已无法跟踪升级，升级可能仍在进行。",
@@ -973,16 +978,6 @@
     "source": "Password",
     "translation": "密码",
     "description": "Device-info Wi-Fi setup, the label of the form's row for the password of the network typed in by hand"
-  },
-  "Q9b93rosF6": {
-    "source": "PM",
-    "translation": "下午",
-    "description": "Alarm editor on a 12-hour clock, the button that sets the time from noon"
-  },
-  "Q9wATYlpzS": {
-    "source": "{time} AM",
-    "translation": "上午 {time}",
-    "description": "A time of day before noon on a 12-hour clock; time is such as 7:00"
   },
   "QOg9GHpuiu": {
     "source": "Invalid time!",
@@ -1454,11 +1449,6 @@
     "translation": "无法检查升级：软件包服务器配置不可用。",
     "description": "Error when checking for an upgrade and the list of package servers cannot be read"
   },
-  "bA+NA4ng2v": {
-    "source": "{time} PM",
-    "translation": "下午 {time}",
-    "description": "A time of day from noon on a 12-hour clock; time is such as 7:00"
-  },
   "bFKhQ/MiVz": {
     "source": "Downloading packages",
     "translation": "正在下载软件包",
@@ -1648,11 +1638,6 @@
     "source": "Keep editing",
     "translation": "继续编辑",
     "description": "Asked when Save would replace a change made in the web app, the button that goes back to editing without saving"
-  },
-  "fEcHbt303Z": {
-    "source": "Next: {day, select, mon {Mon} tue {Tue} wed {Wed} thu {Thu} fri {Fri} sat {Sat} other {Sun}} {time}",
-    "translation": "下次：{day, select, mon {周一} tue {周二} wed {周三} thu {周四} fri {周五} sat {周六} other {周日}} {time}",
-    "description": "Settings tray, when the next alarm rings: under Alarms in Settings and on the main page's Alarms tile; day picks the weekday (other is Sunday), each branch the day's short name; time is a time of day such as 07:00 or 7:00 AM"
   },
   "fSLXeUo9lJ": {
     "source": "Add alarm",
@@ -2028,11 +2013,6 @@
     "source": "{minutes, plural, one {Upload did not finish within {minutes} minute!} other {Upload did not finish within {minutes} minutes!}}",
     "translation": "{minutes, plural, other {上传未在 {minutes} 分钟内完成！}}",
     "description": "Error when a widget package upload took too long; minutes is how many minutes it may take"
-  },
-  "opEqDr0WRk": {
-    "source": "AM",
-    "translation": "上午",
-    "description": "Alarm editor on a 12-hour clock, the button that sets the time before noon"
   },
   "p0jlb76HNw": {
     "source": "Alarm not found!",

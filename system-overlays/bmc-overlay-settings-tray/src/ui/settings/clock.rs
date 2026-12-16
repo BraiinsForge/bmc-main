@@ -20,8 +20,10 @@
 
 //! Days, times and durations as the alarm screens word them.
 
-use bmc_intl::{Intl, TimeUnit, format_message};
+use bmc_intl::{Intl, NameWidth, TimePrecision, TimeUnit, format_message};
+use bmc_shared_time::time::TimeSystem;
 use bmc_system_overlay::Days;
+use chrono::{NaiveDate, NaiveTime};
 
 /// A day of the week, numbered as the protocol numbers it: Monday 1 through Sunday 7.
 ///
@@ -138,24 +140,34 @@ pub fn weekday_label(intl: &Intl, day: Weekday) -> String {
     }
 }
 
-/// When the next alarm rings, as "Next: Tue 07:00", the whole phrase one message
-/// so a language can word the day as its grammar wants it there.
+/// When the next alarm rings, as "Next: Tue, 07:00",
+/// the day and the time in the language's own pattern for the two.
 #[must_use]
-pub fn next_ring_label(intl: &Intl, day: Weekday, time: &str) -> String {
-    let day = match day {
-        Weekday::Monday => "mon",
-        Weekday::Tuesday => "tue",
-        Weekday::Wednesday => "wed",
-        Weekday::Thursday => "thu",
-        Weekday::Friday => "fri",
-        Weekday::Saturday => "sat",
-        Weekday::Sunday => "sun",
-    };
+pub fn next_ring_label(
+    intl: &Intl,
+    day: Weekday,
+    hour: u32,
+    minute: u32,
+    clock: HourFormat,
+) -> String {
+    // Any date on `day` names it: 2024 opened on a Monday.
+    let date = NaiveDate::from_ymd_opt(2024, 1, day as u32)
+        .expect("BUG: January 2024 has its first seven days");
+    let time = time_of_day(hour, minute);
+    let when = intl
+        .weekday_time(
+            date,
+            time,
+            NameWidth::Abbreviated,
+            clock.system(),
+            TimePrecision::Minute,
+        )
+        .unwrap_or_else(|| intl.time(time, clock.system(), TimePrecision::Minute));
     format_message!(
         intl,
-        default_message: "Next: {day, select, mon {Mon} tue {Tue} wed {Wed} thu {Thu} fri {Fri} sat {Sat} other {Sun}} {time}",
-        description: "Settings tray, when the next alarm rings: under Alarms in Settings and on the main page's Alarms tile; day picks the weekday (other is Sunday), each branch the day's short name; time is a time of day such as 07:00 or 7:00 AM",
-        values: { day: day, time: time },
+        default_message: "Next: {when}",
+        description: "Settings tray, when the next alarm rings: under Alarms in Settings and on the main page's Alarms tile; when is the weekday and the time of day, such as Tue, 07:00",
+        values: { when: when },
     )
 }
 
@@ -179,34 +191,48 @@ impl HourFormat {
             _ => None,
         }
     }
+
+    /// The clock as `bmc_intl` takes it.
+    #[must_use]
+    pub fn system(self) -> TimeSystem {
+        match self {
+            Self::H24 => TimeSystem::Hour24,
+            Self::H12 => TimeSystem::Hour12,
+        }
+    }
 }
 
-/// A time of day, "07:00" on a 24-hour clock and "7:00 AM" on a 12-hour one.
+/// An hour and a minute from the wire, wrapped onto the dial.
+fn time_of_day(hour: u32, minute: u32) -> NaiveTime {
+    NaiveTime::from_hms_opt(hour % 24, minute % 60, 0).expect("BUG: wrapped onto the dial")
+}
+
+/// A time of day as the language writes it on `clock`:
+/// "07:00", "7:00 am", Chinese "上午7:00".
 #[must_use]
 pub fn time_label(intl: &Intl, hour: u32, minute: u32, clock: HourFormat) -> String {
-    if clock == HourFormat::H24 {
-        return format!("{hour:02}:{minute:02}");
-    }
-    let on_dial = match hour % 12 {
-        0 => 12,
-        hour => hour,
+    intl.time(
+        time_of_day(hour, minute),
+        clock.system(),
+        TimePrecision::Minute,
+    )
+}
+
+/// The language's names for the two halves
+/// of the day, before noon and from it.
+#[must_use]
+pub fn day_periods(intl: &Intl) -> (String, String) {
+    let period = |hour| {
+        intl.clock(
+            time_of_day(hour, 0),
+            TimeSystem::Hour12,
+            TimePrecision::Minute,
+        )
+        .day_period
+        .map(|period| period.text)
+        .unwrap_or_default()
     };
-    let time = format!("{on_dial}:{minute:02}");
-    if hour < 12 {
-        format_message!(
-            intl,
-            default_message: "{time} AM",
-            description: "A time of day before noon on a 12-hour clock; time is such as 7:00",
-            values: { time: time },
-        )
-    } else {
-        format_message!(
-            intl,
-            default_message: "{time} PM",
-            description: "A time of day from noon on a 12-hour clock; time is such as 7:00",
-            values: { time: time },
-        )
-    }
+    (period(9), period(21))
 }
 
 /// A span of whole minutes, abbreviated: "9h 30m", "45m", "2h" under a day,
@@ -247,40 +273,61 @@ pub fn duration_label(intl: &Intl, minutes: u64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Days, HourFormat, Weekday, duration_label, next_ring_label, time_label};
+    use super::{
+        Days, HourFormat, Weekday, day_periods, duration_label, next_ring_label, time_label,
+    };
     use crate::ui::test_support::english;
+    use bmc_shared_utils::typography::NARROW_NBSP;
 
     #[test]
     fn the_next_ring_names_its_day() {
         assert_eq!(
-            next_ring_label(&english(), Weekday::Tuesday, "07:00"),
-            "Next: Tue 07:00"
+            next_ring_label(&english(), Weekday::Tuesday, 7, 0, HourFormat::H24),
+            "Next: Tue, 07:00"
         );
     }
 
     #[test]
-    fn the_next_ring_names_sunday_through_the_other_branch() {
+    fn the_next_ring_names_sunday() {
         assert_eq!(
-            next_ring_label(&english(), Weekday::Sunday, "07:00"),
-            "Next: Sun 07:00"
+            next_ring_label(&english(), Weekday::Sunday, 7, 0, HourFormat::H24),
+            "Next: Sun, 07:00"
         );
     }
 
     #[test]
     fn a_12_hour_clock_reads_midnight_as_12_am() {
-        assert_eq!(time_label(&english(), 0, 5, HourFormat::H12), "12:05 AM");
+        assert_eq!(
+            time_label(&english(), 0, 5, HourFormat::H12),
+            format!("12:05{NARROW_NBSP}am")
+        );
     }
 
     #[test]
     fn a_12_hour_clock_reads_noon_as_12_pm() {
-        assert_eq!(time_label(&english(), 12, 0, HourFormat::H12), "12:00 PM");
+        assert_eq!(
+            time_label(&english(), 12, 0, HourFormat::H12),
+            format!("12:00{NARROW_NBSP}pm")
+        );
     }
 
     #[test]
     fn an_hour_off_the_dial_from_the_wire_reads_without_overflowing() {
         assert_eq!(
             time_label(&english(), u32::MAX, 0, HourFormat::H12),
-            "3:00 PM"
+            format!("3:00{NARROW_NBSP}pm")
+        );
+    }
+
+    #[test]
+    fn the_halves_of_the_day_take_the_languages_names() {
+        let american = bmc_intl::formatter(bmc_intl::Language::EN_US);
+        assert_eq!(
+            (day_periods(&english()), day_periods(&american)),
+            (
+                ("am".to_owned(), "pm".to_owned()),
+                ("AM".to_owned(), "PM".to_owned())
+            )
         );
     }
 

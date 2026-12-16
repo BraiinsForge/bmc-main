@@ -18,6 +18,7 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
+use bmc_shared_utils::typography::NARROW_NBSP;
 use bmc_system_overlay::{DeclineReason, Language, Snapshot};
 
 use super::*;
@@ -130,12 +131,13 @@ fn night_mode_event_reflects_into_view() {
         sound: true,
         wifi_setup: true,
     });
-    overlay.on_night_mode(true, Some("06:30"));
+    let until = format!("6:30{NARROW_NBSP}am");
+    overlay.on_night_mode(true, Some(&until));
     assert_eq!(
         overlay.view(now, &english()).night_mode,
         Some(NightModeView {
             active: true,
-            until: Some("06:30".to_owned()),
+            until: Some(until),
         }),
         "the night_mode event must reflect verbatim into the view"
     );

@@ -534,17 +534,21 @@ pub fn start_volume_listener(
     });
 }
 
-/// Broadcast the night-mode state and its "HH:MM" boundary to the settings-tray
-/// overlay. Recomputes on every flip and on every schedule edit,
-/// since an edit can move the boundary without flipping the state.
+/// Broadcast the night-mode state and when it ends,
+/// as display text, to the settings-tray overlay.
 ///
-/// Overlay state only. Night mode's effect on scene cycling is owned by the
-/// listener in `startup`, which needs edge detection this loop deliberately
-/// does not do.
+/// Recomputes on every flip, schedule edit and localization change,
+/// since an edit or a localization change can rewrite the text without flipping the state.
+///
+/// Overlay state only.
+/// Night mode's effect on scene cycling is owned by the listener in `startup`,
+/// which needs edge detection this loop deliberately does not do.
 pub fn start_night_mode_listener<U>(
     compositor: Arc<dyn Compositor>,
     system_manager: crate::system_manager::SystemManager<U>,
+    config_handle: Arc<RwLock<ConfigHandle>>,
     mut schedule_change_rx: broadcast::Receiver<()>,
+    mut localization_rx: broadcast::Receiver<LocalizationConfig>,
 ) where
     U: crate::backlight::DisplayBacklightDriver,
 {
@@ -553,13 +557,9 @@ pub fn start_night_mode_listener<U>(
         loop {
             let active = *night_mode_rx.borrow_and_update();
             let config = system_manager.night_mode_config().await;
-            let until = if active {
-                Some(config.to.format("%H:%M").to_string())
-            } else if config.enabled {
-                Some(config.from.format("%H:%M").to_string())
-            } else {
-                None
-            };
+            let localization = config_handle.read().await.localization_config();
+            let offered = crate::i18n::offered_by(&*compositor);
+            let until = night_mode_until(active, &config, &localization, offered.as_deref());
             if let Err(e) = compositor.broadcast_night_mode(active, until.as_deref()) {
                 warn!("broadcast_night_mode failed: {e}");
             }
@@ -568,10 +568,39 @@ pub fn start_night_mode_listener<U>(
                     Ok(()) | Err(broadcast::error::RecvError::Lagged(_)) => {}
                     Err(broadcast::error::RecvError::Closed) => break,
                 },
+                r = localization_rx.recv() => match r {
+                    Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(broadcast::error::RecvError::Closed) => break,
+                },
                 r = night_mode_rx.changed() => if r.is_err() { break },
             }
         }
     });
+}
+
+/// When night mode's current state ends, as the display's language
+/// writes it on the owner's clock: the end of the night window
+/// while it is on, its next start while off, and nothing
+/// while the schedule is disabled.
+fn night_mode_until(
+    active: bool,
+    config: &crate::config::NightModeConfig,
+    localization: &LocalizationConfig,
+    offered: Option<&[bmc_intl::Language]>,
+) -> Option<String> {
+    let boundary = if active {
+        config.to
+    } else if config.enabled {
+        config.from
+    } else {
+        return None;
+    };
+    let intl = bmc_intl::shared_formatter(localization.spoken_language(offered));
+    Some(intl.time(
+        boundary,
+        localization.time_system,
+        bmc_intl::TimePrecision::Minute,
+    ))
 }
 
 /// Number of times [`resolve_setup_ap_ssid`] asks for the setup AP SSID.

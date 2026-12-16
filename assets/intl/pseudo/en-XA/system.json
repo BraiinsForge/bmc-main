@@ -884,6 +884,11 @@
     "translation": "[Ŧħḗḗ ḓḗḗṽīƈḗḗ ḓīḓ ƞǿǿŧ şŧȧȧřŧ ŧħḗḗ ƈǿǿƞƞḗḗƈŧīǿǿƞ. Ŧřẏ ȧȧɠȧȧīƞ.]",
     "description": "Device-info Wi-Fi setup, the body of the dialog when the device refused to join for a reason this screen has no words for"
   },
+  "NILxT5XX21": {
+    "source": "Next: {when}",
+    "translation": "[Ƞḗḗẋŧ: {when}]",
+    "description": "Settings tray, when the next alarm rings: under Alarms in Settings and on the main page's Alarms tile; when is the weekday and the time of day, such as Tue, 07:00"
+  },
   "NLjMorW7LO": {
     "source": "Lost track of the upgrade; it may still be running.",
     "translation": "[Ŀǿǿşŧ ŧřȧȧƈķ ǿǿƒ ŧħḗḗ ŭŭƥɠřȧȧḓḗḗ; īŧ ḿȧȧẏ şŧīŀŀ ƀḗḗ řŭŭƞƞīƞɠ.]",
@@ -973,16 +978,6 @@
     "source": "Password",
     "translation": "[Ƥȧȧşşẇǿǿřḓ]",
     "description": "Device-info Wi-Fi setup, the label of the form's row for the password of the network typed in by hand"
-  },
-  "Q9b93rosF6": {
-    "source": "PM",
-    "translation": "[ƤḾ]",
-    "description": "Alarm editor on a 12-hour clock, the button that sets the time from noon"
-  },
-  "Q9wATYlpzS": {
-    "source": "{time} AM",
-    "translation": "[{time} ȦḾ]",
-    "description": "A time of day before noon on a 12-hour clock; time is such as 7:00"
   },
   "QOg9GHpuiu": {
     "source": "Invalid time!",
@@ -1454,11 +1449,6 @@
     "translation": "[Ƈȧȧƞƞǿǿŧ ƈħḗḗƈķ ƒǿǿř ŭŭƥɠřȧȧḓḗḗ: ƥȧȧƈķȧȧɠḗḗ şḗḗřṽḗḗř ƈǿǿƞƒīɠŭŭřȧȧŧīǿǿƞ īş ŭŭƞȧȧṽȧȧīŀȧȧƀŀḗḗ.]",
     "description": "Error when checking for an upgrade and the list of package servers cannot be read"
   },
-  "bA+NA4ng2v": {
-    "source": "{time} PM",
-    "translation": "[{time} ƤḾ]",
-    "description": "A time of day from noon on a 12-hour clock; time is such as 7:00"
-  },
   "bFKhQ/MiVz": {
     "source": "Downloading packages",
     "translation": "[Ḓǿǿẇƞŀǿǿȧȧḓīƞɠ ƥȧȧƈķȧȧɠḗḗş]",
@@ -1648,11 +1638,6 @@
     "source": "Keep editing",
     "translation": "[Ķḗḗḗḗƥ ḗḗḓīŧīƞɠ]",
     "description": "Asked when Save would replace a change made in the web app, the button that goes back to editing without saving"
-  },
-  "fEcHbt303Z": {
-    "source": "Next: {day, select, mon {Mon} tue {Tue} wed {Wed} thu {Thu} fri {Fri} sat {Sat} other {Sun}} {time}",
-    "translation": "[Ƞḗḗẋŧ: {day, select, mon {Ḿǿǿƞ} tue {Ŧŭŭḗḗ} wed {Ẇḗḗḓ} thu {Ŧħŭŭ} fri {Ƒřī} sat {Şȧȧŧ} other {Şŭŭƞ}} {time}]",
-    "description": "Settings tray, when the next alarm rings: under Alarms in Settings and on the main page's Alarms tile; day picks the weekday (other is Sunday), each branch the day's short name; time is a time of day such as 07:00 or 7:00 AM"
   },
   "fSLXeUo9lJ": {
     "source": "Add alarm",
@@ -2028,11 +2013,6 @@
     "source": "{minutes, plural, one {Upload did not finish within {minutes} minute!} other {Upload did not finish within {minutes} minutes!}}",
     "translation": "[{minutes, plural, one {Ŭƥŀǿǿȧȧḓ ḓīḓ ƞǿǿŧ ƒīƞīşħ ẇīŧħīƞ {minutes} ḿīƞŭŭŧḗḗ!} other {Ŭƥŀǿǿȧȧḓ ḓīḓ ƞǿǿŧ ƒīƞīşħ ẇīŧħīƞ {minutes} ḿīƞŭŭŧḗḗş!}}]",
     "description": "Error when a widget package upload took too long; minutes is how many minutes it may take"
-  },
-  "opEqDr0WRk": {
-    "source": "AM",
-    "translation": "[ȦḾ]",
-    "description": "Alarm editor on a 12-hour clock, the button that sets the time before noon"
   },
   "p0jlb76HNw": {
     "source": "Alarm not found!",

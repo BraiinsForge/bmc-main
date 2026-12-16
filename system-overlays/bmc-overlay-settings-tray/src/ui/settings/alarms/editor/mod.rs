@@ -37,7 +37,7 @@ use bmc_render::ui::{
 
 use bmc_system_overlay::{AlarmNextRing, RingKind};
 
-use super::super::clock::{HourFormat, Weekday, duration_label, weekday_label};
+use super::super::clock::{HourFormat, Weekday, day_periods, duration_label, weekday_label};
 use super::super::{RequestView, SettingsScreen};
 use super::Failure;
 use crate::alarm_editor::Draft;
@@ -357,7 +357,7 @@ fn spacer_of(width: f32) -> Node {
 /// The time and the days side by side, centred as one group under the bar.
 fn body(screen: &SettingsScreen<'_>, editor: &EditorView) -> Node {
     let theme = screen.theme;
-    let (am, pm) = periods(screen.intl);
+    let (am, pm) = day_periods(screen.intl);
     let clock = match screen.alarms.clock {
         HourFormat::H24 => Clock::H24,
         HourFormat::H12 => Clock::H12(Periods { am: &am, pm: &pm }),
@@ -423,22 +423,6 @@ fn day_chips(screen: &SettingsScreen<'_>, editor: &EditorView) -> Node {
         }),
     }
     .view(screen.theme)
-}
-
-/// "AM" and "PM", as the time labels the halves of the day.
-fn periods(intl: &Intl) -> (String, String) {
-    (
-        format_message!(
-            intl,
-            default_message: "AM",
-            description: "Alarm editor on a 12-hour clock, the button that sets the time before noon",
-        ),
-        format_message!(
-            intl,
-            default_message: "PM",
-            description: "Alarm editor on a 12-hour clock, the button that sets the time from noon",
-        ),
-    )
 }
 
 /// How long until the draft rings: the listed ring, a snooze included, while the draft is the alarm

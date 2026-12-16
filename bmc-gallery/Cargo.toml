@@ -114,6 +114,8 @@ bmc-overlay-upgrade = { path = "../system-overlays/bmc-overlay-upgrade" }
 bmc-platform = { path = "../bmc-platform" }
 bmc-render = { path = "../bmc-render", features = ["deferred-mesh-errors"] }
 bmc-render-keyboard = { path = "../bmc-render/keyboard" }
+# The alarm scene's time system, which `bmc-intl` takes but does not re-export.
+bmc-shared-time = { path = "../bmc-shared/time" }
 # The figures scene's fixed number formats, which `bmc-intl` takes but does not re-export.
 bmc-shared-utils = { path = "../bmc-shared/utils" }
 # The upgrade scene's view types, which the overlay crate takes but does not
@@ -122,6 +124,7 @@ bmc-system-overlay = { path = "../system-overlays/bmc-system-overlay", features 
 # The kit's settings and image helpers, and the widget scenes until they run as wasm.
 bmc-wasm-sdk = { path = "../bmc-wasm-runtime/sdk" }
 braiins-pool = { path = "../widgets-wasm/braiins-pool" }
+chrono = "0.4"
 clock = { path = "../widgets-wasm/clock" }
 fleet-management = { path = "../widgets-wasm/fleet-management" }
 formula-1 = { path = "../widgets-wasm/formula-1" }

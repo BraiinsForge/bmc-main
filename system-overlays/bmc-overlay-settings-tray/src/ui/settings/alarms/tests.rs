@@ -23,6 +23,7 @@ use std::time::{Duration, SystemTime};
 use crate::ui::settings::clock::HourFormat;
 use bmc_forge_ui::{Availability, Theme};
 use bmc_render::ui::{FontWeight, Node, TextStyle, interaction_keys};
+use bmc_shared_utils::typography::NARROW_NBSP;
 use bmc_system_overlay::{AlarmNextRing, Days, ListedAlarm, RingKind};
 
 use super::{AlarmData, AlarmListView, Failure, PendingSwitch, RefusedSwitch};
@@ -390,7 +391,7 @@ fn the_summary_names_the_soonest_alarm_that_is_on() {
         alarm("off", 5, Days::Monday, false),
     ];
     let tree = screen(&data(Some(alarms)), &AlarmListView::default());
-    assert!(shows(&tree, "Next: Tue 06:00"), "{:?}", texts(&tree));
+    assert!(shows(&tree, "Next: Tue, 06:00"), "{:?}", texts(&tree));
 }
 
 #[test]
@@ -421,7 +422,11 @@ fn the_summary_follows_the_clock_s_12_hour_time() {
         ..data(Some(vec![alarm("a", 18, Days::Monday, true)]))
     };
     let tree = screen(&twelve, &AlarmListView::default());
-    assert!(shows(&tree, "Next: Tue 6:00 PM"), "{:?}", texts(&tree));
+    assert!(
+        shows(&tree, &format!("Next: Tue, 6:00{NARROW_NBSP}pm")),
+        "{:?}",
+        texts(&tree)
+    );
 }
 
 #[test]
@@ -460,7 +465,7 @@ fn an_alarm_just_turned_off_here_leaves_the_summary_to_the_next_one_on() {
         alarm("later", 9, Days::Monday, true),
     ];
     let tree = screen(&data(Some(alarms)), &list);
-    assert!(shows(&tree, "Next: Tue 09:00"), "{:?}", texts(&tree));
+    assert!(shows(&tree, "Next: Tue, 09:00"), "{:?}", texts(&tree));
 }
 
 #[test]

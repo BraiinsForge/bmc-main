@@ -224,8 +224,13 @@ pub fn summary_of(intl: &Intl, data: &AlarmData, list: &AlarmListView) -> Option
         return next_ring(intl, ring, data.now);
     }
     let day = Weekday::from_wire(ring.weekday)?;
-    let time = clock::time_label(intl, alarm.hour, alarm.minute, data.clock);
-    Some(clock::next_ring_label(intl, day, &time))
+    Some(clock::next_ring_label(
+        intl,
+        day,
+        alarm.hour,
+        alarm.minute,
+        data.clock,
+    ))
 }
 
 fn add_alarm(intl: &Intl) -> String {
