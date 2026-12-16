@@ -574,6 +574,87 @@ async fn rescheduling_a_missing_alarm_is_not_found() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn saving_a_snoozed_alarm_unchanged_keeps_the_snooze() {
+    let harness = AlarmHarness::new().await;
+    let alarm = harness.add(7, 30).await;
+    harness.ring(&alarm).await;
+    harness.snooze(&alarm.id).await;
+
+    harness
+        .controller
+        .reschedule(&alarm.id, schedule(7, 30, 0))
+        .await
+        .expect("BUG: reschedule must succeed");
+
+    assert!(
+        harness.snooze_pending().await,
+        "a save that changes nothing must leave the snooze to ring"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn setting_a_snoozed_alarm_to_what_it_is_keeps_the_snooze() {
+    let harness = AlarmHarness::new().await;
+    let alarm = harness.add(7, 30).await;
+    harness.ring(&alarm).await;
+    harness.snooze(&alarm.id).await;
+
+    harness
+        .controller
+        .set_alarm(harness.stored(&alarm.id).await)
+        .await
+        .expect("BUG: set_alarm must succeed");
+
+    assert!(
+        harness.snooze_pending().await,
+        "the web app's form saved unchanged must leave the snooze to ring"
+    );
+}
+
+/// A save whose scheduling failed leaves the old record stored, but no longer scheduled.
+#[tokio::test(flavor = "multi_thread")]
+async fn saving_unchanged_schedules_an_alarm_the_scheduler_lost() {
+    let harness = AlarmHarness::new().await;
+    let alarm = harness.add(7, 30).await;
+    harness
+        .controller
+        .scheduler
+        .remove(&alarm.id)
+        .await
+        .expect("BUG: removing a scheduled alarm must succeed");
+
+    harness
+        .controller
+        .reschedule(&alarm.id, schedule(7, 30, 0))
+        .await
+        .expect("BUG: reschedule must succeed");
+
+    assert!(
+        harness.scheduled(&alarm.id).await,
+        "an alarm that is on must be scheduled again, changed or not"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn rescheduling_a_snoozed_alarm_drops_the_snooze() {
+    let harness = AlarmHarness::new().await;
+    let alarm = harness.add(7, 30).await;
+    harness.ring(&alarm).await;
+    harness.snooze(&alarm.id).await;
+
+    harness
+        .controller
+        .reschedule(&alarm.id, schedule(9, 15, 0))
+        .await
+        .expect("BUG: reschedule must succeed");
+
+    assert!(
+        !harness.snooze_pending().await,
+        "an alarm moved to another time must not ring at the old one's snooze"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn an_added_alarm_is_listed_with_its_next_ring() {
     let harness = AlarmHarness::new().await;
 

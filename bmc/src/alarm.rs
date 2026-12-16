@@ -90,7 +90,7 @@ impl FromStr for AlarmId {
     }
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub(crate) struct AlarmData {
     pub(crate) id: AlarmId,
     pub(crate) enabled: bool,
@@ -318,13 +318,13 @@ fn alarm_list(
         .collect()
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub(crate) struct SnoozeOptions {
     pub(crate) limit: SnoozeLimit,
     pub(crate) duration: SnoozeDuration,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub(crate) enum SnoozeLimit {
     Forever,
     Three,
@@ -342,7 +342,7 @@ impl SnoozeLimit {
 }
 
 #[expect(clippy::enum_variant_names)]
-#[derive(Serialize, Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub(crate) enum SnoozeDuration {
     FiveMinutes,
     TenMinutes,
@@ -1331,6 +1331,9 @@ impl AlarmController {
     /// `change` gets the alarm as stored, under the config lock, so a change of a few fields
     /// (`reschedule`, `set_enabled`) keeps what another client changed meanwhile;
     /// `set_alarm` replaces the whole record, as the web app's form sends it.
+    /// A change that leaves the alarm as it was, and scheduled as it should be,
+    /// touches nothing, so a pending snooze survives it.
+    /// One the scheduler lost to a failed write is scheduled again.
     async fn modify(
         &self,
         alarm_id: &AlarmId,
@@ -1339,7 +1342,7 @@ impl AlarmController {
         let mut config = self.config_handle.write().await;
         let mut temp_config = config.clone();
 
-        let mut alarm_data = config
+        let stored = config
             .alarms()
             .into_iter()
             .find(|alarm| alarm.id == *alarm_id)
@@ -1347,7 +1350,17 @@ impl AlarmController {
                 warn!(alarm_id = %alarm_id, "Failed to update alarm: Alarm not found");
                 AlarmError::NotFound
             })?;
+        let mut alarm_data = stored.clone();
         change(&mut alarm_data);
+        let scheduled = self
+            .scheduler
+            .active_alarms
+            .lock()
+            .await
+            .contains_key(alarm_id);
+        if alarm_data == stored && scheduled == stored.enabled {
+            return Ok(());
+        }
 
         self.scheduler.remove(alarm_id).await.map_err(|err| {
             warn!(alarm_id = %alarm_id, error = ?err, "Failed to remove alarm from scheduler");

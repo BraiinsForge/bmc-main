@@ -96,7 +96,7 @@ impl SoundController {
     }
 }
 
-#[derive(Debug, Clone, Display, EnumIter, EnumString, Serialize, Deserialize)]
+#[derive(Debug, Clone, Display, EnumIter, EnumString, Serialize, Deserialize, PartialEq, Eq)]
 #[strum(serialize_all = "PascalCase")]
 pub(crate) enum Sounds {
     GreenCandleMorning,
