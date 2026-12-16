@@ -108,7 +108,8 @@ four widget sizes and in BMM101's own frame, each showing as much of the picture
 > As a user, I want the widget to follow the device's own formatting and timezone settings.
 
 - Digit grouping and the decimal mark follow the device's localization setting.
-- Chart time labels follow the device's 12/24-hour setting and timezone for windows up to 24 hours.
+- Chart time labels are in the device's timezone. Windows up to 24 hours show times of day as the device language writes
+  them, on the device's 12/24-hour setting. Wider windows show the day and month in the device's date layout.
 
 ## Pool API
 
@@ -152,7 +153,6 @@ All parameters are manifest-driven widget settings, configurable from the web UI
 - The account slot is required: with nothing bound the widget polls nothing and shows the bind prompt.
 - History is fetched in pages well under the pool's own page ceiling, so a wide window costs several requests; this
   keeps any single reply small enough for the widget to parse within its per-frame budget.
-- Chart time labels for the 7-day window are UTC days rather than device-timezone days.
 - The workers panel has rows for active, low, and offline workers; disabled workers are counted in the all-workers total
   but have no row of their own.
 - Payout markers and chart time labels appear on the full-screen Big Chart only; smaller frames have no room for them.

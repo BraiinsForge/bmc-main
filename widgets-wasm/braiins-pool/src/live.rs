@@ -25,14 +25,13 @@
 use std::cell::RefCell;
 use std::time::Duration;
 
-use bmc_wasm_sdk::types::Hashrate;
+use bmc_wasm_sdk::types::{Availability, Hashrate};
 use bmc_wasm_sdk::*;
 
 use crate::manifest_params::credentials as slots;
 use crate::manifest_params::{ChartFrame, Params, Style};
 use crate::model::{
-    PoolData, Series, SizeBucket, Source, chart_frame_secs, quantize_window_end, size_bucket,
-    source_needed,
+    PoolData, Series, Source, chart_frame_secs, quantize_window_end, size_bucket, source_needed,
 };
 use crate::pool_api::{self, RFC3339_UTC};
 use crate::screens::big_chart::{BigChartViewData, big_chart_view};
@@ -40,9 +39,6 @@ use crate::screens::overview::{OverviewViewData, overview_view};
 
 const REFRESH_MS: u32 = 60_000;
 const FETCH_TIMEOUT: Duration = Duration::from_secs(10);
-
-/// X-axis label count on the Big Chart, matching the design's five marks.
-const X_LABEL_COUNT: usize = 5;
 
 thread_local! {
     static DATA: RefCell<PoolData> = RefCell::new(PoolData::default());
@@ -205,31 +201,29 @@ fn on_reply(handle: &PollHandle, response: &FetchResponse) {
         match source {
             Source::HashrateCurrent => {
                 if let Some(th) = pool_api::parse_hashrate_current(&json) {
-                    data.hashrate_5m = units::availability::Availability::Available(
-                        Hashrate::from_terahashes_per_second(th),
-                    );
+                    data.hashrate_5m =
+                        Availability::Available(Hashrate::from_terahashes_per_second(th));
                 } else {
                     unreadable(&mut data, source);
                 }
             }
             Source::RewardsLatest => {
                 if let Some(rewards) = pool_api::parse_rewards(&json) {
-                    data.rewards = units::availability::Availability::Available(rewards);
+                    data.rewards = Availability::Available(rewards);
                 } else {
                     unreadable(&mut data, source);
                 }
             }
             Source::WorkersCurrent => {
                 if let Some(counts) = pool_api::parse_workers_current(&json) {
-                    data.workers = units::availability::Availability::Available(counts);
+                    data.workers = Availability::Available(counts);
                 } else {
                     unreadable(&mut data, source);
                 }
             }
             Source::Financials => {
-                data.next_payout = units::availability::Availability::Available(
-                    pool_api::parse_financials(&json, &to_unix),
-                );
+                data.next_payout =
+                    Availability::Available(pool_api::parse_financials(&json, &to_unix));
             }
             Source::HashrateHistory | Source::WorkersHistory | Source::PayoutsRecent => {
                 drop(data);
@@ -431,20 +425,16 @@ fn commit_chain(source: Source) {
             let mut data = data.borrow_mut();
             match source {
                 Source::HashrateHistory => {
-                    data.hashrate_history = units::availability::Availability::Available(
-                        std::mem::take(&mut chain.series),
-                    );
+                    data.hashrate_history =
+                        Availability::Available(std::mem::take(&mut chain.series));
                 }
                 Source::WorkersHistory => {
-                    data.workers_history = units::availability::Availability::Available(
-                        std::mem::take(&mut chain.series),
-                    );
+                    data.workers_history =
+                        Availability::Available(std::mem::take(&mut chain.series));
                 }
                 Source::PayoutsRecent => {
                     chain.payouts.sort_by_key(|payout| payout.at);
-                    data.payouts = units::availability::Availability::Available(std::mem::take(
-                        &mut chain.payouts,
-                    ));
+                    data.payouts = Availability::Available(std::mem::take(&mut chain.payouts));
                 }
                 Source::HashrateCurrent
                 | Source::RewardsLatest
@@ -659,24 +649,15 @@ pub extern "C" fn render(_delta_ms: u32) {
                 worker_states: params.worker_states,
                 data,
             }),
-            Style::BigChart => {
-                // Only the Fullscreen layout draws the time band.
-                let x_labels = if bucket == SizeBucket::Full {
-                    x_labels(&data)
-                } else {
-                    Vec::new()
-                };
-                big_chart_view(&BigChartViewData {
-                    bucket,
-                    width,
-                    height,
-                    account,
-                    bind_hint,
-                    worker_states: params.worker_states,
-                    data,
-                    x_labels,
-                })
-            }
+            Style::BigChart => big_chart_view(&BigChartViewData {
+                bucket,
+                width,
+                height,
+                account,
+                bind_hint,
+                worker_states: params.worker_states,
+                data,
+            }),
         }
     };
     let _submit = profile::span("submit");
@@ -695,47 +676,5 @@ fn variant_label(style: Style, frame: ChartFrame) -> &'static str {
         (Style::BigChart, ChartFrame::Hours12) => "big-chart@12h",
         (Style::BigChart, ChartFrame::Hours24) => "big-chart@24h",
         (Style::BigChart, ChartFrame::Days7) => "big-chart@7d",
-    }
-}
-
-/// Time labels for the Big Chart's window, honoring the system preferences:
-/// clock times (12/24 h, system timezone) within a day-long frame,
-/// day-month dates in the system date format's order and separator beyond.
-fn x_labels(data: &PoolData) -> Vec<(f32, String)> {
-    let Some(series) = data.hashrate_history.as_option() else {
-        return Vec::new();
-    };
-    let (Some(from), Some(to)) = (series.from, series.to) else {
-        return Vec::new();
-    };
-    let day_pattern = (to - from > 24 * 3_600)
-        .then(|| day_month_pattern(system::current().date_format().unwrap_or_default()));
-    crate::chart::x_axis_marks(from, to, X_LABEL_COUNT)
-        .into_iter()
-        .map(|(at, fraction)| {
-            let label = match day_pattern {
-                Some(pattern) => format::strftime(at, pattern),
-                None => format::format_time(
-                    SystemTime { unix_secs: at },
-                    format::FormatTimeOpts::default(),
-                ),
-            };
-            (fraction, label)
-        })
-        .collect()
-}
-
-/// The day-month slice of the system date format: its component order
-/// and separator, without the year the design's tick labels have no room for.
-fn day_month_pattern(format: system::DateFormat) -> &'static str {
-    use system::DateFormat as F;
-    match format {
-        F::DdMmYyyyDot => "%d.%m",
-        F::DdMmYyyyDash => "%d-%m",
-        F::DMYyyySlash => "%-d/%-m",
-        F::DdMmYyyySlash => "%d/%m",
-        F::MDYyyySlash | F::YyyyMDSlash => "%-m/%-d",
-        F::YyyyMmDdDot => "%m.%d",
-        F::YyyyMmDdDash => "%m-%d",
     }
 }

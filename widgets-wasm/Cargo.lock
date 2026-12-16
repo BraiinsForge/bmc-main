@@ -320,7 +320,6 @@ version = "0.1.0"
 dependencies = [
  "bmc-wasm-sdk",
  "form_urlencoded",
- "units",
 ]
 
 [[package]]

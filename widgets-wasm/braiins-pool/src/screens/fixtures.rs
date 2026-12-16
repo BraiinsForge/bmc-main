@@ -21,14 +21,16 @@
 //! Fixture pool data for the storybook screens, shaped after the design's
 //! sample values (349.8 PH/s fleet, ~2400 workers).
 
-use bmc_wasm_sdk::types::{BitcoinAmount, Hashrate};
-use units::availability::Availability;
+use bmc_wasm_sdk::types::{Availability, BitcoinAmount, Hashrate};
 
 use crate::model::{
     NextPayout, PayoutKind, PoolData, Rewards, Sample, Series, SizeBucket, Source, WorkerCounts,
 };
 use crate::screens::big_chart::BigChartViewData;
 use crate::screens::overview::OverviewViewData;
+
+/// How long a fixture's history window is.
+pub const HISTORY_SECS: i64 = 12 * 3_600;
 
 /// A 12-hour window of five-minute slots shaped like real pool telemetry:
 /// jittery around a plateau, with slow drift and two curtailment-style dips
@@ -38,7 +40,7 @@ use crate::screens::overview::OverviewViewData;
 /// captures must not change between runs.
 fn series(base: f64, swing: f64, ramp_decades: f64) -> Series {
     const SLOT_SECS: i64 = 300;
-    const SLOTS: i64 = 12 * 12;
+    const SLOTS: i64 = HISTORY_SECS / SLOT_SECS;
     // Curtailment windows in slot indices: a deep evening dip and a short one.
     const DIPS: [(i64, i64); 2] = [(38, 46), (98, 102)];
 
@@ -140,6 +142,30 @@ pub fn sample_data(spread_decades: f64) -> PoolData {
         ),
         access_denied: false,
     }
+}
+
+/// `data` with its [`HISTORY_SECS`] window stretched to `span_secs`:
+/// every sample, window bound and listed payout's time scaled alike,
+/// so the chart keeps its shape over the new span.
+/// Times scale from the epoch, where the fixture windows start.
+#[must_use]
+pub fn stretched(mut data: PoolData, span_secs: i64) -> PoolData {
+    let scale = |at: i64| at * span_secs / HISTORY_SECS;
+    for history in [&mut data.hashrate_history, &mut data.workers_history] {
+        if let Availability::Available(series) = history {
+            series.from = series.from.map(scale);
+            series.to = series.to.map(scale);
+            for sample in &mut series.samples {
+                sample.at = scale(sample.at);
+            }
+        }
+    }
+    if let Availability::Available(payouts) = &mut data.payouts {
+        for payout in payouts {
+            payout.at = scale(payout.at);
+        }
+    }
+    data
 }
 
 /// The design's Data-variant frame sizes; the Chart frames are wider.
@@ -285,17 +311,6 @@ pub fn sample_big_chart_unbound(bucket: SizeBucket) -> BigChartViewData {
 /// Big Chart screen over the given data, bound to the sample account.
 #[must_use]
 pub fn big_chart_with(bucket: SizeBucket, data: PoolData) -> BigChartViewData {
-    let x_labels = data
-        .hashrate_history
-        .as_option()
-        .and_then(|series| Some((series.from?, series.to?)))
-        .map(|(from, to)| {
-            crate::chart::x_axis_marks(from, to, 5)
-                .into_iter()
-                .map(|(at, fraction)| (fraction, hour_label(at)))
-                .collect()
-        })
-        .unwrap_or_default();
     let (width, height) = chart_size(bucket);
     BigChartViewData {
         bucket,
@@ -305,7 +320,6 @@ pub fn big_chart_with(bucket: SizeBucket, data: PoolData) -> BigChartViewData {
         bind_hint: crate::screens::parts::BindHint::default(),
         worker_states: true,
         data,
-        x_labels,
     }
 }
 
@@ -343,30 +357,4 @@ pub fn sample_big_chart_failed(bucket: SizeBucket) -> BigChartViewData {
 #[must_use]
 pub fn sample_big_chart_denied(bucket: SizeBucket) -> BigChartViewData {
     big_chart_with(bucket, denied_data())
-}
-
-/// Pure "HH:MM" of a fixture timestamp's time of day.
-/// Hand-padded: ufmt zero-pads only hex,
-/// and the host time formatters are unavailable natively.
-#[expect(
-    clippy::integer_division,
-    reason = "clock arithmetic: whole hours/minutes and their decimal digits"
-)]
-fn hour_label(at: i64) -> String {
-    let secs_of_day = at.rem_euclid(24 * 3_600);
-    let push_two_digits = |label: &mut String, value: i64| {
-        #[expect(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "a decimal digit fits u8"
-        )]
-        let digit = |d: i64| char::from(b'0' + d as u8);
-        label.push(digit(value / 10));
-        label.push(digit(value.rem_euclid(10)));
-    };
-    let mut label = String::with_capacity(5);
-    push_two_digits(&mut label, secs_of_day / 3_600);
-    label.push(':');
-    push_two_digits(&mut label, secs_of_day.rem_euclid(3_600) / 60);
-    label
 }
