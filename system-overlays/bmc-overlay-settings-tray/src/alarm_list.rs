@@ -25,7 +25,7 @@
 
 use std::time::{Duration, Instant};
 
-use bmc_system_overlay::SettingsAlarm;
+use bmc_system_overlay::ListedAlarm;
 
 use crate::ui::settings::alarms::{AlarmListView, Failure, RefusedSwitch, shows_on};
 
@@ -57,8 +57,8 @@ pub fn switch_key(id: &str) -> String {
 
 /// The alarms in the order the list shows them: by time of day.
 #[must_use]
-pub fn in_order(alarms: &[SettingsAlarm]) -> Vec<&SettingsAlarm> {
-    let mut ordered: Vec<&SettingsAlarm> = alarms.iter().collect();
+pub fn in_order(alarms: &[ListedAlarm]) -> Vec<&ListedAlarm> {
+    let mut ordered: Vec<&ListedAlarm> = alarms.iter().collect();
     ordered.sort_by(|a, b| (a.hour, a.minute, &a.id).cmp(&(b.hour, b.minute, &b.id)));
     ordered
 }
@@ -128,7 +128,7 @@ impl AlarmList {
     /// A complete list from bmc. A switch turned here keeps the state it was turned to
     /// until bmc answers, as a list sent for an earlier turn can still be on its way;
     /// a page the list no longer fills gives way to the last one it does.
-    pub fn on_list(&mut self, alarms: &[SettingsAlarm]) {
+    pub fn on_list(&mut self, alarms: &[ListedAlarm]) {
         self.wait = None;
         self.switching
             .retain(|(id, _)| alarms.iter().any(|alarm| alarm.id == *id));
@@ -140,7 +140,7 @@ impl AlarmList {
     }
 
     /// Turn to the page of `alarms` that shows alarm `id`, as after it was saved.
-    pub fn show_alarm(&mut self, id: &str, alarms: &[SettingsAlarm]) {
+    pub fn show_alarm(&mut self, id: &str, alarms: &[ListedAlarm]) {
         if let Some(index) = in_order(alarms).iter().position(|alarm| alarm.id == id) {
             self.page = index.div_euclid(PAGE_SIZE);
         }
@@ -172,7 +172,7 @@ impl AlarmList {
 
     /// What a tap on `key` asks for, if anything, with `alarms` the list as bmc last sent it;
     /// nothing until a first list arrived.
-    pub fn tap(&mut self, key: &str, alarms: &[SettingsAlarm]) -> Option<AlarmListAction> {
+    pub fn tap(&mut self, key: &str, alarms: &[ListedAlarm]) -> Option<AlarmListAction> {
         if self.wait.is_some() {
             return None;
         }
@@ -269,7 +269,7 @@ impl AlarmList {
 mod tests {
     use std::time::Instant;
 
-    use bmc_system_overlay::SettingsAlarm;
+    use bmc_system_overlay::ListedAlarm;
 
     use super::{
         AlarmList, AlarmListAction, PAGE_DOWN_KEY, PAGE_UP_KEY, REFUSAL_SHOWS_FOR, SKELETON_AFTER,
@@ -277,8 +277,8 @@ mod tests {
     };
     use crate::ui::settings::alarms::{Failure, RefusedSwitch};
 
-    fn alarm(id: &str, hour: u32, enabled: bool) -> SettingsAlarm {
-        SettingsAlarm {
+    fn alarm(id: &str, hour: u32, enabled: bool) -> ListedAlarm {
+        ListedAlarm {
             id: id.to_owned(),
             hour,
             minute: 0,
@@ -289,7 +289,7 @@ mod tests {
     }
 
     /// `count` alarms an hour apart, `a0` the earliest.
-    fn alarms(count: u32) -> Vec<SettingsAlarm> {
+    fn alarms(count: u32) -> Vec<ListedAlarm> {
         (0..count)
             .map(|index| alarm(&format!("a{index}"), index, true))
             .collect()
@@ -298,7 +298,7 @@ mod tests {
     /// A list with the alarms bmc last sent it, handed to each call that takes them.
     struct Listed {
         list: AlarmList,
-        alarms: Vec<SettingsAlarm>,
+        alarms: Vec<ListedAlarm>,
     }
 
     impl Listed {
@@ -310,7 +310,7 @@ mod tests {
             self.list.show_alarm(id, &self.alarms);
         }
 
-        fn on_list(&mut self, alarms: &[SettingsAlarm]) {
+        fn on_list(&mut self, alarms: &[ListedAlarm]) {
             self.alarms = alarms.to_vec();
             self.list.on_list(alarms);
         }
@@ -330,7 +330,7 @@ mod tests {
         }
     }
 
-    fn listed(alarms: &[SettingsAlarm], t0: Instant) -> Listed {
+    fn listed(alarms: &[ListedAlarm], t0: Instant) -> Listed {
         let mut list = Listed {
             list: AlarmList::new(t0),
             alarms: Vec::new(),

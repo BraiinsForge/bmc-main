@@ -40,11 +40,6 @@ Optional:
     Settings events from the compositor, delivered before `tick`.
   - `on_preempted(active)` — A modal full-screen overlay took (or released) the screen; delivered over
     `deck_settings_v1`, before `tick`. A transient overlay retracts on `true`.
-  - `on_time_system` / `on_alarms` / `on_alarm_result` / `on_draft_ring` / `on_system_version` — The v5 settings events,
-    before `tick`. In one pass the list comes before every answer, and every answer is delivered, one per alarm request
-    or question the overlay sent.
-  - `on_first_day_of_week(day)` — The user's first day of the week, as a `Weekday`, with the other v5 settings events. A
-    day this framework does not know is dropped.
   - `drain_settings_requests` — Control requests to send this pass, drained after `render`.
 - `uses_alarm() -> bool` — Whether to bind `deck_alarm_v1`; gates the alarm hooks below.
   - `on_alarm_ring(time, label, snooze_allowed)` / `on_alarm_stop` — Firing-alarm events from the compositor, delivered
@@ -67,7 +62,7 @@ Optional:
   - `on_finish_setup_failed` — A `finish_setup` was refused or failed. Delivered after `on_setup_progress`, never
     replayed on bind.
   - `drain_device_info_requests` — `finish_setup` requests to send this pass, drained after `render`.
-- `uses_platform() -> bool` — Whether to receive the two `deck_platform_v1` hooks below. The framework binds the
+- `uses_platform() -> bool` — Whether to receive the three `deck_platform_v1` hooks below. The framework binds the
   protocol either way, for the viewport's shape.
   - `on_platform_capabilities(caps)` — The hardware platform's capability set, delivered once before the first `tick`
     after the bind. An overlay gates a function on it (the corner status starts polling the miner only where `mining` is
@@ -75,6 +70,18 @@ Optional:
   - `on_platform_product_name(name)` — The product's display name ("Braiins Deck", "Braiins Mini Miner"), delivered once
     right after the capabilities; a v1 compositor never sends it. Copy addresses the user by it; behaviour is gated on
     the capabilities, never on this string.
+  - `on_platform_system_version(version)` — The system version the web app shows, delivered once after the product name;
+    a compositor below v5, or a device that cannot tell its version, never sends it.
+- `on_time_system(system)` / `on_first_day_of_week(day)` — The user's clock and first day of the week, over
+  `deck_localization_v1`, which the framework binds for every overlay. Delivered before `tick`, on bind and on every
+  change. A value this framework does not know is dropped.
+- `uses_alarm_management() -> bool` — Whether to bind `deck_alarm_management_v1`, which gates the hooks below.
+  - `on_alarm_management_offered` — The global was bound, which the compositor advertises only where the device has
+    alarms. Delivered before the global's first event.
+  - `on_alarms` / `on_alarm_result` / `on_draft_ring` — The alarm list and the answers, delivered before `tick` in the
+    order they arrived, so the list that shows a change comes before its answer. Every answer is delivered, one per
+    request the overlay sent.
+  - `drain_alarm_management_requests` — Requests to send this pass, drained after `render`.
 - `uses_wifi_setup() -> bool` — Whether to bind `deck_wifi_setup_v1`, which gates the Wi-Fi setup hooks below.
   - `on_wifi_setup_offered` — The global was bound, which the compositor advertises only where the screen sets the Wi-Fi
     up. Delivered before the global's first event.
@@ -162,9 +169,10 @@ Each host loop pass touches every overlay in a fixed order (`bmc-wasm-host/src/m
 4. `needs_render(now)` → `render_hosted_overlay(...)` — if it should draw this pass, render through the shared renderer
    and submit to the overlay's own layer surface.
 5. `forward_settings_requests()` / `forward_alarm_requests()` / `forward_wifi_setup_requests()` /
-   `forward_device_info_requests()` — drain and send any `deck_settings_v1` / `deck_alarm_v1` / `deck_wifi_setup_v1` /
-   `deck_device_info_v1` requests the overlay produced (a brightness drag, a Stop/Snooze tap, a tap on a network or on
-   Continue is read during `render`, so this runs *after* render so the request goes out the same pass).
+   `forward_device_info_requests()` — drain and send any `deck_settings_v1` / `deck_alarm_v1` /
+   `deck_alarm_management_v1` / `deck_wifi_setup_v1` / `deck_device_info_v1` requests the overlay produced (a
+   brightness drag, a Stop/Snooze tap, a tap on a network or on Continue is read during `render`, so this runs *after*
+   render so the request goes out the same pass).
 
 A failed or disconnected overlay is shut down (freeing its GPU resources) and dropped from the list; a `retain` would
 skip `shutdown(egl)` and leak, because the render target does not free on `Drop`.

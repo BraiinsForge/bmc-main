@@ -1113,14 +1113,11 @@ where
             system_manager.clone(),
             manager.clone(),
             compositor.clone(),
-            alarm_backend.controller(),
         );
 
-        crate::widget::settings_tray::start_settings_tray_feed(
-            &compositor,
-            alarm_backend.controller(),
-            manager.version().await.map(|version| version.full),
-        );
+        if let Some(alarms) = alarm_backend.controller() {
+            crate::alarm_management::spawn_alarm_management(compositor.clone(), alarms);
+        }
 
         {
             let scenes_rx = config_handle.read().await.subscribe_scenes_change();

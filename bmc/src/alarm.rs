@@ -259,14 +259,6 @@ impl AlarmSchedule {
     }
 }
 
-/// Every alarm with its next ring.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct AlarmList {
-    /// Grows with each change, so a reader handed lists out of order can tell the newer one.
-    pub(crate) generation: u64,
-    pub(crate) entries: Vec<AlarmListEntry>,
-}
-
 /// An alarm with its next ring.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct AlarmListEntry {
@@ -1119,7 +1111,7 @@ impl AlarmBackend {
 pub(crate) struct AlarmController {
     config_handle: Arc<RwLock<ConfigHandle>>,
     scheduler: AlarmScheduler,
-    list_sender: tokio::sync::watch::Sender<AlarmList>,
+    list_sender: tokio::sync::watch::Sender<Vec<AlarmListEntry>>,
 }
 
 impl AlarmController {
@@ -1151,7 +1143,7 @@ impl AlarmController {
             }
         }
 
-        let (list_sender, _) = tokio::sync::watch::channel(AlarmList::default());
+        let (list_sender, _) = tokio::sync::watch::channel(Vec::new());
         let controller = Self {
             config_handle,
             scheduler,
@@ -1209,7 +1201,7 @@ impl AlarmController {
     }
 
     /// Every alarm with its next ring, republished on each change to either.
-    pub(crate) fn subscribe_alarm_list(&self) -> tokio::sync::watch::Receiver<AlarmList> {
+    pub(crate) fn subscribe_alarm_list(&self) -> tokio::sync::watch::Receiver<Vec<AlarmListEntry>> {
         self.list_sender.subscribe()
     }
 
@@ -1220,13 +1212,9 @@ impl AlarmController {
             self.scheduler.scheduler.timezone(),
         );
         self.list_sender.send_if_modified(|current| {
-            if current.entries == entries {
-                false
-            } else {
-                current.generation += 1;
-                current.entries = entries;
-                true
-            }
+            let changed = *current != entries;
+            *current = entries;
+            changed
         });
     }
 

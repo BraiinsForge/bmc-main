@@ -22,7 +22,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use bmc_forge_ui::time_wheel::{Arrow, Step, StepField};
 use bmc_render::ui::TouchHit;
-use bmc_system_overlay::{AlarmNextRing, SettingsAlarm, TouchInput};
+use bmc_system_overlay::{AlarmNextRing, ListedAlarm, TouchInput};
 
 use super::{
     Action, AlarmEditor, Draft, HOLD_DELAY, PENDING_SHOWS_AFTER, REPEAT_EVERY, SETTLE_MS_MAX,
@@ -97,8 +97,8 @@ fn nothing() -> TouchInput {
     }
 }
 
-fn alarm_at(hour: u32, minute: u32) -> SettingsAlarm {
-    SettingsAlarm {
+fn alarm_at(hour: u32, minute: u32) -> ListedAlarm {
+    ListedAlarm {
         id: "a1".to_owned(),
         hour,
         minute,
@@ -108,7 +108,7 @@ fn alarm_at(hour: u32, minute: u32) -> SettingsAlarm {
     }
 }
 
-fn alarm() -> SettingsAlarm {
+fn alarm() -> ListedAlarm {
     alarm_at(6, 30)
 }
 
@@ -493,7 +493,7 @@ fn an_unchanged_editor_counts_down_to_bmcs_ring_and_a_changed_one_to_its_own() {
         weekday: bmc_system_overlay::Weekday::Monday,
         snoozed: false,
     };
-    let mut editor = AlarmEditor::edit(&SettingsAlarm {
+    let mut editor = AlarmEditor::edit(&ListedAlarm {
         next_ring: Some(ring),
         ..alarm()
     });
@@ -511,7 +511,7 @@ fn bmcs_new_ring_for_the_alarm_reaches_an_unchanged_editor() {
         weekday: bmc_system_overlay::Weekday::Monday,
         snoozed: true,
     };
-    editor.on_alarms(&[SettingsAlarm {
+    editor.on_alarms(&[ListedAlarm {
         next_ring: Some(ring),
         ..alarm()
     }]);
@@ -736,7 +736,7 @@ fn an_edit_from_the_web_keeps_the_users_draft() {
     let t0 = Instant::now();
     let mut editor = editing();
     press(&mut editor, &tap(PM_KEY), t0);
-    let web = SettingsAlarm {
+    let web = ListedAlarm {
         minute: 45,
         ..alarm()
     };
@@ -749,7 +749,7 @@ fn an_edit_from_the_web_keeps_the_users_draft() {
 fn an_edit_from_the_web_shows_in_an_untouched_editor() {
     let t0 = Instant::now();
     let mut editor = editing();
-    let web = SettingsAlarm {
+    let web = ListedAlarm {
         minute: 45,
         ..alarm()
     };
@@ -772,7 +772,7 @@ fn a_new_alarm_ignores_the_list() {
 
 /// The alarm as bmc lists it, ringing at `RING`.
 fn editing_listed() -> AlarmEditor {
-    AlarmEditor::edit(&SettingsAlarm {
+    AlarmEditor::edit(&ListedAlarm {
         next_ring: Some(AlarmNextRing {
             utc: RING,
             weekday: bmc_system_overlay::Weekday::Friday,

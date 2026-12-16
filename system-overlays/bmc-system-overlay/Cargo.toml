@@ -15,6 +15,7 @@ bmc-platform.workspace = true
 bmc-render.workspace = true
 bmc-shared-utils = { workspace = true, features = ["language"] }
 bmc-widget = { workspace = true, features = ["gpu"] }
+deck-alarm-management-v1 = { workspace = true }
 deck-alarm-v1 = { workspace = true }
 deck-device-info-v1 = { workspace = true }
 deck-localization-v1 = { workspace = true }

@@ -18,53 +18,73 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
-//! What the settings tray's alarm and system pages need from bmc, and its alarm requests.
+//! Lists the alarms to the overlay that manages them, and carries out the changes it asks for.
+//!
+//! The overlay speaks `deck_alarm_management_v1`; the compositor relays it as [`AlarmManagementCommand`]s.
 
 use std::str::FromStr;
 use std::sync::Arc;
 
 use chrono::{DateTime, Timelike as _, Utc};
+use tokio::sync::watch;
 use tracing::{info, warn};
 
-use crate::alarm::{
-    AlarmController, AlarmError, AlarmId, AlarmList, AlarmListEntry, AlarmSchedule,
-};
+use crate::alarm::{AlarmController, AlarmError, AlarmId, AlarmListEntry, AlarmSchedule};
 use crate::compositor::{
-    AlarmDraft, AlarmEdit, AlarmListItem, AlarmNextRing, AlarmOutcome, AlarmTicket, Compositor,
+    AlarmDraft, AlarmEdit, AlarmListItem, AlarmManagementCommand, AlarmNextRing, AlarmOutcome,
+    Compositor,
 };
 
-/// Send the settings tray the system version and the alarm list,
-/// and keep the list current while the program runs.
-///
-/// The 12- or 24-hour clock and the first day of the week reach it with the widgets' settings.
-pub(crate) fn start_settings_tray_feed(
-    compositor: &Arc<dyn Compositor>,
-    alarms: Option<AlarmController>,
-    system_version: Option<String>,
-) {
-    if let Some(version) = system_version
-        && let Err(e) = compositor.broadcast_system_version(version)
-    {
-        warn!("broadcast_system_version failed: {e}");
-    }
-
-    if let Some(alarms) = alarms {
-        let compositor = Arc::clone(compositor);
-        let mut list_rx = alarms.subscribe_alarm_list();
-        list_rx.mark_changed();
-        tokio::spawn(async move {
-            while list_rx.changed().await.is_ok() {
-                let list = list_rx.borrow_and_update().clone();
-                send_list(&*compositor, &list);
+/// Send the alarm list now and after every change, and answer the overlay's requests.
+pub(crate) fn spawn_alarm_management(compositor: Arc<dyn Compositor>, alarms: AlarmController) {
+    let mut commands = compositor.alarm_management_receiver();
+    let mut list = alarms.subscribe_alarm_list();
+    list.mark_changed();
+    tokio::spawn(async move {
+        loop {
+            tokio::select! {
+                Ok(()) = list.changed() => send_list(&*compositor, &mut list),
+                Some(command) = commands.recv() => {
+                    answer(&*compositor, &alarms, &mut list, command).await;
+                }
+                else => break,
             }
-            info!("alarm list watch closed; settings tray alarm feed exiting");
-        });
+        }
+        info!("alarm list and requests closed; alarm management exiting");
+    });
+}
+
+fn send_list(compositor: &dyn Compositor, list: &mut watch::Receiver<Vec<AlarmListEntry>>) {
+    let items = list_items(&list.borrow_and_update());
+    if let Err(e) = compositor.broadcast_alarms(items) {
+        warn!("broadcast_alarms failed: {e}");
     }
 }
 
-fn send_list(compositor: &dyn Compositor, list: &AlarmList) {
-    if let Err(e) = compositor.broadcast_alarms(list.generation, list_items(&list.entries)) {
-        warn!("broadcast_alarms failed: {e}");
+/// Carry out what the overlay asked for and answer it.
+///
+/// A changed list goes out ahead of the answer, so an overlay told `Ok` already shows the change.
+async fn answer(
+    compositor: &dyn Compositor,
+    alarms: &AlarmController,
+    list: &mut watch::Receiver<Vec<AlarmListEntry>>,
+    command: AlarmManagementCommand,
+) {
+    match command {
+        AlarmManagementCommand::Edit { ticket, edit } => {
+            let (outcome, id) = apply_edit(alarms, edit).await;
+            if list.has_changed().unwrap_or(false) {
+                send_list(compositor, list);
+            }
+            if let Err(e) = compositor.broadcast_alarm_result(ticket, outcome, id) {
+                warn!("broadcast_alarm_result failed: {e}");
+            }
+        }
+        AlarmManagementCommand::QueryDraftRing { ticket, draft } => {
+            if let Err(e) = compositor.broadcast_draft_ring(ticket, draft_ring(alarms, draft)) {
+                warn!("broadcast_draft_ring failed: {e}");
+            }
+        }
     }
 }
 
@@ -93,52 +113,12 @@ fn unix_seconds(at: DateTime<Utc>) -> Option<u32> {
     u32::try_from(at.timestamp()).ok()
 }
 
-/// Tell the settings tray when its draft would ring.
-pub(crate) fn answer_draft_ring(
-    compositor: &dyn Compositor,
-    alarms: Option<&AlarmController>,
-    ticket: AlarmTicket,
-    draft: AlarmDraft,
-) {
-    let ring = alarms
-        .zip(parse_schedule(draft.hour, draft.minute, draft.days_mask))
-        .and_then(|(alarms, schedule)| alarms.next_ring_of(&schedule))
-        .and_then(unix_seconds);
-    if let Err(e) = compositor.broadcast_draft_ring(ticket, ring) {
-        warn!("broadcast_draft_ring failed: {e}");
-    }
+fn draft_ring(alarms: &AlarmController, draft: AlarmDraft) -> Option<u32> {
+    let schedule = parse_schedule(draft.hour, draft.minute, draft.days_mask)?;
+    alarms.next_ring_of(&schedule).and_then(unix_seconds)
 }
 
-/// Carry out an alarm change the settings tray asked for and answer it.
-///
-/// The list goes out ahead of the answer, so a tray told `Ok` already shows the change.
-pub(crate) async fn answer_alarm_edit(
-    compositor: &dyn Compositor,
-    alarms: Option<&AlarmController>,
-    ticket: AlarmTicket,
-    edit: AlarmEdit,
-) {
-    let (outcome, id) = if let Some(alarms) = alarms {
-        let answer = apply_alarm_edit(alarms, edit).await;
-        let list = alarms.subscribe_alarm_list().borrow().clone();
-        send_list(compositor, &list);
-        answer
-    } else {
-        warn!(
-            ?edit,
-            "settings tray asked for an alarm change on a device without alarms"
-        );
-        (AlarmOutcome::Failed, None)
-    };
-    if let Err(e) = compositor.broadcast_alarm_result(ticket, outcome, id) {
-        warn!("broadcast_alarm_result failed: {e}");
-    }
-}
-
-async fn apply_alarm_edit(
-    alarms: &AlarmController,
-    edit: AlarmEdit,
-) -> (AlarmOutcome, Option<String>) {
+async fn apply_edit(alarms: &AlarmController, edit: AlarmEdit) -> (AlarmOutcome, Option<String>) {
     match edit {
         AlarmEdit::Add {
             hour,
@@ -165,7 +145,7 @@ async fn apply_alarm_edit(
                 return (AlarmOutcome::Failed, Some(id));
             };
             (
-                answer(alarms.reschedule(&alarm_id, schedule).await),
+                outcome(alarms.reschedule(&alarm_id, schedule).await),
                 Some(id),
             )
         }
@@ -174,7 +154,7 @@ async fn apply_alarm_edit(
                 return (AlarmOutcome::Failed, Some(id));
             };
             (
-                answer(alarms.set_enabled(alarm_id, enabled).await),
+                outcome(alarms.set_enabled(alarm_id, enabled).await),
                 Some(id),
             )
         }
@@ -182,24 +162,24 @@ async fn apply_alarm_edit(
             let Some(alarm_id) = parse_id(&id) else {
                 return (AlarmOutcome::Failed, Some(id));
             };
-            (answer(alarms.remove_alarm(alarm_id).await), Some(id))
+            (outcome(alarms.remove_alarm(alarm_id).await), Some(id))
         }
     }
 }
 
 fn parse_schedule(hour: u32, minute: u32, days_mask: u32) -> Option<AlarmSchedule> {
     AlarmSchedule::from_parts(hour, minute, days_mask)
-        .inspect_err(|e| warn!("settings tray sent an invalid alarm schedule: {e}"))
+        .inspect_err(|e| warn!("an overlay sent an invalid alarm schedule: {e}"))
         .ok()
 }
 
 fn parse_id(id: &str) -> Option<AlarmId> {
     AlarmId::from_str(id)
-        .inspect_err(|e| warn!("settings tray sent an invalid alarm id: {e}"))
+        .inspect_err(|e| warn!("an overlay sent an invalid alarm id: {e}"))
         .ok()
 }
 
-fn answer(result: Result<(), AlarmError>) -> AlarmOutcome {
+fn outcome(result: Result<(), AlarmError>) -> AlarmOutcome {
     match result {
         Ok(()) => AlarmOutcome::Ok,
         Err(e) => outcome_of(&e),

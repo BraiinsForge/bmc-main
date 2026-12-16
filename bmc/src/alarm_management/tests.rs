@@ -26,7 +26,8 @@ use chrono::NaiveTime;
 
 use super::*;
 use crate::alarm::NextRing;
-use crate::compositor::testing::{RecordingCompositor, TrayAlarmBroadcast};
+use crate::compositor::AlarmTicket;
+use crate::compositor::testing::{AlarmBroadcast, RecordingCompositor};
 
 const TICKET: AlarmTicket = AlarmTicket(7);
 
@@ -69,10 +70,20 @@ fn a_listed_alarm_carries_its_ring_in_protocol_numbers() {
     );
 }
 
-async fn answer(alarms: Option<&AlarmController>, edit: AlarmEdit) -> Vec<TrayAlarmBroadcast> {
+/// What the display is told once `command` is answered, its list up to date until then.
+async fn told_for(
+    alarms: &AlarmController,
+    command: AlarmManagementCommand,
+) -> Vec<AlarmBroadcast> {
     let compositor = RecordingCompositor::default();
-    answer_alarm_edit(&compositor, alarms, TICKET, edit).await;
-    compositor.tray_alarm_broadcasts()
+    let mut list = alarms.subscribe_alarm_list();
+    answer(&compositor, alarms, &mut list, command).await;
+    compositor.alarm_broadcasts()
+}
+
+async fn told_for_edit(alarms: &AlarmController, edit: AlarmEdit) -> Vec<AlarmBroadcast> {
+    let ticket = TICKET;
+    told_for(alarms, AlarmManagementCommand::Edit { ticket, edit }).await
 }
 
 fn add_at_7() -> AlarmEdit {
@@ -88,11 +99,11 @@ async fn an_added_alarm_is_listed_before_the_answer_names_it() {
     let (_temp, _timezone, alarms) =
         crate::alarm::tests::supported_alarm_controller(bmc_platform::Product::Bmc100).await;
 
-    let told = answer(Some(&alarms), add_at_7()).await;
+    let told = told_for_edit(&alarms, add_at_7()).await;
 
     let [
-        TrayAlarmBroadcast::List { alarms: list, .. },
-        TrayAlarmBroadcast::Result {
+        AlarmBroadcast::List(list),
+        AlarmBroadcast::Result {
             ticket: TICKET,
             outcome: AlarmOutcome::Ok,
             id: Some(id),
@@ -107,13 +118,30 @@ async fn an_added_alarm_is_listed_before_the_answer_names_it() {
     );
 }
 
+/// The task's own watch must not repeat the list its answer already sent.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_list_sent_ahead_of_an_answer_counts_as_sent() {
+    let (_temp, _timezone, alarms) =
+        crate::alarm::tests::supported_alarm_controller(bmc_platform::Product::Bmc100).await;
+    let compositor = RecordingCompositor::default();
+    let mut list = alarms.subscribe_alarm_list();
+    let command = AlarmManagementCommand::Edit {
+        ticket: TICKET,
+        edit: add_at_7(),
+    };
+
+    answer(&compositor, &alarms, &mut list, command).await;
+
+    assert!(matches!(list.has_changed(), Ok(false)));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn an_invalid_time_fails_and_adds_nothing() {
     let (_temp, _timezone, alarms) =
         crate::alarm::tests::supported_alarm_controller(bmc_platform::Product::Bmc100).await;
 
-    let told = answer(
-        Some(&alarms),
+    let told = told_for_edit(
+        &alarms,
         AlarmEdit::Add {
             hour: 24,
             minute: 0,
@@ -124,7 +152,7 @@ async fn an_invalid_time_fails_and_adds_nothing() {
 
     assert_eq!(
         told.last(),
-        Some(&TrayAlarmBroadcast::Result {
+        Some(&AlarmBroadcast::Result {
             ticket: TICKET,
             outcome: AlarmOutcome::Failed,
             id: None,
@@ -139,8 +167,8 @@ async fn switching_a_missing_alarm_is_not_found() {
         crate::alarm::tests::supported_alarm_controller(bmc_platform::Product::Bmc100).await;
     let id = AlarmId::generate().to_string();
 
-    let told = answer(
-        Some(&alarms),
+    let told = told_for_edit(
+        &alarms,
         AlarmEdit::SetEnabled {
             id: id.clone(),
             enabled: false,
@@ -150,32 +178,12 @@ async fn switching_a_missing_alarm_is_not_found() {
 
     assert_eq!(
         told.last(),
-        Some(&TrayAlarmBroadcast::Result {
+        Some(&AlarmBroadcast::Result {
             ticket: TICKET,
             outcome: AlarmOutcome::NotFound,
             id: Some(id),
         })
     );
-}
-
-#[tokio::test]
-async fn a_device_without_alarms_answers_failed() {
-    let told = answer(None, add_at_7()).await;
-
-    assert_eq!(
-        told,
-        [TrayAlarmBroadcast::Result {
-            ticket: TICKET,
-            outcome: AlarmOutcome::Failed,
-            id: None,
-        }]
-    );
-}
-
-fn draft_ring_of(alarms: Option<&AlarmController>, draft: AlarmDraft) -> Vec<TrayAlarmBroadcast> {
-    let compositor = RecordingCompositor::default();
-    answer_draft_ring(&compositor, alarms, TICKET, draft);
-    compositor.tray_alarm_broadcasts()
 }
 
 /// The editor promises a ring and the list then counts down to one: they have to be the same.
@@ -184,78 +192,109 @@ async fn a_draft_rings_when_the_alarm_saved_from_it_does() {
     let (_temp, _timezone, alarms) =
         crate::alarm::tests::supported_alarm_controller(bmc_platform::Product::Bmc100).await;
 
-    let told = draft_ring_of(
-        Some(&alarms),
-        AlarmDraft {
+    let question = AlarmManagementCommand::QueryDraftRing {
+        ticket: TICKET,
+        draft: AlarmDraft {
             hour: 7,
             minute: 0,
             days_mask: 0,
         },
-    );
+    };
+    let told = told_for(&alarms, question).await;
 
-    let added = answer(Some(&alarms), add_at_7()).await;
-    let [TrayAlarmBroadcast::List { alarms: list, .. }, ..] = added.as_slice() else {
+    let added = told_for_edit(&alarms, add_at_7()).await;
+    let [AlarmBroadcast::List(list), ..] = added.as_slice() else {
         panic!("expected the list first, got {added:?}");
     };
     let listed = list[0].next_ring.map(|ring| ring.utc_seconds);
     assert!(listed.is_some(), "the added alarm must have a ring");
     assert_eq!(
         told,
-        [TrayAlarmBroadcast::DraftRing {
+        [AlarmBroadcast::DraftRing {
             ticket: TICKET,
             ring_utc: listed,
         }]
     );
 }
 
-#[tokio::test]
-async fn a_draft_on_a_device_without_alarms_never_rings() {
-    let draft = AlarmDraft {
-        hour: 7,
-        minute: 0,
-        days_mask: 0,
-    };
-    assert_eq!(
-        draft_ring_of(None, draft),
-        [TrayAlarmBroadcast::DraftRing {
-            ticket: TICKET,
-            ring_utc: None,
-        }]
-    );
+/// Waits until what the display was told satisfies `done`.
+async fn wait_until_told(
+    compositor: &RecordingCompositor,
+    done: impl Fn(&[AlarmBroadcast]) -> bool,
+) {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !done(&compositor.alarm_broadcasts()) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| {
+        panic!(
+            "timed out; the display was told {:?}",
+            compositor.alarm_broadcasts()
+        )
+    });
 }
 
-/// The web app's edits reach the tray only through this feed.
 #[tokio::test(flavor = "multi_thread")]
-async fn the_feed_sends_the_tray_an_alarm_added_elsewhere() {
+async fn an_edit_through_the_running_task_lists_the_change_once_then_answers() {
     let (_temp, _timezone, alarms) =
         crate::alarm::tests::supported_alarm_controller(bmc_platform::Product::Bmc100).await;
     let compositor = Arc::new(RecordingCompositor::default());
-    let tray: Arc<dyn Compositor> = compositor.clone();
-    start_settings_tray_feed(&tray, Some(alarms.clone()), None);
+    spawn_alarm_management(compositor.clone(), alarms);
+    wait_until_told(&compositor, |told| !told.is_empty()).await;
+
+    compositor.request_alarm_management(AlarmManagementCommand::Edit {
+        ticket: TICKET,
+        edit: add_at_7(),
+    });
+    wait_until_told(&compositor, |told| {
+        matches!(told.last(), Some(AlarmBroadcast::Result { .. }))
+    })
+    .await;
+    // Room for the task's watch to send the list a second time.
+    tokio::time::sleep(Duration::from_millis(50)).await;
+
+    let told = compositor.alarm_broadcasts();
+    let [
+        AlarmBroadcast::List(before),
+        AlarmBroadcast::List(after),
+        AlarmBroadcast::Result {
+            outcome: AlarmOutcome::Ok,
+            ..
+        },
+    ] = told.as_slice()
+    else {
+        panic!("expected the first list, the changed one, then an Ok; got {told:?}");
+    };
+    assert_eq!((before.len(), after.len()), (0, 1));
+}
+
+/// The web app's edits reach the display only this way.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_alarm_added_elsewhere_is_listed() {
+    let (_temp, _timezone, alarms) =
+        crate::alarm::tests::supported_alarm_controller(bmc_platform::Product::Bmc100).await;
+    let compositor = Arc::new(RecordingCompositor::default());
+    spawn_alarm_management(compositor.clone(), alarms.clone());
 
     let id = alarms
         .add_new(AlarmSchedule::from_parts(7, 0, 0).expect("BUG: valid test schedule"))
         .await
         .expect("BUG: add_new must succeed");
 
-    let listed = || {
-        compositor.tray_alarm_broadcasts().iter().any(|told| {
-            matches!(told, TrayAlarmBroadcast::List { alarms, .. }
-                if alarms.iter().any(|item| item.id == id.to_string()))
+    wait_until_told(&compositor, |told| {
+        told.iter().any(|told| {
+            matches!(told, AlarmBroadcast::List(list)
+                if list.iter().any(|item| item.id == id.to_string()))
         })
-    };
-    tokio::time::timeout(Duration::from_secs(5), async {
-        while !listed() {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
     })
-    .await
-    .expect("BUG: the feed must send the tray the new alarm");
+    .await;
 }
 
-/// The tray words each refusal by its cause, so the cause has to survive the trip.
+/// An overlay words each refusal by its cause, so the cause has to survive the trip.
 #[test]
-fn a_refusal_carries_its_cause_to_the_tray() {
+fn a_refusal_carries_its_cause_to_the_display() {
     assert_eq!(
         [
             outcome_of(&AlarmError::SyncToStorage),

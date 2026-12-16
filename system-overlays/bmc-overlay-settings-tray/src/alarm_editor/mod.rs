@@ -32,7 +32,7 @@ use bmc_forge_ui::time_wheel::{
 };
 use bmc_render::animation::apply_easing;
 use bmc_render::ui::Easing;
-use bmc_system_overlay::{AlarmNextRing, SettingsAlarm, TouchInput};
+use bmc_system_overlay::{AlarmNextRing, ListedAlarm, TouchInput};
 
 use crate::PENDING_SHOWS_AFTER;
 use crate::ui::settings::alarms::Failure;
@@ -293,7 +293,7 @@ impl AlarmEditor {
     }
 
     #[must_use]
-    pub fn edit(alarm: &SettingsAlarm) -> Self {
+    pub fn edit(alarm: &ListedAlarm) -> Self {
         Self::open(Some(alarm.id.clone()), draft_of(alarm), alarm.next_ring)
     }
 
@@ -613,7 +613,7 @@ impl AlarmEditor {
 
     /// Take a new alarm list: an edit made elsewhere leaves the user's changes as they are,
     /// and the alarm vanishing closes the editor.
-    pub fn on_alarms(&mut self, alarms: &[SettingsAlarm]) -> Option<Action> {
+    pub fn on_alarms(&mut self, alarms: &[ListedAlarm]) -> Option<Action> {
         let id = self.id.as_deref()?;
         let Some(alarm) = alarms.iter().find(|alarm| alarm.id == id) else {
             return Some(Action::Close);
@@ -771,7 +771,7 @@ impl AlarmEditor {
     }
 }
 
-fn draft_of(alarm: &SettingsAlarm) -> Draft {
+fn draft_of(alarm: &ListedAlarm) -> Draft {
     Draft {
         hour: alarm.hour,
         minute: alarm.minute,

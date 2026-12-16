@@ -60,7 +60,6 @@ fn tray_pressing(caption: &str) -> (SettingsTrayOverlay, OverlayViewport) {
         brightness: true,
         sound: true,
         wifi_setup: true,
-        alarms: true,
     });
     let viewport = OverlayViewport::rectangular(480, 320);
     // Hit regions are the previous frame's, so a touch needs one frame drawn before it.

@@ -205,13 +205,13 @@ pub enum DeclineReason {
     RestartFailed,
 }
 
-/// Names the settings-tray request or question an answer about alarms belongs to.
-/// The compositor hands one out with each request and finds the asking tray by it,
+/// Names the request an answer about alarms belongs to.
+/// The compositor hands one out with each request and finds the overlay that asked by it,
 /// so bmc only passes it back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct AlarmTicket(pub u64);
 
-/// An alarm being set in the settings tray, in the protocol's numbers: bmc validates them.
+/// An alarm being set on the display and not saved yet, in the protocol's numbers: bmc validates them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AlarmDraft {
     pub hour: u32,
@@ -220,7 +220,7 @@ pub struct AlarmDraft {
     pub days_mask: u32,
 }
 
-/// An alarm change the settings tray asked for, in the protocol's numbers: bmc validates them.
+/// An alarm change an overlay asked for, in the protocol's numbers: bmc validates them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AlarmEdit {
     Add {
@@ -243,12 +243,12 @@ pub enum AlarmEdit {
     },
 }
 
-/// How an alarm change the settings tray asked for ended.
+/// How an alarm change an overlay asked for ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AlarmOutcome {
     Ok,
     NotFound,
-    /// The request could not be carried out, for a reason the tray has no words for.
+    /// The request could not be carried out, for a reason the protocol does not name.
     Failed,
     /// The device could not store the change.
     NotSaved,
@@ -256,7 +256,7 @@ pub enum AlarmOutcome {
     NotScheduled,
 }
 
-/// One alarm as the settings tray lists it, in the protocol's numbers.
+/// One alarm as an overlay lists it, in the protocol's numbers.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AlarmListItem {
     pub id: String,
@@ -385,14 +385,18 @@ pub enum SettingsCommand {
     ReconfigureWifi,
     /// Device language picked on an overlay, as the BCP-47 tag it sent; bmc refuses one it does not offer.
     SetLanguage(String),
-    /// Alarm change requested by the settings-tray overlay,
-    /// answered with exactly one [`Compositor::broadcast_alarm_result`] carrying `ticket`.
-    Alarm {
+}
+
+/// Lossless requests about alarms an overlay sends over `deck_alarm_management_v1`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AlarmManagementCommand {
+    /// Answered with exactly one [`Compositor::broadcast_alarm_result`] carrying `ticket`.
+    Edit {
         ticket: AlarmTicket,
         edit: AlarmEdit,
     },
-    /// When `draft` would ring, asked by the settings-tray overlay,
-    /// answered with exactly one [`Compositor::broadcast_draft_ring`] carrying `ticket`.
+    /// When `draft` would ring, answered with exactly one
+    /// [`Compositor::broadcast_draft_ring`] carrying `ticket`.
     QueryDraftRing {
         ticket: AlarmTicket,
         draft: AlarmDraft,
@@ -699,20 +703,14 @@ pub trait Compositor: Send + Sync {
         Ok(())
     }
 
-    /// Report the complete alarm list to the settings-tray overlay
-    /// via `deck_settings_v1`'s `alarms_begin`, `alarm` and `alarms_done`.
-    /// A list whose `generation` is not above the last one's is older, or the same, and is dropped.
-    /// Default: no-op.
-    fn broadcast_alarms(
-        &self,
-        _generation: u64,
-        _alarms: Vec<AlarmListItem>,
-    ) -> Result<(), CompositorError> {
+    /// Report the complete alarm list
+    /// via `deck_alarm_management_v1`'s `alarms_begin`, `alarm` and `alarms_done`. Default: no-op.
+    fn broadcast_alarms(&self, _alarms: Vec<AlarmListItem>) -> Result<(), CompositorError> {
         Ok(())
     }
 
-    /// Answer the settings-tray request `ticket` came with,
-    /// via `deck_settings_v1`'s `alarm_result`; `id` is the alarm it concerned. Default: no-op.
+    /// Answer the alarm change `ticket` came with,
+    /// via `deck_alarm_management_v1`'s `alarm_result`; `id` is the alarm it concerned. Default: no-op.
     fn broadcast_alarm_result(
         &self,
         _ticket: AlarmTicket,
@@ -722,19 +720,13 @@ pub trait Compositor: Send + Sync {
         Ok(())
     }
 
-    /// Tell the settings tray that asked under `ticket` when its draft would ring,
-    /// in Unix seconds, via `deck_settings_v1`'s `draft_ring`. Default: no-op.
+    /// Tell the overlay that asked under `ticket` when its draft would ring,
+    /// in Unix seconds, via `deck_alarm_management_v1`'s `draft_ring`. Default: no-op.
     fn broadcast_draft_ring(
         &self,
         _ticket: AlarmTicket,
         _ring_utc: Option<u32>,
     ) -> Result<(), CompositorError> {
-        Ok(())
-    }
-
-    /// Report the system version to the settings-tray overlay
-    /// via `deck_settings_v1`'s `system_version`. Default: no-op.
-    fn broadcast_system_version(&self, _version: String) -> Result<(), CompositorError> {
         Ok(())
     }
 
@@ -831,6 +823,10 @@ pub trait Compositor: Send + Sync {
     /// Get a receiver for one-shot alarm commands (dismiss, snooze) sent by the
     /// alarm overlay over `deck_alarm_v1`.
     fn alarm_receiver(&self) -> mpsc::UnboundedReceiver<AlarmCommand>;
+
+    /// Get a receiver for the requests about alarms
+    /// an overlay sends over `deck_alarm_management_v1`.
+    fn alarm_management_receiver(&self) -> mpsc::UnboundedReceiver<AlarmManagementCommand>;
 
     /// Get a receiver for the Wi-Fi setup commands
     /// the device-info overlay sends over `deck_wifi_setup_v1`.

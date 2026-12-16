@@ -2,10 +2,10 @@
 
 System overlays use small Wayland protocols beyond `wlr-layer-shell`, each its own crate at the workspace root
 (`deck-screen-edge-v1/`, `deck-settings-v1/`, `deck-device-info-v1/`, `deck-alarm-v1/`, `deck-upgrade-v1/`,
-`deck-platform-v1/`, `deck-wifi-setup-v1/`) beside `bmc-widget-protocol`. They are shared between the compositor and the
-overlay framework, so they do not live under `system-overlays/`. Each crate carries the `.xml` and generates both server
-and client bindings with `wayland_scanner` (`generate_server_code!` / `generate_client_code!`), matching the
-`bmc-widget-protocol` convention.
+`deck-platform-v1/`, `deck-wifi-setup-v1/`, `deck-alarm-management-v1/`, `deck-localization-v1/`) beside
+`bmc-widget-protocol`. They are shared between the compositor and the overlay framework, so they do not live under
+`system-overlays/`. Each crate carries the `.xml` and generates both server and client bindings with `wayland_scanner`
+(`generate_server_code!` / `generate_client_code!`), matching the `bmc-widget-protocol` convention.
 
 The first two are forks with deliberately renamed interfaces. The device-info, alarm, upgrade, platform and Wi-Fi setup
 protocols are Deck-owned. The `deck_` prefix follows the `deck_widget` precedent of not impersonating someone else's
@@ -72,51 +72,24 @@ D-Bus/PipeWire/UPower, and bmc owns the hardware drivers, so the overlay relays 
 The BDK-343 `dismiss` request is **dropped** in the re-home: hide is owned by `deck_screen_edge_v1` (`activate()` →
 `hidden`), so a compositor-driven dismiss is redundant.
 
-### `deck_settings_v1` (version 5)
+### `deck_settings_v1` (version 4)
 
 The main members; the `.xml` has the v2 controls (volume, night mode, restart, `capabilities`) and every detail.
 
-| Member                                                                                                                  | Kind    | Since | Notes                                                           |
-| ----------------------------------------------------------------------------------------------------------------------- | ------- | ----- | --------------------------------------------------------------- |
-| `set_brightness(value)`                                                                                                 | request | 1     | 0–100; bmc applies it night-mode-aware                          |
-| `reconfigure_wifi`                                                                                                      | request | 1     | Enter WiFi setup mode; progress via `wifi_ap`                   |
-| `brightness(value)`                                                                                                     | event   | 1     | Effective 0–100; on bind and on change                          |
-| `wifi_ap(ssid)`                                                                                                         | event   | 1     | Setup-AP SSID, empty when inactive; on bind and on change       |
-| `preempted(active)`                                                                                                     | event   | 3     | Modal overlay covers the screen; tray retracts, no replay       |
-| `restart_declined_reason(reason)`                                                                                       | event   | 4     | Tray words it; below 4, `restart_declined` in English           |
-| `add_alarm`, `edit_alarm`, `set_alarm_enabled`, `remove_alarm`                                                          | request | 5     | Each carries a `serial`; needs the `alarms` capability          |
-| `alarm_result(serial, outcome, id)`                                                                                     | event   | 5     | Exactly one per alarm request, to the asker, no replay          |
-| `alarms_begin`, `alarm(id, hour, minute, days_mask, enabled, next_ring_utc, next_ring_weekday, snoozed)`, `alarms_done` | event   | 5     | One complete list; on bind and after every change               |
-| `time_system(hour24)`                                                                                                   | event   | 5     | 12 or 24 hours; on bind and on change                           |
-| `query_draft_ring(serial, hour, minute, days_mask)`                                                                     | request | 5     | When would this ring if saved now; needs `alarms`               |
-| `draft_ring(serial, next_ring_utc)`                                                                                     | event   | 5     | Exactly one per question, to the asker, no replay               |
-| `system_version(version)`                                                                                               | event   | 5     | The web app's system version; on bind                           |
-| `first_day_of_week(day)`                                                                                                | event   | 5     | The `weekday` enum, Monday 1 to Sunday 7; on bind and on change |
-
-**Alarms (v5).** The tray lists and edits the device's alarms without a time zone of its own. bmc sends each alarm with
-its next ring, worked out where the zone is: a UTC instant (Unix seconds; Wayland has no 64-bit integers) and the
-weekday the device's clock shows then, both 0 while the alarm is off or bmc has no ring worked out for it, and whether
-that ring is a pending snooze. For a draft that bmc has not seen, the editor's "Rings in" line asks with
-`query_draft_ring`, and bmc answers from the cron rule the alarm would be scheduled by, so the line holds across a DST
-switch too. The tray asks again when the draft changes, one question at a time. Days travel as a mask, Monday in bit 0
-through Sunday in bit 6, and an empty mask rings once. The tray shows them from the user's `first_day_of_week`.
-
-Every alarm request carries a `serial` the tray picks and gets exactly one `alarm_result` back with it, so a Save, a
-switch flip or a delete knows how it ended and an add learns the new alarm's id. The list that shows a change goes out
-before the `ok` that confirms it. The outcome is a kind the tray words itself, as `restart_declined_reason` is: `ok`,
-`not_found`, or a refusal naming the step that failed, `not_saved` for storing the change and `not_scheduled` for
-setting the alarm to ring or taking it off, with `failed` for any other. A request with no answer in time the tray takes
-as refused, and says it took too long. An add it said that about must not ring later: if bmc adds the alarm after all,
-the tray answers the late `ok` with a `remove_alarm`, so a second Save leaves one alarm. A late edit stands. The
-new-alarm defaults (sound, snooze, enabled) are bmc's, shared with the web app; an edit changes the time and days and
-turns the alarm on, since a time set for an alarm is one it is meant to ring at.
+| Member                            | Kind    | Since | Notes                                                     |
+| --------------------------------- | ------- | ----- | --------------------------------------------------------- |
+| `set_brightness(value)`           | request | 1     | 0–100; bmc applies it night-mode-aware                    |
+| `reconfigure_wifi`                | request | 1     | Enter WiFi setup mode; progress via `wifi_ap`             |
+| `brightness(value)`               | event   | 1     | Effective 0–100; on bind and on change                    |
+| `wifi_ap(ssid)`                   | event   | 1     | Setup-AP SSID, empty when inactive; on bind and on change |
+| `preempted(active)`               | event   | 3     | Modal overlay covers the screen; tray retracts, no replay |
+| `restart_declined_reason(reason)` | event   | 4     | Tray words it; below 4, `restart_declined` in English     |
 
 **Responsibility split.** The overlay sends `set_brightness` / `reconfigure_wifi` (and the v2 controls); the compositor
 forwards them to bmc over the existing action channel and emits `brightness` / `wifi_ap` (and the v2 events) back when
-bmc broadcasts. The compositor caches the last brightness and SSID, and the v5 alarm list, time format, UTC offset,
-first day of the week and system version, so a late-binding overlay receives current values immediately on bind.
-Brightness is applied by bmc night-mode-aware — bmc owns the *effective* value — which is exactly why the overlay routes
-through bmc rather than writing the backlight sysfs itself.
+bmc broadcasts. The compositor caches the last brightness and SSID so a late-binding overlay receives current values
+immediately on bind. Brightness is applied by bmc night-mode-aware — bmc owns the *effective* value — which is exactly
+why the overlay routes through bmc rather than writing the backlight sysfs itself.
 
 `preempted` is different in kind: it does not come from bmc but from the compositor's own view of the layer stack, and
 it is *generic* — any full-screen modal overlay drives it, so the tray learns "something took the screen" without
@@ -284,15 +257,15 @@ left, not a fresh full interval.
 
 New for the mining-status pickaxe, and generic on purpose: it carries the subset of the hardware platform's capability
 set that system overlays consume, since version 2 the product's display name, since version 3 the display's size and
-shape, and since version 4 whether a plugged-in cable takes the setup AP down. The values come from
-`bmc_platform::HardwareCapabilities`, which bmc also serves to browsers as `window.SYSTEM.capabilities`, so an overlay
-can gate a function on what the board supports without reading the product name itself; the name is for copy that
-addresses the user ("Your Braiins Deck is connected!"), and no client branches on it. A capability needed by an overlay
-goes here first (see the "Geometry versus capability" rule in [`README.md`](README.md)); `deck_settings_v1`'s own
-`capabilities` bitfield predates it and stays where it is because its bits describe controls the tray offers, not the
-board.
+shape, since version 4 whether a plugged-in cable takes the setup AP down, and since version 5 the system version. The
+capabilities come from `bmc_platform::HardwareCapabilities`, which bmc also serves to browsers as
+`window.SYSTEM.capabilities`, so an overlay can gate a function on what the board supports without reading the product
+name itself; the name is for copy that addresses the user ("Your Braiins Deck is connected!"), and no client branches on
+it. A capability needed by an overlay goes here first (see the "Geometry versus capability" rule in
+[`README.md`](README.md)); `deck_settings_v1`'s own `capabilities` bitfield predates it and stays where it is because
+its bits describe controls the tray offers, not the board.
 
-### `deck_platform_v1` (version 4)
+### `deck_platform_v1` (version 5)
 
 Requests:
 
@@ -308,6 +281,9 @@ Events:
 - `display_info(width: uint, height: uint, shape: uint (enum))` — Since v3. The panel's logical size and shape
   (`rectangular = 0`, `round = 1`). Emitted exactly once per resource, right after `product_name`; static for the
   compositor's lifetime.
+- `system_version(version: string)` — Since v5. The version the web app shows as the system version. Emitted once per
+  resource, right after `display_info`; static for the compositor's lifetime. Left out on a device that cannot tell its
+  version.
 
 The `capability` bitfield is `wifi = 1`, `ethernet = 2`, `mining = 4` (the board mines, and a BOS API answers on the
 local host), `boser_managed = 8` (boser owns the device configuration), and since v4 `cable_parks_setup_ap = 16` (a
@@ -317,14 +293,16 @@ the known ones.
 
 **Responsibility split.** The compositor derives the bitfield and the name from the `HardwareProfile` it was started
 with (`platform.rs`, `caps_wire` and `Product::display_name`), so there is no second per-product table to keep in step.
-The interface is event-only and nothing in it changes, so the compositor keeps no resource list: a bind is answered and
-forgotten. On the client side the framework delivers the set through `SystemOverlay::on_platform_capabilities` and the
-name through `SystemOverlay::on_platform_product_name`, both before any other protocol's events and before the first
-`tick`, gated on `uses_platform`, the same way the tray receives `SettingsCaps`. The device-info overlay is the consumer
-of the name: it addresses the user by it and picks its wording and artwork from the `wifi`, `ethernet` and `mining`
-bits. The settings tray reads `cable_parks_setup_ap` to decide whether a cable hides its setup view. The framework binds
-the protocol for every overlay and keeps `display_info` for itself: it becomes the `shape` of the `OverlayViewport`
-passed to `render`, round only for a surface that covers the whole panel.
+The system version is read before the compositor starts and handed to it. The interface is event-only and nothing in it
+changes, so the compositor keeps no resource list: a bind is answered and forgotten. On the client side the framework
+delivers the set through `SystemOverlay::on_platform_capabilities` and the name through
+`SystemOverlay::on_platform_product_name`, both before any other protocol's events and before the first `tick`, gated on
+`uses_platform`, the same way the tray receives `SettingsCaps`. The device-info overlay is the consumer of the name: it
+addresses the user by it and picks its wording and artwork from the `wifi`, `ethernet` and `mining` bits. The settings
+tray reads `cable_parks_setup_ap` to decide whether a cable hides its setup view, and shows the system version it gets
+through `on_platform_system_version`. The framework binds the protocol for every overlay and keeps `display_info` for
+itself: it becomes the `shape` of the `OverlayViewport` passed to `render`, round only for a surface that covers the
+whole panel.
 
 Anything else the board can tell an overlay about itself goes here as a version bump, not as a protocol of its own.
 
@@ -390,3 +368,56 @@ clients (`iwinfo assoclist` on nl80211, once `iwinfo info` shows the radio servi
 in factory default and reconfiguration, and only while the AP itself is up: an AP that goes down reads as no client. A
 reading that fails, or takes longer than those two seconds, leaves the last one standing. The ESP32 backend cannot list
 the clients, so there `setup_client` stays `false`.
+
+## `deck_alarm_management_v1`
+
+New for managing the device's alarms on its own screen: the settings tray lists them and adds, changes, switches and
+deletes them. It is a relay like `deck_alarm_v1`, which stays the ringing screen's Stop and Snooze. The compositor
+advertises the global only where the product has alarms, so binding it is the capability check.
+
+### `deck_alarm_management_v1` (version 1)
+
+| Member                                                                                                                  | Kind    | Notes                                             |
+| ----------------------------------------------------------------------------------------------------------------------- | ------- | ------------------------------------------------- |
+| `add_alarm`, `edit_alarm`, `set_alarm_enabled`, `remove_alarm`                                                          | request | Each carries a `serial`                           |
+| `alarm_result(serial, outcome, id)`                                                                                     | event   | Exactly one per alarm request, to the asker       |
+| `alarms_begin`, `alarm(id, hour, minute, days_mask, enabled, next_ring_utc, next_ring_weekday, snoozed)`, `alarms_done` | event   | One complete list; on bind and after every change |
+| `query_draft_ring(serial, hour, minute, days_mask)`                                                                     | request | When would this ring if saved now                 |
+| `draft_ring(serial, next_ring_utc)`                                                                                     | event   | Exactly one per question, to the asker            |
+
+The overlay lists and edits the alarms without a time zone of its own. bmc sends each alarm with its next ring, worked
+out where the zone is: a UTC instant (Unix seconds; Wayland has no 64-bit integers) and the weekday the device's clock
+shows then, both 0 while the alarm is off or bmc has no ring worked out for it, and whether that ring is a pending
+snooze. For a draft that bmc has not seen, the editor's "Rings in" line asks with `query_draft_ring`, and bmc answers
+from the cron rule the alarm would be scheduled by, so the line holds across a DST switch too. The tray asks again when
+the draft changes, one question at a time. Days travel as a mask, Monday in bit 0 through Sunday in bit 6, and an empty
+mask rings once.
+
+Every alarm request carries a `serial` the overlay picks and gets exactly one `alarm_result` back with it, so a Save, a
+switch flip or a delete knows how it ended and an add learns the new alarm's id. The list that shows a change goes out
+before the `ok` that confirms it. The outcome is a kind the overlay words itself, as `restart_declined_reason` is: `ok`,
+`not_found`, or a refusal naming the step that failed, `not_saved` for storing the change and `not_scheduled` for
+setting the alarm to ring or taking it off, with `failed` for any other. A request with no answer in time the tray takes
+as refused, and says it took too long. An add it said that about must not ring later: if bmc adds the alarm after all,
+the tray answers the late `ok` with a `remove_alarm`, so a second Save leaves one alarm. A late edit stands. The
+new-alarm defaults (sound, snooze, enabled) are bmc's, shared with the web app; an edit changes the time and days and
+turns the alarm on, since a time set for an alarm is one it is meant to ring at.
+
+## `deck_localization_v1`
+
+How the device writes for its user. The framework binds it for every overlay and words each one's copy in the language
+it carries.
+
+### `deck_localization_v1` (version 2)
+
+| Member                   | Kind    | Since | Notes                                                                |
+| ------------------------ | ------- | ----- | -------------------------------------------------------------------- |
+| `languages(tags)`        | event   | 1     | The offered languages, before `language`; on bind and on change      |
+| `language(value)`        | event   | 1     | BCP-47 tag, null when none offered is current; on bind and on change |
+| `set_language(value)`    | request | 1     | Answered by a `language` event to every binding                      |
+| `time_system(value)`     | event   | 2     | The 12- or 24-hour clock; on bind and on change                      |
+| `first_day_of_week(day)` | event   | 2     | The `weekday` enum, Monday 1 to Sunday 7; on bind and on change      |
+
+A device without the i18n marker (see [`docs/deployment.md`](../../deployment.md)) offers no languages: it sends no
+`languages` and ignores `set_language`. Its clock and first day of the week are settings all the same, so the global is
+there. Before version 2 the compositor of such a device advertised none.

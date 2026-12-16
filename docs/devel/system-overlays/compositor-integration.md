@@ -170,23 +170,6 @@ The `preempted` event does not come from bmc: `set_preempted(active)` is called 
 check (above) and fans out to bound v3 resources. It is not cached — see the modal-preemption section for why edge-only
 emission is correct.
 
-The v5 alarm requests reach bmc as `SettingsCommand::Alarm { ticket, edit }`. The ticket is the compositor's own: it
-remembers which resource asked under which serial, and bmc hands the ticket back with
-`Compositor::broadcast_alarm_result`, so the answer goes to the tray that asked and bmc never sees a Wayland object. A
-tray that has gone by then gets nothing. `query_draft_ring` takes the same way, as `SettingsCommand::QueryDraftRing` and
-`Compositor::broadcast_draft_ring`. Without the `alarms` capability the compositor answers a request `failed` itself, a
-question with no ring, and bmc never hears of either. The capability follows the hardware's `alarm_supported`, the flag
-that decides whether bmc runs its alarm backend at all.
-
-`broadcast_alarms` and `broadcast_system_version` are cached and replayed on a v5 bind, after the older values. The
-12/24-hour clock and the first day of the week need no call of their own: the compositor takes them from the
-`TimeFormat` and `FirstDayOfWeek` settings bmc already broadcasts to the widgets (`SettingsState::on_setting`), caches
-them and replays them the same way. bmc sends the list again just before each `alarm_result`, so the tray has the change
-before the answer. With the list watch sending too, two senders can deliver lists out of order, so bmc numbers them and
-the compositor drops one that is not newer than the last it sent. bmc's side lives in `bmc/src/widget/settings_tray/`: a
-feed that sends the system version and follows the alarm list watch, and the handlers that apply a request to
-`AlarmController`, or ask it when a draft would ring, and answer.
-
 ## `deck_alarm_v1` dispatch
 
 The compositor creates the `deck_alarm_v1` global and relays between bmc's alarm domain and the alarm overlay, mirroring
@@ -274,14 +257,38 @@ Snapshots are serialized into a `WireEvent` list bracketed by `started` / `snaps
 
 ## `deck_platform_v1` dispatch
 
-The compositor creates the `deck_platform_v1` global at version 4 and answers every bind with one `capabilities` event,
-without the `cable_parks_setup_ap` bit below v4, followed on a v2 resource by one `product_name` event and on a v3
-resource by one `display_info` event (`platform.rs`). All are computed once, in `CompositorState::new`, from the profile
-the compositor was started with — the `HardwareCapabilities` that `Compositor::hardware_capabilities` also reports to
-bmc, `Product::display_name`, and the profile's logical display size and shape — so a product gains a capability, a name
-or a display in `bmc-platform` and nowhere else. There is no incoming request beyond `destroy`, no cache to replay and
-no resource list to prune: nothing in it changes, so a bound resource is written to once and then only destroyed. See
-[`protocols.md`](protocols.md) for the bit layout.
+The compositor creates the `deck_platform_v1` global at version 5 and answers every bind with one `capabilities` event,
+without the `cable_parks_setup_ap` bit below v4, followed on a v2 resource by one `product_name` event, on a v3 resource
+by one `display_info` event and on a v5 one by `system_version` (`platform.rs`). `main.rs` reads the version and hands
+it over before the compositor starts (`EglCompositor::with_system_version`). The rest is computed once, in
+`CompositorState::new`, from the profile the compositor was started with — the `HardwareCapabilities` that
+`Compositor::hardware_capabilities` also reports to bmc, `Product::display_name`, and the profile's logical display size
+and shape — so a product gains a capability, a name or a display in `bmc-platform` and nowhere else. There is no
+incoming request beyond `destroy`, no cache to replay and no resource list to prune: nothing in it changes, so a bound
+resource is written to once and then only destroyed. See [`protocols.md`](protocols.md) for the bit layout.
+
+## `deck_localization_v1` dispatch
+
+`localization.rs` takes its share of the settings bmc broadcasts to the widgets (`LocalizationState::on_setting`): the
+languages and the language, the clock and the first day of the week. It caches each and replays it on bind. bmc
+broadcasts the languages only on a device with the i18n marker, and until it has, a `set_language` is dropped here,
+since bmc itself checks a tag only against the language packs it loaded.
+
+## `deck_alarm_management_v1` dispatch
+
+The compositor creates the `deck_alarm_management_v1` global where the hardware's `alarm_supported` is set, the flag
+that decides whether bmc runs its alarm backend at all (`alarm_management/`). It mirrors the Wi-Fi setup dispatch:
+
+- Incoming: the requests are buffered as `AlarmManagementCommand`s and drained each loop pass into a dedicated mpsc
+  channel to bmc. Each carries a ticket of the compositor's own, under which it remembers which resource asked with
+  which serial.
+- Outgoing: bmc hands the ticket back with `broadcast_alarm_result` or `broadcast_draft_ring`, so the answer goes to the
+  client that asked and bmc never sees a Wayland object. A client that has gone by then gets nothing. A request the
+  compositor could not hand to bmc is answered here, an edit as `failed` and a question with no ring.
+
+`broadcast_alarms` is cached and replayed on bind. On bmc's side one task (`bmc/src/alarm_management/`) follows the
+alarm list watch and carries out the requests, so the list that shows a change always goes out before its answer, and
+lists never overtake each other.
 
 ## `deck_wifi_setup_v1` dispatch
 

@@ -402,17 +402,18 @@ because a screen-edge overlay is only shown while both revealed *and* `tick`-vis
 ### Settings (the Deck)
 
 The Settings pill on the main page opens a category column and the selected category's page: **Alarms** (only where the
-compositor offers the `alarms` capability), **Network** (its info rows and Reconfigure Wi-Fi as a hold row) and
+compositor offers `deck_alarm_management_v1`), **Network** (its info rows and Reconfigure Wi-Fi as a hold row) and
 **System** (the version and Restart as a hold row). The alarm list and the full-screen alarm editor talk to bmc through
-`deck_settings_v1` version 5 (see [`protocols.md`](protocols.md)): `alarms/` sends each request under a serial of its
-own and routes every answer back to what asked, `alarm_list.rs` keeps the page, the switches bmc has not answered and a
+`deck_alarm_management_v1` (see [`protocols.md`](protocols.md)): `alarms/` sends each request under a serial of its own
+and routes every answer back to what asked, `alarm_list.rs` keeps the page, the switches bmc has not answered and a
 refusal, and `alarm_editor/` keeps the draft and the questions it asks before deleting or dropping changes.
 
 ### Platform gating
 
-The reconfigure button follows the compositor's `caps.wifi_setup`, and the Alarms category its `caps.alarms`. A v1
-compositor sends no capabilities, so the tray shows brightness alone there. The tray never reads the product: what it
-draws follows the viewport's size and shape (round vs. the Deck's width vs. narrow rectangular).
+The reconfigure button follows the compositor's `caps.wifi_setup`, and the Alarms category whether it offers
+`deck_alarm_management_v1`. A v1 compositor sends no capabilities, so the tray shows brightness alone there. The tray
+never reads the product: what it draws follows the viewport's size and shape (round vs. the Deck's width vs. narrow
+rectangular).
 
 ## Alarm (`bmc-overlay-alarm`)
 

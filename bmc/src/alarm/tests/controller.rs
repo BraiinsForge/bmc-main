@@ -454,7 +454,6 @@ impl AlarmHarness {
         self.controller
             .subscribe_alarm_list()
             .borrow()
-            .entries
             .iter()
             .find(|entry| entry.id == *id)
             .cloned()
@@ -700,29 +699,6 @@ async fn an_alarm_turned_off_is_listed_without_a_ring() {
         .expect("BUG: the alarm must stay listed");
     assert!(!listed.enabled);
     assert_eq!(listed.next_ring, None);
-}
-
-/// The compositor drops a list no newer than the last it forwarded, so each change must count up.
-#[tokio::test(flavor = "multi_thread")]
-async fn each_change_to_the_list_comes_with_a_newer_generation() {
-    let harness = AlarmHarness::new().await;
-    let alarm = harness.add(7, 30).await;
-    let generation = || {
-        harness
-            .controller
-            .subscribe_alarm_list()
-            .borrow()
-            .generation
-    };
-    let added = generation();
-
-    harness
-        .controller
-        .reschedule(&alarm.id, schedule(9, 15, 0))
-        .await
-        .expect("BUG: reschedule must succeed");
-
-    assert!(generation() > added);
 }
 
 #[tokio::test(flavor = "multi_thread")]

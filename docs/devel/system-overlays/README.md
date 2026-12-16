@@ -106,11 +106,14 @@ the compositor free of a dependency into the overlay folder:
 - `deck-device-info-v1` — device-lifecycle and setup-progress state, the IP-report button's display request and
   finishing the setup from the device (`deck_device_info_v1`).
 - `deck-alarm-v1` — firing-alarm ring/stop signalling and dismiss/snooze return path (`deck_alarm_v1`).
+- `deck-alarm-management-v1` — listing, adding, changing and deleting the device's alarms (`deck_alarm_management_v1`).
 - `deck-upgrade-v1` — one-way upgrade-progress snapshots (`deck_upgrade_v1`).
-- `deck-platform-v1` — the hardware platform's capability set, product name and display, sent once on bind
-  (`deck_platform_v1`).
+- `deck-platform-v1` — the hardware platform's capability set, product name, display and system version, sent once on
+  bind (`deck_platform_v1`).
 - `deck-wifi-setup-v1` — on-screen Wi-Fi setup: scan, join by a device-issued id, and whether a client joined the setup
   AP (`deck_wifi_setup_v1`).
+- `deck-localization-v1` — the device language, the clock and the first day of the week (`deck_localization_v1`), bound
+  for every overlay.
 
 See [`protocols.md`](protocols.md) for each of them.
 
@@ -123,7 +126,7 @@ compositor IPC:
   `deck_platform_v1`, `deck_wifi_setup_v1`.
 - **Offline** (`bmc-overlay-offline`): `Background`, bottom-right, no input. IPC: `deck_platform_v1`.
 - **Settings tray** (`bmc-overlay-settings-tray`): `Overlay`, full-screen, full input, `Top` edge. IPC:
-  `deck_settings_v1`, `deck_platform_v1`.
+  `deck_settings_v1`, `deck_alarm_management_v1`, `deck_platform_v1`.
 - **Alarm** (`bmc-overlay-alarm`): `Top`, full-screen, full input. IPC: `deck_alarm_v1`.
 - **Upgrade (fw)** (`bmc-overlay-upgrade`): `Top`, full-screen, full input. IPC: `deck_upgrade_v1`.
 - **Upgrade (pkg)** (`bmc-overlay-upgrade`): `Bottom`, bottom-right card (full-screen under 400 px), no input. IPC:

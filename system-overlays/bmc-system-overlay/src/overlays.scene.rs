@@ -51,7 +51,7 @@ use bmc_overlay_upgrade::{Surface, SurfaceTier, UpgradeRenderState, UpgradeView,
 use bmc_platform::{HardwareProfile, Product};
 use bmc_system_overlay::{
     AccessPoint, AlarmNextRing, DeclineReason, DisplayShape, DownloadProgress, FrameKind, Language,
-    Layering, NextFrame, OverlayFrame, OverlayViewport, SettingsAlarm, SettingsCaps, UpgradeKind,
+    Layering, ListedAlarm, NextFrame, OverlayFrame, OverlayViewport, SettingsCaps, UpgradeKind,
     UpgradePhase, Weekday, WifiConnectDeclineReason, WifiConnectDeclined, WifiNetworkId,
     WifiSecurity,
 };
@@ -86,7 +86,6 @@ const BMC100_TRAY: TrayStage = TrayStage {
         brightness: true,
         sound: true,
         wifi_setup: true,
-        alarms: true,
     },
     hostname: "braiins-deck",
     ip: "192.168.1.42",
@@ -105,7 +104,6 @@ const BMM101_TRAY: TrayStage = TrayStage {
         brightness: true,
         sound: false,
         wifi_setup: false,
-        alarms: false,
     },
     hostname: "braiins-mini",
     ip: "10.0.0.42",
@@ -124,7 +122,6 @@ const BFM100_TRAY: TrayStage = TrayStage {
         brightness: true,
         sound: false,
         wifi_setup: true,
-        alarms: false,
     },
     hostname: "braiins-frame",
     ip: "10.0.0.7",
@@ -149,9 +146,9 @@ fn tray_view(stage: TrayStage, caps: SettingsCaps) -> SettingsTrayView {
         }),
         ..SettingsTrayView::resting()
     };
-    view.cable.parks_setup_ap = HardwareProfile::for_product(stage.product)
-        .capabilities()
-        .cable_parks_setup_ap();
+    let board = HardwareProfile::for_product(stage.product).capabilities();
+    view.cable.parks_setup_ap = board.cable_parks_setup_ap();
+    view.offers_alarms = board.alarm_supported;
     view.with_caps(Some(caps))
 }
 
@@ -1568,7 +1565,7 @@ fn settings_cards(
         view.product_name = Some("Braiins Deck".to_owned());
         view
     };
-    let alarms = |list: Option<Vec<SettingsAlarm>>, edit: fn(&mut SettingsTrayView)| {
+    let alarms = |list: Option<Vec<ListedAlarm>>, edit: fn(&mut SettingsTrayView)| {
         let mut view = on(Category::Alarms);
         view.alarm_data = AlarmData {
             alarms: list,
@@ -1714,11 +1711,11 @@ fn with_alarm_editor(
     editor: bmc_overlay_settings_tray::ui::settings::alarms::editor::EditorView,
 ) -> SettingsTrayView {
     use bmc_overlay_settings_tray::ui::settings::alarms::AlarmData;
-    use bmc_system_overlay::SettingsAlarm;
+    use bmc_system_overlay::ListedAlarm;
 
     // Thursday 3 December 2026, 20:00 UTC.
     const NOW_UNIX: u64 = 1_796_328_000;
-    let alarm = |id: &str, hour, minute, days_mask| SettingsAlarm {
+    let alarm = |id: &str, hour, minute, days_mask| ListedAlarm {
         id: id.to_owned(),
         hour,
         minute,
@@ -1910,8 +1907,8 @@ fn sample_alarm(
     (hour, minute): (u32, u32),
     days_mask: u8,
     next: Option<(Weekday, u64)>,
-) -> SettingsAlarm {
-    SettingsAlarm {
+) -> ListedAlarm {
+    ListedAlarm {
         id: id.to_owned(),
         hour,
         minute,
@@ -1926,7 +1923,7 @@ fn sample_alarm(
 }
 
 /// One on weekdays, one once, and one off.
-fn three_alarms() -> Vec<SettingsAlarm> {
+fn three_alarms() -> Vec<ListedAlarm> {
     vec![
         sample_alarm(
             "workday",
@@ -1939,7 +1936,7 @@ fn three_alarms() -> Vec<SettingsAlarm> {
     ]
 }
 
-fn seven_alarms() -> Vec<SettingsAlarm> {
+fn seven_alarms() -> Vec<ListedAlarm> {
     let mut alarms = three_alarms();
     alarms.extend([
         sample_alarm("gym", (7, 0), 0b001_0101, Some((Weekday::Wednesday, 2_040))),
@@ -1961,7 +1958,7 @@ fn seven_alarms() -> Vec<SettingsAlarm> {
 }
 
 /// The three alarms, the weekday one snoozed this morning: it rings again in 4 minutes.
-fn three_alarms_one_snoozed() -> Vec<SettingsAlarm> {
+fn three_alarms_one_snoozed() -> Vec<ListedAlarm> {
     let mut alarms = three_alarms();
     alarms[0].next_ring = Some(AlarmNextRing {
         utc: alarm_cards_now() + std::time::Duration::from_mins(4),
@@ -1991,7 +1988,6 @@ fn settings_tray_screens(ctx: &mut SceneCtx, ui: &mut Ui, stage: TrayStage) {
         wifi_setup: ctx
             .toggle("Wi-Fi setup capability", stage.caps.wifi_setup)
             .get(),
-        alarms: stage.caps.alarms,
     };
     let resting = tray_view(stage, caps);
     let size = stage.viewport.size();

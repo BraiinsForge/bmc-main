@@ -45,14 +45,15 @@ pub use gpu::{OverlayRenderTarget, export_contents, wait_for_gpu};
 pub use hosted::HostedOverlay;
 pub use icon::register_icon;
 pub use overlay::{
-    AccessPoint, AlarmEvent, AlarmNextRing, AlarmOutcome, AlarmRequest, AlarmResult, DeclineReason,
-    DeviceInfoRequest, DeviceState, DownloadProgress, DraftRing, FrameKind, InputRegion,
-    LayerConfig, LocalizationRequest, NextFrame, OverlayViewport, PlatformCaps, RenderOutcome,
-    RestartDeclined, SURFACE_LAYERING, ScreenEdge, SettingsAlarm, SettingsCaps, SettingsRequest,
-    SetupStep, SystemOverlay, TickOutcome, TouchEvent, TreeFrameProfile, UpgradeKind, UpgradePhase,
-    UpgradeSnapshot, UpgradeState, UpgradeUpdate, Weekday, WifiConnectDeclineReason,
-    WifiConnectDeclined, WifiJoinAnswer, WifiJoinTicket, WifiNetworkId, WifiScanEntry,
-    WifiSecurity, WifiSetupRequest, begin_surface_frame, paint_surface_frame,
+    AccessPoint, AlarmEvent, AlarmManagementRequest, AlarmNextRing, AlarmOutcome, AlarmRequest,
+    AlarmResult, DeclineReason, DeviceInfoRequest, DeviceState, DownloadProgress, DraftRing,
+    FrameKind, InputRegion, LayerConfig, ListedAlarm, LocalizationRequest, NextFrame,
+    OverlayViewport, PlatformCaps, RenderOutcome, RestartDeclined, SURFACE_LAYERING, ScreenEdge,
+    SettingsCaps, SettingsRequest, SetupStep, SystemOverlay, TickOutcome, TimeSystem, TouchEvent,
+    TreeFrameProfile, UpgradeKind, UpgradePhase, UpgradeSnapshot, UpgradeState, UpgradeUpdate,
+    Weekday, WifiConnectDeclineReason, WifiConnectDeclined, WifiJoinAnswer, WifiJoinTicket,
+    WifiNetworkId, WifiScanEntry, WifiSecurity, WifiSetupRequest, begin_surface_frame,
+    paint_surface_frame,
 };
 pub use standalone::run_standalone;
 pub use surface::{LayerSurfaceClient, TouchStamp, TouchStampKind};

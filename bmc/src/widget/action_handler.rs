@@ -29,7 +29,6 @@ use tokio::time::sleep_until;
 use tracing::{info, warn};
 
 use super::led_state::LedSceneManager;
-use crate::alarm::AlarmController;
 use crate::backlight::MIN_BRIGHTNESS_PCT;
 use crate::compositor::{
     ActiveScene, Compositor, DeclineReason, LedRequestStatusEvent, SettingUpdate, SettingsCommand,
@@ -72,7 +71,6 @@ pub(crate) fn spawn_action_handler<T, U>(
     system_manager: SystemManager<U>,
     manager: std::sync::Arc<T>,
     compositor: std::sync::Arc<dyn Compositor>,
-    alarms: Option<AlarmController>,
 ) where
     T: BmcManager,
     U: crate::backlight::DisplayBacklightDriver,
@@ -136,7 +134,6 @@ pub(crate) fn spawn_action_handler<T, U>(
                         &night_mode_active_rx,
                         &upgrade_state_rx,
                         &compositor,
-                        alarms.as_ref(),
                     )
                     .await;
                 }
@@ -189,7 +186,6 @@ async fn dispatch_settings_command<T, U>(
     night_mode_active_rx: &watch::Receiver<bool>,
     upgrade_state_rx: &watch::Receiver<Option<SystemUpgradeState>>,
     compositor: &std::sync::Arc<dyn Compositor>,
-    alarms: Option<&AlarmController>,
 ) where
     T: BmcManager,
     U: crate::backlight::DisplayBacklightDriver,
@@ -282,12 +278,6 @@ async fn dispatch_settings_command<T, U>(
                     warn!("answering overlay set_language failed: {e}");
                 }
             }
-        }
-        SettingsCommand::Alarm { ticket, edit } => {
-            super::settings_tray::answer_alarm_edit(&**compositor, alarms, ticket, edit).await;
-        }
-        SettingsCommand::QueryDraftRing { ticket, draft } => {
-            super::settings_tray::answer_draft_ring(&**compositor, alarms, ticket, draft);
         }
     }
 }

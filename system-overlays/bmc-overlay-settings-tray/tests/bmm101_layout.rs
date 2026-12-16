@@ -66,13 +66,11 @@ const DECK_CAPS: SettingsCaps = SettingsCaps {
     brightness: true,
     sound: true,
     wifi_setup: true,
-    alarms: true,
 };
 const BMM101_CAPS: SettingsCaps = SettingsCaps {
     brightness: true,
     sound: false,
     wifi_setup: false,
-    alarms: false,
 };
 
 fn english() -> Intl {

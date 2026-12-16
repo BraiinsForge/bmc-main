@@ -40,11 +40,11 @@ use super::{
     },
 };
 use bmc::compositor::{
-    AccessPointInfo, ActiveScene, AlarmCommand, AlarmListItem, AlarmOutcome, AlarmTicket,
-    Compositor, CompositorError, CompositorEvent, DeclineReason, DeviceInfoCommand, InstanceId,
-    LedRequestStatusEvent, SceneLayout, SettingsCommand, SetupProgress, WidgetAction,
-    WidgetInstanceKey, WidgetRegistration, WifiJoinAnswer, WifiJoinId, WifiScanAnswer,
-    WifiSetupCommand,
+    AccessPointInfo, ActiveScene, AlarmCommand, AlarmListItem, AlarmManagementCommand,
+    AlarmOutcome, AlarmTicket, Compositor, CompositorError, CompositorEvent, DeclineReason,
+    DeviceInfoCommand, InstanceId, LedRequestStatusEvent, SceneLayout, SettingsCommand,
+    SetupProgress, WidgetAction, WidgetInstanceKey, WidgetRegistration, WifiJoinAnswer, WifiJoinId,
+    WifiScanAnswer, WifiSetupCommand,
 };
 use bmc::manager::BmcState;
 use bmc_platform::TouchTransform;
@@ -262,6 +262,8 @@ pub struct EglCompositor {
     settings_rx: Mutex<Option<mpsc::UnboundedReceiver<SettingsCommand>>>,
     alarm_tx: mpsc::UnboundedSender<AlarmCommand>,
     alarm_rx: Mutex<Option<mpsc::UnboundedReceiver<AlarmCommand>>>,
+    alarm_management_tx: mpsc::UnboundedSender<AlarmManagementCommand>,
+    alarm_management_rx: Mutex<Option<mpsc::UnboundedReceiver<AlarmManagementCommand>>>,
     wifi_setup_tx: mpsc::UnboundedSender<WifiSetupCommand>,
     wifi_setup_rx: Mutex<Option<mpsc::UnboundedReceiver<WifiSetupCommand>>>,
     device_info_tx: mpsc::UnboundedSender<DeviceInfoCommand>,
@@ -272,6 +274,7 @@ pub struct EglCompositor {
     headless: bool,
     screen_visibility: Option<Arc<dyn ScreenVisibility>>,
     offers_languages: bool,
+    system_version: Option<String>,
 }
 
 impl std::fmt::Debug for EglCompositor {
@@ -334,6 +337,7 @@ impl EglCompositor {
         let (connected_widgets_tx, _) = watch::channel(BTreeSet::new());
         let (settings_tx, settings_rx) = mpsc::unbounded_channel();
         let (alarm_tx, alarm_rx) = mpsc::unbounded_channel();
+        let (alarm_management_tx, alarm_management_rx) = mpsc::unbounded_channel();
         let (wifi_setup_tx, wifi_setup_rx) = mpsc::unbounded_channel();
         let (device_info_tx, device_info_rx) = mpsc::unbounded_channel();
 
@@ -352,6 +356,8 @@ impl EglCompositor {
             settings_rx: Mutex::new(Some(settings_rx)),
             alarm_tx,
             alarm_rx: Mutex::new(Some(alarm_rx)),
+            alarm_management_tx,
+            alarm_management_rx: Mutex::new(Some(alarm_management_rx)),
             wifi_setup_tx,
             wifi_setup_rx: Mutex::new(Some(wifi_setup_rx)),
             device_info_tx,
@@ -362,13 +368,21 @@ impl EglCompositor {
             headless,
             screen_visibility: None,
             offers_languages: false,
+            system_version: None,
         }
     }
 
-    /// Whether to advertise `deck_localization_v1`: only for a device that offers its languages.
+    /// Whether the device offers its languages to the overlays and the widgets.
     #[must_use]
     pub fn offering_languages(mut self, offers_languages: bool) -> Self {
         self.offers_languages = offers_languages;
+        self
+    }
+
+    /// The system version `deck_platform_v1` tells the overlays; `None` when the device cannot tell.
+    #[must_use]
+    pub fn with_system_version(mut self, system_version: Option<String>) -> Self {
+        self.system_version = system_version;
         self
     }
 
@@ -396,12 +410,13 @@ impl EglCompositor {
         profile: &bmc_platform::HardwareProfile,
         headless: bool,
         screen_visibility: Option<Arc<dyn ScreenVisibility>>,
-        offers_languages: bool,
+        system_version: Option<String>,
         command_channel: calloop_channel::Channel<CompositorCommand>,
         action_tx: mpsc::UnboundedSender<WidgetAction>,
         event_tx: broadcast::Sender<CompositorEvent>,
         settings_tx: mpsc::UnboundedSender<SettingsCommand>,
         alarm_tx: mpsc::UnboundedSender<AlarmCommand>,
+        alarm_management_tx: mpsc::UnboundedSender<AlarmManagementCommand>,
         wifi_setup_tx: mpsc::UnboundedSender<WifiSetupCommand>,
         device_info_tx: mpsc::UnboundedSender<DeviceInfoCommand>,
         status_rx: mpsc::UnboundedReceiver<LedRequestStatusEvent>,
@@ -484,7 +499,7 @@ impl EglCompositor {
             try_init!(EventLoop::try_new(), "Failed to create event loop");
         let mut display: Display<CompositorState> =
             try_init!(Display::new(), "Failed to create Wayland display");
-        let compositor_state = CompositorState::new(
+        let mut compositor_state = CompositorState::new(
             &display,
             logical_width,
             logical_height,
@@ -494,9 +509,7 @@ impl EglCompositor {
             seat_name,
             profile,
         );
-        if offers_languages {
-            super::localization::create_global(&display.handle());
-        }
+        compositor_state.platform.system_version = system_version;
         let listening_socket = try_init!(
             ListeningSocket::bind_auto("wayland", 0..33),
             "Failed to create Wayland socket"
@@ -568,6 +581,7 @@ impl EglCompositor {
             event_tx,
             settings_tx,
             alarm_tx,
+            alarm_management_tx,
             wifi_setup_tx,
             device_info_tx,
             status_rx,
@@ -1098,6 +1112,7 @@ struct AppState {
     event_tx: broadcast::Sender<CompositorEvent>,
     settings_tx: mpsc::UnboundedSender<SettingsCommand>,
     alarm_tx: mpsc::UnboundedSender<AlarmCommand>,
+    alarm_management_tx: mpsc::UnboundedSender<AlarmManagementCommand>,
     wifi_setup_tx: mpsc::UnboundedSender<WifiSetupCommand>,
     device_info_tx: mpsc::UnboundedSender<DeviceInfoCommand>,
     status_rx: mpsc::UnboundedReceiver<LedRequestStatusEvent>,
@@ -2642,12 +2657,7 @@ fn handle_command(state: &mut AppState, cmd: CompositorCommand) {
         CompositorCommand::ResetToFirstScene => handle_reset_to_first_scene_command(state),
         CompositorCommand::BroadcastSetting { setting } => {
             tracing::debug!("Broadcasting setting: {:?}", setting);
-            if let SettingUpdate::Language(language) = &setting {
-                state.compositor.localization.set_language(*language);
-            } else if let SettingUpdate::Languages(languages) = &setting {
-                state.compositor.localization.set_languages(languages);
-            }
-            state.compositor.settings.on_setting(&setting);
+            state.compositor.localization.on_setting(&setting);
             state
                 .compositor
                 .deck_widget_state
@@ -2683,21 +2693,24 @@ fn handle_command(state: &mut AppState, cmd: CompositorCommand) {
         CompositorCommand::RestartDeclined { reason } => {
             state.compositor.settings.restart_declined(reason);
         }
-        CompositorCommand::SetAlarms { generation, alarms } => {
-            state.compositor.settings.set_alarms(generation, alarms);
+        CompositorCommand::SetAlarms { alarms } => {
+            state.compositor.alarm_management.set_alarms(alarms);
         }
         CompositorCommand::AlarmResult {
             ticket,
             outcome,
             id,
         } => {
-            state.compositor.settings.alarm_result(ticket, outcome, id);
+            state
+                .compositor
+                .alarm_management
+                .alarm_result(ticket, outcome, id);
         }
         CompositorCommand::DraftRing { ticket, ring_utc } => {
-            state.compositor.settings.draft_ring(ticket, ring_utc);
-        }
-        CompositorCommand::SetSystemVersion { version } => {
-            state.compositor.settings.set_system_version(version);
+            state
+                .compositor
+                .alarm_management
+                .draft_ring(ticket, ring_utc);
         }
         CompositorCommand::UpdateWidgetParams { key, params, files } => {
             tracing::debug!("Updating widget params: {key}");
@@ -2879,10 +2892,6 @@ fn process_protocol_events(state: &mut AppState) {
             SettingsAction::ToggleNightMode => SettingsCommand::ToggleNightMode,
             SettingsAction::Restart => SettingsCommand::Restart,
             SettingsAction::ReconfigureWifi => SettingsCommand::ReconfigureWifi,
-            SettingsAction::Alarm { ticket, edit } => SettingsCommand::Alarm { ticket, edit },
-            SettingsAction::QueryDraftRing { ticket, draft } => {
-                SettingsCommand::QueryDraftRing { ticket, draft }
-            }
         };
         if let Err(e) = state.settings_tx.send(cmd) {
             tracing::error!(
@@ -2906,6 +2915,13 @@ fn process_protocol_events(state: &mut AppState) {
         };
         if let Err(e) = state.alarm_tx.send(cmd) {
             tracing::error!(?e, "dropped alarm command: action handler receiver closed");
+        }
+    }
+
+    for cmd in state.compositor.alarm_management.drain_commands() {
+        if let Err(e) = state.alarm_management_tx.send(cmd) {
+            tracing::error!(?e, "dropped alarm change: handler receiver closed");
+            state.compositor.alarm_management.refuse_undelivered(&e.0);
         }
     }
 
@@ -2972,7 +2988,7 @@ impl Compositor for EglCompositor {
         let profile = self.profile.clone();
         let headless = self.headless;
         let screen_visibility = self.screen_visibility.clone();
-        let offers_languages = self.offers_languages;
+        let system_version = self.system_version.clone();
         let command_channel = self
             .command_channel
             .lock()
@@ -2983,6 +2999,7 @@ impl Compositor for EglCompositor {
         let event_tx = self.event_tx.clone();
         let settings_tx = self.settings_tx.clone();
         let alarm_tx = self.alarm_tx.clone();
+        let alarm_management_tx = self.alarm_management_tx.clone();
         let wifi_setup_tx = self.wifi_setup_tx.clone();
         let device_info_tx = self.device_info_tx.clone();
         let status_rx = self
@@ -3007,12 +3024,13 @@ impl Compositor for EglCompositor {
                     &profile,
                     headless,
                     screen_visibility,
-                    offers_languages,
+                    system_version,
                     command_channel,
                     action_tx,
                     event_tx,
                     settings_tx,
                     alarm_tx,
+                    alarm_management_tx,
                     wifi_setup_tx,
                     device_info_tx,
                     status_rx,
@@ -3218,13 +3236,9 @@ impl Compositor for EglCompositor {
             .map_err(|e| CompositorError::SendError(e.to_string()))
     }
 
-    fn broadcast_alarms(
-        &self,
-        generation: u64,
-        alarms: Vec<AlarmListItem>,
-    ) -> Result<(), CompositorError> {
+    fn broadcast_alarms(&self, alarms: Vec<AlarmListItem>) -> Result<(), CompositorError> {
         self.command_tx
-            .send(CompositorCommand::SetAlarms { generation, alarms })
+            .send(CompositorCommand::SetAlarms { alarms })
             .map_err(|e| CompositorError::SendError(e.to_string()))
     }
 
@@ -3250,12 +3264,6 @@ impl Compositor for EglCompositor {
     ) -> Result<(), CompositorError> {
         self.command_tx
             .send(CompositorCommand::DraftRing { ticket, ring_utc })
-            .map_err(|e| CompositorError::SendError(e.to_string()))
-    }
-
-    fn broadcast_system_version(&self, version: String) -> Result<(), CompositorError> {
-        self.command_tx
-            .send(CompositorCommand::SetSystemVersion { version })
             .map_err(|e| CompositorError::SendError(e.to_string()))
     }
 
@@ -3363,6 +3371,14 @@ impl Compositor for EglCompositor {
             .expect("BUG: alarm_rx lock poisoned")
             .take()
             .expect("BUG: alarm_receiver already taken")
+    }
+
+    fn alarm_management_receiver(&self) -> mpsc::UnboundedReceiver<AlarmManagementCommand> {
+        self.alarm_management_rx
+            .lock()
+            .expect("BUG: alarm_management_rx lock poisoned")
+            .take()
+            .expect("BUG: alarm_management_receiver already taken")
     }
 
     fn wifi_setup_receiver(&self) -> mpsc::UnboundedReceiver<WifiSetupCommand> {

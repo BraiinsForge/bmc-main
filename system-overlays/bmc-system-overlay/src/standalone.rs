@@ -109,9 +109,10 @@ pub fn run_standalone(mut overlay: Box<dyn SystemOverlay>) -> anyhow::Result<()>
             &mut frames,
             client.take_localization(),
         );
-        client.deliver_settings_events(&mut *overlay);
+        deliver_settings_events(&mut client, &mut *overlay);
         deliver_alarm_events(&mut client, &mut *overlay);
         deliver_device_info_events(&mut client, &mut *overlay);
+        deliver_alarm_management_events(&mut client, &mut *overlay);
         deliver_wifi_setup_events(&mut client, &mut *overlay);
 
         let now = Instant::now();
@@ -170,6 +171,7 @@ pub fn run_standalone(mut overlay: Box<dyn SystemOverlay>) -> anyhow::Result<()>
 
         forward_settings_requests(&mut client, &mut *overlay);
         forward_alarm_requests(&mut client, &mut *overlay);
+        forward_alarm_management_requests(&mut client, &mut *overlay);
         forward_wifi_setup_requests(&mut client, &mut *overlay);
         forward_localization_requests(&mut client, &mut *overlay);
         forward_device_info_requests(&mut client, &mut *overlay);
@@ -212,6 +214,35 @@ fn drain_screen_edge_events(
     }
     if client.take_hidden() {
         *revealed = false;
+    }
+}
+
+fn deliver_settings_events(client: &mut LayerSurfaceClient, overlay: &mut dyn SystemOverlay) {
+    if !overlay.uses_settings() {
+        return;
+    }
+    // Capabilities go first: the wire sends them first on bind, and the
+    // trait promises them before any other settings event.
+    if let Some(caps) = client.take_capabilities() {
+        overlay.on_capabilities(caps);
+    }
+    if let Some(v) = client.take_brightness() {
+        overlay.on_brightness(v);
+    }
+    if let Some(ap) = client.take_wifi_ap() {
+        overlay.on_wifi_ap(ap.as_deref());
+    }
+    if let Some(v) = client.take_volume() {
+        overlay.on_volume(v);
+    }
+    if let Some((active, until)) = client.take_night_mode() {
+        overlay.on_night_mode(active, until.as_deref());
+    }
+    if let Some(reason) = client.take_restart_declined() {
+        overlay.on_restart_declined(reason);
+    }
+    if let Some(active) = client.take_preempted() {
+        overlay.on_preempted(active);
     }
 }
 
@@ -265,6 +296,32 @@ fn deliver_device_info_events(client: &mut LayerSurfaceClient, overlay: &mut dyn
     }
     if client.take_finish_setup_failed() {
         overlay.on_finish_setup_failed();
+    }
+}
+
+fn deliver_alarm_management_events(
+    client: &mut LayerSurfaceClient,
+    overlay: &mut dyn SystemOverlay,
+) {
+    if !overlay.uses_alarm_management() {
+        return;
+    }
+    for event in client.take_alarm_management_events() {
+        event.deliver(overlay);
+    }
+}
+
+fn forward_alarm_management_requests(
+    client: &mut LayerSurfaceClient,
+    overlay: &mut dyn SystemOverlay,
+) {
+    if !overlay.uses_alarm_management() {
+        return;
+    }
+    for req in overlay.drain_alarm_management_requests() {
+        if let Err(e) = client.send_alarm_management_request(req) {
+            tracing::warn!("alarm management request failed: {e}");
+        }
     }
 }
 

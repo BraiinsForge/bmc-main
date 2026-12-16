@@ -48,13 +48,10 @@ type RetainedCredentials = (
 type HeldCredentialReceipt = (tokio::sync::oneshot::Sender<bool>, bool);
 type RegistrationObserver = Box<dyn FnOnce() + Send>;
 
-/// What the settings tray was told about alarms, in the order it was told.
+/// What the display was told about alarms, in the order it was told.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum TrayAlarmBroadcast {
-    List {
-        generation: u64,
-        alarms: Vec<AlarmListItem>,
-    },
+pub(crate) enum AlarmBroadcast {
+    List(Vec<AlarmListItem>),
     Result {
         ticket: AlarmTicket,
         outcome: AlarmOutcome,
@@ -96,19 +93,31 @@ pub(crate) struct RecordingCompositor {
     pub(crate) wifi_join_answers: Mutex<Vec<(WifiJoinId, WifiJoinAnswer)>>,
     pub(crate) wifi_setup_clients: Mutex<Vec<bool>>,
     pub(crate) access_points: Mutex<Vec<Option<AccessPointInfo>>>,
-    tray_alarm_broadcasts: Mutex<Vec<TrayAlarmBroadcast>>,
+    alarm_broadcasts: Mutex<Vec<AlarmBroadcast>>,
+    alarm_management: Mutex<Option<tokio::sync::mpsc::UnboundedSender<AlarmManagementCommand>>>,
 }
 
 impl RecordingCompositor {
-    pub(crate) fn tray_alarm_broadcasts(&self) -> Vec<TrayAlarmBroadcast> {
-        self.tray_alarm_broadcasts
+    pub(crate) fn alarm_broadcasts(&self) -> Vec<AlarmBroadcast> {
+        self.alarm_broadcasts
             .lock()
             .expect("BUG: recording compositor lock must not be poisoned")
             .clone()
     }
 
-    fn record_tray_alarm(&self, broadcast: TrayAlarmBroadcast) {
-        self.tray_alarm_broadcasts
+    /// Ask about alarms as an overlay does, once their receiver was taken.
+    pub(crate) fn request_alarm_management(&self, command: AlarmManagementCommand) {
+        self.alarm_management
+            .lock()
+            .expect("BUG: recording compositor lock must not be poisoned")
+            .as_ref()
+            .expect("BUG: nobody has taken the alarm management receiver")
+            .send(command)
+            .expect("BUG: the alarm management receiver must be alive");
+    }
+
+    fn record_alarm_broadcast(&self, broadcast: AlarmBroadcast) {
+        self.alarm_broadcasts
             .lock()
             .expect("BUG: recording compositor lock must not be poisoned")
             .push(broadcast);
@@ -654,6 +663,17 @@ impl Compositor for RecordingCompositor {
         rx
     }
 
+    fn alarm_management_receiver(
+        &self,
+    ) -> tokio::sync::mpsc::UnboundedReceiver<AlarmManagementCommand> {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        *self
+            .alarm_management
+            .lock()
+            .expect("BUG: recording compositor lock must not be poisoned") = Some(tx);
+        rx
+    }
+
     fn wifi_setup_receiver(&self) -> tokio::sync::mpsc::UnboundedReceiver<WifiSetupCommand> {
         let (_tx, rx) = tokio::sync::mpsc::unbounded_channel();
         rx
@@ -705,12 +725,8 @@ impl Compositor for RecordingCompositor {
         Ok(())
     }
 
-    fn broadcast_alarms(
-        &self,
-        generation: u64,
-        alarms: Vec<AlarmListItem>,
-    ) -> Result<(), CompositorError> {
-        self.record_tray_alarm(TrayAlarmBroadcast::List { generation, alarms });
+    fn broadcast_alarms(&self, alarms: Vec<AlarmListItem>) -> Result<(), CompositorError> {
+        self.record_alarm_broadcast(AlarmBroadcast::List(alarms));
         Ok(())
     }
 
@@ -720,7 +736,7 @@ impl Compositor for RecordingCompositor {
         outcome: AlarmOutcome,
         id: Option<String>,
     ) -> Result<(), CompositorError> {
-        self.record_tray_alarm(TrayAlarmBroadcast::Result {
+        self.record_alarm_broadcast(AlarmBroadcast::Result {
             ticket,
             outcome,
             id,
@@ -733,7 +749,7 @@ impl Compositor for RecordingCompositor {
         ticket: AlarmTicket,
         ring_utc: Option<u32>,
     ) -> Result<(), CompositorError> {
-        self.record_tray_alarm(TrayAlarmBroadcast::DraftRing { ticket, ring_utc });
+        self.record_alarm_broadcast(AlarmBroadcast::DraftRing { ticket, ring_utc });
         Ok(())
     }
 }

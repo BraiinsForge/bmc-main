@@ -98,8 +98,8 @@ fn the_frame_after_a_tap_on_settings_already_draws_settings() {
         brightness: true,
         sound: true,
         wifi_setup: true,
-        alarms: true,
     });
+    overlay.on_alarm_management_offered();
     let viewport = OverlayViewport::rectangular(1_280, 480);
     let mut warm_up = ShapingRecorder::new(1_280.0, 480.0);
     let _ = overlay.render(&mut warm_up, viewport, &english(), FrameKind::Fresh);

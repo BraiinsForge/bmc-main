@@ -28,7 +28,6 @@ const DECK_CAPS: bmc_system_overlay::SettingsCaps = bmc_system_overlay::Settings
     brightness: true,
     sound: true,
     wifi_setup: true,
-    alarms: true,
 };
 
 const HIT: TouchHit = TouchHit {
@@ -42,6 +41,7 @@ fn overlay(t0: Instant) -> SettingsTrayOverlay {
     let mut overlay = SettingsTrayOverlay::new(None, t0);
     overlay.env = Box::new(NoNetworkEnv);
     overlay.on_capabilities(DECK_CAPS);
+    overlay.on_alarm_management_offered();
     overlay
 }
 
@@ -70,8 +70,8 @@ fn touches(held: Option<&str>, click: Option<&str>) -> TouchInput {
     }
 }
 
-fn alarm() -> SettingsAlarm {
-    SettingsAlarm {
+fn alarm() -> ListedAlarm {
+    ListedAlarm {
         id: "a1".to_owned(),
         hour: 7,
         minute: 0,
@@ -127,7 +127,7 @@ fn the_view_reads_the_injected_wall_clock() {
 fn the_12_hour_clock_reaches_the_view() {
     let t0 = Instant::now();
     let mut overlay = overlay(t0);
-    overlay.on_time_system(false);
+    overlay.on_time_system(TimeSystem::Hour12);
     assert_eq!(
         overlay.view(t0, &english()).alarm_data.clock,
         HourFormat::H12
@@ -143,8 +143,8 @@ fn an_open_editor_asks_bmc_when_its_draft_rings_and_shows_the_answer() {
         .alarms
         .on_touches(&touches(None, Some(crate::alarm_list::ADD_KEY)), &[], t0);
     let _ = overlay.tick(t0);
-    let requests = overlay.drain_settings_requests();
-    let [SettingsRequest::QueryDraftRing { serial, .. }] = requests.as_slice() else {
+    let requests = overlay.drain_alarm_management_requests();
+    let [AlarmManagementRequest::QueryDraftRing { serial, .. }] = requests.as_slice() else {
         panic!("expected one question about the draft, got {requests:?}");
     };
     let ring = Some(SystemTime::now() + Duration::from_hours(1));
@@ -369,11 +369,9 @@ fn settings_opens_on_alarms() {
 #[test]
 fn settings_opens_on_network_where_there_are_no_alarms() {
     let t0 = Instant::now();
-    let mut overlay = overlay(t0);
-    overlay.on_capabilities(bmc_system_overlay::SettingsCaps {
-        alarms: false,
-        ..DECK_CAPS
-    });
+    let mut overlay = SettingsTrayOverlay::new(None, t0);
+    overlay.env = Box::new(NoNetworkEnv);
+    overlay.on_capabilities(DECK_CAPS);
     nav(&mut overlay, Nav::OpenSettings, t0);
     assert_eq!(overlay.screen, Screen::Settings(Category::Network));
 }

@@ -21,6 +21,7 @@
 //! EGL Compositor implementation for bmc-openwrt.
 
 mod alarm;
+mod alarm_management;
 mod commands;
 mod device_access;
 mod device_info;

@@ -95,7 +95,6 @@ pub enum CompositorCommand {
         reason: DeclineReason,
     },
     SetAlarms {
-        generation: u64,
         alarms: Vec<AlarmListItem>,
     },
     AlarmResult {
@@ -106,9 +105,6 @@ pub enum CompositorCommand {
     DraftRing {
         ticket: AlarmTicket,
         ring_utc: Option<u32>,
-    },
-    SetSystemVersion {
-        version: String,
     },
     /// Push fresh params to a running widget without respawning it.
     /// Only valid when geometry (size) is unchanged; the widget keeps

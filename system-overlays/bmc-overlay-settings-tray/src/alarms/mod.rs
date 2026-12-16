@@ -25,7 +25,9 @@ mod draft_ring;
 
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use bmc_system_overlay::{AlarmOutcome, AlarmResult, SettingsAlarm, SettingsRequest, TouchInput};
+use bmc_system_overlay::{
+    AlarmManagementRequest, AlarmOutcome, AlarmResult, ListedAlarm, TouchInput,
+};
 
 use self::draft_ring::DraftRing;
 use crate::alarm_editor::{Action, AlarmEditor};
@@ -108,9 +110,9 @@ impl Alarms {
     pub(crate) fn on_touches(
         &mut self,
         touches: &TouchInput,
-        alarms: &[SettingsAlarm],
+        alarms: &[ListedAlarm],
         now: Instant,
-    ) -> Option<SettingsRequest> {
+    ) -> Option<AlarmManagementRequest> {
         if let Some(editor) = self.editor.as_mut() {
             return match editor.on_touches(touches, now) {
                 Some(action) => self.editor_action(action, now),
@@ -137,7 +139,7 @@ impl Alarms {
                     },
                     now,
                 );
-                Some(SettingsRequest::SetAlarmEnabled {
+                Some(AlarmManagementRequest::SetEnabled {
                     serial,
                     id,
                     enabled,
@@ -152,7 +154,7 @@ impl Alarms {
         self.draft_ring = DraftRing::default();
     }
 
-    fn editor_action(&mut self, action: Action, now: Instant) -> Option<SettingsRequest> {
+    fn editor_action(&mut self, action: Action, now: Instant) -> Option<AlarmManagementRequest> {
         match action {
             Action::Save {
                 id,
@@ -163,14 +165,14 @@ impl Alarms {
                 let serial = self.ask(Asked::Save { id: id.clone() }, now);
                 self.sent_by_editor(serial);
                 Some(match id {
-                    Some(id) => SettingsRequest::EditAlarm {
+                    Some(id) => AlarmManagementRequest::Edit {
                         serial,
                         id,
                         hour,
                         minute,
                         days_mask,
                     },
-                    None => SettingsRequest::AddAlarm {
+                    None => AlarmManagementRequest::Add {
                         serial,
                         hour,
                         minute,
@@ -181,7 +183,7 @@ impl Alarms {
             Action::Delete(id) => {
                 let serial = self.ask(Asked::Delete, now);
                 self.sent_by_editor(serial);
-                Some(SettingsRequest::RemoveAlarm { serial, id })
+                Some(AlarmManagementRequest::Remove { serial, id })
             }
             Action::Close => {
                 self.editor = None;
@@ -212,14 +214,14 @@ impl Alarms {
         &mut self,
         now: Instant,
         wall: SystemTime,
-    ) -> Option<SettingsRequest> {
+    ) -> Option<AlarmManagementRequest> {
         let draft = self.editor.as_ref()?.draft_without_ring(wall)?;
         if !self.draft_ring.unknown(draft, now, wall) {
             return None;
         }
         let serial = self.take_serial();
         self.draft_ring.asked(serial, draft, now);
-        Some(SettingsRequest::QueryDraftRing {
+        Some(AlarmManagementRequest::QueryDraftRing {
             serial,
             hour: draft.hour,
             minute: draft.minute,
@@ -243,7 +245,7 @@ impl Alarms {
     }
 
     /// A complete list from bmc.
-    pub(crate) fn on_list(&mut self, alarms: &[SettingsAlarm]) {
+    pub(crate) fn on_list(&mut self, alarms: &[ListedAlarm]) {
         self.list.on_list(alarms);
         // bmc sends the list anew when the time zone changes, which moves the draft's ring too.
         self.draft_ring.ask_again();
@@ -262,9 +264,9 @@ impl Alarms {
     pub(crate) fn on_result(
         &mut self,
         result: &AlarmResult,
-        alarms: &[SettingsAlarm],
+        alarms: &[ListedAlarm],
         now: Instant,
-    ) -> Option<SettingsRequest> {
+    ) -> Option<AlarmManagementRequest> {
         let index = self
             .asked
             .iter()
@@ -276,7 +278,7 @@ impl Alarms {
                 .clone()
                 .filter(|_| result.outcome == AlarmOutcome::Ok)?;
             let serial = self.ask(Asked::TakeBack, now);
-            return Some(SettingsRequest::RemoveAlarm { serial, id });
+            return Some(AlarmManagementRequest::Remove { serial, id });
         }
         // A late answer to a switch settles nothing: the list bmc sent since says where it stands.
         if out.awaiting == Awaiting::LateAnswer && matches!(out.asked, Asked::Switch { .. }) {

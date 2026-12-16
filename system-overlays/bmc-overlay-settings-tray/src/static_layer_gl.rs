@@ -294,7 +294,6 @@ fn a_restart_hold_on_the_decks_system_page_paints_as_a_full_paint_does() {
         brightness: true,
         sound: true,
         wifi_setup: true,
-        alarms: true,
     };
     let intl = bmc_intl::formatter(bmc_intl::Language::default());
     let viewport = OverlayViewport::rectangular(DECK.0, DECK.1);

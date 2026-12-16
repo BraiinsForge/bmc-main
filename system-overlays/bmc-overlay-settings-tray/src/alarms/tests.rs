@@ -22,7 +22,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use bmc_render::ui::TouchHit;
 use bmc_system_overlay::{
-    AlarmOutcome, AlarmResult, DraftRing, SettingsAlarm, SettingsRequest, TouchInput,
+    AlarmManagementRequest, AlarmOutcome, AlarmResult, DraftRing, ListedAlarm, TouchInput,
 };
 
 use super::Alarms;
@@ -41,8 +41,8 @@ const HIT: TouchHit = TouchHit {
     height: 10.0,
 };
 
-fn alarm(id: &str, hour: u32) -> SettingsAlarm {
-    SettingsAlarm {
+fn alarm(id: &str, hour: u32) -> ListedAlarm {
+    ListedAlarm {
         id: id.to_owned(),
         hour,
         minute: 0,
@@ -62,7 +62,7 @@ fn tap(key: &str) -> TouchInput {
 }
 
 /// Alarms with the list `alarms` in, and `alarms` to hand to each touch.
-fn listed(alarms: &[SettingsAlarm]) -> Alarms {
+fn listed(alarms: &[ListedAlarm]) -> Alarms {
     let mut screens = Alarms::new(Instant::now());
     screens.on_list(alarms);
     screens
@@ -76,12 +76,12 @@ fn result(serial: u32, outcome: AlarmOutcome, id: Option<&str>) -> AlarmResult {
     }
 }
 
-fn serial_of(request: Option<&SettingsRequest>) -> u32 {
+fn serial_of(request: Option<&AlarmManagementRequest>) -> u32 {
     if let Some(
-        SettingsRequest::AddAlarm { serial, .. }
-        | SettingsRequest::EditAlarm { serial, .. }
-        | SettingsRequest::SetAlarmEnabled { serial, .. }
-        | SettingsRequest::RemoveAlarm { serial, .. },
+        AlarmManagementRequest::Add { serial, .. }
+        | AlarmManagementRequest::Edit { serial, .. }
+        | AlarmManagementRequest::SetEnabled { serial, .. }
+        | AlarmManagementRequest::Remove { serial, .. },
     ) = request
     {
         *serial
@@ -97,7 +97,7 @@ fn a_switch_asks_bmc_to_turn_the_alarm_off() {
     let sent = screens.on_touches(&tap(&switch_key("a")), &list, Instant::now());
     assert!(matches!(
         sent,
-        Some(SettingsRequest::SetAlarmEnabled { id, enabled: false, .. }) if id == "a"
+        Some(AlarmManagementRequest::SetEnabled { id, enabled: false, .. }) if id == "a"
     ));
 }
 
@@ -260,7 +260,7 @@ fn a_tapped_row_opens_its_editor_and_save_edits_that_alarm() {
     let sent = screens.on_touches(&tap(SAVE_KEY), &list, now);
     assert!(matches!(
         sent,
-        Some(SettingsRequest::EditAlarm { id, hour: 7, .. }) if id == "a"
+        Some(AlarmManagementRequest::Edit { id, hour: 7, .. }) if id == "a"
     ));
 }
 
@@ -296,7 +296,7 @@ fn an_alarm_gone_while_its_save_was_out_closes_the_editor() {
 
 #[test]
 fn a_new_alarm_lands_on_the_page_that_shows_it() {
-    let list: Vec<SettingsAlarm> = (0..PAGE_SIZE)
+    let list: Vec<ListedAlarm> = (0..PAGE_SIZE)
         .map(|hour| {
             alarm(
                 &format!("a{hour}"),
@@ -310,7 +310,7 @@ fn a_new_alarm_lands_on_the_page_that_shows_it() {
     let sent = screens.on_touches(&tap(SAVE_KEY), &list, now);
     assert!(matches!(
         sent,
-        Some(SettingsRequest::AddAlarm { hour: 7, .. })
+        Some(AlarmManagementRequest::Add { hour: 7, .. })
     ));
     let mut with_new = list.clone();
     with_new.push(alarm("new", 7));
@@ -333,7 +333,7 @@ fn a_confirmed_delete_removes_the_alarm() {
     let sent = screens.on_touches(&tap(CONFIRM_DELETE_KEY), &list, now);
     assert!(matches!(
         sent,
-        Some(SettingsRequest::RemoveAlarm { id, .. }) if id == "a"
+        Some(AlarmManagementRequest::Remove { id, .. }) if id == "a"
     ));
 }
 
@@ -380,8 +380,8 @@ fn added(serial: u32, id: &str) -> AlarmResult {
     result(serial, AlarmOutcome::Ok, Some(id))
 }
 
-fn takes_back(request: Option<&SettingsRequest>, added: &str) -> bool {
-    matches!(request, Some(SettingsRequest::RemoveAlarm { id, .. }) if id == added)
+fn takes_back(request: Option<&AlarmManagementRequest>, added: &str) -> bool {
+    matches!(request, Some(AlarmManagementRequest::Remove { id, .. }) if id == added)
 }
 
 #[test]
@@ -461,7 +461,7 @@ fn an_alarm_whose_editor_went_before_any_failure_is_kept() {
 }
 
 /// One alarm more than a page holds, an hour apart from midnight.
-fn two_pages() -> Vec<SettingsAlarm> {
+fn two_pages() -> Vec<ListedAlarm> {
     (0..=PAGE_SIZE)
         .map(|hour| {
             alarm(
@@ -531,8 +531,12 @@ fn an_edit_answered_without_an_id_shows_the_page_of_the_alarm_it_edited() {
 
 const WALL: SystemTime = UNIX_EPOCH;
 
-fn answer_ring(screens: &mut Alarms, question: Option<&SettingsRequest>, ring: Option<SystemTime>) {
-    let Some(SettingsRequest::QueryDraftRing { serial, .. }) = question else {
+fn answer_ring(
+    screens: &mut Alarms,
+    question: Option<&AlarmManagementRequest>,
+    ring: Option<SystemTime>,
+) {
+    let Some(AlarmManagementRequest::QueryDraftRing { serial, .. }) = question else {
         panic!("not a question about a draft's ring: {question:?}");
     };
     screens.on_draft_ring(DraftRing {
@@ -577,7 +581,7 @@ fn a_draft_changed_while_a_question_is_out_is_asked_about_once_it_is_answered() 
     answer_ring(&mut screens, about_monday.as_ref(), None);
     assert!(matches!(
         screens.ask_draft_ring(t0, WALL),
-        Some(SettingsRequest::QueryDraftRing {
+        Some(AlarmManagementRequest::QueryDraftRing {
             days_mask: 0b11,
             ..
         })

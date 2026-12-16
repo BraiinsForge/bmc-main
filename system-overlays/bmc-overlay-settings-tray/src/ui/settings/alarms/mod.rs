@@ -34,7 +34,7 @@ use bmc_forge_ui::state::Toggle;
 use bmc_forge_ui::{Availability, ListGroup, ListRow, Pager, PillButton, Theme, TypeRole};
 use bmc_intl::{Intl, format_message};
 use bmc_render::ui::{Color, CrossAlign, Draw, FontWeight, Justify, Node, canvas, col, props, row};
-use bmc_system_overlay::{AlarmNextRing, SettingsAlarm};
+use bmc_system_overlay::{AlarmNextRing, ListedAlarm};
 
 use super::SettingsScreen;
 use super::clock::{self, HourFormat, Weekday};
@@ -56,7 +56,7 @@ const EMPTY_ICON: f32 = 48.0;
 #[derive(Debug, Clone, PartialEq)]
 pub struct AlarmData {
     /// `None` until the first list arrives.
-    pub alarms: Option<Vec<SettingsAlarm>>,
+    pub alarms: Option<Vec<ListedAlarm>>,
     pub clock: HourFormat,
     pub first_day: Weekday,
     /// When the open editor's draft would ring, `None` while bmc has not said.
@@ -93,13 +93,13 @@ pub struct AlarmListView {
 impl AlarmListView {
     /// Whether `alarm`'s switch shows on: as it was turned here, or as bmc listed it.
     #[must_use]
-    pub fn shows_on(&self, alarm: &SettingsAlarm) -> bool {
+    pub fn shows_on(&self, alarm: &ListedAlarm) -> bool {
         shows_on(&self.switching, alarm)
     }
 }
 
 /// Whether `alarm`'s switch shows on, given the switches turned here and not yet settled.
-pub(crate) fn shows_on(switching: &[(String, bool)], alarm: &SettingsAlarm) -> bool {
+pub(crate) fn shows_on(switching: &[(String, bool)], alarm: &ListedAlarm) -> bool {
     switching
         .iter()
         .find(|(id, _)| *id == alarm.id)
@@ -292,7 +292,7 @@ fn empty(screen: &SettingsScreen<'_>, width: f32) -> Node {
 
 /// One alarm's row as this frame draws it.
 struct AlarmRow<'a> {
-    alarm: &'a SettingsAlarm,
+    alarm: &'a ListedAlarm,
     row_key: String,
     switch_key: String,
     time: String,
@@ -306,7 +306,7 @@ enum Note {
     Refused(String),
 }
 
-fn list(screen: &SettingsScreen<'_>, alarms: &[SettingsAlarm], width: f32) -> Node {
+fn list(screen: &SettingsScreen<'_>, alarms: &[ListedAlarm], width: f32) -> Node {
     let ordered = alarm_list::in_order(alarms);
     let pages = alarm_list::page_count(ordered.len());
     let page = screen.alarm_list.page.min(pages - 1);
@@ -351,7 +351,7 @@ fn list(screen: &SettingsScreen<'_>, alarms: &[SettingsAlarm], width: f32) -> No
     }
 }
 
-fn alarm_row<'a>(screen: &SettingsScreen<'_>, alarm: &'a SettingsAlarm) -> AlarmRow<'a> {
+fn alarm_row<'a>(screen: &SettingsScreen<'_>, alarm: &'a ListedAlarm) -> AlarmRow<'a> {
     let intl = screen.intl;
     let on = screen.alarm_list.shows_on(alarm);
     let refused = screen

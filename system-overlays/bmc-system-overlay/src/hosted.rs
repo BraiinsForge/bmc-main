@@ -175,7 +175,31 @@ impl HostedOverlay {
 
     /// Hand the overlay the events of each control protocol it opted into.
     fn deliver_protocol_events(&mut self) {
-        self.client.deliver_settings_events(&mut *self.overlay);
+        if self.overlay.uses_settings() {
+            // Capabilities go first: the wire sends them first on bind,
+            // and the trait promises them before any other settings event.
+            if let Some(caps) = self.client.take_capabilities() {
+                self.overlay.on_capabilities(caps);
+            }
+            if let Some(v) = self.client.take_brightness() {
+                self.overlay.on_brightness(v);
+            }
+            if let Some(ap) = self.client.take_wifi_ap() {
+                self.overlay.on_wifi_ap(ap.as_deref());
+            }
+            if let Some(v) = self.client.take_volume() {
+                self.overlay.on_volume(v);
+            }
+            if let Some((active, until)) = self.client.take_night_mode() {
+                self.overlay.on_night_mode(active, until.as_deref());
+            }
+            if let Some(reason) = self.client.take_restart_declined() {
+                self.overlay.on_restart_declined(reason);
+            }
+            if let Some(active) = self.client.take_preempted() {
+                self.overlay.on_preempted(active);
+            }
+        }
         if self.overlay.uses_alarm() {
             // One latest-wins slot, so a stop-then-ring within a single dispatch
             // round applies the ring (not the trailing stop) and vice versa.
@@ -210,6 +234,11 @@ impl HostedOverlay {
             }
             if self.client.take_finish_setup_failed() {
                 self.overlay.on_finish_setup_failed();
+            }
+        }
+        if self.overlay.uses_alarm_management() {
+            for event in self.client.take_alarm_management_events() {
+                event.deliver(&mut *self.overlay);
             }
         }
         if self.overlay.uses_wifi_setup() {
@@ -688,6 +717,23 @@ impl HostedOverlay {
         for req in self.overlay.drain_alarm_requests() {
             if let Err(e) = self.client.send_alarm_request(req) {
                 tracing::warn!("alarm request failed: {e}");
+            }
+        }
+    }
+
+    /// Forward the overlay's requests about the device's alarms to the compositor.
+    ///
+    /// Runs after render, so a request made
+    /// while rendering goes out the same pass.
+    ///
+    /// No-op unless the overlay opted into `deck_alarm_management_v1`.
+    pub fn forward_alarm_management_requests(&mut self) {
+        if !self.overlay.uses_alarm_management() {
+            return;
+        }
+        for req in self.overlay.drain_alarm_management_requests() {
+            if let Err(e) = self.client.send_alarm_management_request(req) {
+                tracing::warn!("alarm management request failed: {e}");
             }
         }
     }

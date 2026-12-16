@@ -253,110 +253,23 @@ pub enum ScreenEdge {
 
 /// A control request an overlay wants to send over `deck_settings_v1`. The
 /// framework drains these after `tick` and forwards them to the compositor.
-///
-/// Each alarm request carries a `serial` the overlay picks; the compositor answers it
-/// with exactly one [`SystemOverlay::on_alarm_result`] carrying the same serial.
-/// Days hold Monday in bit 0 through Sunday in bit 6; none rings once.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettingsRequest {
     SetBrightness(u8),
     SetVolume(u8),
     ToggleNightMode,
     Restart,
     ReconfigureWifi,
-    AddAlarm {
-        serial: u32,
-        hour: u32,
-        minute: u32,
-        days_mask: u8,
-    },
-    /// Move an alarm to another time and days, keeping the rest of it.
-    EditAlarm {
-        serial: u32,
-        id: String,
-        hour: u32,
-        minute: u32,
-        days_mask: u8,
-    },
-    SetAlarmEnabled {
-        serial: u32,
-        id: String,
-        enabled: bool,
-    },
-    RemoveAlarm {
-        serial: u32,
-        id: String,
-    },
-    /// Ask when an alarm at this time and on these days would ring;
-    /// answered with one [`SystemOverlay::on_draft_ring`] carrying the same serial.
-    QueryDraftRing {
-        serial: u32,
-        hour: u32,
-        minute: u32,
-        days_mask: u8,
-    },
 }
 
 /// Decoded `deck_settings_v1` capability set: which optional controls this
 /// compositor supports. Plain bools so overlays never touch the raw protocol
 /// bitfield.
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "independent capability bits, mirroring the protocol bitfield"
-)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SettingsCaps {
     pub brightness: bool,
     pub sound: bool,
     pub wifi_setup: bool,
-    pub alarms: bool,
-}
-
-/// One of the device's alarms, as the compositor lists it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SettingsAlarm {
-    pub id: String,
-    pub hour: u32,
-    pub minute: u32,
-    /// Monday in bit 0 through Sunday in bit 6; none rings once.
-    pub days_mask: u8,
-    pub enabled: bool,
-    /// `None` while the alarm is off.
-    pub next_ring: Option<AlarmNextRing>,
-}
-
-/// When an alarm rings next, worked out by bmc, which has the device's time zone.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct AlarmNextRing {
-    pub utc: std::time::SystemTime,
-    /// The weekday on the device's clock then.
-    pub weekday: Weekday,
-    /// Whether that ring is a pending snooze rather than the alarm's own time.
-    pub snoozed: bool,
-}
-
-/// A day of the week (the `deck_settings_v1` wire enum).
-pub use ::deck_settings_v1::client::deck_settings_v1::Weekday;
-
-/// How an alarm request ended (the `deck_settings_v1` wire enum).
-pub use ::deck_settings_v1::client::deck_settings_v1::AlarmOutcome;
-
-/// The compositor's answer to one alarm request.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AlarmResult {
-    pub serial: u32,
-    /// An outcome from a newer compositor that this overlay does not know reads as `Failed`.
-    pub outcome: AlarmOutcome,
-    /// The alarm it concerned: for an add, the new one; `None` when none was made.
-    pub id: Option<String>,
-}
-
-/// The compositor's answer to one [`SettingsRequest::QueryDraftRing`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct DraftRing {
-    pub serial: u32,
-    /// `None` when the device has no ring ahead for it.
-    pub ring: Option<SystemTime>,
 }
 
 /// Why a restart was declined (the `deck_settings_v1` wire enum).
@@ -500,6 +413,118 @@ impl std::fmt::Debug for WifiSetupRequest {
         }
     }
 }
+
+/// A request an overlay wants to send over `deck_alarm_management_v1`.
+///
+/// Each carries a `serial` the overlay picks, and gets exactly one answer with the same serial.
+/// Days hold Monday in bit 0 through Sunday in bit 6; none rings once.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AlarmManagementRequest {
+    Add {
+        serial: u32,
+        hour: u32,
+        minute: u32,
+        days_mask: u8,
+    },
+    /// Move an alarm to another time and days, keeping the rest of it.
+    Edit {
+        serial: u32,
+        id: String,
+        hour: u32,
+        minute: u32,
+        days_mask: u8,
+    },
+    SetEnabled {
+        serial: u32,
+        id: String,
+        enabled: bool,
+    },
+    Remove {
+        serial: u32,
+        id: String,
+    },
+    /// Ask when an alarm at this time and on these days would ring;
+    /// answered with [`SystemOverlay::on_draft_ring`], the others with [`SystemOverlay::on_alarm_result`].
+    QueryDraftRing {
+        serial: u32,
+        hour: u32,
+        minute: u32,
+        days_mask: u8,
+    },
+}
+
+/// One of the device's alarms, as the compositor lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListedAlarm {
+    pub id: String,
+    pub hour: u32,
+    pub minute: u32,
+    /// Monday in bit 0 through Sunday in bit 6; none rings once.
+    pub days_mask: u8,
+    pub enabled: bool,
+    /// `None` while the alarm is off.
+    pub next_ring: Option<AlarmNextRing>,
+}
+
+/// When an alarm rings next, worked out by bmc, which has the device's time zone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AlarmNextRing {
+    pub utc: SystemTime,
+    /// The weekday on the device's clock then.
+    pub weekday: Weekday,
+    /// Whether that ring is a pending snooze rather than the alarm's own time.
+    pub snoozed: bool,
+}
+
+/// How an alarm request ended (the `deck_alarm_management_v1` wire enum).
+pub use ::deck_alarm_management_v1::client::deck_alarm_management_v1::AlarmOutcome;
+
+/// The compositor's answer to one alarm request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AlarmResult {
+    pub serial: u32,
+    /// An outcome from a newer compositor that this overlay does not know reads as `Failed`.
+    pub outcome: AlarmOutcome,
+    /// The alarm it concerned: for an add, the new one; `None` when none was made.
+    pub id: Option<String>,
+}
+
+/// The compositor's answer to one [`AlarmManagementRequest::QueryDraftRing`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DraftRing {
+    pub serial: u32,
+    /// `None` when the device has no ring ahead for it.
+    pub ring: Option<SystemTime>,
+}
+
+/// An incoming `deck_alarm_management_v1` event, queued in arrival order:
+/// the list that shows a change must reach the overlay before the answer that confirms it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum AlarmManagementEvent {
+    /// The global was bound, which the compositor advertises only on a device with alarms.
+    Offered,
+    /// One complete list.
+    Alarms(Vec<ListedAlarm>),
+    Result(AlarmResult),
+    DraftRing(DraftRing),
+}
+
+impl AlarmManagementEvent {
+    pub(crate) fn deliver(self, overlay: &mut dyn SystemOverlay) {
+        match self {
+            Self::Offered => overlay.on_alarm_management_offered(),
+            Self::Alarms(alarms) => overlay.on_alarms(&alarms),
+            Self::Result(result) => overlay.on_alarm_result(result),
+            Self::DraftRing(answer) => overlay.on_draft_ring(answer),
+        }
+    }
+}
+
+/// The clock the device shows (the `deck_localization_v1` wire enum).
+pub use ::deck_localization_v1::client::deck_localization_v1::TimeSystem;
+
+/// A day of the week (the `deck_localization_v1` wire enum).
+pub use ::deck_localization_v1::client::deck_localization_v1::Weekday;
 
 /// How a network is secured (the `deck_wifi_setup_v1` wire enum).
 pub use ::deck_wifi_setup_v1::client::deck_wifi_setup_v1::Encryption as WifiSecurity;
@@ -1182,6 +1207,10 @@ pub trait SystemOverlay {
     /// Default: no-op.
     fn on_platform_product_name(&mut self, _name: &str) {}
 
+    /// The system version the web app shows, as display text, delivered like the product name.
+    /// Not called on a device that cannot tell its version. Default: no-op.
+    fn on_platform_system_version(&mut self, _version: &str) {}
+
     /// Opt in to screen-edge reveal. `None` (default) means a normal overlay
     /// whose visibility is driven by [`TickOutcome::visible`]. `Some(edge)` arms
     /// that edge at startup: the surface stays hidden (no buffer) until the
@@ -1230,6 +1259,14 @@ pub trait SystemOverlay {
     /// and on every change, before `on_language`. Default: no-op.
     fn on_languages(&mut self, _offered: &[Language]) {}
 
+    /// The clock the user reads times of day on: on connect and on every change, before `tick`.
+    /// Default: no-op.
+    fn on_time_system(&mut self, _system: TimeSystem) {}
+
+    /// The weekday the user's week starts on: on connect and on every change, before `tick`.
+    /// Default: no-op.
+    fn on_first_day_of_week(&mut self, _day: Weekday) {}
+
     /// One-shot notification that a restart request was declined. Called
     /// before `tick`. Default: no-op.
     fn on_restart_declined(&mut self, _reason: RestartDeclined) {}
@@ -1246,31 +1283,6 @@ pub trait SystemOverlay {
     /// specific feature. Delivered over `deck_settings_v1`, so gated by
     /// `uses_settings`. Called before `tick`. Default: no-op.
     fn on_preempted(&mut self, _active: bool) {}
-
-    /// Whether the device shows a 24-hour clock: on bind and on every change,
-    /// from a v5 compositor. Called before `tick`. Default: no-op.
-    fn on_time_system(&mut self, _hour24: bool) {}
-
-    /// The device's complete alarm list, replacing the previous one: on bind and after every change,
-    /// from a v5 compositor with the alarms capability.
-    /// Called before `tick` and before any `on_alarm_result` of the same pass. Default: no-op.
-    fn on_alarms(&mut self, _alarms: &[SettingsAlarm]) {}
-
-    /// The answer to an alarm request, once per request; an `Ok` arrives after the list that shows it.
-    /// Called before `tick`. Default: no-op.
-    fn on_alarm_result(&mut self, _result: AlarmResult) {}
-
-    /// The answer to a [`SettingsRequest::QueryDraftRing`], once per question,
-    /// after any `on_alarms` of the same pass. Called before `tick`. Default: no-op.
-    fn on_draft_ring(&mut self, _answer: DraftRing) {}
-
-    /// The system version the web app shows, from a v5 compositor. Called before `tick`.
-    /// Default: no-op.
-    fn on_system_version(&mut self, _version: &str) {}
-
-    /// The weekday the user's week starts on: on bind and on every change, from a v5 compositor.
-    /// Called before `tick`. Default: no-op.
-    fn on_first_day_of_week(&mut self, _day: Weekday) {}
 
     /// Drain control requests the overlay wants to send this pass. Called after
     /// `tick`. Default: none.
@@ -1302,6 +1314,36 @@ pub trait SystemOverlay {
     /// The language requests made since the last drain, those made during this pass's render included.
     /// No opt-in: every overlay binds `deck_localization_v1` where it is advertised. Default: none.
     fn drain_localization_requests(&mut self) -> Vec<LocalizationRequest> {
+        Vec::new()
+    }
+
+    /// Whether this overlay binds `deck_alarm_management_v1`.
+    /// `false` (default) means the framework neither binds it
+    /// nor passes on its events and requests.
+    fn uses_alarm_management(&self) -> bool {
+        false
+    }
+
+    /// The device has alarms to manage, delivered before `tick`:
+    /// the compositor advertises `deck_alarm_management_v1` only where it does,
+    /// so binding it is the proof. Default: no-op.
+    fn on_alarm_management_offered(&mut self) {}
+
+    /// The device's complete alarm list, replacing the previous one: on bind and after every change,
+    /// before `tick`. Default: no-op.
+    fn on_alarms(&mut self, _alarms: &[ListedAlarm]) {}
+
+    /// The answer to an alarm request, once per request; an `Ok` arrives after the list that shows it.
+    /// Called before `tick`. Default: no-op.
+    fn on_alarm_result(&mut self, _result: AlarmResult) {}
+
+    /// The answer to an [`AlarmManagementRequest::QueryDraftRing`], once per question.
+    /// Called before `tick`. Default: no-op.
+    fn on_draft_ring(&mut self, _answer: DraftRing) {}
+
+    /// The alarm management requests made since the last drain,
+    /// those made during this pass's render included. Default: none.
+    fn drain_alarm_management_requests(&mut self) -> Vec<AlarmManagementRequest> {
         Vec::new()
     }
 
@@ -1404,6 +1446,7 @@ pub trait SystemOverlay {
 pub(crate) struct PlatformEvents {
     pub caps: Option<PlatformCaps>,
     pub product_name: Option<String>,
+    pub system_version: Option<String>,
 }
 
 /// Hand the received platform events to an overlay that asked for them.
@@ -1419,68 +1462,43 @@ pub(crate) fn deliver_platform_events(overlay: &mut dyn SystemOverlay, events: P
     if let Some(name) = events.product_name {
         overlay.on_platform_product_name(&name);
     }
+    if let Some(version) = events.system_version {
+        overlay.on_platform_system_version(&version);
+    }
 }
 
-/// The `deck_settings_v1` events of version 5 received since the last dispatch round.
+/// The `deck_localization_v1` events received since the last dispatch round.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct SettingsV5Events {
-    pub time_system: Option<bool>,
-    /// The latest complete list.
-    pub alarms: Option<Vec<SettingsAlarm>>,
-    /// Every answer, in arrival order: each one ends a request.
-    pub alarm_results: Vec<AlarmResult>,
-    /// Every answer, in arrival order.
-    pub draft_rings: Vec<DraftRing>,
-    pub system_version: Option<String>,
+#[expect(
+    clippy::option_option,
+    reason = "outer Option latches event-arrived; inner Option is the language, none while the device speaks none it offers"
+)]
+pub(crate) struct LocalizationEvents {
+    pub languages: Option<Vec<Language>>,
+    pub language: Option<Option<Language>>,
+    pub time_system: Option<TimeSystem>,
     pub first_day_of_week: Option<Weekday>,
 }
 
-/// Hand the received version 5 settings events to an overlay that binds the settings protocol.
-/// The list goes before the answers, as it does on the wire.
-pub(crate) fn deliver_settings_v5_events(
-    overlay: &mut dyn SystemOverlay,
-    events: SettingsV5Events,
-) {
-    if !overlay.uses_settings() {
-        return;
-    }
-    if let Some(hour24) = events.time_system {
-        overlay.on_time_system(hour24);
-    }
-    if let Some(alarms) = events.alarms {
-        overlay.on_alarms(&alarms);
-    }
-    for result in events.alarm_results {
-        overlay.on_alarm_result(result);
-    }
-    for answer in events.draft_rings {
-        overlay.on_draft_ring(answer);
-    }
-    if let Some(version) = events.system_version {
-        overlay.on_system_version(&version);
-    }
-    if let Some(day) = events.first_day_of_week {
-        overlay.on_first_day_of_week(day);
-    }
-}
-
-/// Hand the overlay the languages and the language, and word its frames in the language:
+/// Hand the overlay the received localization events, and word its frames in the language:
 /// in English while the device speaks none of those it offers.
 /// A change of wording marks the overlay's content dirty and asks for a fresh frame.
-#[expect(
-    clippy::option_option,
-    reason = "the surface's language latch, as `take_localization` hands it over"
-)]
 pub(crate) fn deliver_localization(
     overlay: &mut dyn SystemOverlay,
     localized: &mut Localized,
     frames: &mut OverlayFrames,
-    (offered, language): (Option<Vec<Language>>, Option<Option<Language>>),
+    events: LocalizationEvents,
 ) {
-    if let Some(offered) = offered {
+    if let Some(system) = events.time_system {
+        overlay.on_time_system(system);
+    }
+    if let Some(day) = events.first_day_of_week {
+        overlay.on_first_day_of_week(day);
+    }
+    if let Some(offered) = events.languages {
         overlay.on_languages(&offered);
     }
-    let Some(language) = language else {
+    let Some(language) = events.language else {
         return;
     };
     overlay.on_language(language);
@@ -1669,6 +1687,9 @@ mod tests {
         enabled: bool,
         caps: Option<PlatformCaps>,
         product_name: Option<String>,
+        system_version: Option<String>,
+        time_system: Option<TimeSystem>,
+        first_day_of_week: Option<Weekday>,
         #[expect(
             clippy::option_option,
             reason = "outer Option records a delivery; inner Option is what it carried"
@@ -1711,6 +1732,18 @@ mod tests {
             self.product_name = Some(name.to_owned());
         }
 
+        fn on_platform_system_version(&mut self, version: &str) {
+            self.system_version = Some(version.to_owned());
+        }
+
+        fn on_time_system(&mut self, system: TimeSystem) {
+            self.time_system = Some(system);
+        }
+
+        fn on_first_day_of_week(&mut self, day: Weekday) {
+            self.first_day_of_week = Some(day);
+        }
+
         fn on_language(&mut self, language: Option<Language>) {
             self.language = Some(language);
         }
@@ -1736,6 +1769,7 @@ mod tests {
         PlatformEvents {
             caps: Some(MINER_CAPS),
             product_name: Some("Braiins Mini Miner".to_owned()),
+            system_version: Some("26.12.0".to_owned()),
         }
     }
 
@@ -1748,6 +1782,7 @@ mod tests {
         deliver_platform_events(&mut overlay, miner_events());
         assert_eq!(overlay.caps, Some(MINER_CAPS));
         assert_eq!(overlay.product_name.as_deref(), Some("Braiins Mini Miner"));
+        assert_eq!(overlay.system_version.as_deref(), Some("26.12.0"));
     }
 
     #[test]
@@ -1758,110 +1793,23 @@ mod tests {
         assert_eq!(overlay.product_name, None);
     }
 
-    /// Logs the version 5 settings hooks in the order they ran.
-    #[derive(Default)]
-    struct RecordingSettingsOverlay {
-        enabled: bool,
-        calls: Vec<String>,
-    }
-
-    impl SystemOverlay for RecordingSettingsOverlay {
-        fn layer_config(&self) -> LayerConfig {
-            LayerConfig::fullscreen("recording-settings-overlay")
-        }
-
-        fn tick(&mut self, _now: Instant) -> TickOutcome {
-            TickOutcome::default()
-        }
-
-        fn render(
-            &mut self,
-            _renderer: &mut dyn Renderer,
-            _viewport: OverlayViewport,
-            _intl: &Intl,
-            _frame: FrameKind,
-        ) -> RenderOutcome {
-            RenderOutcome::default()
-        }
-
-        fn uses_settings(&self) -> bool {
-            self.enabled
-        }
-
-        fn on_time_system(&mut self, hour24: bool) {
-            self.calls.push(format!("time_system {hour24}"));
-        }
-
-        fn on_draft_ring(&mut self, answer: DraftRing) {
-            self.calls.push(format!("draft_ring {}", answer.serial));
-        }
-
-        fn on_alarms(&mut self, alarms: &[SettingsAlarm]) {
-            self.calls.push(format!("alarms {}", alarms.len()));
-        }
-
-        fn on_alarm_result(&mut self, result: AlarmResult) {
-            self.calls.push(format!("alarm_result {}", result.serial));
-        }
-
-        fn on_system_version(&mut self, version: &str) {
-            self.calls.push(format!("system_version {version}"));
-        }
-
-        fn on_first_day_of_week(&mut self, day: Weekday) {
-            self.calls.push(format!("first_day_of_week {day:?}"));
-        }
-    }
-
-    fn settings_v5_events() -> SettingsV5Events {
-        let result = |serial| AlarmResult {
-            serial,
-            outcome: AlarmOutcome::Ok,
-            id: None,
-        };
-        SettingsV5Events {
-            time_system: Some(true),
-            alarms: Some(Vec::new()),
-            alarm_results: vec![result(1), result(2)],
-            draft_rings: vec![DraftRing {
-                serial: 3,
-                ring: None,
-            }],
-            system_version: Some("26.12.0".to_owned()),
-            first_day_of_week: Some(Weekday::Sunday),
-        }
-    }
-
+    /// A device without languages announces none, which must not hold these two back.
     #[test]
-    fn the_alarm_list_reaches_the_overlay_before_every_answer() {
-        let mut overlay = RecordingSettingsOverlay {
-            enabled: true,
-            ..RecordingSettingsOverlay::default()
-        };
-
-        deliver_settings_v5_events(&mut overlay, settings_v5_events());
-
-        assert_eq!(
-            overlay.calls,
-            [
-                "time_system true",
-                "alarms 0",
-                "alarm_result 1",
-                "alarm_result 2",
-                "draft_ring 3",
-                "system_version 26.12.0",
-                "first_day_of_week Sunday",
-            ]
+    fn the_clock_and_the_week_reach_an_overlay_without_a_language() {
+        let mut overlay = RecordingPlatformOverlay::default();
+        deliver_localization(
+            &mut overlay,
+            &mut Localized::new(),
+            &mut OverlayFrames::new(DEFAULT_ANIMATION_FRAME_DELAY_MS),
+            LocalizationEvents {
+                time_system: Some(TimeSystem::Hour12),
+                first_day_of_week: Some(Weekday::Sunday),
+                ..LocalizationEvents::default()
+            },
         );
-    }
-
-    #[test]
-    fn settings_v5_events_skip_an_opted_out_overlay() {
-        let mut overlay = RecordingSettingsOverlay::default();
-
-        deliver_settings_v5_events(&mut overlay, settings_v5_events());
-
-        assert!(overlay.calls.is_empty(), "{:?}", overlay.calls);
+        assert_eq!(overlay.time_system, Some(TimeSystem::Hour12));
+        assert_eq!(overlay.first_day_of_week, Some(Weekday::Sunday));
+        assert_eq!(overlay.language, None);
     }
 
     #[test]
@@ -1869,7 +1817,12 @@ mod tests {
         let mut overlay = RecordingPlatformOverlay::default();
         let mut localized = Localized::new();
         let mut frames = OverlayFrames::new(DEFAULT_ANIMATION_FRAME_DELAY_MS);
-        deliver_localization(&mut overlay, &mut localized, &mut frames, (None, None));
+        deliver_localization(
+            &mut overlay,
+            &mut localized,
+            &mut frames,
+            LocalizationEvents::default(),
+        );
         assert_eq!(
             overlay.language, None,
             "nothing received, nothing delivered"
@@ -1878,10 +1831,11 @@ mod tests {
             &mut overlay,
             &mut localized,
             &mut frames,
-            (
-                Some(vec![Language::EN_GB, Language::ZH]),
-                Some(Some(Language::ZH)),
-            ),
+            LocalizationEvents {
+                languages: Some(vec![Language::EN_GB, Language::ZH]),
+                language: Some(Some(Language::ZH)),
+                ..LocalizationEvents::default()
+            },
         );
         assert_eq!(overlay.language, Some(Some(Language::ZH)));
         assert_eq!(
@@ -1893,7 +1847,10 @@ mod tests {
             &mut overlay,
             &mut localized,
             &mut frames,
-            (None, Some(None)),
+            LocalizationEvents {
+                language: Some(None),
+                ..LocalizationEvents::default()
+            },
         );
         assert_eq!(
             overlay.language,
@@ -1913,7 +1870,10 @@ mod tests {
                 &mut overlay,
                 &mut localized,
                 &mut frames,
-                (None, Some(language)),
+                LocalizationEvents {
+                    language: Some(language),
+                    ..LocalizationEvents::default()
+                },
             );
             let fresh = frames.wanted(true, Instant::now());
             frames.drop_request();

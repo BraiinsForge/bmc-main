@@ -19,12 +19,15 @@
 // the grant above.
 
 //! `deck_localization_v1` server side.
-//! The offered languages, then the device language, are replayed to every overlay that binds
-//! and pushed on every change;
+//! The offered languages, then the device language, the clock and the first day of the week
+//! are replayed to every overlay that binds and pushed on every change;
 //! a language an overlay asks for waits here until the loop forwards it to bmc.
 
-use ::deck_localization_v1::server::deck_localization_v1::{self, DeckLocalizationV1};
-use bmc_widget_protocol::Language;
+use ::deck_localization_v1::server::deck_localization_v1::{
+    self, DeckLocalizationV1, TimeSystem as WireTimeSystem, Weekday,
+};
+use bmc_shared_time::time::{TimeSystem, WeekDay};
+use bmc_widget_protocol::{Language, SettingUpdate};
 use smithay::reexports::wayland_server::{
     Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource,
 };
@@ -40,7 +43,10 @@ pub struct LocalizationState {
     /// The language announced last; `None` while the device speaks none it offers.
     language: Option<Language>,
     /// The offered tags as the `languages` event carries them, replayed like the language.
+    /// `None` on a device that does not offer its languages.
     offered: Option<String>,
+    time_system: Option<WireTimeSystem>,
+    first_day_of_week: Option<Weekday>,
     /// The tag an overlay asked for since the loop last took it; the newest request wins.
     pending: Option<String>,
     /// Whether a request awaits its answer: the next announcement goes out
@@ -49,6 +55,23 @@ pub struct LocalizationState {
 }
 
 impl LocalizationState {
+    /// Take the overlays' share of a setting bmc broadcasts to the widgets.
+    pub fn on_setting(&mut self, setting: &SettingUpdate) {
+        match setting {
+            SettingUpdate::Language(language) => self.set_language(*language),
+            SettingUpdate::Languages(languages) => self.set_languages(languages),
+            SettingUpdate::TimeFormat(system) => self.set_time_system(*system),
+            SettingUpdate::FirstDayOfWeek(day) => self.set_first_day_of_week(*day),
+            SettingUpdate::Timezone(_)
+            | SettingUpdate::NightMode(_)
+            | SettingUpdate::DateFormat(_)
+            | SettingUpdate::NumberFormat(_)
+            | SettingUpdate::TemperatureUnit(_)
+            | SettingUpdate::UnitSystem(_)
+            | SettingUpdate::NextAlarm(_) => {}
+        }
+    }
+
     pub fn set_language(&mut self, language: Option<Language>) {
         let answer_owed = std::mem::take(&mut self.answer_owed);
         if self.language_announced && self.language == language && !answer_owed {
@@ -78,12 +101,72 @@ impl LocalizationState {
         self.offered = Some(tags);
     }
 
+    fn set_time_system(&mut self, system: TimeSystem) {
+        let system = wire_time_system(system);
+        self.resources.retain(Resource::is_alive);
+        for resource in &self.resources {
+            send_time_system(resource, system);
+        }
+        self.time_system = Some(system);
+    }
+
+    fn set_first_day_of_week(&mut self, day: WeekDay) {
+        let day = wire_weekday(day);
+        self.resources.retain(Resource::is_alive);
+        for resource in &self.resources {
+            send_first_day_of_week(resource, day);
+        }
+        self.first_day_of_week = Some(day);
+    }
+
+    /// Hold the language an overlay asked for until the loop takes it.
+    fn request_language(&mut self, tag: String) {
+        if self.offered.is_none() {
+            tracing::warn!(%tag, "ignoring set_language: this device offers no languages");
+            return;
+        }
+        tracing::info!(%tag, "overlay asked for a language");
+        self.pending = Some(tag);
+        self.answer_owed = true;
+    }
+
     pub fn remove(&mut self, resource: &DeckLocalizationV1) {
         self.resources.retain(|r| r != resource);
     }
 
     pub fn take_request(&mut self) -> Option<String> {
         self.pending.take()
+    }
+}
+
+fn send_time_system(resource: &DeckLocalizationV1, system: WireTimeSystem) {
+    if resource.version() >= deck_localization_v1::EVT_TIME_SYSTEM_SINCE {
+        resource.time_system(system);
+    }
+}
+
+fn send_first_day_of_week(resource: &DeckLocalizationV1, day: Weekday) {
+    if resource.version() >= deck_localization_v1::EVT_FIRST_DAY_OF_WEEK_SINCE {
+        resource.first_day_of_week(day);
+    }
+}
+
+fn wire_time_system(system: TimeSystem) -> WireTimeSystem {
+    match system {
+        TimeSystem::Hour12 => WireTimeSystem::Hour12,
+        TimeSystem::Hour24 => WireTimeSystem::Hour24,
+    }
+}
+
+fn wire_weekday(day: WeekDay) -> Weekday {
+    match day {
+        WeekDay::Monday => Weekday::Monday,
+        WeekDay::Tuesday => Weekday::Tuesday,
+        WeekDay::Wednesday => Weekday::Wednesday,
+        WeekDay::Thursday => Weekday::Thursday,
+        WeekDay::Friday => Weekday::Friday,
+        WeekDay::Saturday => Weekday::Saturday,
+        WeekDay::Sunday => Weekday::Sunday,
     }
 }
 
@@ -109,6 +192,12 @@ impl GlobalDispatch<DeckLocalizationV1, ()> for CompositorState {
                     .map(wire_text),
             );
         }
+        if let Some(system) = state.localization.time_system {
+            send_time_system(&resource, system);
+        }
+        if let Some(day) = state.localization.first_day_of_week {
+            send_first_day_of_week(&resource, day);
+        }
         state.localization.resources.push(resource);
     }
 }
@@ -125,9 +214,7 @@ impl Dispatch<DeckLocalizationV1, ()> for CompositorState {
     ) {
         match request {
             deck_localization_v1::Request::SetLanguage { value } => {
-                tracing::info!(tag = %value, "overlay asked for a language");
-                state.localization.pending = Some(value);
-                state.localization.answer_owed = true;
+                state.localization.request_language(value);
             }
             deck_localization_v1::Request::Destroy => state.localization.remove(resource),
             other => tracing::warn!("Unknown deck_localization_v1 request: {other:?}"),
@@ -136,7 +223,10 @@ impl Dispatch<DeckLocalizationV1, ()> for CompositorState {
 }
 
 pub fn create_global(display: &DisplayHandle) {
-    display.create_global::<CompositorState, DeckLocalizationV1, ()>(1, ());
+    display.create_global::<CompositorState, DeckLocalizationV1, ()>(
+        DeckLocalizationV1::interface().version,
+        (),
+    );
 }
 
 #[cfg(test)]
@@ -149,7 +239,7 @@ mod tests {
     use wayland_client::protocol::{wl_callback, wl_registry};
     use wayland_client::{Connection, EventQueue, QueueHandle};
 
-    use super::{Language, create_global};
+    use super::{Language, SettingUpdate, TimeSystem, WeekDay};
     use crate::compositor::state::{ClientState, CompositorState};
 
     #[derive(Default)]
@@ -157,6 +247,10 @@ mod tests {
         localization: Option<client_api::DeckLocalizationV1>,
         languages: Vec<Option<String>>,
         offered: Vec<String>,
+        /// The clock and the first day of the week, one line each, in arrival order.
+        habits: Vec<String>,
+        /// Interface version to bind; `None` takes the newest.
+        bind_version: Option<u32>,
         /// Every event's name, in the order it arrived.
         heard: Vec<&'static str>,
     }
@@ -179,7 +273,7 @@ mod tests {
             {
                 state.localization = Some(registry.bind::<client_api::DeckLocalizationV1, _, _>(
                     name,
-                    version.min(1),
+                    state.bind_version.unwrap_or(version),
                     qh,
                     (),
                 ));
@@ -217,12 +311,20 @@ mod tests {
                     state.heard.push("languages");
                     state.offered.push(tags);
                 }
+                client_api::Event::TimeSystem { value } => {
+                    state.heard.push("time_system");
+                    state.habits.push(format!("{value:?}"));
+                }
+                client_api::Event::FirstDayOfWeek { day } => {
+                    state.heard.push("first_day_of_week");
+                    state.habits.push(format!("{day:?}"));
+                }
                 other => panic!("BUG: unexpected deck_localization_v1 event {other:?}"),
             }
         }
     }
 
-    /// A compositor of a device that offers its languages, no client attached yet.
+    /// A compositor no client is attached to yet.
     fn compositor() -> (Display<CompositorState>, CompositorState) {
         let display: Display<CompositorState> =
             Display::new().expect("BUG: test Wayland display should initialize");
@@ -236,7 +338,6 @@ mod tests {
             "test-seat",
             &bmc_platform::HardwareProfile::for_product(bmc_platform::Product::Bmc100),
         );
-        create_global(&display.handle());
         (display, compositor)
     }
 
@@ -267,6 +368,14 @@ mod tests {
 
     /// Bind from a fresh client, leaving what the bind replayed in `client.languages`.
     fn bind(display: &mut Display<CompositorState>, compositor: &mut CompositorState) -> Bound {
+        bind_at(display, compositor, None)
+    }
+
+    fn bind_at(
+        display: &mut Display<CompositorState>,
+        compositor: &mut CompositorState,
+        bind_version: Option<u32>,
+    ) -> Bound {
         let (server_stream, client_stream) =
             UnixStream::pair().expect("BUG: unix socket pair should be creatable");
         display
@@ -276,7 +385,10 @@ mod tests {
         let conn = Connection::from_socket(client_stream)
             .expect("BUG: test client socket should form a valid connection");
         let mut queue: EventQueue<TestClient> = conn.new_event_queue();
-        let mut client = TestClient::default();
+        let mut client = TestClient {
+            bind_version,
+            ..TestClient::default()
+        };
 
         conn.display().get_registry(&queue.handle(), ());
         sync_round(display, compositor, &conn, &mut queue, &mut client);
@@ -406,6 +518,7 @@ mod tests {
     #[test]
     fn a_request_that_changes_nothing_is_answered_once() {
         let (mut display, mut compositor) = compositor();
+        compositor.localization.set_languages(&[Language::ZH]);
         compositor.localization.set_language(Some(Language::ZH));
         let mut bound = bind(&mut display, &mut compositor);
         bound
@@ -433,6 +546,7 @@ mod tests {
     #[test]
     fn a_language_an_overlay_asks_for_waits_until_the_loop_takes_it_once() {
         let (mut display, mut compositor) = compositor();
+        compositor.localization.set_languages(&[Language::ZH]);
         let mut bound = bind(&mut display, &mut compositor);
 
         bound
@@ -448,5 +562,65 @@ mod tests {
             Some("zh")
         );
         assert_eq!(compositor.localization.take_request(), None);
+    }
+
+    #[test]
+    fn a_device_that_offers_no_languages_ignores_a_request_for_one() {
+        let (mut display, mut compositor) = compositor();
+        let mut bound = bind(&mut display, &mut compositor);
+
+        bound
+            .client
+            .localization
+            .as_ref()
+            .expect("BUG: bound above")
+            .set_language("zh".to_owned());
+        bound.collect_next(&mut display, &mut compositor);
+
+        assert_eq!(compositor.localization.take_request(), None);
+    }
+
+    /// What bmc broadcasts on a device without the i18n marker, where no language is announced.
+    fn announce_time_settings(compositor: &mut CompositorState) {
+        for setting in [
+            SettingUpdate::TimeFormat(TimeSystem::Hour12),
+            SettingUpdate::FirstDayOfWeek(WeekDay::Sunday),
+        ] {
+            compositor.localization.on_setting(&setting);
+        }
+    }
+
+    #[test]
+    fn a_device_that_offers_no_languages_still_tells_its_clock_and_week() {
+        let (mut display, mut compositor) = compositor();
+        announce_time_settings(&mut compositor);
+
+        let late = bind(&mut display, &mut compositor);
+
+        assert_eq!(late.client.heard, ["time_system", "first_day_of_week"]);
+        assert_eq!(late.client.habits, ["Value(Hour12)", "Value(Sunday)"]);
+    }
+
+    #[test]
+    fn a_changed_clock_and_week_reach_a_bound_overlay() {
+        let (mut display, mut compositor) = compositor();
+        let mut bound = bind(&mut display, &mut compositor);
+
+        announce_time_settings(&mut compositor);
+        bound.collect_next(&mut display, &mut compositor);
+
+        assert_eq!(bound.client.habits, ["Value(Hour12)", "Value(Sunday)"]);
+    }
+
+    #[test]
+    fn a_v1_bind_is_told_of_no_clock_or_week() {
+        let (mut display, mut compositor) = compositor();
+        announce_time_settings(&mut compositor);
+
+        let mut old = bind_at(&mut display, &mut compositor, Some(1));
+        announce_time_settings(&mut compositor);
+        old.collect_next(&mut display, &mut compositor);
+
+        assert!(old.client.heard.is_empty(), "{:?}", old.client.heard);
     }
 }

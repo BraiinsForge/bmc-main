@@ -158,6 +158,20 @@ pub enum HourFormat {
     H12,
 }
 
+impl HourFormat {
+    /// The clock the compositor named; `None` for one a newer protocol might add.
+    #[must_use]
+    pub fn from_wire(system: bmc_system_overlay::TimeSystem) -> Option<Self> {
+        use bmc_system_overlay::TimeSystem as Wire;
+        match system {
+            Wire::Hour12 => Some(Self::H12),
+            Wire::Hour24 => Some(Self::H24),
+            // The wire enum is non-exhaustive.
+            _ => None,
+        }
+    }
+}
+
 /// A time of day, "07:00" on a 24-hour clock and "7:00 AM" on a 12-hour one.
 #[must_use]
 pub fn time_label(intl: &Intl, hour: u32, minute: u32, clock: HourFormat) -> String {

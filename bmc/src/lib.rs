@@ -20,6 +20,7 @@
 // the grant above.
 
 mod alarm;
+mod alarm_management;
 pub mod backlight;
 pub mod bootloader_config;
 pub mod boser;

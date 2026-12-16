@@ -48,12 +48,11 @@ use bmc_forge_ui::motion::RippleSample;
 use bmc_forge_ui::toggle_tile::TileFeedback;
 use bmc_intl::{Intl, format_lazy};
 use bmc_render::renderer::Renderer;
-use bmc_system_overlay::{AlarmResult, DraftRing};
 use bmc_system_overlay::{
-    Anchor, FrameKind, InputRegion, Layer, LayerConfig, Layering, NextFrame, OverlayFrame,
-    OverlayViewport, PlatformCaps, RenderOutcome, RestartDeclined, SURFACE_LAYERING, ScreenEdge,
-    SettingsAlarm, SettingsRequest, SnapshotVersion, SystemOverlay, TickOutcome, TouchEvent,
-    TouchInput, TreeUi, VersionedSnapshot,
+    AlarmManagementRequest, AlarmResult, Anchor, DraftRing, FrameKind, InputRegion, Layer,
+    LayerConfig, Layering, ListedAlarm, NextFrame, OverlayFrame, OverlayViewport, PlatformCaps,
+    RenderOutcome, RestartDeclined, SURFACE_LAYERING, ScreenEdge, SettingsRequest, SnapshotVersion,
+    SystemOverlay, TickOutcome, TimeSystem, TouchEvent, TouchInput, TreeUi, VersionedSnapshot,
 };
 
 use crate::dismiss::Pt;
@@ -139,7 +138,7 @@ pub struct SettingsTrayView {
     /// `None` and derives the pressed key from the tree's touch state.
     pub pressed_key: Option<String>,
     pub screen: Screen,
-    /// Whether the compositor lists alarms, which gives Settings its Alarms category.
+    /// Whether the device has alarms to manage, which gives Settings its Alarms category.
     pub offers_alarms: bool,
     pub alarm_data: AlarmData,
     pub alarm_list: AlarmListView,
@@ -209,13 +208,11 @@ impl SettingsTrayView {
             self.show_brightness = caps.brightness;
             self.show_volume = caps.sound;
             self.wifi_button = caps.wifi_setup;
-            self.offers_alarms = caps.alarms;
         } else {
             self.show_volume = false;
             self.night_mode = None;
             self.show_restart = false;
             self.wifi_button = false;
-            self.offers_alarms = false;
         }
         self
     }
@@ -412,7 +409,11 @@ pub struct SettingsTrayOverlay {
     /// centralized v1-fallback signal: hide every v2 control.
     caps: Option<bmc_system_overlay::SettingsCaps>,
 
+    /// Whether the device has alarms to manage.
+    alarms_offered: bool,
+
     pending_requests: Vec<SettingsRequest>,
+    pending_alarm_requests: Vec<AlarmManagementRequest>,
 
     screen: Screen,
     system_version: Option<String>,
@@ -471,7 +472,9 @@ impl SettingsTrayOverlay {
             content_dirty: true,
             slide: Slide::default(),
             caps: None,
+            alarms_offered: false,
             pending_requests: Vec::new(),
+            pending_alarm_requests: Vec::new(),
             screen: Screen::Main,
             system_version: None,
             product_name: None,
@@ -515,6 +518,7 @@ impl SettingsTrayOverlay {
             .is_some_and(|(_, since)| now >= since + PENDING_SHOWS_AFTER);
         view.system_version.clone_from(&self.system_version);
         view.product_name.clone_from(&self.product_name);
+        view.offers_alarms = self.alarms_offered;
         view.alarm_list = self.alarms.list_view(now);
         view.editor = self.alarms.editor_view(now);
         view.alarm_data = AlarmData {
@@ -920,7 +924,7 @@ impl SettingsTrayOverlay {
         {
             self.content_dirty = true;
         }
-        if self.caps.is_some_and(|caps| caps.alarms) {
+        if self.alarms_offered {
             self.alarms.tick(now);
             self.ask_draft_ring(now);
         }
@@ -928,8 +932,7 @@ impl SettingsTrayOverlay {
             self.content_dirty = true;
         }
         self.alarm_edge = self
-            .caps
-            .is_some_and(|caps| caps.alarms)
+            .alarms_offered
             .then(|| {
                 self.alarms.next_change(
                     now,
@@ -943,7 +946,7 @@ impl SettingsTrayOverlay {
     /// Queue the question when the open editor's draft would ring, if bmc has not said.
     fn ask_draft_ring(&mut self, now: Instant) {
         let question = self.alarms.ask_draft_ring(now, self.env.wall_clock());
-        self.pending_requests.extend(question);
+        self.pending_alarm_requests.extend(question);
     }
 
     /// Whether this Deck can start Wi-Fi setup from the tray.
@@ -979,7 +982,7 @@ impl SettingsTrayOverlay {
 
     /// The category Settings opens on.
     fn first_category(&self) -> Category {
-        Category::first(self.caps.is_some_and(|caps| caps.alarms))
+        Category::first(self.alarms_offered)
     }
 
     /// How long the screen on show waits for a touch before the tray dismisses.
@@ -1078,6 +1081,13 @@ impl SystemOverlay for SettingsTrayOverlay {
         }
     }
 
+    fn on_platform_system_version(&mut self, version: &str) {
+        if self.system_version.as_deref() != Some(version) {
+            self.system_version = Some(version.to_owned());
+            self.content_dirty = true;
+        }
+    }
+
     fn on_reveal(&mut self) {
         let now = Instant::now();
         if self.button != ButtonState::default()
@@ -1142,11 +1152,19 @@ impl SystemOverlay for SettingsTrayOverlay {
         self.content_dirty = true;
     }
 
-    fn on_time_system(&mut self, hour24: bool) {
-        let clock = if hour24 {
-            HourFormat::H24
-        } else {
-            HourFormat::H12
+    fn uses_alarm_management(&self) -> bool {
+        true
+    }
+
+    fn on_alarm_management_offered(&mut self) {
+        self.alarms_offered = true;
+        self.content_dirty = true;
+    }
+
+    fn on_time_system(&mut self, system: TimeSystem) {
+        let Some(clock) = HourFormat::from_wire(system) else {
+            tracing::warn!(?system, "ignoring a clock the tray does not know");
+            return;
         };
         if self.alarm_data.clock != clock {
             self.alarm_data.clock = clock;
@@ -1154,7 +1172,7 @@ impl SystemOverlay for SettingsTrayOverlay {
         }
     }
 
-    fn on_alarms(&mut self, alarms: &[SettingsAlarm]) {
+    fn on_alarms(&mut self, alarms: &[ListedAlarm]) {
         let now = Instant::now();
         let shown = self.alarms.list_view(now);
         // Even an unchanged list ends the wait for one and lets go of a switch on an alarm gone.
@@ -1169,20 +1187,13 @@ impl SystemOverlay for SettingsTrayOverlay {
     fn on_alarm_result(&mut self, result: AlarmResult) {
         let alarms = self.alarm_data.alarms.as_deref().unwrap_or_default();
         let undo = self.alarms.on_result(&result, alarms, Instant::now());
-        self.pending_requests.extend(undo);
+        self.pending_alarm_requests.extend(undo);
         self.content_dirty = true;
     }
 
     fn on_draft_ring(&mut self, answer: DraftRing) {
         self.alarms.on_draft_ring(answer);
         self.content_dirty = true;
-    }
-
-    fn on_system_version(&mut self, version: &str) {
-        if self.system_version.as_deref() != Some(version) {
-            self.system_version = Some(version.to_owned());
-            self.content_dirty = true;
-        }
     }
 
     fn on_first_day_of_week(&mut self, day: bmc_system_overlay::Weekday) {
@@ -1369,7 +1380,7 @@ impl SystemOverlay for SettingsTrayOverlay {
         if self.screen == Screen::Settings(Category::Alarms) && self.slide.accepts_input() {
             let alarms = self.alarm_data.alarms.as_deref().unwrap_or_default();
             let request = self.alarms.on_touches(&touches, alarms, now);
-            self.pending_requests.extend(request);
+            self.pending_alarm_requests.extend(request);
             self.ask_draft_ring(now);
         }
         self.drawn_deck_pages = ui::offers_settings(viewport.shape, viewport.width);
@@ -1412,6 +1423,10 @@ impl SystemOverlay for SettingsTrayOverlay {
 
     fn drain_settings_requests(&mut self) -> Vec<SettingsRequest> {
         std::mem::take(&mut self.pending_requests)
+    }
+
+    fn drain_alarm_management_requests(&mut self) -> Vec<AlarmManagementRequest> {
+        std::mem::take(&mut self.pending_alarm_requests)
     }
 
     /// Retract when a modal full-screen overlay (a firing alarm, startup) takes

@@ -24,7 +24,7 @@ use crate::ui::settings::clock::HourFormat;
 use bmc_forge_ui::toggle_tile::TileFeedback;
 use bmc_forge_ui::{Availability, Theme};
 use bmc_render::ui::{FontWeight, Node, TextStyle, interaction_keys};
-use bmc_system_overlay::{AlarmNextRing, SettingsAlarm};
+use bmc_system_overlay::{AlarmNextRing, ListedAlarm};
 
 use super::{AlarmData, AlarmListView, Failure, RefusedSwitch};
 use crate::alarm_list::{ADD_KEY, AlarmList, PAGE_DOWN_KEY, row_key, switch_key};
@@ -42,8 +42,8 @@ fn now() -> SystemTime {
     SystemTime::UNIX_EPOCH + Duration::from_secs(NOW_SECS)
 }
 
-fn alarm(id: &str, hour: u32, days_mask: u8, enabled: bool) -> SettingsAlarm {
-    SettingsAlarm {
+fn alarm(id: &str, hour: u32, days_mask: u8, enabled: bool) -> ListedAlarm {
+    ListedAlarm {
         id: id.to_owned(),
         hour,
         minute: 0,
@@ -57,7 +57,7 @@ fn alarm(id: &str, hour: u32, days_mask: u8, enabled: bool) -> SettingsAlarm {
     }
 }
 
-fn data(alarms: Option<Vec<SettingsAlarm>>) -> AlarmData {
+fn data(alarms: Option<Vec<ListedAlarm>>) -> AlarmData {
     AlarmData {
         alarms,
         now: now(),
@@ -101,7 +101,7 @@ fn style_of(node: &Node, text: &str) -> TextStyle {
         .1
 }
 
-fn three() -> Vec<SettingsAlarm> {
+fn three() -> Vec<ListedAlarm> {
     vec![
         alarm("weekdays", 6, 0b001_1111, true),
         alarm("once", 8, 0, true),
@@ -293,7 +293,7 @@ fn four_alarms_fit_without_a_pager() {
 
 #[test]
 fn a_fifth_alarm_pages_the_list() {
-    let alarms: Vec<SettingsAlarm> = (0..5)
+    let alarms: Vec<ListedAlarm> = (0..5)
         .map(|hour| alarm(&format!("a{hour}"), hour, 1, true))
         .collect();
     let first = screen(&data(Some(alarms.clone())), &AlarmListView::default());

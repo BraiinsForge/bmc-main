@@ -147,6 +147,7 @@ pub struct CompositorState {
     pub screen_edge_sessions: Vec<crate::compositor::screen_edge::ScreenEdgeSession>,
     pub settings: crate::compositor::settings::SettingsState,
     pub wifi_setup: crate::compositor::wifi_setup::WifiSetupState,
+    pub alarm_management: crate::compositor::alarm_management::AlarmManagementState,
     pub alarm: crate::compositor::alarm::AlarmState,
     pub localization: crate::compositor::localization::LocalizationState,
     pub upgrade: crate::compositor::upgrade::UpgradeState,
@@ -258,6 +259,20 @@ fn should_complete_frame_callback(
         .is_some_and(|eligible_generation| generation <= *eligible_generation)
 }
 
+/// Advertise the `deck_*` protocols, those a product lacks the hardware for left out.
+fn advertise_deck_globals(display: &DisplayHandle, profile: &bmc_platform::HardwareProfile) {
+    super::protocol::create_global::<CompositorState>(display);
+    super::screen_edge::create_global(display);
+    super::alarm::create_global(display);
+    super::alarm_management::create_global(display, profile);
+    super::upgrade::create_global(display);
+    super::settings::create_global(display);
+    super::device_info::create_global(display);
+    super::platform::create_global(display);
+    super::localization::create_global(display);
+    super::wifi_setup::create_global(display, profile);
+}
+
 impl CompositorState {
     pub fn deactivate_retained_widget(&mut self, key: bmc::compositor::WidgetInstanceKey) -> bool {
         let instance_id = key.to_string();
@@ -341,13 +356,7 @@ impl CompositorState {
         let touch_handle = seat.add_touch();
 
         let deck_widget_state = DeckWidgetProtocolState::new();
-        super::protocol::create_global::<Self>(&display_handle);
-        super::screen_edge::create_global(&display_handle);
-        super::alarm::create_global(&display_handle);
-        super::upgrade::create_global(&display_handle);
-        super::settings::create_global(&display_handle);
-        super::device_info::create_global(&display_handle);
-        super::platform::create_global(&display_handle);
+        advertise_deck_globals(&display_handle, profile);
 
         // Advertise the display as a wl_output so capture clients can reference it.
         let output = Output::new(
@@ -371,7 +380,6 @@ impl CompositorState {
 
         let output_capture_source_state = OutputCaptureSourceState::new::<Self>(&display_handle);
         let image_copy_capture_state = ImageCopyCaptureState::new::<Self>(&display_handle);
-        super::wifi_setup::create_global(&display_handle, profile);
 
         Self {
             display_handle,
@@ -386,6 +394,7 @@ impl CompositorState {
             settings: SettingsState::new(caps_for_profile(profile, &profile.capabilities())),
             wifi_setup: crate::compositor::wifi_setup::WifiSetupState::default(),
             alarm: crate::compositor::alarm::AlarmState::default(),
+            alarm_management: crate::compositor::alarm_management::AlarmManagementState::default(),
             localization: crate::compositor::localization::LocalizationState::default(),
             upgrade: crate::compositor::upgrade::UpgradeState::default(),
             device_info: crate::compositor::device_info::DeviceInfoState::default(),

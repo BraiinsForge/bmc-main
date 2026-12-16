@@ -31,7 +31,6 @@ fn view_contains_runtime_state_and_setup_ap_status() {
         brightness: true,
         sound: true,
         wifi_setup: true,
-        alarms: true,
     });
     overlay.brightness.value = 70;
     overlay.ip = Some("192.168.1.42".to_owned());
@@ -130,7 +129,6 @@ fn night_mode_event_reflects_into_view() {
         brightness: true,
         sound: true,
         wifi_setup: true,
-        alarms: true,
     });
     overlay.on_night_mode(true, Some("06:30"));
     assert_eq!(
@@ -180,7 +178,6 @@ fn capabilities_decide_the_optional_controls() {
             brightness: true,
             sound,
             wifi_setup,
-            alarms: false,
         });
         let view = overlay.view(now, &english());
         assert_eq!(view.show_volume, sound);
@@ -201,7 +198,6 @@ fn a_deck_without_wifi_setup_draws_reconfigure_unavailable() {
         brightness: true,
         sound: true,
         wifi_setup: false,
-        alarms: false,
     });
     overlay.screen = Screen::Settings(Category::Network);
     let mut frame = bmc_render::renderer::test_support::ShapingRecorder::new(1_280.0, 480.0);

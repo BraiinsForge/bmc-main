@@ -42,6 +42,7 @@ bmc-upgrade.workspace = true
 bmc-widget-protocol.workspace = true
 calloop.workspace = true
 clap.workspace = true
+deck-alarm-management-v1 = { workspace = true }
 deck-alarm-v1 = { workspace = true }
 deck-device-info-v1 = { workspace = true }
 deck-localization-v1 = { workspace = true }
