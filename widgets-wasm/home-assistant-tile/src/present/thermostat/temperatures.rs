@@ -20,12 +20,12 @@
 
 //! Temperatures in the unit Home Assistant is configured with, and how far a target moves at a time in it.
 
-use bmc_wasm_sdk::*;
 use home_assistant::Entity;
 use home_assistant::domain::temperature::{self, Unit};
 use home_assistant::format::with_unit;
 
 use super::target::Step;
+use super::written;
 
 /// Home Assistant reports a temperature rounded to the entity's precision: whole, halves or tenths.
 const REPORTED_DECIMALS: u32 = 1;
@@ -47,7 +47,7 @@ impl Temperatures {
     }
 
     pub(super) fn text(&self, value: f64, decimals: u32) -> String {
-        with_unit(format_number!(value, decimals), Some(self.unit.symbol()))
+        with_unit(written(value, decimals), Some(self.unit.symbol()))
     }
 
     /// The places a target is shown and sent with: as many as its step has.

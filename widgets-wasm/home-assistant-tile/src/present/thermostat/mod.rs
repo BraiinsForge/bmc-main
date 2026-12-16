@@ -27,6 +27,9 @@ mod target;
 mod temperatures;
 pub mod water_heater;
 
+use bmc_wasm_sdk::figure::{Digits, Figure};
+use bmc_wasm_sdk::prelude::*;
+use bmc_wasm_sdk::typography::EMDASH;
 use bmc_wasm_sdk::*;
 use home_assistant::domain::temperature::Unit;
 use home_assistant::format::{trimmed_decimals, with_unit};
@@ -101,9 +104,17 @@ impl Kind {
 /// A current temperature or humidity as the frontend writes it, in `unit`.
 fn current_text(current: f64, unit: Option<&str>) -> String {
     with_unit(
-        format_number!(current, trimmed_decimals(current, CURRENT_MAX_DECIMALS)),
+        written(current, trimmed_decimals(current, CURRENT_MAX_DECIMALS)),
         unit,
     )
+}
+
+/// `value` to `decimals` places as the language writes it, or a dash where it cannot.
+fn written(value: f64, decimals: u32) -> String {
+    let decimals = usize::try_from(decimals).unwrap_or(usize::MAX);
+    Figure::number(value, Digits::Decimals(decimals))
+        .format_text()
+        .unwrap_or_else(|| EMDASH.to_owned())
 }
 
 /// A row of blocks under the heading, in the order a card with less room drops them from the end.

@@ -195,6 +195,13 @@ mod wasm_glue {
         request_frame();
     }
 
+    #[unsafe(no_mangle)]
+    pub extern "C" fn on_system_update() {
+        if present::figures_restyled(&system::previous(), &system::current()) {
+            request_frame();
+        }
+    }
+
     /// An entity not followed yet is followed afresh.
     /// Any other change leaves it, what was asked of it and a finger on the card alone.
     #[unsafe(no_mangle)]
