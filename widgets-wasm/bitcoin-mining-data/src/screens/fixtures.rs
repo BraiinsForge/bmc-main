@@ -18,8 +18,7 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
-use bmc_wasm_sdk::types::{Hashrate, SiPrefix};
-use units::availability::Availability;
+use bmc_wasm_sdk::types::{Availability, Hashrate, SiPrefix};
 
 use crate::model::{
     BitcoinData, DayHistory, DifficultyStats, HashrateStats, PriceStats, Resource, Series,
@@ -27,7 +26,9 @@ use crate::model::{
 };
 use crate::screens::ViewData;
 
-const NOW: i64 = 1_775_000_000;
+/// The gallery clock starts at zero, and the host
+/// words every relative time against it.
+const NOW: i64 = 0;
 
 fn wave(base: f64, swing: f64, points: usize, rising: f64) -> Series {
     let values = (0..points)
@@ -73,6 +74,7 @@ pub fn healthy_data() -> BitcoinData {
             estimated_adjustment_at: Some(NOW + 9 * 86_400),
             epoch_block: Some(1_293),
             epoch_block_time_secs: Some(9 * 60 + 19),
+            previous_adjustment_at: Some(NOW - 1_293 * (9 * 60 + 19)),
         }),
         hashrate_stats: Availability::Available(HashrateStats {
             current: Some(Hashrate::from_si(877.8, SiPrefix::Exa)),
@@ -97,7 +99,6 @@ pub fn view(bucket: SizeBucket, data: BitcoinData, status: Status) -> ViewData {
         bucket,
         data,
         status,
-        now_secs: NOW,
     }
 }
 
@@ -156,6 +157,19 @@ pub fn unit_rollover(bucket: SizeBucket) -> ViewData {
     }
     if let Availability::Available(stats) = &mut data.difficulty_stats {
         stats.difficulty = Some(999.96e12);
+    }
+    view(bucket, data, Status::Ready)
+}
+
+/// Within the hour of either adjustment: "43 minutes ago" and "~ in 59 minutes".
+#[must_use]
+pub fn near_adjustment(bucket: SizeBucket) -> ViewData {
+    let mut data = healthy_data();
+    if let Availability::Available(stats) = &mut data.difficulty_stats {
+        stats.epoch_block = Some(5);
+        stats.epoch_block_time_secs = Some(516);
+        stats.previous_adjustment_at = Some(NOW - 5 * 516);
+        stats.estimated_adjustment_at = Some(NOW + 59 * 60);
     }
     view(bucket, data, Status::Ready)
 }

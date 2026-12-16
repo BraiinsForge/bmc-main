@@ -18,10 +18,15 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
-use bmc_wasm_sdk::*;
-use units::availability::Availability;
+use core::num::NonZeroUsize;
 
-use crate::model::{BitcoinData, Series, SizeBucket, Status, per_petahash};
+use bmc_wasm_sdk::figure::Affixed;
+use bmc_wasm_sdk::prelude::*;
+use bmc_wasm_sdk::types::{Availability, Currency, CurrencyDisplay, Money};
+use bmc_wasm_sdk::typography::unbroken;
+use bmc_wasm_sdk::*;
+
+use crate::model::{BitcoinData, DifficultyStats, Series, SizeBucket, Status, per_petahash};
 use crate::screens::icons;
 use crate::screens::parts::{self, color};
 
@@ -29,13 +34,14 @@ const FULL_COLUMN_WIDTH: f32 = 400.0;
 const FULL_CHART_WIDTH: f32 = 368.0;
 /// Inset from the cards' top and bottom edges, as the 26.02 screen padded its stats column.
 const FULL_STATS_INSET: f32 = 16.0;
+/// Significant digits the network hashrate reads to, at the prefix it reads best in.
+const HASHRATE_DIGITS: NonZeroUsize = NonZeroUsize::new(4).expect("BUG: four is not zero");
 
 #[derive(Clone, Debug)]
 pub struct ViewData {
     pub bucket: SizeBucket,
     pub data: BitcoinData,
     pub status: Status,
-    pub now_secs: i64,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -68,9 +74,13 @@ fn availability_value<T, V>(
     }
 }
 
-struct Quantity {
-    number: String,
-    unit: String,
+enum Quantity {
+    /// Written by the language, its unit
+    /// placed as the language places it.
+    Figure(Affixed),
+    /// The digits in a band of the widget's own,
+    /// its suffix after them.
+    Scaled { number: String, unit: &'static str },
 }
 
 fn primary_value<T>(
@@ -79,8 +89,11 @@ fn primary_value<T>(
     sizes: parts::ValueSizes,
 ) -> Node {
     let content = match availability_value(source, render) {
-        DisplayValue::Value(Quantity { number, unit }) => {
-            parts::quantity(&number, &unit, sizes, color::VALUE)
+        DisplayValue::Value(Quantity::Figure(written)) => {
+            parts::figure_quantity(&written, sizes, color::VALUE)
+        }
+        DisplayValue::Value(Quantity::Scaled { number, unit }) => {
+            parts::quantity(&number, unit, sizes, color::VALUE)
         }
         DisplayValue::Loading => {
             let (text, color) = DisplayValue::<String>::Loading.into_text_and_color();
@@ -161,46 +174,80 @@ fn adjustment_sizes(bucket: SizeBucket) -> AdjustmentSizes {
     }
 }
 
+/// "5 days ago", as the language words it,
+/// held on one line so a short row cuts its label instead.
+const ADJUSTMENT_FORMAT: RelTimeFormat = RelTimeFormat {
+    length: RelTimeLength::Long,
+    segments: RelTimeSegments::Single,
+    breaks: RelTimeBreaks::Never,
+};
+
+/// When an adjustment falls, the host wording it and keeping it current,
+/// or what stands in while the stats load or after they fail.
+fn adjustment_time(
+    view: &ViewData,
+    at: impl FnOnce(&DifficultyStats) -> Option<i64>,
+    clamp: RelTimeClamp,
+    lead: Option<&str>,
+    size: u32,
+) -> Node {
+    let style = || style!(size: size, color: color::VALUE, line_height: 1.0);
+    match availability_value(&view.data.difficulty_stats, at) {
+        DisplayValue::Value(unix_secs) => {
+            let live = relative_time_live(
+                SystemTime { unix_secs },
+                ADJUSTMENT_FORMAT,
+                clamp,
+                style().into(),
+            );
+            match lead {
+                Some(lead) => row(
+                    props!(cross_align: CrossAlign::Center),
+                    [text(unbroken(lead), style()), live],
+                ),
+                None => live,
+            }
+        }
+        DisplayValue::Loading => parts::muted(parts::LOADING, size),
+        DisplayValue::Absent => parts::unavailable(size),
+    }
+}
+
 fn previous_adjustment_row(view: &ViewData, sizes: AdjustmentSizes) -> Node {
     let (label_size, time_size, badge_size) = sizes;
     let stats = view.data.difficulty_stats.as_option().copied();
-    let (when, when_color) = availability_value(&view.data.difficulty_stats, |stats| {
-        match (stats.epoch_block, stats.epoch_block_time_secs) {
-            (Some(block), Some(block_time_secs)) => {
-                Some(parts::previous_adjustment_days(block, block_time_secs))
-            }
-            _ => None,
-        }
-    })
-    .into_text_and_color();
+    let when = adjustment_time(
+        view,
+        |stats| stats.previous_adjustment_at,
+        RelTimeClamp::ElapsedOnly,
+        None,
+        time_size,
+    );
     parts::adjustment_row(
         "Prev Adjust",
-        &when,
+        when,
         stats.and_then(|stats| stats.previous_adjustment_percent),
         label_size,
-        time_size,
         badge_size,
-        when_color,
     )
 }
 
 fn next_adjustment_row(view: &ViewData, sizes: AdjustmentSizes) -> Node {
     let (label_size, time_size, badge_size) = sizes;
     let stats = view.data.difficulty_stats.as_option().copied();
-    let (when, when_color) = availability_value(&view.data.difficulty_stats, |stats| {
-        stats
-            .estimated_adjustment_at
-            .map(|at| parts::relative_days(at, view.now_secs))
-    })
-    .into_text_and_color();
+    let when = adjustment_time(
+        view,
+        |stats| stats.estimated_adjustment_at,
+        RelTimeClamp::RemainingOnly,
+        Some("~ "),
+        time_size,
+    );
     parts::adjustment_row(
         "Next Adjust",
-        &when,
+        when,
         stats.and_then(|stats| stats.estimated_adjustment_percent),
         label_size,
-        time_size,
         badge_size,
-        when_color,
     )
 }
 
@@ -224,10 +271,7 @@ fn difficulty_value(view: &ViewData, sizes: parts::ValueSizes) -> Node {
         |stats| {
             stats.difficulty.map(|difficulty| {
                 let (number, unit) = parts::difficulty_parts(difficulty);
-                Quantity {
-                    number,
-                    unit: unit.to_owned(),
-                }
+                Quantity::Scaled { number, unit }
             })
         },
         sizes,
@@ -238,10 +282,10 @@ fn hashprice_value(view: &ViewData, sizes: parts::ValueSizes) -> Node {
     primary_value(
         &view.data.hashrate_stats,
         |stats| {
-            stats.hashprice_per_th_day.map(|value| Quantity {
-                number: parts::compact_number(per_petahash(value), 2),
-                unit: "USD/PH/Day".to_owned(),
-            })
+            stats
+                .hashprice_per_th_day
+                .and_then(|value| parts::hashprice(per_petahash(value)))
+                .map(Quantity::Figure)
         },
         sizes,
     )
@@ -317,6 +361,9 @@ fn hashprice_panel(view: &ViewData) -> Node {
 
 fn price_panel(view: &ViewData, chart: Option<parts::ChartBox>) -> Node {
     let stats = view.data.price_stats.as_option().copied();
+    let change = stats
+        .and_then(|stats| stats.change_24h_percent)
+        .and_then(parts::percent_change);
     let summary = col(
         props!(gap: parts::GAP),
         [
@@ -325,7 +372,7 @@ fn price_panel(view: &ViewData, chart: Option<parts::ChartBox>) -> Node {
                 TRANSPARENT,
                 "BTC-USD",
                 Some(parts::trend(
-                    stats.and_then(|stats| stats.change_24h_percent),
+                    change.as_ref(),
                     true,
                     if view.bucket == SizeBucket::Full {
                         24
@@ -338,10 +385,14 @@ fn price_panel(view: &ViewData, chart: Option<parts::ChartBox>) -> Node {
             primary_value(
                 &view.data.price_stats,
                 |stats| {
-                    stats.price.map(|price| Quantity {
-                        number: format_number!(price, 0),
-                        unit: "USD".to_owned(),
-                    })
+                    stats
+                        .price
+                        .and_then(|price| {
+                            Money::new(price, Currency::UsDollar)
+                                .figure(CurrencyDisplay::Code, 0)
+                                .format()
+                        })
+                        .map(Quantity::Figure)
                 },
                 value_sizes(view.bucket, 32),
             ),
@@ -353,7 +404,7 @@ fn price_panel(view: &ViewData, chart: Option<parts::ChartBox>) -> Node {
             &view.data.day_history,
             |history| &history.price,
             chart,
-            None,
+            change.as_ref().map(parts::line_color),
         ));
     }
     col(
@@ -372,12 +423,13 @@ fn hashrate_panel(view: &ViewData) -> Node {
         .data
         .day_history
         .as_option()
-        .and_then(|history| parts::series_change_percent(&history.hashrate));
+        .and_then(|history| parts::series_change_percent(&history.hashrate))
+        .and_then(parts::percent_change);
     let chart = chart_or_status(
         &view.data.day_history,
         |history| &history.hashrate,
         deck_chart(FULL_CHART_WIDTH, 98.0),
-        None,
+        change.as_ref().map(parts::line_color),
     );
     let summary = col(
         props!(gap: parts::GAP),
@@ -386,16 +438,16 @@ fn hashrate_panel(view: &ViewData) -> Node {
                 &icons::METER,
                 WHITE,
                 "Hashrate",
-                Some(parts::trend(change, true, 24)),
+                Some(parts::trend(change.as_ref(), true, 24)),
                 title_size(view.bucket),
             ),
             primary_value(
                 &view.data.hashrate_stats,
                 |stats| {
-                    stats.current.map(|rate| {
-                        let (number, unit) = rate.format_si_parts(4);
-                        Quantity { number, unit }
-                    })
+                    stats
+                        .current
+                        .and_then(|rate| rate.figure_si(HASHRATE_DIGITS).format())
+                        .map(Quantity::Figure)
                 },
                 value_sizes(view.bucket, 32),
             ),
@@ -412,22 +464,25 @@ fn hashrate_panel(view: &ViewData) -> Node {
     )
 }
 
+/// One block every ten minutes, as the protocol targets.
+const BLOCKS_PER_DAY: u64 = 144;
+/// The blocks between two difficulty adjustments.
+const BLOCKS_PER_EPOCH: u64 = 2_016;
+
 fn network_stats(view: &ViewData) -> Node {
     col(
         props!(justify_content: Justify::SpaceBetween, flex: 1.0),
         [
             stat_row("Avg. Fees per Block", &view.data.hashrate_stats, |stats| {
-                stats
-                    .avg_fees_btc
-                    .map(|value| fmt!("{} BTC", format_number!(value, 3)))
+                stats.avg_fees_btc.and_then(parts::bitcoin)
             }),
             stat_row("Fees % of Block Rew.", &view.data.hashrate_stats, |stats| {
                 stats
                     .fees_percent
-                    .map(|value| fmt!("{} %", format_number!(value, 2)))
+                    .and_then(|value| parts::percent(value, 2))
             }),
             stat_row("Total Mining Rev.", &view.data.hashrate_stats, |stats| {
-                stats.revenue.map(parts::compact_revenue)
+                stats.revenue.and_then(parts::compact_revenue)
             }),
             stat_row(
                 "Curr. Epoch Blk. Time",
@@ -435,13 +490,19 @@ fn network_stats(view: &ViewData) -> Node {
                 |stats| stats.epoch_block_time_secs.map(parts::duration_minutes),
             ),
             stat_row("Block Height", &view.data.latest_block, |height| {
-                Some(fmt!("{}", height))
+                Some(parts::count(*height))
             }),
             stat_row("Blocks in last 24h", &view.data.blocks_24h, |count| {
-                Some(fmt!("{}/144", count))
+                Some(fmt!(
+                    "{}/{}",
+                    parts::count(*count),
+                    parts::count(BLOCKS_PER_DAY)
+                ))
             }),
             stat_row("Blocks this Epoch", &view.data.difficulty_stats, |stats| {
-                stats.epoch_block.map(|block| fmt!("{}/2016", block))
+                stats
+                    .epoch_block
+                    .map(|block| fmt!("{}/{}", parts::count(block), parts::count(BLOCKS_PER_EPOCH)))
             }),
         ],
     )
@@ -673,38 +734,135 @@ mod tests {
         );
     }
 
-    #[wasm_test]
-    fn a_primary_value_sets_its_unit_apart_on_the_number_line() {
-        let sizes = parts::ValueSizes {
-            number: 40,
-            unit: 20,
-        };
-        let value = primary_value(
-            &Availability::Available(()),
-            |()| {
-                Some(Quantity {
-                    number: "56.20".to_owned(),
-                    unit: "USD/PH/Day".to_owned(),
-                })
-            },
-            sizes,
-        );
+    /// The colours of the 2 px strokes under `node`:
+    /// chart lines, not their 1 px grid.
+    fn line_colors(node: &Node, out: &mut Vec<Color>) {
+        if let Node::Column(_, children) | Node::Row(_, children) = node {
+            for child in children {
+                line_colors(child, out);
+            }
+        }
+        if let Node::Canvas { draws, .. } = node {
+            out.extend(draws.iter().filter_map(|draw| {
+                let Draw::Path {
+                    paint: PathPaint::Stroke { color, width, .. },
+                    ..
+                } = draw
+                else {
+                    return None;
+                };
+                (*width > 1.5).then_some(*color)
+            }));
+        }
+    }
 
-        let Node::Column(_, content) = value else {
+    #[wasm_test]
+    fn a_hashrate_fall_too_small_to_show_draws_its_line_as_its_badge_reads() {
+        let mut view = fixtures::healthy(SizeBucket::Full);
+        let Availability::Available(history) = &mut view.data.day_history else {
+            panic!("BUG: the healthy fixture has a day's history");
+        };
+        history.hashrate = Series {
+            values: vec![100.0, 99.996],
+        };
+        let mut colors = Vec::new();
+        line_colors(&hashrate_panel(&view), &mut colors);
+        assert_eq!(colors, [color::UP], "the badge reads an unsigned `0.0%`");
+    }
+
+    #[wasm_test]
+    fn a_price_line_reads_the_way_its_24h_badge_does() {
+        let mut view = fixtures::healthy(SizeBucket::Full);
+        let Availability::Available(history) = &mut view.data.day_history else {
+            panic!("BUG: the healthy fixture has a day's history");
+        };
+        history.price = Series {
+            values: vec![100.0, 90.0],
+        };
+        let Availability::Available(stats) = &mut view.data.price_stats else {
+            panic!("BUG: the healthy fixture has price stats");
+        };
+        stats.change_24h_percent = Some(2.5);
+        let mut colors = Vec::new();
+        line_colors(
+            &price_panel(&view, Some(deck_chart(FULL_CHART_WIDTH, 120.0))),
+            &mut colors,
+        );
+        assert_eq!(
+            colors,
+            [color::UP],
+            "the badge reads a rise over a history that falls"
+        );
+    }
+
+    const VALUE_SIZES: parts::ValueSizes = parts::ValueSizes {
+        number: 40,
+        unit: 20,
+    };
+
+    /// The spans of a present primary value's one paragraph.
+    fn primary_spans(quantity: Quantity) -> Vec<Span> {
+        let Node::Column(_, content) = primary_value(
+            &Availability::Available(()),
+            |()| Some(quantity),
+            VALUE_SIZES,
+        ) else {
             panic!("BUG: a primary value is boxed in a column");
         };
-        let Some(Node::Paragraph { spans, .. }) = content.first() else {
+        let Some(Node::Paragraph { spans, .. }) = content.into_iter().next() else {
             panic!("BUG: a present value renders as one paragraph");
         };
+        spans
+    }
+
+    #[wasm_test]
+    fn a_scaled_value_sets_its_suffix_apart_on_the_number_line() {
+        let spans = primary_spans(Quantity::Scaled {
+            number: "142.3".to_owned(),
+            unit: "T",
+        });
+
         assert_eq!(spans.len(), 2);
-        assert_eq!((spans[0].text.as_str(), spans[0].size), ("56.20", None));
+        assert_eq!((spans[0].text.as_str(), spans[0].size), ("142.3", None));
         assert_eq!(
             (spans[1].text.as_str(), spans[1].size, spans[1].color),
             (
-                format!("{}USD/PH/Day", typography::NBSP).as_str(),
+                format!("{}T", typography::NBSP).as_str(),
                 Some(20),
                 Some(color::LABEL)
             )
+        );
+    }
+
+    #[wasm_test]
+    fn a_written_hashprice_keeps_its_unit_and_what_it_is_per_in_the_label_voice() {
+        let written = parts::hashprice(56.2).expect("BUG: a hashprice is written");
+        let spans = primary_spans(Quantity::Figure(written.clone()));
+
+        let text: String = spans.iter().map(|span| span.text.as_str()).collect();
+        assert_eq!(text, written.to_string());
+        let unit = written
+            .after
+            .as_ref()
+            .expect("BUG: English writes a rate after the digits");
+        for span in &spans {
+            let in_number_voice = span.text == written.digits || span.text == unit.gap;
+            assert_eq!(
+                (span.size, span.color),
+                if in_number_voice {
+                    (None, None)
+                } else {
+                    (Some(20), Some(color::LABEL))
+                },
+                "{:?}",
+                span.text
+            );
+        }
+        assert!(
+            written.before.is_none()
+                && unit.text.as_str().starts_with("USD")
+                && unit.text.as_str().contains("/PH"),
+            "the dollars stay one unit with what they are per: {written:?}"
         );
     }
 
@@ -781,6 +939,30 @@ mod tests {
             }
             _ => None,
         }
+    }
+
+    /// Each live time under `node`, in tree order: its anchor and its clamp.
+    fn live_times(node: &Node) -> Vec<(i64, RelTimeClamp)> {
+        match node {
+            Node::RelTime { anchor, clamp, .. } => vec![(*anchor, *clamp)],
+            Node::Column(_, children) | Node::Row(_, children) | Node::Center(_, children) => {
+                children.iter().flat_map(live_times).collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    #[wasm_test]
+    fn the_adjustments_are_anchored_when_they_fall() {
+        assert_eq!(
+            live_times(&bitcoin_mining_view(&fixtures::healthy(SizeBucket::Bmm101))),
+            [
+                (-722_787, RelTimeClamp::ElapsedOnly),
+                (777_600, RelTimeClamp::RemainingOnly),
+            ],
+            "the last adjustment 1 293 blocks of 9 min 19 s before the fixture's clock zero, \
+             the next when estimated, nine days after it"
+        );
     }
 
     #[wasm_test]

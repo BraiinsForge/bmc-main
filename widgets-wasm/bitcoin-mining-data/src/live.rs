@@ -202,12 +202,10 @@ pub extern "C" fn render(_delta_ms: u32) {
     let size = widget_size();
     let bucket = size_bucket(size.width, size.height);
     let data = DATA.with(|data| data.borrow().clone());
-    let now_secs = SystemTime::now().unix_secs;
     let view = ViewData {
         bucket,
-        status: status(bucket, &data, now_secs),
+        status: status(bucket, &data, SystemTime::now().unix_secs),
         data,
-        now_secs,
     };
     let _ = render_ui(size.width, size.height, bitcoin_mining_view(&view));
 }
