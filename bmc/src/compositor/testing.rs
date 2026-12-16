@@ -48,6 +48,21 @@ type RetainedCredentials = (
 type HeldCredentialReceipt = (tokio::sync::oneshot::Sender<bool>, bool);
 type RegistrationObserver = Box<dyn FnOnce() + Send>;
 
+/// What the display was told about alarms, in the order it was told.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum AlarmMessage {
+    List(Vec<AlarmListItem>),
+    Result {
+        ticket: AlarmTicket,
+        outcome: AlarmOutcome,
+        id: Option<String>,
+    },
+    DraftRing {
+        ticket: AlarmTicket,
+        ring_utc: Option<u32>,
+    },
+}
+
 #[derive(Default)]
 pub(crate) struct RecordingCompositor {
     hardware_capabilities: Option<HardwareCapabilities>,
@@ -78,9 +93,36 @@ pub(crate) struct RecordingCompositor {
     pub(crate) wifi_join_answers: Mutex<Vec<(WifiJoinId, WifiJoinAnswer)>>,
     pub(crate) wifi_setup_clients: Mutex<Vec<bool>>,
     pub(crate) access_points: Mutex<Vec<Option<AccessPointInfo>>>,
+    alarm_messages: Mutex<Vec<AlarmMessage>>,
+    alarm_management: Mutex<Option<tokio::sync::mpsc::UnboundedSender<AlarmManagementCommand>>>,
 }
 
 impl RecordingCompositor {
+    pub(crate) fn alarm_messages(&self) -> Vec<AlarmMessage> {
+        self.alarm_messages
+            .lock()
+            .expect("BUG: recording compositor lock must not be poisoned")
+            .clone()
+    }
+
+    /// Ask about alarms as an overlay does, once their receiver was taken.
+    pub(crate) fn request_alarm_management(&self, command: AlarmManagementCommand) {
+        self.alarm_management
+            .lock()
+            .expect("BUG: recording compositor lock must not be poisoned")
+            .as_ref()
+            .expect("BUG: nobody has taken the alarm management receiver")
+            .send(command)
+            .expect("BUG: the alarm management receiver must be alive");
+    }
+
+    fn record_alarm_message(&self, broadcast: AlarmMessage) {
+        self.alarm_messages
+            .lock()
+            .expect("BUG: recording compositor lock must not be poisoned")
+            .push(broadcast);
+    }
+
     pub(crate) fn with_hardware_capabilities(hardware_capabilities: HardwareCapabilities) -> Self {
         Self {
             hardware_capabilities: Some(hardware_capabilities),
@@ -624,7 +666,11 @@ impl Compositor for RecordingCompositor {
     fn alarm_management_receiver(
         &self,
     ) -> tokio::sync::mpsc::UnboundedReceiver<AlarmManagementCommand> {
-        let (_tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        *self
+            .alarm_management
+            .lock()
+            .expect("BUG: recording compositor lock must not be poisoned") = Some(tx);
         rx
     }
 
@@ -676,6 +722,34 @@ impl Compositor for RecordingCompositor {
     fn broadcast_finish_setup_failed(&self) -> Result<(), CompositorError> {
         self.finish_setup_failed_broadcasts
             .fetch_add(1, Ordering::Relaxed);
+        Ok(())
+    }
+
+    fn broadcast_alarms(&self, alarms: Vec<AlarmListItem>) -> Result<(), CompositorError> {
+        self.record_alarm_message(AlarmMessage::List(alarms));
+        Ok(())
+    }
+
+    fn answer_alarm_edit(
+        &self,
+        ticket: AlarmTicket,
+        outcome: AlarmOutcome,
+        id: Option<String>,
+    ) -> Result<(), CompositorError> {
+        self.record_alarm_message(AlarmMessage::Result {
+            ticket,
+            outcome,
+            id,
+        });
+        Ok(())
+    }
+
+    fn answer_draft_ring(
+        &self,
+        ticket: AlarmTicket,
+        ring_utc: Option<u32>,
+    ) -> Result<(), CompositorError> {
+        self.record_alarm_message(AlarmMessage::DraftRing { ticket, ring_utc });
         Ok(())
     }
 }

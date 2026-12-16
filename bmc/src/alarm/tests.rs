@@ -22,6 +22,7 @@ use super::*;
 
 mod backend;
 mod controller;
+mod list;
 mod next_alarm;
 mod schedule;
 mod snooze;
@@ -29,6 +30,7 @@ mod snooze;
 struct AlarmFixture {
     temp: tempfile::TempDir,
     timezone_sender: tokio::sync::watch::Sender<Timezone>,
+    clock_steps: tokio::sync::watch::Sender<u64>,
     config_path: std::path::PathBuf,
     config_handle: Arc<RwLock<ConfigHandle>>,
     scheduler: JobScheduler,
@@ -79,6 +81,7 @@ impl AlarmFixture {
         Self {
             temp,
             timezone_sender,
+            clock_steps: tokio::sync::watch::channel(0).0,
             config_path,
             config_handle,
             scheduler,
@@ -95,6 +98,7 @@ impl AlarmFixture {
             SoundController::new(self.config_handle.clone(), self.temp.path().join("sounds")),
             self.bus.clone(),
             self.timezone_receiver.clone(),
+            self.clock_steps.subscribe(),
         )
         .await
     }

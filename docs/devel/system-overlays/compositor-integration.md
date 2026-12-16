@@ -286,7 +286,9 @@ that decides whether bmc runs its alarm backend at all (`alarm_management/`). It
   that asked and bmc never sees a Wayland object. A client that has gone by then gets nothing. A request the compositor
   could not hand to bmc is answered here, an edit as `failed` and a question with no ring.
 
-`broadcast_alarms` is cached and replayed on bind.
+`broadcast_alarms` is cached and replayed on bind. On bmc's side one task (`bmc/src/alarm_management/`) follows the
+alarm list watch and carries out the requests, so the list that shows a change always goes out before its answer, and
+lists never overtake each other.
 
 ## `deck_wifi_setup_v1` dispatch
 

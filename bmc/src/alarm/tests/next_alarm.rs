@@ -20,74 +20,9 @@
 
 use super::super::*;
 
-fn na(fire: i64, name: &str) -> NextAlarm {
-    NextAlarm {
-        fire_at_utc_ms: fire,
-        name: name.to_owned(),
-    }
-}
-
-#[test]
-fn pick_soonest_returns_none_when_no_candidates() {
-    assert_eq!(pick_soonest_next_alarm(None, vec![]), None);
-}
-
-#[test]
-fn pick_soonest_returns_scheduler_alone_when_no_snoozes() {
-    let sched = na(1000, "morning");
-    assert_eq!(
-        pick_soonest_next_alarm(Some(sched.clone()), vec![]),
-        Some(sched)
-    );
-}
-
-#[test]
-fn pick_soonest_returns_snooze_alone_when_no_scheduler() {
-    let snooze = na(500, "snoozed");
-    assert_eq!(
-        pick_soonest_next_alarm(None, vec![snooze.clone()]),
-        Some(snooze)
-    );
-}
-
-#[test]
-fn pick_soonest_prefers_snooze_when_it_fires_first() {
-    let sched = na(1000, "morning cron");
-    let snooze = na(400, "snoozed");
-    assert_eq!(
-        pick_soonest_next_alarm(Some(sched), vec![snooze.clone()]),
-        Some(snooze)
-    );
-}
-
-#[test]
-fn pick_soonest_prefers_scheduler_when_it_fires_first() {
-    // A scheduled alarm dated before any pending snooze
-    // keeps the broadcast pointing at the cron entry.
-    //
-    // Should not happen with current UX (snooze << next cron),
-    // but the merge rule has to be order-independent.
-    let sched = na(100, "morning cron");
-    let snooze = na(900, "snoozed");
-    assert_eq!(
-        pick_soonest_next_alarm(Some(sched.clone()), vec![snooze]),
-        Some(sched)
-    );
-}
-
-#[test]
-fn pick_soonest_picks_earliest_among_multiple_snoozes() {
-    let sched = na(2000, "cron");
-    let snoozes = vec![na(1500, "later snooze"), na(800, "earlier snooze")];
-    assert_eq!(
-        pick_soonest_next_alarm(Some(sched), snoozes),
-        Some(na(800, "earlier snooze"))
-    );
-}
-
 // Tests that pin the full contract of `recompute_and_broadcast_next_alarm`
-// — across empty / present scheduler entries, race-window lookup misses,
-// and the snooze merge — so the next refactor can't silently drop a branch.
+// — across no alarms, a scheduled one, the zone and the snooze merge —
+// so the next refactor can't silently drop a branch.
 mod recompute {
     use std::str::FromStr;
 
@@ -100,43 +35,28 @@ mod recompute {
 
     use super::*;
 
-    async fn make_scheduler() -> (JobScheduler, TempDir) {
-        let temp_dir = TempDir::new().expect("BUG: failed to create tempdir");
-        let (_tz_tx, tz_rx) = tokio::sync::watch::channel(Timezone::default());
-        let scheduler = JobScheduler::init(tz_rx, Some(temp_dir.path().join("crontab"))).await;
-        (scheduler, temp_dir)
+    const NOON: &str = "0 0 12 * * *";
+
+    fn noon_daily() -> AlarmSchedule {
+        AlarmSchedule {
+            time: NaiveTime::from_hms_opt(12, 0, 0).expect("BUG: noon is a time of day"),
+            repeat: BTreeSet::new(),
+        }
     }
 
-    async fn schedule_alarm_job(
-        scheduler: &JobScheduler,
-        name: &str,
-    ) -> (AlarmId, ScheduledAlarm, DateTime<Utc>) {
-        let cron = Cron::from_str("0 0 12 * * *").expect("BUG: failed to parse cron");
-        let task: bmc_scheduler::BoxedTask = Box::new(|| Box::pin(async {}));
-        let job_id = scheduler
-            .schedule(
-                Schedule::Cron(cron),
-                Task::Async(task),
-                JobConfig::new(AlarmScheduler::SCHEDULER_SOURCE),
-            )
-            .await
-            .expect("BUG: failed to schedule cron job");
-        let next_tick = scheduler
-            .jobs_by_source(AlarmScheduler::SCHEDULER_SOURCE)
-            .await
-            .expect("BUG: failed to fetch jobs by source")
-            .into_iter()
-            .find(|j| j.job_id == job_id)
-            .and_then(|j| j.next_tick)
-            .expect("BUG: scheduler left next_tick unset on the freshly scheduled job");
-        (
-            AlarmId::generate(),
-            ScheduledAlarm {
-                job_id,
-                name: name.to_owned(),
-            },
-            next_tick,
-        )
+    fn scheduled(name: &str) -> ScheduledAlarm {
+        ScheduledAlarm {
+            job_id: Uuid::new_v4(),
+            name: name.to_owned(),
+            schedule: noon_daily(),
+        }
+    }
+
+    /// When a noon alarm set at `now` rings in UTC.
+    fn noon_after(now: DateTime<Utc>) -> DateTime<Utc> {
+        noon_daily()
+            .next_ring(&now)
+            .expect("BUG: a daily alarm always rings again")
     }
 
     fn pending_snooze(fire_at_utc_ms: i64, name: &str) -> PendingSnooze {
@@ -148,33 +68,25 @@ mod recompute {
     }
 
     async fn run(
-        scheduler: &JobScheduler,
+        now: DateTime<Utc>,
         active: Arc<Mutex<HashMap<AlarmId, ScheduledAlarm>>>,
         snoozes: Arc<Mutex<HashMap<AlarmId, PendingSnooze>>>,
     ) -> Option<NextAlarm> {
         let (tx, rx) = tokio::sync::watch::channel::<Option<NextAlarm>>(None);
-        recompute_and_broadcast_next_alarm(
-            scheduler,
-            AlarmScheduler::SCHEDULER_SOURCE,
-            &active,
-            &snoozes,
-            &tx,
-        )
-        .await;
+        let _ =
+            recompute_and_broadcast_next_alarm(chrono_tz::UTC, now, &active, &snoozes, &tx).await;
         rx.borrow().clone()
     }
 
     #[tokio::test]
-    async fn empty_scheduler_and_no_snoozes_broadcasts_none() {
-        let (scheduler, _temp_dir) = make_scheduler().await;
+    async fn no_alarms_and_no_snoozes_broadcasts_none() {
         let active: Arc<Mutex<HashMap<AlarmId, ScheduledAlarm>>> = Arc::default();
         let snoozes: Arc<Mutex<HashMap<AlarmId, PendingSnooze>>> = Arc::default();
-        assert_eq!(run(&scheduler, active, snoozes).await, None);
+        assert_eq!(run(Utc::now(), active, snoozes).await, None);
     }
 
     #[tokio::test]
-    async fn empty_scheduler_with_snooze_broadcasts_snooze() {
-        let (scheduler, _temp_dir) = make_scheduler().await;
+    async fn no_alarms_with_snooze_broadcasts_snooze() {
         let active: Arc<Mutex<HashMap<AlarmId, ScheduledAlarm>>> = Arc::default();
         let snoozes: Arc<Mutex<HashMap<AlarmId, PendingSnooze>>> = Arc::default();
         snoozes
@@ -182,7 +94,7 @@ mod recompute {
             .await
             .insert(AlarmId::generate(), pending_snooze(42, "snooze"));
         assert_eq!(
-            run(&scheduler, active, snoozes).await,
+            run(Utc::now(), active, snoozes).await,
             Some(NextAlarm {
                 fire_at_utc_ms: 42,
                 name: "snooze".to_owned(),
@@ -191,56 +103,56 @@ mod recompute {
     }
 
     #[tokio::test]
-    async fn scheduled_alarm_resolves_to_its_next_tick() {
-        let (scheduler, _temp_dir) = make_scheduler().await;
-        let (alarm_id, scheduled, tick) = schedule_alarm_job(&scheduler, "morning").await;
-        let active: Arc<Mutex<HashMap<AlarmId, ScheduledAlarm>>> = Arc::default();
-        active.lock().await.insert(alarm_id, scheduled);
-        let snoozes: Arc<Mutex<HashMap<AlarmId, PendingSnooze>>> = Arc::default();
+    async fn scheduled_alarm_resolves_to_its_next_ring() {
+        let now = Utc::now();
+        let active = Arc::new(Mutex::new(HashMap::from([(
+            AlarmId::generate(),
+            scheduled("morning"),
+        )])));
         assert_eq!(
-            run(&scheduler, active, snoozes).await,
+            run(now, active, Arc::default()).await,
             Some(NextAlarm {
-                fire_at_utc_ms: tick.timestamp_millis(),
+                fire_at_utc_ms: noon_after(now).timestamp_millis(),
                 name: "morning".to_owned(),
             }),
         );
     }
 
     #[tokio::test]
-    async fn scheduler_wins_when_it_fires_before_snooze() {
-        let (scheduler, _temp_dir) = make_scheduler().await;
-        let (alarm_id, scheduled, tick) = schedule_alarm_job(&scheduler, "morning").await;
-        let active: Arc<Mutex<HashMap<AlarmId, ScheduledAlarm>>> = Arc::default();
-        active.lock().await.insert(alarm_id, scheduled);
-        let snoozes: Arc<Mutex<HashMap<AlarmId, PendingSnooze>>> = Arc::default();
-        let later = tick.timestamp_millis() + 1_000_000;
-        snoozes
-            .lock()
-            .await
-            .insert(AlarmId::generate(), pending_snooze(later, "late snooze"));
+    async fn the_alarm_wins_when_it_rings_before_a_snooze() {
+        let now = Utc::now();
+        let active = Arc::new(Mutex::new(HashMap::from([(
+            AlarmId::generate(),
+            scheduled("morning"),
+        )])));
+        let later = noon_after(now).timestamp_millis() + 1_000_000;
+        let snoozes = Arc::new(Mutex::new(HashMap::from([(
+            AlarmId::generate(),
+            pending_snooze(later, "late snooze"),
+        )])));
         assert_eq!(
-            run(&scheduler, active, snoozes).await,
+            run(now, active, snoozes).await,
             Some(NextAlarm {
-                fire_at_utc_ms: tick.timestamp_millis(),
+                fire_at_utc_ms: noon_after(now).timestamp_millis(),
                 name: "morning".to_owned(),
             }),
         );
     }
 
     #[tokio::test]
-    async fn snooze_wins_when_it_fires_before_scheduler() {
-        let (scheduler, _temp_dir) = make_scheduler().await;
-        let (alarm_id, scheduled, tick) = schedule_alarm_job(&scheduler, "morning").await;
-        let active: Arc<Mutex<HashMap<AlarmId, ScheduledAlarm>>> = Arc::default();
-        active.lock().await.insert(alarm_id, scheduled);
-        let snoozes: Arc<Mutex<HashMap<AlarmId, PendingSnooze>>> = Arc::default();
-        let earlier = tick.timestamp_millis() - 1_000_000;
-        snoozes
-            .lock()
-            .await
-            .insert(AlarmId::generate(), pending_snooze(earlier, "early snooze"));
+    async fn a_snooze_wins_when_it_rings_before_the_alarm() {
+        let now = Utc::now();
+        let active = Arc::new(Mutex::new(HashMap::from([(
+            AlarmId::generate(),
+            scheduled("morning"),
+        )])));
+        let earlier = noon_after(now).timestamp_millis() - 1_000_000;
+        let snoozes = Arc::new(Mutex::new(HashMap::from([(
+            AlarmId::generate(),
+            pending_snooze(earlier, "early snooze"),
+        )])));
         assert_eq!(
-            run(&scheduler, active, snoozes).await,
+            run(now, active, snoozes).await,
             Some(NextAlarm {
                 fire_at_utc_ms: earlier,
                 name: "early snooze".to_owned(),
@@ -248,40 +160,216 @@ mod recompute {
         );
     }
 
-    // Race window between `jobs_by_source` and `active_alarms` lookup:
-    // scheduler still reports a job_id whose entry has just been removed from `active_alarms`.
-    // A pending snooze must still drive the broadcast — silently dropping it masks the snooze on every widget.
+    /// The list promises the ring the alarm's job will really fire at.
     #[tokio::test]
-    async fn race_miss_with_snooze_broadcasts_snooze() {
-        let (scheduler, _temp_dir) = make_scheduler().await;
-        // Schedule a job so `jobs_by_source` returns one,
-        // but don't insert it into `active_alarms` — the lookup misses.
-        let _ = schedule_alarm_job(&scheduler, "ignored").await;
-        let active: Arc<Mutex<HashMap<AlarmId, ScheduledAlarm>>> = Arc::default();
-        let snoozes: Arc<Mutex<HashMap<AlarmId, PendingSnooze>>> = Arc::default();
-        snoozes
-            .lock()
+    async fn a_ring_is_the_tick_the_scheduler_gives_the_same_schedule() {
+        let temp_dir = TempDir::new().expect("BUG: failed to create tempdir");
+        let (_tz_tx, tz_rx) = tokio::sync::watch::channel(Timezone::default());
+        let scheduler = JobScheduler::init(tz_rx, Some(temp_dir.path().join("crontab"))).await;
+        let task: bmc_scheduler::BoxedTask = Box::new(|| Box::pin(async {}));
+        let job_id = scheduler
+            .schedule(
+                Schedule::Cron(Cron::from_str(NOON).expect("BUG: failed to parse cron")),
+                Task::Async(task),
+                JobConfig::new(AlarmScheduler::SCHEDULER_SOURCE),
+            )
             .await
-            .insert(AlarmId::generate(), pending_snooze(42, "snooze"));
+            .expect("BUG: failed to schedule cron job");
+        let tick = scheduler
+            .jobs_by_source(AlarmScheduler::SCHEDULER_SOURCE)
+            .await
+            .expect("BUG: failed to fetch jobs by source")
+            .into_iter()
+            .find(|job| job.job_id == job_id)
+            .and_then(|job| job.next_tick)
+            .expect("BUG: scheduler left next_tick unset on the freshly scheduled job");
+
+        assert_eq!(noon_after(Utc::now()), tick);
+    }
+
+    async fn rings(
+        now: DateTime<Utc>,
+        active: &Mutex<HashMap<AlarmId, ScheduledAlarm>>,
+        snoozes: &Mutex<HashMap<AlarmId, PendingSnooze>>,
+    ) -> HashMap<AlarmId, UpcomingRing> {
+        next_rings(chrono_tz::UTC, now, active, snoozes).await
+    }
+
+    #[tokio::test]
+    async fn each_alarm_rings_at_its_own_time() {
+        let now = Utc::now();
+        let alarm_id = AlarmId::generate();
+        let active = Mutex::new(HashMap::from([(alarm_id.clone(), scheduled("morning"))]));
+
+        let rings = rings(now, &active, &Mutex::default()).await;
+
         assert_eq!(
-            run(&scheduler, active, snoozes).await,
-            Some(NextAlarm {
-                fire_at_utc_ms: 42,
-                name: "snooze".to_owned(),
-            }),
+            rings,
+            HashMap::from([(
+                alarm_id,
+                UpcomingRing {
+                    at: noon_after(now),
+                    kind: RingKind::Scheduled
+                }
+            )])
         );
     }
 
-    // Race window with no snooze: the scheduler reports a job
-    // whose `active_alarms` entry has just been removed.
-    // With nothing else to offer,
-    // the broadcast must resolve to "no alarm".
     #[tokio::test]
-    async fn race_miss_without_snooze_broadcasts_none() {
-        let (scheduler, _temp_dir) = make_scheduler().await;
-        let _ = schedule_alarm_job(&scheduler, "ignored").await;
-        let active: Arc<Mutex<HashMap<AlarmId, ScheduledAlarm>>> = Arc::default();
-        let snoozes: Arc<Mutex<HashMap<AlarmId, PendingSnooze>>> = Arc::default();
-        assert_eq!(run(&scheduler, active, snoozes).await, None);
+    async fn a_ring_is_worked_out_in_the_zone_given() {
+        let now = DateTime::from_timestamp(1_800_000_000, 0).expect("BUG: a valid test instant");
+        let alarm_id = AlarmId::generate();
+        let active = Mutex::new(HashMap::from([(alarm_id.clone(), scheduled("morning"))]));
+        let tokyo = chrono_tz::Asia::Tokyo;
+
+        let rings = next_rings(tokyo, now, &active, &Mutex::default()).await;
+
+        let expected = noon_daily()
+            .next_ring(&now.with_timezone(&tokyo))
+            .expect("BUG: a daily alarm always rings again");
+        assert_eq!(rings[&alarm_id].at, expected);
+        assert_ne!(expected, noon_after(now), "Tokyo's noon is not UTC's");
+    }
+
+    #[tokio::test]
+    async fn a_snooze_before_the_ring_is_the_alarms_next_ring() {
+        let now = Utc::now();
+        let alarm_id = AlarmId::generate();
+        let active = Mutex::new(HashMap::from([(alarm_id.clone(), scheduled("morning"))]));
+        let earlier = noon_after(now) - chrono::Duration::minutes(30);
+        let snoozes = Mutex::new(HashMap::from([(
+            alarm_id.clone(),
+            pending_snooze(earlier.timestamp_millis(), "morning"),
+        )]));
+
+        let rings = rings(now, &active, &snoozes).await;
+
+        assert_eq!(
+            rings,
+            HashMap::from([(
+                alarm_id,
+                UpcomingRing {
+                    at: earlier,
+                    kind: RingKind::Snoozed
+                }
+            )])
+        );
+    }
+
+    #[tokio::test]
+    async fn a_snooze_after_the_ring_leaves_the_ring_unsnoozed() {
+        let now = Utc::now();
+        let alarm_id = AlarmId::generate();
+        let active = Mutex::new(HashMap::from([(alarm_id.clone(), scheduled("morning"))]));
+        let later = noon_after(now) + chrono::Duration::minutes(30);
+        let snoozes = Mutex::new(HashMap::from([(
+            alarm_id.clone(),
+            pending_snooze(later.timestamp_millis(), "morning"),
+        )]));
+
+        let rings = rings(now, &active, &snoozes).await;
+
+        assert_eq!(
+            rings,
+            HashMap::from([(
+                alarm_id,
+                UpcomingRing {
+                    at: noon_after(now),
+                    kind: RingKind::Scheduled
+                }
+            )])
+        );
+    }
+
+    #[tokio::test]
+    async fn a_snooze_gone_since_the_rings_were_taken_gives_way_to_the_next_ring() {
+        let (fired, later) = (AlarmId::generate(), AlarmId::generate());
+        let tick = Utc::now() + chrono::Duration::hours(1);
+        let rings = HashMap::from([
+            (
+                fired,
+                UpcomingRing {
+                    at: tick - chrono::Duration::minutes(30),
+                    kind: RingKind::Snoozed,
+                },
+            ),
+            (
+                later.clone(),
+                UpcomingRing {
+                    at: tick,
+                    kind: RingKind::Scheduled,
+                },
+            ),
+        ]);
+        let active = Mutex::new(HashMap::from([(later, scheduled("morning"))]));
+
+        let next = soonest_ring(&rings, &active, &Mutex::default()).await;
+
+        assert_eq!(
+            next,
+            Some(NextAlarm {
+                fire_at_utc_ms: tick.timestamp_millis(),
+                name: "morning".to_owned(),
+            })
+        );
+    }
+
+    /// A map hands its rings out in no order:
+    /// with twenty of them, whichever comes first is rarely the soonest.
+    #[tokio::test]
+    async fn the_soonest_of_many_snoozes_is_next() {
+        let mut rings = HashMap::new();
+        let mut snoozes = HashMap::new();
+        for minutes in 1..=20 {
+            let at = DateTime::from_timestamp(1_800_000_000 + minutes * 60, 0)
+                .expect("BUG: a valid test instant");
+            let id = AlarmId::generate();
+            rings.insert(
+                id.clone(),
+                UpcomingRing {
+                    at,
+                    kind: RingKind::Snoozed,
+                },
+            );
+            snoozes.insert(
+                id,
+                pending_snooze(at.timestamp_millis(), &format!("in {minutes}m")),
+            );
+        }
+
+        let next = soonest_ring(&rings, &Mutex::default(), &Mutex::new(snoozes)).await;
+
+        assert_eq!(next.map(|next| next.name).as_deref(), Some("in 1m"));
+    }
+
+    /// Each map hands out a tie in its own order,
+    /// so twenty of them catch a sort that leaves ties to the map.
+    #[tokio::test]
+    async fn alarms_ringing_together_name_the_same_one_every_time() {
+        let at = DateTime::from_timestamp(1_800_000_000, 0).expect("BUG: a valid test instant");
+        let ring = UpcomingRing {
+            at,
+            kind: RingKind::Scheduled,
+        };
+        let (gym, work) = (
+            AlarmId::from_str("gym").expect("BUG: a valid test id"),
+            AlarmId::from_str("work").expect("BUG: a valid test id"),
+        );
+        let active = Mutex::new(HashMap::from([
+            (gym.clone(), scheduled("Gym")),
+            (work.clone(), scheduled("Work")),
+        ]));
+
+        let mut named = Vec::new();
+        for _ in 0..20 {
+            let rings = HashMap::from([(gym.clone(), ring), (work.clone(), ring)]);
+            let next = soonest_ring(&rings, &active, &Mutex::default()).await;
+            named.push(next.map(|next| next.name));
+        }
+
+        assert!(
+            named.iter().all(|name| name.as_deref() == Some("Gym")),
+            "{named:?}"
+        );
     }
 }

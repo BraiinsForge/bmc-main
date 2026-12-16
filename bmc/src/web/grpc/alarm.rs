@@ -80,14 +80,8 @@ impl GrpcAlarmService for AlarmService {
             ],
             name: String::new(),
             time: String::new(),
-            sound_id: Sounds::GreenCandleMorning.to_string(),
-            snooze_options: SnoozeOptionsWrapper {
-                kind: Some(SnoozeKind::Snooze(bmc_grpc::web::SnoozeOptions {
-                    duration: SnoozeDurationProto::SnoozeDuration5Minutes.into(),
-                    limit: SnoozeLimitProto::SnoozeLimit3.into(),
-                })),
-            }
-            .into(),
+            sound_id: AlarmData::DEFAULT_SOUND.to_string(),
+            snooze_options: map_snooze_options(Some(AlarmData::DEFAULT_SNOOZE)).into(),
         })
     }
 

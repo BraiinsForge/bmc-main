@@ -1010,6 +1010,7 @@ where
             sound_controller.clone(),
             alarm_bus.clone(),
             manager.watch_timezone_updates(),
+            crate::clock_steps::watch_clock_steps(),
         )
         .await;
 
@@ -1114,6 +1115,10 @@ where
             manager.clone(),
             compositor.clone(),
         );
+
+        if let Some(alarms) = alarm_backend.controller() {
+            crate::alarm_management::spawn_alarm_management(compositor.clone(), alarms);
+        }
 
         {
             let scenes_rx = config_handle.read().await.subscribe_scenes_change();

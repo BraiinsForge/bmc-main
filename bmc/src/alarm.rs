@@ -37,8 +37,7 @@ use bmc_scheduler::{
 use bmc_shared_time::time::Timezone;
 use bmc_shared_time::time::WeekDay;
 use bmc_widget_protocol::NextAlarm;
-use chrono::{NaiveTime, Timelike};
-use itertools::Itertools;
+use chrono::{DateTime, Datelike, NaiveTime, Timelike, Utc};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tokio::{
@@ -55,13 +54,14 @@ use tracing::{error, info, warn};
 use uuid::Uuid;
 
 use crate::{
+    compositor::{AlarmDraft, RingKind},
     config::ConfigHandle,
     sound::{SoundController, Sounds},
 };
 
 const CHANNEL_CAPACITY: usize = 8;
 
-#[derive(Debug, Clone, Serialize, Deserialize, Eq, PartialEq, Hash)]
+#[derive(Debug, Clone, Serialize, Deserialize, Eq, PartialEq, Ord, PartialOrd, Hash)]
 #[serde(transparent)]
 pub struct AlarmId(String);
 
@@ -104,6 +104,25 @@ pub(crate) struct AlarmData {
 }
 
 impl AlarmData {
+    /// The sound and snooze a new alarm starts with.
+    pub(crate) const DEFAULT_SOUND: Sounds = Sounds::GreenCandleMorning;
+    pub(crate) const DEFAULT_SNOOZE: SnoozeOptions = SnoozeOptions {
+        limit: SnoozeLimit::Three,
+        duration: SnoozeDuration::FiveMinutes,
+    };
+
+    /// An enabled, unnamed alarm with the default sound and snooze.
+    pub(crate) fn with_defaults(schedule: AlarmSchedule) -> Self {
+        Self::new(
+            true,
+            String::new(),
+            schedule.time,
+            schedule.repeat,
+            Some(Self::DEFAULT_SOUND),
+            Some(Self::DEFAULT_SNOOZE),
+        )
+    }
+
     pub(crate) fn new(
         enabled: bool,
         name: String,
@@ -152,16 +171,151 @@ impl AlarmData {
     }
 
     pub fn cron(&self) -> anyhow::Result<Cron> {
-        let minute = self.time.minute().to_string();
-        let hour = self.time.hour().to_string();
-
-        let days = if self.repeat.is_empty() {
-            "*".to_owned()
-        } else {
-            Self::weekdays_to_number_string(&self.repeat)
-        };
-        Ok(Cron::from_str(&format!("0 {minute} {hour} * * {days}"))?)
+        cron_of(self.time, &self.repeat)
     }
+}
+
+fn cron_of(time: NaiveTime, repeat: &BTreeSet<WeekDay>) -> anyhow::Result<Cron> {
+    let minute = time.minute().to_string();
+    let hour = time.hour().to_string();
+
+    let days = if repeat.is_empty() {
+        "*".to_owned()
+    } else {
+        AlarmData::weekdays_to_number_string(repeat)
+    };
+    Ok(Cron::from_str(&format!("0 {minute} {hour} * * {days}"))?)
+}
+
+/// When an alarm rings: a time of day, on the weekdays it repeats on, or once when there are none.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct AlarmSchedule {
+    pub(crate) time: NaiveTime,
+    pub(crate) repeat: BTreeSet<WeekDay>,
+}
+
+#[derive(Debug, Error, PartialEq, Eq)]
+pub(crate) enum InvalidSchedule {
+    #[error("{hour}:{minute} is not a time of day")]
+    Time { hour: u32, minute: u32 },
+    #[error("days mask {0:#x} has bits past Sunday")]
+    Days(u32),
+}
+
+const WEEK: [WeekDay; 7] = [
+    WeekDay::Monday,
+    WeekDay::Tuesday,
+    WeekDay::Wednesday,
+    WeekDay::Thursday,
+    WeekDay::Friday,
+    WeekDay::Saturday,
+    WeekDay::Sunday,
+];
+
+fn mask_of(days: impl IntoIterator<Item = WeekDay>) -> u32 {
+    days.into_iter()
+        .map(|day| 1 << (day as u32 - WeekDay::Monday as u32))
+        .fold(0, |mask, bit| mask | bit)
+}
+
+impl TryFrom<AlarmDraft> for AlarmSchedule {
+    type Error = InvalidSchedule;
+
+    fn try_from(
+        AlarmDraft {
+            hour,
+            minute,
+            days_mask,
+        }: AlarmDraft,
+    ) -> Result<Self, InvalidSchedule> {
+        let time = NaiveTime::from_hms_opt(hour, minute, 0)
+            .ok_or(InvalidSchedule::Time { hour, minute })?;
+        if days_mask & !mask_of(WEEK) != 0 {
+            return Err(InvalidSchedule::Days(days_mask));
+        }
+        let repeat = WEEK
+            .into_iter()
+            .filter(|day| days_mask & mask_of([*day]) != 0)
+            .collect();
+        Ok(Self { time, repeat })
+    }
+}
+
+impl AlarmSchedule {
+    /// When an alarm on this schedule, set at `now`, would ring:
+    /// the tick its cron job would get from the scheduler.
+    ///
+    /// `None` when that is not ahead of `now`. In the hour a clock set back repeats,
+    /// croner takes a time of day for its first pass, which may be over.
+    pub(crate) fn next_ring<Z: chrono::TimeZone>(
+        &self,
+        now: &DateTime<Z>,
+    ) -> Option<DateTime<Utc>> {
+        // croner keeps the fraction of a second `now` has, which the job's own tick does not.
+        let ring = cron_of(self.time, &self.repeat)
+            .and_then(|cron| Ok(cron.find_next_occurrence(now, false)?))
+            .inspect_err(|e| warn!(schedule = ?self, "no next ring for a schedule: {e:#}"))
+            .ok()?
+            .to_utc()
+            .with_nanosecond(0)?;
+        (ring > *now).then_some(ring)
+    }
+
+    /// The inverse of [`AlarmDraft::days_mask`].
+    pub(crate) fn days_mask(&self) -> u32 {
+        mask_of(self.repeat.iter().copied())
+    }
+}
+
+/// An alarm with its next ring.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct AlarmListEntry {
+    pub(crate) id: AlarmId,
+    pub(crate) schedule: AlarmSchedule,
+    pub(crate) enabled: bool,
+    /// `None` while the alarm is off, or while bmc has no ring worked out for it.
+    pub(crate) next_ring: Option<NextRing>,
+}
+
+/// When an alarm rings next, and which weekday the device's clock shows then.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct NextRing {
+    pub(crate) at: DateTime<Utc>,
+    pub(crate) local_weekday: WeekDay,
+    pub(crate) kind: RingKind,
+}
+
+/// When a scheduled alarm rings next, and whether that is a pending snooze.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct UpcomingRing {
+    pub(crate) at: DateTime<Utc>,
+    pub(crate) kind: RingKind,
+}
+
+fn alarm_list(
+    alarms: Vec<AlarmData>,
+    rings: &HashMap<AlarmId, UpcomingRing>,
+    timezone: chrono_tz::Tz,
+) -> Vec<AlarmListEntry> {
+    alarms
+        .into_iter()
+        .map(|alarm| {
+            let next_ring = rings.get(&alarm.id).map(|ring| NextRing {
+                at: ring.at,
+                local_weekday: ring.at.with_timezone(&timezone).weekday().into(),
+                kind: ring.kind,
+            });
+            AlarmListEntry {
+                id: alarm.id,
+                schedule: AlarmSchedule {
+                    time: alarm.time,
+                    repeat: alarm.repeat,
+                },
+                enabled: alarm.enabled,
+                next_ring,
+            }
+        })
+        .collect()
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -358,11 +512,12 @@ impl CurrentRunningAlarm {
     }
 }
 
-/// Per-scheduled-alarm bookkeeping: cron job id + display name.
+/// Per-scheduled-alarm bookkeeping: cron job id, display name and the schedule its job runs on.
 #[derive(Clone, Debug)]
 struct ScheduledAlarm {
     job_id: Uuid,
     name: String,
+    schedule: AlarmSchedule,
 }
 
 /// Outstanding snooze waiting to re-fire. `cancel`
@@ -385,6 +540,8 @@ struct AlarmScheduler {
     current_alarm: Arc<Mutex<Option<CurrentRunningAlarm>>>,
     sound_controller: SoundController,
     next_alarm_sender: tokio::sync::watch::Sender<Option<NextAlarm>>,
+    /// When each scheduled alarm rings next, a pending snooze included.
+    next_rings_sender: tokio::sync::watch::Sender<HashMap<AlarmId, UpcomingRing>>,
     /// Snoozes that haven't fired yet, keyed by alarm id.
     pending_snoozes: Arc<Mutex<HashMap<AlarmId, PendingSnooze>>>,
 }
@@ -397,10 +554,12 @@ impl AlarmScheduler {
         scheduler: JobScheduler,
         alarm_bus: AlarmBus,
         timezone_receiver: tokio::sync::watch::Receiver<Timezone>,
+        clock_steps: tokio::sync::watch::Receiver<u64>,
         sound_controller: SoundController,
     ) -> Self {
         let (alarm_sender, alarm_receiver) = mpsc::channel(1);
         let (next_alarm_sender, _) = tokio::sync::watch::channel(None);
+        let (next_rings_sender, _) = tokio::sync::watch::channel(HashMap::new());
 
         let this = Self {
             scheduler,
@@ -411,21 +570,39 @@ impl AlarmScheduler {
             current_alarm: Arc::default(),
             sound_controller,
             next_alarm_sender,
+            next_rings_sender,
             pending_snoozes: Arc::default(),
         };
 
-        this.spawn_timezone_listener();
+        this.spawn_ring_clock_listener(clock_steps);
         this.spawn_alarm_handle(alarm_receiver);
         this.spawn_command_handle();
 
         this
     }
 
-    fn spawn_timezone_listener(&self) {
+    /// Works the rings out again when the zone changes or the wall clock steps,
+    /// either of which moves where now falls against every schedule.
+    fn spawn_ring_clock_listener(&self, mut clock_steps: tokio::sync::watch::Receiver<u64>) {
         tokio::spawn({
             let mut self_ = self.clone();
             async move {
-                while let Ok(()) = self_.timezone_receiver.changed().await {
+                // Off Linux nothing counts steps, and the receiver comes closed.
+                let mut steps_counted = true;
+                loop {
+                    tokio::select! {
+                        zone = self_.timezone_receiver.changed() => {
+                            if zone.is_err() {
+                                break;
+                            }
+                        }
+                        step = clock_steps.changed(), if steps_counted => {
+                            if step.is_err() {
+                                steps_counted = false;
+                                continue;
+                            }
+                        }
+                    }
                     self_.recompute_next_alarm_time().await;
                 }
             }
@@ -729,6 +906,10 @@ impl AlarmScheduler {
             ScheduledAlarm {
                 job_id: schedule_id,
                 name: alarm_data.name.clone(),
+                schedule: AlarmSchedule {
+                    time: alarm_data.time,
+                    repeat: alarm_data.repeat.clone(),
+                },
             },
         );
 
@@ -771,85 +952,88 @@ impl AlarmScheduler {
     }
 
     async fn recompute_next_alarm_time(&self) {
-        recompute_and_broadcast_next_alarm(
-            &self.scheduler,
-            Self::SCHEDULER_SOURCE,
+        let rings = recompute_and_broadcast_next_alarm(
+            self.scheduler.timezone(),
+            Utc::now(),
             &self.active_alarms,
             &self.pending_snoozes,
             &self.next_alarm_sender,
         )
         .await;
+        self.next_rings_sender.send_if_modified(|current| {
+            if *current == rings {
+                false
+            } else {
+                *current = rings;
+                true
+            }
+        });
     }
 }
 
-/// Resolve the soonest pending alarm across the scheduler
-/// and any in-flight snoozes, then broadcast it on `next_alarm_sender`.
+/// When each scheduled alarm rings next after `now`: its schedule's next ring in `timezone`,
+/// or its pending snooze when that comes first.
+///
+/// Worked out from the schedules rather than read from the scheduler's jobs:
+/// on a zone change the scheduler re-adds its jobs from a listener of its own,
+/// in no fixed order with ours, so their ticks may still be the old zone's.
+async fn next_rings(
+    timezone: chrono_tz::Tz,
+    now: DateTime<Utc>,
+    active_alarms: &Mutex<HashMap<AlarmId, ScheduledAlarm>>,
+    pending_snoozes: &Mutex<HashMap<AlarmId, PendingSnooze>>,
+) -> HashMap<AlarmId, UpcomingRing> {
+    let local_now = now.with_timezone(&timezone);
+    let mut rings: HashMap<AlarmId, UpcomingRing> = active_alarms
+        .lock()
+        .await
+        .iter()
+        .filter_map(|(alarm_id, scheduled)| {
+            let at = scheduled.schedule.next_ring(&local_now)?;
+            Some((
+                alarm_id.clone(),
+                UpcomingRing {
+                    at,
+                    kind: RingKind::Scheduled,
+                },
+            ))
+        })
+        .collect();
+    for (alarm_id, snooze) in pending_snoozes.lock().await.iter() {
+        let Some(fire_at) = DateTime::from_timestamp_millis(snooze.fire_at_utc_ms) else {
+            continue;
+        };
+        let snoozed = UpcomingRing {
+            at: fire_at,
+            kind: RingKind::Snoozed,
+        };
+        rings
+            .entry(alarm_id.clone())
+            .and_modify(|ring| {
+                if fire_at < ring.at {
+                    *ring = snoozed;
+                }
+            })
+            .or_insert(snoozed);
+    }
+    rings
+}
+
+/// Work out when each alarm rings next, and broadcast the soonest on `next_alarm_sender`,
+/// so the widgets' next alarm and the tray's list come from one look at the schedules.
 ///
 /// Extracted from `AlarmScheduler::recompute_next_alarm_time`
 /// so the behavior is unit-testable without standing up
 /// the full controller.
 async fn recompute_and_broadcast_next_alarm(
-    scheduler: &JobScheduler,
-    scheduler_source: &str,
+    timezone: chrono_tz::Tz,
+    now: DateTime<Utc>,
     active_alarms: &Mutex<HashMap<AlarmId, ScheduledAlarm>>,
     pending_snoozes: &Mutex<HashMap<AlarmId, PendingSnooze>>,
     next_alarm_sender: &tokio::sync::watch::Sender<Option<NextAlarm>>,
-) {
-    // Scheduler-side lookup failures (transport error, empty list, or race window
-    // where `jobs_by_source` reports a job_id that `active_alarms` no longer holds)
-    // all collapse to "no scheduler candidate". The snooze merge below still runs,
-    // so a pending snooze is never masked by a scheduler-side miss.
-    let scheduler_next = match scheduler.jobs_by_source(scheduler_source).await {
-        Err(e) => {
-            error!(?e, "Failed to get scheduled alarms from scheduler");
-            None
-        }
-        Ok(alarms) => {
-            let next = alarms
-                .into_iter()
-                .filter_map(|alarm| alarm.next_tick.map(|t| (t, alarm.job_id)))
-                .sorted_by_key(|(t, _)| *t)
-                .next();
-            if let Some((next_tick, job_id)) = next {
-                // Linear scan over the small configured alarm set.
-                let name = active_alarms
-                    .lock()
-                    .await
-                    .values()
-                    .find(|s| s.job_id == job_id)
-                    .map(|s| s.name.clone());
-                if let Some(name) = name {
-                    Some(NextAlarm {
-                        fire_at_utc_ms: next_tick.timestamp_millis(),
-                        name,
-                    })
-                } else {
-                    warn!(
-                        ?job_id,
-                        "Scheduler reports alarm not present in active_alarms; \
-                         dropping scheduler-side candidate and broadcasting any snooze",
-                    );
-                    None
-                }
-            } else {
-                None
-            }
-        }
-    };
-
-    // Snoozes are off-scheduler;
-    // merge them in so the broadcast reflects
-    // whichever firing is actually soonest.
-    let snooze_candidates: Vec<NextAlarm> = pending_snoozes
-        .lock()
-        .await
-        .values()
-        .map(|s| NextAlarm {
-            fire_at_utc_ms: s.fire_at_utc_ms,
-            name: s.name.clone(),
-        })
-        .collect();
-    let next_alarm = pick_soonest_next_alarm(scheduler_next, snooze_candidates);
+) -> HashMap<AlarmId, UpcomingRing> {
+    let rings = next_rings(timezone, now, active_alarms, pending_snoozes).await;
+    let next_alarm = soonest_ring(&rings, active_alarms, pending_snoozes).await;
 
     info!(next_alarm = ?next_alarm, "Recomputed next alarm time");
     // Fired on every scheduler tick, even on no changes to the next alarm.
@@ -861,18 +1045,41 @@ async fn recompute_and_broadcast_next_alarm(
             true
         }
     });
+    rings
 }
 
-/// Soonest firing across scheduler-derived candidate + pending
-/// snoozes. Pure for testability; ties broken by `min_by_key` order.
-fn pick_soonest_next_alarm(
-    scheduler_next: Option<NextAlarm>,
-    pending_snoozes: Vec<NextAlarm>,
+/// The soonest of `rings`, named as its alarm or its snooze is.
+/// A ring whose snooze fired or whose alarm went since `rings` was taken has no name to give,
+/// and the next one stands in for it.
+async fn soonest_ring(
+    rings: &HashMap<AlarmId, UpcomingRing>,
+    active_alarms: &Mutex<HashMap<AlarmId, ScheduledAlarm>>,
+    pending_snoozes: &Mutex<HashMap<AlarmId, PendingSnooze>>,
 ) -> Option<NextAlarm> {
-    pending_snoozes
-        .into_iter()
-        .chain(scheduler_next)
-        .min_by_key(|n| n.fire_at_utc_ms)
+    let mut by_time: Vec<_> = rings.iter().collect();
+    by_time.sort_by_key(|(alarm_id, ring)| (ring.at, *alarm_id));
+    for (alarm_id, ring) in by_time {
+        let name = if ring.kind == RingKind::Snoozed {
+            pending_snoozes
+                .lock()
+                .await
+                .get(alarm_id)
+                .map(|snooze| snooze.name.clone())
+        } else {
+            active_alarms
+                .lock()
+                .await
+                .get(alarm_id)
+                .map(|scheduled| scheduled.name.clone())
+        };
+        if let Some(name) = name {
+            return Some(NextAlarm {
+                fire_at_utc_ms: ring.at.timestamp_millis(),
+                name,
+            });
+        }
+    }
+    None
 }
 
 #[derive(Debug)]
@@ -892,6 +1099,7 @@ impl AlarmBackend {
         sound_controller: SoundController,
         alarm_bus: AlarmBus,
         timezone_receiver: tokio::sync::watch::Receiver<Timezone>,
+        clock_steps: tokio::sync::watch::Receiver<u64>,
     ) -> Self {
         if alarm_supported {
             Self::Supported(
@@ -901,6 +1109,7 @@ impl AlarmBackend {
                     sound_controller,
                     alarm_bus,
                     timezone_receiver,
+                    clock_steps,
                 )
                 .await,
             )
@@ -929,6 +1138,7 @@ impl AlarmBackend {
 pub(crate) struct AlarmController {
     config_handle: Arc<RwLock<ConfigHandle>>,
     scheduler: AlarmScheduler,
+    list_sender: tokio::sync::watch::Sender<Vec<AlarmListEntry>>,
 }
 
 impl AlarmController {
@@ -938,11 +1148,13 @@ impl AlarmController {
         sound_controller: SoundController,
         alarm_bus: AlarmBus,
         timezone_receiver: tokio::sync::watch::Receiver<Timezone>,
+        clock_steps: tokio::sync::watch::Receiver<u64>,
     ) -> Self {
         let scheduler = AlarmScheduler::init(
             scheduler,
             alarm_bus.clone(),
             timezone_receiver,
+            clock_steps,
             sound_controller,
         );
 
@@ -960,10 +1172,26 @@ impl AlarmController {
             }
         }
 
+        let (list_sender, _) = tokio::sync::watch::channel(Vec::new());
         let controller = Self {
             config_handle,
             scheduler,
+            list_sender,
         };
+        let mut rings = controller.scheduler.next_rings_sender.subscribe();
+        controller.publish_list(controller.alarms().await);
+
+        tokio::spawn({
+            let self_ = controller.clone();
+            async move {
+                while rings.changed().await.is_ok() {
+                    // Published under the lock, as every change does,
+                    // so a change committed after this read cannot be overwritten by it.
+                    let config = self_.config_handle.read().await;
+                    self_.publish_list(config.alarms());
+                }
+            }
+        });
 
         let self_ = controller.clone();
 
@@ -1001,6 +1229,30 @@ impl AlarmController {
         self.scheduler.next_alarm_sender.subscribe()
     }
 
+    /// Every alarm with its next ring, republished on each change to either.
+    pub(crate) fn subscribe_alarm_list(&self) -> tokio::sync::watch::Receiver<Vec<AlarmListEntry>> {
+        self.list_sender.subscribe()
+    }
+
+    fn publish_list(&self, alarms: Vec<AlarmData>) {
+        let entries = alarm_list(
+            alarms,
+            &self.scheduler.next_rings_sender.borrow(),
+            self.scheduler.scheduler.timezone(),
+        );
+        self.list_sender.send_if_modified(|current| {
+            let changed = *current != entries;
+            *current = entries;
+            changed
+        });
+    }
+
+    /// When an alarm on `schedule` would ring if it were set now.
+    pub(crate) fn next_ring_of(&self, schedule: &AlarmSchedule) -> Option<DateTime<Utc>> {
+        let timezone = self.scheduler.scheduler.timezone();
+        schedule.next_ring(&Utc::now().with_timezone(&timezone))
+    }
+
     pub(crate) async fn alarms(&self) -> Vec<AlarmData> {
         self.config_handle.read().await.alarms()
     }
@@ -1035,28 +1287,69 @@ impl AlarmController {
             return Err(AlarmError::SyncToStorage);
         }
         *config = temp_config;
+        self.publish_list(config.alarms());
 
         info!(alarm_id = %alarm_id, "Alarm created successfully");
 
         Ok(())
     }
 
+    pub(crate) async fn add_new(&self, schedule: AlarmSchedule) -> Result<AlarmId, AlarmError> {
+        let alarm = AlarmData::with_defaults(schedule);
+        let alarm_id = alarm.id.clone();
+        self.add_alarm(alarm).await?;
+        Ok(alarm_id)
+    }
+
     pub(crate) async fn set_alarm(&self, alarm_data: AlarmData) -> Result<(), AlarmError> {
+        let alarm_id = alarm_data.id.clone();
+        self.modify(&alarm_id, |stored| *stored = alarm_data)
+            .await?;
+        info!(alarm_id = %alarm_id, "Alarm updated successfully");
+        Ok(())
+    }
+
+    /// Move an alarm to a new time and days and turn it on, as a time set for an alarm
+    /// is one it is meant to ring at; its name, sound and snooze stay.
+    pub(crate) async fn reschedule(
+        &self,
+        alarm_id: &AlarmId,
+        schedule: AlarmSchedule,
+    ) -> Result<(), AlarmError> {
+        self.modify(alarm_id, |stored| {
+            stored.time = schedule.time;
+            stored.repeat = schedule.repeat;
+            stored.enabled = true;
+        })
+        .await?;
+        info!(alarm_id = %alarm_id, "Alarm rescheduled successfully");
+        Ok(())
+    }
+
+    /// Change a stored alarm and schedule it anew.
+    ///
+    /// `change` gets the alarm as stored, under the config lock, so a change of a few fields
+    /// (`reschedule`, `set_enabled`) keeps what another client changed meanwhile;
+    /// `set_alarm` replaces the whole record, as the web app's form sends it.
+    async fn modify(
+        &self,
+        alarm_id: &AlarmId,
+        change: impl FnOnce(&mut AlarmData),
+    ) -> Result<(), AlarmError> {
         let mut config = self.config_handle.write().await;
         let mut temp_config = config.clone();
 
-        let alarm_id = alarm_data.id.clone();
-
-        if !config
+        let mut alarm_data = config
             .alarms()
-            .iter()
-            .any(|existing| existing.id == alarm_id)
-        {
-            warn!(alarm_id = %alarm_id, "Failed to update alarm: Alarm not found");
-            return Err(AlarmError::NotFound);
-        }
+            .into_iter()
+            .find(|alarm| alarm.id == *alarm_id)
+            .ok_or_else(|| {
+                warn!(alarm_id = %alarm_id, "Failed to update alarm: Alarm not found");
+                AlarmError::NotFound
+            })?;
+        change(&mut alarm_data);
 
-        self.scheduler.remove(&alarm_id).await.map_err(|err| {
+        self.scheduler.remove(alarm_id).await.map_err(|err| {
             warn!(alarm_id = %alarm_id, error = ?err, "Failed to remove alarm from scheduler");
             AlarmError::RemoveAlarm
         })?;
@@ -1078,7 +1371,7 @@ impl AlarmController {
 
             _ = self
                 .scheduler
-                .remove(&alarm_id)
+                .remove(alarm_id)
                 .await
                 .inspect_err(|err| warn!(alarm_id = %alarm_id, error = ?err, "Failed to remove alarm from scheduler during rollback"));
 
@@ -1086,9 +1379,7 @@ impl AlarmController {
         }
 
         *config = temp_config;
-
-        info!(alarm_id = %alarm_id, "Alarm updated successfully");
-
+        self.publish_list(config.alarms());
         Ok(())
     }
 
@@ -1114,6 +1405,7 @@ impl AlarmController {
         })?;
 
         *config = temp_config;
+        self.publish_list(config.alarms());
 
         info!(alarm_id = %alarm_id, "Alarm removed successfully");
 
@@ -1125,49 +1417,8 @@ impl AlarmController {
         alarm_id: AlarmId,
         enabled: bool,
     ) -> Result<(), AlarmError> {
-        let mut config = self.config_handle.write().await;
-        let mut temp_config = config.clone();
-
-        let mut alarm_data = config
-            .alarms()
-            .into_iter()
-            .find(|alarm| alarm.id == alarm_id)
-            .ok_or_else(|| {
-                warn!(alarm_id = %alarm_id, "Failed to set alarm enabled state: Alarm not found");
-                AlarmError::NotFound
-            })?;
-
-        alarm_data.enabled = enabled;
-
-        self.scheduler.remove(&alarm_data.id).await.map_err(|err| {
-            warn!(alarm_id = %alarm_id, error = ?err, "Failed to remove alarm from scheduler");
-            AlarmError::RemoveAlarm
-        })?;
-
-        if alarm_data.enabled {
-            self.scheduler
-                .schedule(alarm_data.clone())
-                .await
-                .map_err(|err| {
-                    warn!(alarm_id = %alarm_id, error = ?err, "Failed to schedule alarm after enabling");
-                    AlarmError::ScheduleAlarm
-                })?;
-        }
-
-        temp_config.set_alarm(alarm_data);
-
-        if let Err(err) = temp_config.save().await {
-            warn!(alarm_id = %alarm_id, error = ?err, enabled = enabled, "Failed to save alarm enabled state");
-
-            _ = self
-                .scheduler
-                .remove(&alarm_id)
-                .await
-                .inspect_err(|err| warn!(alarm_id = %alarm_id, error = ?err, "Failed to remove alarm from scheduler during rollback"));
-
-            return Err(AlarmError::SyncToStorage);
-        }
-        *config = temp_config;
+        self.modify(&alarm_id, |stored| stored.enabled = enabled)
+            .await?;
 
         if enabled {
             info!(alarm_id = %alarm_id, "Alarm enabled successfully");
