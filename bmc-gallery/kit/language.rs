@@ -75,9 +75,22 @@ pub fn languages() -> &'static [Language] {
 }
 
 /// Make `language` the scenes' language, with the gallery's packs in effect.
+/// Widgets read it from the system snapshot, which is per thread,
+/// so it applies to the thread the scenes draw on.
 pub(crate) fn select(language: Language) {
     LazyLock::force(&OFFERED);
     *SELECTED.lock().unwrap_or_else(PoisonError::into_inner) = language;
+    bmc_wasm_sdk::system::set_current(
+        bmc_wasm_sdk::system::SnapshotBuilder::new()
+            .language(&spoken().tag())
+            .build(),
+    );
+}
+
+/// The language widgets format in: the selected one,
+/// and [`Language::WITHOUT_LANGUAGES`] for a device that offers none.
+pub(crate) fn spoken() -> Language {
+    language().unwrap_or(Language::WITHOUT_LANGUAGES)
 }
 
 /// The language the switcher currently shows;
@@ -88,11 +101,10 @@ pub fn language() -> Option<Language> {
     (selected != *NO_LANGUAGES).then_some(selected)
 }
 
-/// The formatter for the language the scenes are drawn in:
-/// the selected one, and [`Language::WITHOUT_LANGUAGES`] for a device that offers none.
+/// The formatter for the language the scenes are drawn in.
 #[must_use]
 pub fn intl() -> Arc<Intl> {
-    bmc_intl::shared_formatter(language().unwrap_or(Language::WITHOUT_LANGUAGES))
+    bmc_intl::shared_formatter(spoken())
 }
 
 #[cfg(test)]
@@ -137,11 +149,24 @@ mod tests {
         assert!(tests.iter().max().copied() < pseudo, "{offered:?}");
     }
 
+    // Selecting writes the process-wide `SELECTED`,
+    // so a second test that selects would race this one.
     #[test]
-    fn und_reads_as_a_device_without_languages() {
+    fn und_reads_as_a_device_without_languages_and_widgets_follow_the_selection() {
+        let widgets_language = || {
+            bmc_wasm_sdk::system::current()
+                .language()
+                .map(str::to_owned)
+        };
         select(*NO_LANGUAGES);
         assert_eq!(language(), None);
+        assert_eq!(
+            widgets_language(),
+            Some(Language::EN_US.tag()),
+            "a device without languages formats in the American English of its own text"
+        );
         select(Language::ZH);
         assert_eq!(language(), Some(Language::ZH));
+        assert_eq!(widgets_language().as_deref(), Some("zh"));
     }
 }

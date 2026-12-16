@@ -22,8 +22,8 @@ just gallery::capture capture.toml zh --global Language=zh        # every shot i
 a name rather than a path.
 
 The window bar's language switcher offers the profile's packs, then the test packs in `assets/intl/test-languages`, then
-the `en-XA` pseudo-locale. A test pack carries no translations, so its copy reads English. Basque (`eu`) is one: it puts
-percent before the number and a currency after it, the reverse of English.
+the `en-XA` pseudo-locale. A test pack carries no translations, so its copy reads English while its figures and dates
+follow it. Basque (`eu`) is one: it puts percent before the number and a currency after it, the reverse of English.
 
 Scene keys are `<file-stem>::<Title Case fn>` — quote them. Add `GALLERY_SOFTWARE_GL=1` on a machine with no GPU.
 
