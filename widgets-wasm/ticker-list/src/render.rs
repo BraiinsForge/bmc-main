@@ -204,6 +204,7 @@ fn stale_line(anchor: SystemTime, name: TextStyle, icon: f32) -> Node {
                 RelTimeFormat {
                     length: RelTimeLength::Short,
                     segments: RelTimeSegments::Single,
+                    breaks: RelTimeBreaks::Anywhere,
                 },
                 // An age only counts up; never "in …" on a clock step back.
                 RelTimeClamp::ElapsedOnly,

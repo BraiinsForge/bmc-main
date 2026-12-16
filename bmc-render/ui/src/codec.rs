@@ -1772,7 +1772,7 @@ mod tests {
     use crate::components::text::text;
     use crate::fill::FILL_LINEAR;
     use crate::nodes::{BUTTON_SIZE_NORMAL, DROP_SHADOW_BLUR_MAX, TagKind};
-    use crate::relative_time::{RelTimeLength, RelTimeSegments};
+    use crate::relative_time::{RelTimeBreaks, RelTimeLength, RelTimeSegments};
     use crate::text::{FontWeight, TextTransform};
     use crate::tree::{DropShadow, canvas, col, dimmed, make_button, row, spacer};
 
@@ -2235,6 +2235,7 @@ mod tests {
         bytes.push(u8::from(RelTimeFormat {
             length: RelTimeLength::Short,
             segments: RelTimeSegments::Single,
+            breaks: RelTimeBreaks::Anywhere,
         }));
         bytes.push(u8::from(RelTimeClamp::ElapsedOnly));
         bytes.extend_from_slice(&TextStyle::default().to_bytes());
@@ -2247,11 +2248,28 @@ mod tests {
                 format: RelTimeFormat {
                     length: RelTimeLength::Short,
                     segments: RelTimeSegments::Single,
+                    breaks: RelTimeBreaks::Anywhere,
                 },
                 clamp: RelTimeClamp::ElapsedOnly,
                 ..
             }
         ));
+    }
+
+    /// The byte is literal, with every bit an older widget knew set;
+    /// it predates `breaks`, so bit 2 is clear.
+    #[test]
+    fn an_old_widgets_relative_time_wraps_anywhere_on_a_new_host() {
+        const OLD_LONG_DOUBLE: u8 = 0b11;
+
+        assert_eq!(
+            RelTimeFormat::try_from(OLD_LONG_DOUBLE),
+            Ok(RelTimeFormat {
+                length: RelTimeLength::Long,
+                segments: RelTimeSegments::Double,
+                breaks: RelTimeBreaks::Anywhere,
+            })
+        );
     }
 
     fn tag_wire(kind: TagKind, icon_mode: u8, icon: u16) -> Vec<u8> {
@@ -2545,6 +2563,7 @@ mod tests {
                     format: RelTimeFormat {
                         length: RelTimeLength::Long,
                         segments: RelTimeSegments::Double,
+                        breaks: RelTimeBreaks::Never,
                     },
                     clamp: RelTimeClamp::RemainingOnly,
                     style: TextStyle::default(),
@@ -2829,6 +2848,7 @@ mod tests {
                     format: RelTimeFormat {
                         length: RelTimeLength::Short,
                         segments: RelTimeSegments::Single,
+                        breaks: RelTimeBreaks::Anywhere,
                     },
                     clamp: RelTimeClamp::Auto,
                     style: TextStyle::default(),

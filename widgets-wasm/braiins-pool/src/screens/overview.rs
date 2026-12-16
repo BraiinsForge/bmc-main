@@ -458,6 +458,7 @@ fn payout_body(data: &PoolData, gaps: parts::StatGaps) -> Node {
                     RelTimeFormat {
                         length: RelTimeLength::Long,
                         segments: RelTimeSegments::Single,
+                        breaks: RelTimeBreaks::Anywhere,
                     },
                     RelTimeClamp::RemainingOnly,
                     style!(size: font::BODY, weight: FontWeight::SEMIBOLD, color: color::TEXT, line_height: 1.0)

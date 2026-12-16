@@ -26,7 +26,7 @@ use super::{
 use crate::tree::{AnimationDef, Draw, Node, TransitionDef};
 use bmc_ui::{
     AnimProperty, ArcCap, ArcFill, ArcSegments, Color, ColorSpace, Easing, LoopMode, PropsData,
-    RelTimeClamp, RelTimeFormat, RelTimeLength, RelTimeSegments, TagKind, TextStyle,
+    RelTimeBreaks, RelTimeClamp, RelTimeFormat, RelTimeLength, RelTimeSegments, TagKind, TextStyle,
 };
 use bmc_ui::{ProgressMode, TagIcon};
 
@@ -105,6 +105,7 @@ fn rel_time_at(anchor: i64) -> Node {
         format: RelTimeFormat {
             length: RelTimeLength::Short,
             segments: RelTimeSegments::Single,
+            breaks: RelTimeBreaks::Anywhere,
         },
         clamp: RelTimeClamp::default(),
         style: TextStyle::default(),
@@ -193,6 +194,7 @@ fn a_rel_time_style_moves_the_layout_key() {
         format: RelTimeFormat {
             length: RelTimeLength::Short,
             segments: RelTimeSegments::Single,
+            breaks: RelTimeBreaks::Anywhere,
         },
         clamp: RelTimeClamp::default(),
         style: TextStyle {
@@ -203,6 +205,24 @@ fn a_rel_time_style_moves_the_layout_key() {
     assert_ne!(
         host_layout_key(&styled(14), 0),
         host_layout_key(&styled(28), 0)
+    );
+}
+
+#[test]
+fn a_rel_time_that_stops_breaking_moves_the_layout_key() {
+    let breaking = |breaks: RelTimeBreaks| Node::RelTime {
+        anchor: 0,
+        format: RelTimeFormat {
+            length: RelTimeLength::Short,
+            segments: RelTimeSegments::Single,
+            breaks,
+        },
+        clamp: RelTimeClamp::default(),
+        style: TextStyle::default(),
+    };
+    assert_ne!(
+        host_layout_key(&breaking(RelTimeBreaks::Anywhere), 0),
+        host_layout_key(&breaking(RelTimeBreaks::Never), 0)
     );
 }
 

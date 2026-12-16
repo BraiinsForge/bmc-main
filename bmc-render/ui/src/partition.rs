@@ -192,7 +192,9 @@ mod tests {
     use crate::arc::{ArcCap, ArcFill, ArcSegments};
     use crate::colors::Color;
     use crate::nodes::TagKind;
-    use crate::relative_time::{RelTimeClamp, RelTimeFormat, RelTimeLength, RelTimeSegments};
+    use crate::relative_time::{
+        RelTimeBreaks, RelTimeClamp, RelTimeFormat, RelTimeLength, RelTimeSegments,
+    };
     use crate::text::{PropsData, TextStyle};
     use crate::tree::{
         AnimationDef, Draw, Node, NotificationKind, ProgressMode, TagIcon, TransitionDef, dimmed,
@@ -269,6 +271,7 @@ mod tests {
             format: RelTimeFormat {
                 length: RelTimeLength::Short,
                 segments: RelTimeSegments::Single,
+                breaks: RelTimeBreaks::Anywhere,
             },
             clamp: RelTimeClamp::default(),
             style: TextStyle::default(),

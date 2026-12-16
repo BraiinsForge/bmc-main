@@ -47,7 +47,11 @@ fn relative_time(ctx: &mut SceneCtx, ui: &mut Ui) {
     let anchor = SystemTime {
         unix_secs: if future { secs } else { -secs },
     };
-    let format = RelTimeFormat { length, segments };
+    let format = RelTimeFormat {
+        length,
+        segments,
+        breaks: RelTimeBreaks::Anywhere,
+    };
 
     ctx.node_stage(ui, (240_u32, 120_u32), || {
         center(

@@ -29,7 +29,9 @@ use crate::components::text::text;
 use crate::display::ViewportShape;
 use crate::nodes::TagKind;
 use crate::props;
-use crate::relative_time::{RelTimeClamp, RelTimeFormat, RelTimeLength, RelTimeSegments};
+use crate::relative_time::{
+    RelTimeBreaks, RelTimeClamp, RelTimeFormat, RelTimeLength, RelTimeSegments,
+};
 use crate::text::{CrossAlign, TextStyle};
 use crate::time::SystemTime;
 use crate::tree::{Node, TagIcon, row, spacer};
@@ -62,6 +64,7 @@ pub fn stale_tag(anchor: SystemTime) -> Node {
                     RelTimeFormat {
                         length: RelTimeLength::Short,
                         segments: RelTimeSegments::Single,
+                        breaks: RelTimeBreaks::Anywhere,
                     },
                     // A last-refresh pill only counts up; never "in …" on a clock step back.
                     RelTimeClamp::ElapsedOnly,

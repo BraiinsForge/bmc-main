@@ -122,6 +122,7 @@ fn a_tree_with_a_relative_time_or_a_modal_keeps_no_layout() {
             format: RelTimeFormat {
                 length: RelTimeLength::Short,
                 segments: RelTimeSegments::Single,
+                breaks: RelTimeBreaks::Anywhere,
             },
             clamp: RelTimeClamp::default(),
             style: TextStyle::default(),

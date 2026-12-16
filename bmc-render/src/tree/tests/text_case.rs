@@ -45,6 +45,60 @@ fn a_paragraph_draws_in_its_case_but_a_span_that_keeps_its_own() {
 }
 
 #[test]
+fn laid_out_text_asks_the_renderer_for_no_case_of_its_own() {
+    let resolved_cases = |node: &Node| {
+        let mut taffy = TaffyTree::new();
+        let english = bmc_intl::formatter(bmc_intl::Language::default());
+        let id = build_taffy_node(
+            &mut taffy,
+            node,
+            0,
+            &english,
+            &crate::components::RelTimeWords::new(),
+            &mut TreeResult::default(),
+            &mut Vec::new(),
+        )
+        .expect("BUG: taffy build failed");
+        let paragraph = taffy
+            .get_node_context(id)
+            .and_then(|context| context.paragraph.clone())
+            .expect("BUG: a text node lays out as a paragraph");
+        paragraph
+            .spans
+            .iter()
+            .map(|span| span.resolve_style(&paragraph.base_style).text_transform)
+            .collect::<Vec<_>>()
+    };
+    let paragraph = Node::Paragraph {
+        props: PropsData::default(),
+        base_style: transformed(TextTransform::Uppercase),
+        spans: vec![
+            Span::plain("pm").text_transform(TextTransform::Lowercase),
+            Span::plain("9:41"),
+        ],
+    };
+    let rel_time = Node::RelTime {
+        anchor: 0,
+        format: RelTimeFormat {
+            length: RelTimeLength::Short,
+            segments: RelTimeSegments::Single,
+            breaks: RelTimeBreaks::Anywhere,
+        },
+        clamp: RelTimeClamp::default(),
+        style: transformed(TextTransform::Uppercase),
+    };
+
+    for node in [paragraph, rel_time] {
+        assert!(
+            resolved_cases(&node)
+                .iter()
+                .all(|case| *case == TextTransform::None),
+            "its letters are cased already: {node:?}"
+        );
+    }
+}
+
+#[test]
 fn canvas_text_draws_in_its_case() {
     let tree = Node::Canvas {
         props: PropsData::default(),
@@ -181,6 +235,7 @@ fn a_relative_time_draws_in_its_case() {
         format: RelTimeFormat {
             length: RelTimeLength::Long,
             segments: RelTimeSegments::Single,
+            breaks: RelTimeBreaks::Anywhere,
         },
         clamp: RelTimeClamp::default(),
         style: transformed(TextTransform::Uppercase),

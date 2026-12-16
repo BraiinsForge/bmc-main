@@ -240,6 +240,67 @@ fn an_ellipsis_squeezed_to_nothing_keeps_its_ellipsis() {
     );
 }
 
+/// Lay out an ellipsised label, a time that never breaks and a badge,
+/// in a row too short for all three.
+fn assert_the_label_gives_way(time: impl FnOnce(Node) -> Node) {
+    const BADGE: &str = "+10.4%";
+    const WORDED: &str = "43 minutes ago";
+    let base_style = style(TextOverflow::Wrap);
+    let line = natural_width(base_style, WORDED);
+    let badge_width = natural_width(base_style, BADGE);
+    let drawn = render(&Node::Row(
+        sized(line + badge_width + 40.0),
+        vec![
+            para(style(TextOverflow::Ellipsis), OVERWIDE),
+            time(Node::RelTime {
+                anchor: -43 * 60,
+                format: RelTimeFormat {
+                    length: RelTimeLength::Long,
+                    segments: RelTimeSegments::Single,
+                    breaks: RelTimeBreaks::Never,
+                },
+                clamp: RelTimeClamp::Auto,
+                style: base_style,
+            }),
+            para(base_style, BADGE),
+        ],
+    ));
+    let find = |text: &str| {
+        drawn
+            .iter()
+            .find(|drawn| drawn.text == text)
+            .unwrap_or_else(|| panic!("BUG: the row draws {text:?}"))
+    };
+    let (time, badge) = (find(WORDED), find(BADGE));
+
+    assert!(
+        (time.max_width - line).abs() < 0.5,
+        "the time was drawn {} wide, not its line's {line}",
+        time.max_width
+    );
+    assert!(
+        time.x + time.max_width <= badge.x + 0.5,
+        "the time ends at {}, past the badge at {}",
+        time.x + time.max_width,
+        badge.x
+    );
+}
+
+#[test]
+fn a_live_relative_time_that_never_breaks_keeps_its_line_and_the_label_gives_way() {
+    assert_the_label_gives_way(|time| time);
+}
+
+#[test]
+fn a_live_relative_time_that_never_breaks_keeps_its_line_in_a_row_with_a_lead() {
+    assert_the_label_gives_way(|time| {
+        Node::Row(
+            PropsData::default(),
+            vec![para(style(TextOverflow::Wrap), "~ "), time],
+        )
+    });
+}
+
 #[test]
 fn wrap_still_wraps() {
     let base_style = style(TextOverflow::Wrap);

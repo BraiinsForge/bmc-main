@@ -370,7 +370,7 @@ pub fn next_change_delay_ms(
 #[cfg(test)]
 mod tests {
     use super::{next_change_delay_ms, rel_parts};
-    use bmc_ui::{RelTimeClamp, RelTimeFormat, RelTimeLength, RelTimeSegments};
+    use bmc_ui::{RelTimeBreaks, RelTimeClamp, RelTimeFormat, RelTimeLength, RelTimeSegments};
 
     /// The label as English words it.
     fn format_rel(delta_secs: i64, format: RelTimeFormat, clamp: RelTimeClamp) -> String {
@@ -379,7 +379,11 @@ mod tests {
     }
 
     const fn fmt(length: RelTimeLength, segments: RelTimeSegments) -> RelTimeFormat {
-        RelTimeFormat { length, segments }
+        RelTimeFormat {
+            length,
+            segments,
+            breaks: RelTimeBreaks::Anywhere,
+        }
     }
     const SHORT_SINGLE: RelTimeFormat = fmt(RelTimeLength::Short, RelTimeSegments::Single);
     const SHORT_DOUBLE: RelTimeFormat = fmt(RelTimeLength::Short, RelTimeSegments::Double);
@@ -621,6 +625,7 @@ mod tests {
                 format: RelTimeFormat {
                     length: RelTimeLength::Short,
                     segments: RelTimeSegments::Single,
+                    breaks: RelTimeBreaks::Anywhere,
                 },
                 clamp: RelTimeClamp::ElapsedOnly,
                 ..

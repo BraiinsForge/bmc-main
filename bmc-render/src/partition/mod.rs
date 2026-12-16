@@ -158,6 +158,8 @@ fn hash_layout_contribution<H: Hasher>(node: &Node, now_unix_secs: i64, hasher: 
             // and an unchanged label has moved nothing, whatever the clock did.
             crate::components::rel_parts(now_unix_secs.saturating_sub(*anchor), *format, *clamp)
                 .hash(hasher);
+            // Whether it breaks sizes its row's static siblings.
+            hash_debug(&format.breaks, hasher);
             hash_debug(style, hasher);
         }
         Node::ProgressBar {

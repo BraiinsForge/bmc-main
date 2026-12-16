@@ -628,6 +628,7 @@ fn a_guest_anchor_at_the_ends_of_time_keeps_its_direction() {
             format: RelTimeFormat {
                 length: RelTimeLength::Short,
                 segments: RelTimeSegments::Single,
+                breaks: RelTimeBreaks::Anywhere,
             },
             clamp: RelTimeClamp::default(),
             style: TextStyle::default(),

@@ -45,7 +45,9 @@ pub fn relative_time_live(
 
 #[cfg(test)]
 mod tests {
-    use crate::relative_time::{RelTimeClamp, RelTimeFormat, RelTimeLength, RelTimeSegments};
+    use crate::relative_time::{
+        RelTimeBreaks, RelTimeClamp, RelTimeFormat, RelTimeLength, RelTimeSegments,
+    };
     use crate::text::TextStyle;
     use crate::time::SystemTime;
     use crate::tree::Node;
@@ -53,6 +55,7 @@ mod tests {
     const FMT: RelTimeFormat = RelTimeFormat {
         length: RelTimeLength::Short,
         segments: RelTimeSegments::Single,
+        breaks: RelTimeBreaks::Anywhere,
     };
 
     #[test]
