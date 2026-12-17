@@ -28,7 +28,7 @@ use super::*;
 use crate::compositor::testing::RecordingCompositor;
 use crate::system_upgrade;
 use crate::test_support::{
-    BosminerConfig, ServiceCall, ServiceRecorder, StubFirmwareIndex, StubManager,
+    BosminerConfig, Loopback, ServiceCall, ServiceRecorder, StubFirmwareIndex, StubManager,
     StubPackageBackend, StubWidgetLifecycle,
 };
 
@@ -66,6 +66,7 @@ impl Device {
         let manager = StubManager::with_services(
             MockNetworkManager::with_provisioning(false, true),
             services.clone(),
+            Loopback::Up,
         );
         Self::with(manager, BosPlatform::Bmm1).await
     }
@@ -300,6 +301,9 @@ type Setup = InitialSetup<StubManager, StubFirmwareIndex>;
 /// procd's respawn delay for boser: how long a crashed boser takes to write the config.
 const BOSER_RESPAWN: Duration = Duration::from_secs(5);
 
+/// A loopback outage after `network restart` returns, at least as long as a BMM101's.
+const LOOPBACK_DOWN: Duration = Duration::from_secs(5);
+
 struct Run {
     manager: Arc<StubManager>,
     state: StateService,
@@ -307,10 +311,11 @@ struct Run {
     outcome: oneshot::Receiver<Result<(), DeviceSetupError>>,
 }
 
-fn start(services: &ServiceRecorder) -> Run {
+fn start(services: &ServiceRecorder, loopback: Loopback) -> Run {
     let manager = Arc::new(StubManager::with_services(
         MockNetworkManager::with_provisioning(false, true),
         services.clone(),
+        loopback,
     ));
     let in_progress = Arc::new(AtomicBool::new(false));
     let held = SetupInProgress::new(&in_progress).expect("BUG: nothing else holds a fresh flag");
@@ -337,6 +342,50 @@ fn started(service: &str, bosminer_config: BosminerConfig) -> ServiceCall {
         service: service.to_owned(),
         bosminer_config,
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn setup_stays_pending_while_loopback_is_down() {
+    let dir = tempfile::tempdir().expect("BUG: create a temp dir");
+    let config = dir.path().join("bosminer.toml");
+    let services = ServiceRecorder::new(config.clone());
+    let run = start(&services, Loopback::Down);
+
+    let outcome = run
+        .outcome
+        .await
+        .expect("BUG: the setup reports its outcome");
+
+    assert!(
+        matches!(outcome, Err(DeviceSetupError::NetworkNotReady)),
+        "{outcome:?}"
+    );
+    assert!(
+        run.manager
+            .network_manager()
+            .provisioning()
+            .is_setup_pending()
+            .await,
+        "a device left in setup can take the setup again"
+    );
+    assert_eq!(services.calls(), []);
+}
+
+#[tokio::test(start_paused = true)]
+async fn setup_goes_on_once_loopback_comes_back() {
+    let dir = tempfile::tempdir().expect("BUG: create a temp dir");
+    let config = dir.path().join("bosminer.toml");
+    std::fs::write(&config, "").expect("BUG: write the config as boser would");
+    let services = ServiceRecorder::new(config.clone());
+    let loopback = Loopback::BackAt(tokio::time::Instant::now() + LOOPBACK_DOWN);
+    let run = start(&services, loopback);
+
+    let outcome = run
+        .outcome
+        .await
+        .expect("BUG: the setup reports its outcome");
+
+    assert!(outcome.is_ok(), "{outcome:?}");
 }
 
 #[tokio::test(start_paused = true)]
@@ -370,7 +419,7 @@ async fn bosminer_waits_until_boser_writes_its_config() {
     let dir = tempfile::tempdir().expect("BUG: create a temp dir");
     let config = dir.path().join("bosminer.toml");
     let services = ServiceRecorder::new(config.clone());
-    let run = start(&services);
+    let run = start(&services, Loopback::Up);
     tokio::spawn(async move {
         tokio::time::sleep(BOSER_RESPAWN).await;
         std::fs::write(config, "").expect("BUG: write the config as boser would");
@@ -408,7 +457,7 @@ async fn bosminer_never_starts_when_boser_writes_no_config() {
     let dir = tempfile::tempdir().expect("BUG: create a temp dir");
     let config = dir.path().join("bosminer.toml");
     let services = ServiceRecorder::new(config.clone());
-    let run = start(&services);
+    let run = start(&services, Loopback::Up);
 
     let outcome = run
         .outcome
@@ -439,7 +488,7 @@ async fn service_failure_after_advance_is_reported() {
     let config = dir.path().join("bosminer.toml");
     std::fs::write(&config, "").expect("BUG: write the config as boser would");
     let services = ServiceRecorder::new(config.clone()).failing("bosminer");
-    let run = start(&services);
+    let run = start(&services, Loopback::Up);
 
     let outcome = run
         .outcome

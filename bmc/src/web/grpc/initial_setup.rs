@@ -458,6 +458,7 @@ impl ToStatus for DeviceSetupError {
             DeviceSetupError::InProgress => info!("Initial setup refused: {self}"),
             // Logged where it failed, before the device reboots.
             DeviceSetupError::StartServices(_) => {}
+            DeviceSetupError::NetworkNotReady => warn!("Initial setup failed: {self}"),
             DeviceSetupError::NoOutcome => error!("Initial setup failed: {self}"),
             DeviceSetupError::SetTimezone(cause)
             | DeviceSetupError::SetPassword(cause)
@@ -481,6 +482,7 @@ impl ToStatus for DeviceSetupError {
             | DeviceSetupError::UpdateDeviceState(..)
             | DeviceSetupError::EnableAutoUpgrade(..)
             | DeviceSetupError::ApplyNetwork(..)
+            | DeviceSetupError::NetworkNotReady
             | DeviceSetupError::NoOutcome
             | DeviceSetupError::WritePoolConfig(..)
             | DeviceSetupError::StartServices(..) => ConnectError::internal(format_message!(

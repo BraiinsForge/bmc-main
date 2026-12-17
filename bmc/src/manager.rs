@@ -194,4 +194,10 @@ pub trait BmcManager: Sync + Send + 'static + Debug {
     fn custom_installation_config_path(&self) -> PathBuf {
         PathBuf::from(CUSTOM_INSTALLATION_CONFIG_PATH)
     }
+
+    /// Whether loopback takes listeners again after a network restart:
+    /// boser panics when it cannot bind there.
+    fn loopback_ready(&self) -> bool {
+        std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).is_ok()
+    }
 }

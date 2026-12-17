@@ -59,6 +59,12 @@ const REBOOT_SLEEP_DURATION: Duration = Duration::from_secs(10);
 /// enough for procd to respawn a crashed boser several times.
 const BOSER_CONFIG_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// How long loopback gets to come back after the network restart:
+/// the restart returns before netifd has brought the interfaces up again.
+const LOOPBACK_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// How often a wait checks again: a bind or a stat is cheap,
+/// and the step is small against the outages it waits out.
 const READINESS_POLL: Duration = Duration::from_millis(250);
 
 #[derive(Clone, Debug)]
@@ -574,6 +580,11 @@ async fn leave_setup_pending<T: BmcManager>(
         .apply_network_settings(network, hostname)
         .await
         .map_err(DeviceSetupError::ApplyNetwork)?;
+    // Before advancing, so a loopback that never returns leaves the setup retryable.
+    let waited = wait_until(LOOPBACK_TIMEOUT, || manager.loopback_ready())
+        .await
+        .map_err(|_| DeviceSetupError::NetworkNotReady)?;
+    info!(?waited, "Loopback is up after the network restart");
     network_manager
         .provisioning()
         .advance()
@@ -718,6 +729,11 @@ pub(crate) enum DeviceSetupError {
     EnableAutoUpgrade(#[source] anyhow::Error),
     #[error("Failed to apply network configuration, error: {0}")]
     ApplyNetwork(#[source] anyhow::Error),
+    #[error(
+        "Loopback did not come back within {:?} of the network restart",
+        LOOPBACK_TIMEOUT
+    )]
+    NetworkNotReady,
     #[error("Failed to write pool configuration, error: {0}")]
     WritePoolConfig(#[source] anyhow::Error),
     #[error("Failed to start mining services, error: {0}")]

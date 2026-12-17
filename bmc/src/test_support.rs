@@ -174,6 +174,7 @@ pub(crate) struct StubManager {
     network: Option<bmc_net::mock::MockNetworkManager>,
     platform: BosPlatform,
     services: Option<ServiceRecorder>,
+    loopback: Option<Loopback>,
 }
 
 impl Default for StubManager {
@@ -182,6 +183,7 @@ impl Default for StubManager {
             network: None,
             platform: BosPlatform::Bmc1,
             services: None,
+            loopback: None,
         }
     }
 }
@@ -198,14 +200,17 @@ impl StubManager {
         Self { platform, ..self }
     }
 
-    /// Creates a stub that records service control and reboots in `services` instead of running them.
+    /// Creates a stub that records service control and reboots in `services` instead of running them,
+    /// and answers [`BmcManager::loopback_ready`] from `loopback`.
     pub(crate) fn with_services(
         network: bmc_net::mock::MockNetworkManager,
         services: ServiceRecorder,
+        loopback: Loopback,
     ) -> Self {
         Self {
             network: Some(network),
             services: Some(services),
+            loopback: Some(loopback),
             ..Self::default()
         }
     }
@@ -226,6 +231,14 @@ pub(crate) enum ServiceCall {
 pub(crate) enum BosminerConfig {
     Missing,
     Written,
+}
+
+/// What [`BmcManager::loopback_ready`] answers on a [`StubManager`].
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Loopback {
+    Up,
+    Down,
+    BackAt(tokio::time::Instant),
 }
 
 #[derive(Debug, Clone)]
@@ -381,6 +394,13 @@ impl BmcManager for StubManager {
             .expect(UNREACHABLE)
             .bosminer_config
             .with_file_name("custom_config.json")
+    }
+    fn loopback_ready(&self) -> bool {
+        match self.loopback.expect(UNREACHABLE) {
+            Loopback::Up => true,
+            Loopback::Down => false,
+            Loopback::BackAt(at) => tokio::time::Instant::now() >= at,
+        }
     }
 }
 
