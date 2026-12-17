@@ -32,7 +32,6 @@ use std::time::Instant;
 use anyhow::{Context, Result};
 use bmc::compositor::ScenePlaceholder;
 use bmc::scene::WidgetPosition;
-use bmc_gpu_render_lock::GpuRenderLock;
 use bmc_platform::{
     DisplayPixelFormat, DisplayProfile, DisplayTransform, FrameRedraw, PanelTransfer,
 };
@@ -87,8 +86,7 @@ pub fn scanout_transform(profile: DisplayTransform) -> Transform {
 ///
 /// Diagnostic only, enabled by `BMC_COMPOSE_FENCE=1`: it serialises the
 /// compositor against its own GPU work, so the frame rate drops while it is on.
-/// Without it the stopwatch measures submission alone, which is not comparable
-/// to the widget host's glFinish-bounded passes.
+/// Without it the stopwatch measures submission alone.
 fn compose_fence() -> bool {
     static FENCE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *FENCE.get_or_init(|| matches!(std::env::var("BMC_COMPOSE_FENCE").as_deref(), Ok("1")))
@@ -491,7 +489,6 @@ pub struct SceneRenderer {
     /// Served to capture clients between renders (avoids re-rendering
     /// just to observe the same frame).
     capture_cache: CaptureCache,
-    gpu_render_lock: GpuRenderLock,
     scanout_transform: DisplayTransform,
     #[cfg(feature = "profiling")]
     bind_w: ii_stopwatch::StopWatch,
@@ -501,10 +498,6 @@ pub struct SceneRenderer {
     finish_w: ii_stopwatch::StopWatch,
     #[cfg(feature = "profiling")]
     swizzle_w: ii_stopwatch::StopWatch,
-    /// Holds the GPU time of compose and swizzle,
-    /// whose own stopwatches only cover submission.
-    #[cfg(feature = "profiling")]
-    gpu_wait_w: ii_stopwatch::StopWatch,
     #[cfg(feature = "profiling")]
     diff_w: ii_stopwatch::StopWatch,
     #[cfg(feature = "profiling")]
@@ -577,12 +570,10 @@ impl SceneRenderer {
             ),
         };
         let mut buffers = BufferPool::new(width, height, ScanoutFormat::Xrgb8888);
-        let gpu_render_lock = GpuRenderLock::from_env()?;
         let frame_differ = match panel_transfer {
             PanelTransfer::FullFrame => None,
             // Whole frames still reach the panel without the differ,
             // so one that cannot set up must not keep the compositor down.
-            // Its self-test draws, so setup holds the GPU lock like every other draw.
             PanelTransfer::ChangedRegions => {
                 let scanout = match swizzler.as_mut() {
                     Some(swizzler) => swizzler.allocate(&output),
@@ -591,8 +582,6 @@ impl SceneRenderer {
                 scanout
                     .context("Failed to allocate the scanout buffers")
                     .and_then(|scanout| {
-                        let _gpu_render_lock =
-                            gpu_render_lock.lock("compositor_frame_diff_init")?;
                         FrameDiffer::checked(egl.renderer(), width, height, scanout)
                     })
                     .inspect_err(|e| {
@@ -613,7 +602,6 @@ impl SceneRenderer {
             frame_redraw,
             last_frame: None,
             capture_cache: CaptureCache::empty(),
-            gpu_render_lock,
             scanout_transform,
             #[cfg(feature = "profiling")]
             bind_w: ii_stopwatch::StopWatch::default(),
@@ -623,8 +611,6 @@ impl SceneRenderer {
             finish_w: ii_stopwatch::StopWatch::default(),
             #[cfg(feature = "profiling")]
             swizzle_w: ii_stopwatch::StopWatch::default(),
-            #[cfg(feature = "profiling")]
-            gpu_wait_w: ii_stopwatch::StopWatch::default(),
             #[cfg(feature = "profiling")]
             diff_w: ii_stopwatch::StopWatch::default(),
             #[cfg(feature = "profiling")]
@@ -783,11 +769,6 @@ impl SceneRenderer {
         let probe = self.probe.mode;
         let dirty = probe.imports(dirty, |id| self.texture_cache.contains_key(id));
         let last_frame = self.last_frame.take();
-        let _gpu_render_lock = self.gpu_render_lock.lock("compositor_render_scene")?;
-        // This lock serializes completed GPU jobs across the compositor and
-        // WASM host contexts. Hold it until all GL work submitted from this
-        // path has finished, so a handoff cannot leave overlapping in-flight
-        // jobs on etnaviv.
         self.import_textures(buffers, &dirty);
 
         for layer in layers {
@@ -1088,8 +1069,7 @@ impl SceneRenderer {
         let sync = frame.finish().context("Failed to finish frame")?;
         // The stopwatches otherwise cover submission only: compose ends with
         // work still queued, and this sync point is normally dropped without
-        // being waited on. Waiting folds the GPU time into `finish`, making it
-        // comparable to the widget host's glFinish-bounded passes.
+        // being waited on. Waiting folds the GPU time into `finish`.
         if compose_fence() {
             sync.wait().ok();
         }
@@ -1138,16 +1118,11 @@ impl SceneRenderer {
             _ => fb,
         };
         ii_stopwatch::stopwatch_start!(self.diff_w);
-        let (transfer, read_back) = self.transfer();
+        let transfer = self.transfer();
         ii_stopwatch::stopwatch_stop!(self.diff_w);
-        // The diff samples the finished frame, so its readback has already waited
-        // for the composition and swizzle; one wait per frame is enough.
-        if !read_back {
-            ii_stopwatch::stopwatch_start!(self.gpu_wait_w);
-            self.egl.wait_for_rendering_completion()?;
-            ii_stopwatch::stopwatch_stop!(self.gpu_wait_w);
-        }
 
+        // Each pass submits its GL work as it finishes,
+        // and the kernel fences the buffer it writes, so the flip needs no wait.
         let flip = flip_and_advance(
             &transfer,
             |clips| {
@@ -1196,13 +1171,12 @@ impl SceneRenderer {
                 )
                 .unwrap_or(0);
             tracing::info!(
-                "render_scene: bind={} compose={} finish={} swizzle={} gpu_wait={} diff={} \
+                "render_scene: bind={} compose={} finish={} swizzle={} diff={} \
                  unchanged={} partial={}:{partial_pct}% flip={} {}",
                 self.bind_w,
                 self.compose_w,
                 self.finish_w,
                 self.swizzle_w,
-                self.gpu_wait_w,
                 self.diff_w,
                 self.unchanged_frames,
                 self.partial_frames,
@@ -1217,23 +1191,20 @@ impl SceneRenderer {
             ii_stopwatch::stopwatch_reset!(self.compose_w);
             ii_stopwatch::stopwatch_reset!(self.finish_w);
             ii_stopwatch::stopwatch_reset!(self.swizzle_w);
-            ii_stopwatch::stopwatch_reset!(self.gpu_wait_w);
             ii_stopwatch::stopwatch_reset!(self.flip_w);
         }
 
         Ok((true, Vec::new(), false))
     }
 
-    /// What the flip of the frame just rendered into the scanout back buffer has to send,
-    /// and whether the diff read that frame back.
-    fn transfer(&mut self) -> (Transfer, bool) {
+    /// What the flip of the frame just rendered into the scanout back buffer has to send.
+    fn transfer(&mut self) -> Transfer {
         let takes_clips = self.output.takes_damage_clips();
         let pool = self
             .swizzler
             .as_ref()
             .map_or(&self.buffers, ScanoutSwizzler::buffers);
         let renderer = self.egl.renderer();
-        let mut read_back = false;
         let transfer = next_transfer(&mut self.frame_differ, |differ| {
             let new = pool
                 .back()
@@ -1243,13 +1214,12 @@ impl SceneRenderer {
                 return Ok(None);
             };
             let mask = differ.diff(renderer, &new.dmabuf, &previous.dmabuf)?;
-            read_back = true;
             Ok(Some(mask))
         });
         if takes_clips {
-            (transfer, read_back)
+            transfer
         } else {
-            (transfer.without_clips(), read_back)
+            transfer.without_clips()
         }
     }
 

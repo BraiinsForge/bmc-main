@@ -326,6 +326,10 @@ impl CompositorState {
 
         // Vivante-tiled lets the GC400 sample client buffers directly instead
         // of allocating a full-size tiled shadow copy per linear import.
+        // No YUV format here: Mesa 26.2 imports it through the NV12 RS tiler,
+        // whose configuration and RS kick a command-stream flush can split apart.
+        // With concurrent GPU clients, the kick can then run
+        // on another process's state and fault the MMU.
         let dmabuf_formats = [
             Format {
                 code: Fourcc::Xrgb8888,

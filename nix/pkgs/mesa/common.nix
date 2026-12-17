@@ -23,9 +23,17 @@
 # nix build .#mesa .#pkgsi686Linux.mesa .#pkgsCross.aarch64-multiplatform.mesa .#pkgsMusl.mesa
 # Ideally also verify:
 # nix build .#legacyPackages.aarch64-darwin.mesa
+let
+  version = "26.2.5";
+in
+assert lib.assertMsg (lib.versionAtLeast version "26.2") ''
+  Mesa ${version} is older than 26.2, the oldest release tested without a cross-process GPU lock.
+  The renderers hand buffers over after a glFlush alone, and releases before 26.1.7
+  lack MR 43510, so etnaviv faults the GPU MMU.
+'';
 rec {
   pname = "mesa";
-  version = "26.2.5";
+  inherit version;
 
   src = fetchFromGitLab {
     domain = "gitlab.freedesktop.org";

@@ -15,7 +15,6 @@ members = [
     "bmc-button",
     "bmc-field-schema",
     "bmc-gpio",
-    "bmc-gpu-render-lock",
     "bmc-grpc",
     "bmc-intl/*",
     "bmc-ipc",
@@ -231,7 +230,6 @@ bmc-button = { path = "bmc-button" }
 bmc-field-schema = { path = "bmc-field-schema" }
 bmc-forge-ui = { path = "bmc-render/forge-ui" }
 bmc-gpio = { path = "bmc-gpio" }
-bmc-gpu-render-lock = { path = "bmc-gpu-render-lock" }
 bmc-grpc = { path = "bmc-grpc", default-features = false }
 bmc-intl = { path = "bmc-intl/core" }
 bmc-intl-console = { path = "bmc-intl/console" }

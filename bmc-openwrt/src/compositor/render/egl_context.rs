@@ -21,27 +21,20 @@
 //! EGL/OpenGL ES context and rendering.
 
 use anyhow::{Context, Result};
-use bmc_gpu_render_lock::{
-    GlSyncEntryPoints, GpuCompletionWaitStrategy, detect_gpu_completion_wait_strategy,
-};
 use smithay::{
     backend::{
         drm::DrmDeviceFd,
-        egl::{EGLContext, EGLDisplay, fence::EGLFence},
+        egl::{EGLContext, EGLDisplay},
         renderer::gles::{GlesRenderer, ffi},
     },
     reexports::gbm::Device as GbmDevice,
 };
 use std::{ffi::CStr, fs::OpenOptions, os::unix::io::OwnedFd, path::Path};
 
-const FENCE_WAIT_TIMEOUT_NS: u64 = 1_000_000;
-
 pub struct EglContext {
     // Kept alive for EGL display lifetime
     _gpu_gbm: GbmDevice<DrmDeviceFd>,
-    egl_display: EGLDisplay,
     renderer: GlesRenderer,
-    gl_sync_support: GpuCompletionWaitStrategy,
 }
 
 impl EglContext {
@@ -64,95 +57,24 @@ impl EglContext {
 
         let mut renderer =
             unsafe { GlesRenderer::new(egl_context) }.context("Failed to create GLES renderer")?;
-        let gl_sync_support = detect_gl_sync_support(&mut renderer, &egl_display)?;
+        log_gl_capabilities(&mut renderer, &egl_display)?;
 
         tracing::info!("EGL context initialized");
 
         Ok(Self {
             _gpu_gbm: gpu_gbm,
-            egl_display,
             renderer,
-            gl_sync_support,
         })
     }
 
     pub fn renderer(&mut self) -> &mut GlesRenderer {
         &mut self.renderer
     }
-
-    pub fn wait_for_rendering_completion(&mut self) -> Result<()> {
-        match self.gl_sync_support {
-            GpuCompletionWaitStrategy::GlFenceSync => self.wait_for_gl_fence()?,
-            GpuCompletionWaitStrategy::EglFenceSync => self.wait_for_egl_fence()?,
-            GpuCompletionWaitStrategy::Finish => self.finish_rendering()?,
-        }
-        Ok(())
-    }
-
-    fn finish_rendering(&mut self) -> Result<()> {
-        unsafe {
-            self.renderer.with_context(|gl| {
-                gl.Finish();
-            })?;
-        }
-        Ok(())
-    }
-
-    fn wait_for_egl_fence(&mut self) -> Result<()> {
-        let wait_result = self.renderer.with_context(|_| {
-            let fence =
-                EGLFence::create(&self.egl_display).context("Failed to create EGL fence")?;
-            let completed = fence
-                .client_wait(None, true)
-                .context("Failed to wait for EGL fence")?;
-            anyhow::ensure!(completed, "EGL fence wait returned before completion");
-            Ok(())
-        })?;
-        if let Err(e) = wait_result {
-            tracing::warn!(?e, "EGL fence wait failed; falling back to glFinish");
-            self.finish_rendering()?;
-        }
-        Ok(())
-    }
-
-    fn wait_for_gl_fence(&mut self) -> Result<()> {
-        unsafe {
-            self.renderer.with_context(|gl| {
-                let fence = gl.FenceSync(ffi::SYNC_GPU_COMMANDS_COMPLETE, 0);
-                if fence.is_null() {
-                    tracing::warn!("GL fence creation returned null; falling back to glFinish");
-                    gl.Finish();
-                    return;
-                }
-
-                gl.Flush();
-                loop {
-                    match gl.ClientWaitSync(fence, 0, FENCE_WAIT_TIMEOUT_NS) {
-                        ffi::ALREADY_SIGNALED | ffi::CONDITION_SATISFIED => break,
-                        ffi::TIMEOUT_EXPIRED => continue,
-                        ffi::WAIT_FAILED => {
-                            tracing::warn!("GL fence wait failed; falling back to glFinish");
-                            gl.Finish();
-                            break;
-                        }
-                        status => {
-                            tracing::warn!(status, "GL fence wait returned unexpected status");
-                            gl.Finish();
-                            break;
-                        }
-                    }
-                }
-                gl.DeleteSync(fence);
-            })?;
-        }
-        Ok(())
-    }
 }
 
-fn detect_gl_sync_support(
-    renderer: &mut GlesRenderer,
-    egl_display: &EGLDisplay,
-) -> Result<GpuCompletionWaitStrategy> {
+/// Log the GL and EGL capabilities in full,
+/// so a device log shows the driver's real ceiling when evaluating renderer backends.
+fn log_gl_capabilities(renderer: &mut GlesRenderer, egl_display: &EGLDisplay) -> Result<()> {
     let (version, gl_extensions) = unsafe {
         renderer.with_context(|gl| {
             let version = gl.GetString(ffi::VERSION);
@@ -163,23 +85,13 @@ fn detect_gl_sync_support(
             )
         })?
     };
-    // Logged in full (not just the fence-sync bits consumed below) so the
-    // driver's real capability ceiling can be read off a device log when
-    // evaluating renderer backends.
     tracing::info!(
         gl_version = %version,
         gl_extensions = %gl_extensions,
         egl_extensions = ?egl_display.extensions(),
         "GL/EGL capability probe"
     );
-    Ok(detect_gpu_completion_wait_strategy(
-        &version,
-        &gl_extensions,
-        egl_display.extensions(),
-        GlSyncEntryPoints::load_with(|name| unsafe {
-            smithay::backend::egl::get_proc_address(name)
-        }),
-    ))
+    Ok(())
 }
 
 fn gl_string(value: *const ffi::types::GLubyte) -> Option<String> {

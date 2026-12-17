@@ -2507,7 +2507,7 @@ fn after_scene_change(state: &mut AppState) {
 /// [`after_scene_change`] exists to enforce is not engaged. Emitting straight
 /// away lets a `Visible` widget learn it is `Leaving` before the first drag
 /// frame, so its animation loop stops driving renders that would otherwise
-/// contend with the drag for the GPU render lock.
+/// contend with the drag for the GPU.
 ///
 /// If a deferred emission armed by a prior scene change has not flushed
 /// yet, it may carry transitions into `Dormant`; folding those into this
