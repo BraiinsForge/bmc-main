@@ -31,7 +31,7 @@ use bmc_shared_time::time::Timezone;
 use bmc_support::{PlainZip, SupportArchive};
 use std::{
     io::Cursor,
-    path::Path,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
 use tokio::io::AsyncRead;
@@ -310,7 +310,70 @@ impl bmc::BmcManager for Manager {
     }
 
     async fn control_service(&self, service: &str, actions: &[&str]) -> anyhow::Result<()> {
-        info!(service, ?actions, "Service control (no-op in mock)");
+        info!(service, ?actions, "Service control (simulated in mock)");
+        if service == "boser" && actions.contains(&"start") {
+            // Stands in for boser, which writes the bosminer config when it starts.
+            std::fs::write(self.bosminer_config_path(), "")?;
+        }
         Ok(())
+    }
+
+    fn bosminer_config_path(&self) -> PathBuf {
+        self.mockfs.bosminer_config()
+    }
+
+    fn custom_installation_config_path(&self) -> PathBuf {
+        self.mockfs.custom_installation_config()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bmc::BmcManager as _;
+
+    #[tokio::test]
+    async fn starting_boser_writes_the_config_the_miner_setup_waits_for() {
+        let template = tempfile::tempdir().expect("BUG: create a temp dir");
+        let root = tempfile::tempdir().expect("BUG: create a temp dir");
+        let mockfs = MockFs::new(template.path(), root.path());
+        mockfs
+            .init(false)
+            .expect("BUG: lay out the mock filesystem");
+        let password = Arc::new(Mutex::new(None));
+        let manager = Manager::new(
+            mockfs,
+            MockSessionManager::new(password.clone()),
+            password,
+            BosPlatform::Bmc1,
+            UpgradePacing::Instant,
+            Arc::new(tokio::sync::Notify::new()),
+            true,
+            true,
+            false,
+            0,
+        );
+
+        manager
+            .control_service("boser", &["start"])
+            .await
+            .expect("BUG: the mock starts boser");
+
+        assert!(
+            manager.bosminer_config_path().starts_with(root.path()),
+            "the mock must not touch the host's {}",
+            bmc::manager::BOSMINER_CONFIG_PATH
+        );
+        assert!(
+            manager
+                .custom_installation_config_path()
+                .starts_with(root.path()),
+            "the mock must not touch the host's {}",
+            bmc::manager::CUSTOM_INSTALLATION_CONFIG_PATH
+        );
+        assert!(
+            manager.bosminer_config_path().exists(),
+            "without the file a miner setup on the mock times out and reboots"
+        );
     }
 }

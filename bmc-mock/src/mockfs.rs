@@ -19,7 +19,9 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
-use bmc::manager::service_upgrade_marker_path;
+use bmc::manager::{
+    BOSMINER_CONFIG_PATH, CUSTOM_INSTALLATION_CONFIG_PATH, service_upgrade_marker_path,
+};
 use std::{
     fs, io,
     path::{Path, PathBuf},
@@ -70,6 +72,16 @@ impl MockFs {
     #[must_use]
     pub fn pending_install(&self) -> PathBuf {
         self.build_mockfs_path(Self::PENDING_INSTALL_FILE)
+    }
+
+    #[must_use]
+    pub fn bosminer_config(&self) -> PathBuf {
+        self.build_mockfs_path(BOSMINER_CONFIG_PATH)
+    }
+
+    #[must_use]
+    pub fn custom_installation_config(&self) -> PathBuf {
+        self.build_mockfs_path(CUSTOM_INSTALLATION_CONFIG_PATH)
     }
 
     #[must_use]

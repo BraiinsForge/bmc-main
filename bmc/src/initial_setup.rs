@@ -27,6 +27,7 @@ use crate::{
     config::ConfigHandle,
     manager::{BmcState, InitialSetupError, NetworkProtocolConfig, WifiNetworkConfig},
 };
+use anyhow::Context as _;
 use bmc_platform::HardwareProfile;
 use bmc_shared_time::time::{DateFormat, TimeSystem, Timezone};
 use bmc_shared_utils::{
@@ -45,6 +46,7 @@ use tokio::{
     sync::{
         RwLock,
         mpsc::UnboundedReceiver,
+        oneshot,
         watch::{self, Receiver},
     },
     task::JoinHandle,
@@ -52,6 +54,12 @@ use tokio::{
 use tracing::{error, info, warn};
 
 const REBOOT_SLEEP_DURATION: Duration = Duration::from_secs(10);
+
+/// How long boser gets to write the bosminer config once started,
+/// enough for procd to respawn a crashed boser several times.
+const BOSER_CONFIG_TIMEOUT: Duration = Duration::from_secs(60);
+
+const READINESS_POLL: Duration = Duration::from_millis(250);
 
 #[derive(Clone, Debug)]
 pub(crate) struct StateService {
@@ -444,46 +452,62 @@ impl<T: BmcManager, F: FirmwareIndex> InitialSetup<T, F> {
         &self,
         params: MinerSetupParams,
     ) -> Result<(), DeviceSetupError> {
+        let in_progress =
+            SetupInProgress::new(&self.in_progress).ok_or(DeviceSetupError::InProgress)?;
         self.apply_device_settings(params.device).await?;
 
-        write_custom_installation_config(&params.pool)
-            .map_err(DeviceSetupError::WritePoolConfig)?;
+        write_custom_installation_config(
+            &self.manager.custom_installation_config_path(),
+            &params.pool,
+        )
+        .map_err(DeviceSetupError::WritePoolConfig)?;
         info!("Pool configuration written for first boot");
 
-        self.manager
-            .network_manager()
-            .apply_network_settings(params.network, params.hostname)
-            .await
-            .map_err(DeviceSetupError::ApplyNetwork)?;
+        let (done, outcome) = oneshot::channel();
+        tokio::spawn(Self::finish_miner_setup(
+            in_progress,
+            self.manager.clone(),
+            self.state_service.clone(),
+            params.network,
+            params.hostname,
+            done,
+        ));
+        outcome.await.unwrap_or(Err(DeviceSetupError::NoOutcome))
+    }
 
-        self.manager
-            .network_manager()
-            .provisioning()
-            .advance()
-            .await
-            .map_err(DeviceSetupError::UpdateDeviceState)?;
-
-        for service in ["boser", "bosminer"] {
-            if let Err(err) = self.manager.control_service(service, &["start"]).await {
-                error!(
-                    ?err,
-                    service, "Failed to start mining service, rebooting device"
-                );
-                let manager = self.manager.clone();
-                let state_service = self.state_service.clone();
-                tokio::spawn(async move {
-                    Self::notify_failure_and_reboot(manager, &state_service).await;
-                });
-                return Err(DeviceSetupError::StartServices(err));
+    /// Runs on its own task: the network restart drops the client's connection,
+    /// and cancelling the request mid-restart would kill the restart script
+    /// between its stop and start.
+    async fn finish_miner_setup(
+        _in_progress: SetupInProgress,
+        manager: Arc<T>,
+        state_service: StateService,
+        network: Option<NetworkProtocolConfig>,
+        hostname: Option<String>,
+        done: oneshot::Sender<Result<(), DeviceSetupError>>,
+    ) {
+        if let Err(err) = leave_setup_pending(&*manager, network, hostname).await {
+            if let Err(Err(unanswered)) = done.send(Err(err)) {
+                warn!(error = ?unanswered, "Miner setup failed");
             }
+            return;
         }
 
-        self.state_service
-            .notify(InitSetupState::DeviceSetupSuccess);
-
-        info!("Miner setup completed successfully");
-
-        Ok(())
+        match start_mining_services(&*manager).await {
+            Ok(()) => {
+                state_service.notify(InitSetupState::DeviceSetupSuccess);
+                info!("Miner setup completed successfully");
+                _ = done.send(Ok(()));
+            }
+            Err(err) => {
+                error!(
+                    error = %format_args!("{err:#}"),
+                    "Failed to start the mining services, rebooting device"
+                );
+                _ = done.send(Err(DeviceSetupError::StartServices(err)));
+                Self::notify_failure_and_reboot(manager, &state_service).await;
+            }
+        }
     }
 }
 
@@ -518,6 +542,82 @@ async fn serve_device_info<T: BmcManager, F: FirmwareIndex>(
             }
         }
     }
+}
+
+/// Holds the setup's `in_progress` flag and clears it when dropped,
+/// so a setup that outlives its request still refuses a second one.
+#[derive(Debug)]
+struct SetupInProgress(Arc<AtomicBool>);
+
+impl SetupInProgress {
+    /// Creates a guard on `flag`, or `None` while another setup holds it.
+    fn new(flag: &Arc<AtomicBool>) -> Option<Self> {
+        flag.compare_exchange(false, true, Ordering::AcqRel, Ordering::Relaxed)
+            .ok()
+            .map(|_| Self(Arc::clone(flag)))
+    }
+}
+
+impl Drop for SetupInProgress {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
+async fn leave_setup_pending<T: BmcManager>(
+    manager: &T,
+    network: Option<NetworkProtocolConfig>,
+    hostname: Option<String>,
+) -> Result<(), DeviceSetupError> {
+    let network_manager = manager.network_manager();
+    network_manager
+        .apply_network_settings(network, hostname)
+        .await
+        .map_err(DeviceSetupError::ApplyNetwork)?;
+    network_manager
+        .provisioning()
+        .advance()
+        .await
+        .map_err(DeviceSetupError::UpdateDeviceState)
+}
+
+/// Starts bosminer only once boser has written its config:
+/// a bosminer without one saves its defaults, with no pools,
+/// and boser then never seeds the setup's pool into the file.
+async fn start_mining_services<T: BmcManager>(manager: &T) -> anyhow::Result<()> {
+    let bosminer_config = manager.bosminer_config_path();
+    manager
+        .control_service("boser", &["start"])
+        .await
+        .context("failed to start boser")?;
+    let waited = wait_until(BOSER_CONFIG_TIMEOUT, || bosminer_config.exists())
+        .await
+        .with_context(|| {
+            format!(
+                "boser wrote no {} within {BOSER_CONFIG_TIMEOUT:?}",
+                bosminer_config.display()
+            )
+        })?;
+    info!(?waited, "boser wrote its config");
+    manager
+        .control_service("bosminer", &["start"])
+        .await
+        .context("failed to start bosminer")
+}
+
+/// Returns how long `ready` took to hold.
+async fn wait_until(
+    timeout: Duration,
+    mut ready: impl FnMut() -> bool,
+) -> Result<Duration, tokio::time::error::Elapsed> {
+    let started = tokio::time::Instant::now();
+    tokio::time::timeout(timeout, async {
+        while !ready() {
+            tokio::time::sleep(READINESS_POLL).await;
+        }
+    })
+    .await?;
+    Ok(started.elapsed())
 }
 
 /// Wi-Fi joins on an operational device, reported on the device-info overlay's feed.
@@ -604,6 +704,8 @@ pub(crate) enum SkipWifiError {
 
 #[derive(Error, Debug)]
 pub(crate) enum DeviceSetupError {
+    #[error("The miner setup is already in progress")]
+    InProgress,
     #[error("Failed to set timezone, error: {0}")]
     SetTimezone(#[source] anyhow::Error),
     #[error("Failed to set password, error: {0}")]
@@ -620,6 +722,8 @@ pub(crate) enum DeviceSetupError {
     WritePoolConfig(#[source] anyhow::Error),
     #[error("Failed to start mining services, error: {0}")]
     StartServices(#[source] anyhow::Error),
+    #[error("The miner setup task ended without reporting an outcome")]
+    NoOutcome,
 }
 
 /// Whether the setup waits for the device's settings.
@@ -697,9 +801,6 @@ pub(crate) struct MinerSetupParams {
     pub(crate) pool: PoolEntry,
 }
 
-/// Path boser reads on first boot to seed pools into `/etc/bosminer.toml`.
-const CUSTOM_INSTALLATION_CONFIG_PATH: &str = "/tmp/post_install/custom_config.json";
-
 #[derive(serde::Serialize)]
 struct CustomInstallationConfig {
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -715,7 +816,10 @@ struct CustomInstallationPool {
 }
 
 /// Write the pool into the custom-installation config file boser consumes.
-fn write_custom_installation_config(pool: &PoolEntry) -> anyhow::Result<()> {
+fn write_custom_installation_config(
+    path: &std::path::Path,
+    pool: &PoolEntry,
+) -> anyhow::Result<()> {
     let config = CustomInstallationConfig {
         pools: vec![CustomInstallationPool {
             url: pool.url.clone(),
@@ -723,7 +827,6 @@ fn write_custom_installation_config(pool: &PoolEntry) -> anyhow::Result<()> {
             password: pool.password.clone(),
         }],
     };
-    let path = std::path::Path::new(CUSTOM_INSTALLATION_CONFIG_PATH);
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }

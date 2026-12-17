@@ -57,7 +57,7 @@ use bmc_shared_utils::unit_system::UnitSystem as ConfigUnitSystem;
 use bmc_upgrade::firmware::FirmwareIndex;
 use std::{str::FromStr, sync::Arc};
 use tokio::sync::RwLock;
-use tracing::warn;
+use tracing::{error, info, warn};
 
 #[derive(Clone)]
 pub(crate) struct InitialSetupService<T>
@@ -455,8 +455,10 @@ impl ToStatus for SkipWifiError {
 impl ToStatus for DeviceSetupError {
     fn to_status(&self, intl: &Intl) -> ConnectError {
         match self {
+            DeviceSetupError::InProgress => info!("Initial setup refused: {self}"),
             // Logged where it failed, before the device reboots.
             DeviceSetupError::StartServices(_) => {}
+            DeviceSetupError::NoOutcome => error!("Initial setup failed: {self}"),
             DeviceSetupError::SetTimezone(cause)
             | DeviceSetupError::SetPassword(cause)
             | DeviceSetupError::SyncConfigData(cause)
@@ -468,12 +470,18 @@ impl ToStatus for DeviceSetupError {
             }
         }
         match self {
+            DeviceSetupError::InProgress => ConnectError::failed_precondition(format_message!(
+                intl,
+                default_message: "The device is still applying the settings from the setup.",
+                description: "Error when the setup's final form is sent again while the device is still applying it",
+            )),
             DeviceSetupError::SetTimezone(..)
             | DeviceSetupError::SetPassword(..)
             | DeviceSetupError::SyncConfigData(..)
             | DeviceSetupError::UpdateDeviceState(..)
             | DeviceSetupError::EnableAutoUpgrade(..)
             | DeviceSetupError::ApplyNetwork(..)
+            | DeviceSetupError::NoOutcome
             | DeviceSetupError::WritePoolConfig(..)
             | DeviceSetupError::StartServices(..) => ConnectError::internal(format_message!(
                 intl,
@@ -717,6 +725,7 @@ mod tests {
                 status_text(&SkipWifiError::NoEthernet.to_status(intl)),
                 status_text(&SkipWifiError::InProgress.to_status(intl)),
                 status_text(&DeviceSetupError::SetPassword(anyhow::anyhow!("1")).to_status(intl)),
+                status_text(&DeviceSetupError::InProgress.to_status(intl)),
             ]
         });
     }

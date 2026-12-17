@@ -62,6 +62,12 @@ pub fn service_upgrade_marker_path() -> Option<PathBuf> {
         .map(|service| upgraded_service_marker(&service))
 }
 
+/// The bosminer config, which boser writes on its first start.
+pub const BOSMINER_CONFIG_PATH: &str = "/etc/bosminer.toml";
+
+/// The pools boser seeds into [`BOSMINER_CONFIG_PATH`] when it first writes it.
+pub const CUSTOM_INSTALLATION_CONFIG_PATH: &str = "/tmp/post_install/custom_config.json";
+
 /// Outcome of consuming the one-shot post-upgrade marker.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UpgradeMarker {
@@ -178,4 +184,14 @@ pub trait BmcManager: Sync + Send + 'static + Debug {
     /// Run actions on a system service, in order, e.g.
     /// `control_service("dnsmasq", &["restart"])`.
     async fn control_service(&self, service: &str, actions: &[&str]) -> anyhow::Result<()>;
+
+    /// [`BOSMINER_CONFIG_PATH`] on a device.
+    fn bosminer_config_path(&self) -> PathBuf {
+        PathBuf::from(BOSMINER_CONFIG_PATH)
+    }
+
+    /// [`CUSTOM_INSTALLATION_CONFIG_PATH`] on a device.
+    fn custom_installation_config_path(&self) -> PathBuf {
+        PathBuf::from(CUSTOM_INSTALLATION_CONFIG_PATH)
+    }
 }

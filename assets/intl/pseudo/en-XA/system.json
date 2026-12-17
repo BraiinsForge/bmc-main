@@ -954,6 +954,11 @@
     "translation": "[Řḗḗƈǿǿƞƒīɠŭŭřḗḗ Ẇī-Ƒī]",
     "description": "Device-info eyebrow above the setup screens while a device redoes its Wi-Fi"
   },
+  "V22hQ3Q9AS": {
+    "source": "The device is still applying the settings from the setup.",
+    "translation": "[Ŧħḗḗ ḓḗḗṽīƈḗḗ īş şŧīŀŀ ȧȧƥƥŀẏīƞɠ ŧħḗḗ şḗḗŧŧīƞɠş ƒřǿǿḿ ŧħḗḗ şḗḗŧŭŭƥ.]",
+    "description": "Error when the setup's final form is sent again while the device is still applying it"
+  },
   "VH1ha1g3d5": {
     "source": "This device does not support that transition effect.",
     "translation": "[Ŧħīş ḓḗḗṽīƈḗḗ ḓǿǿḗḗş ƞǿǿŧ şŭŭƥƥǿǿřŧ ŧħȧȧŧ ŧřȧȧƞşīŧīǿǿƞ ḗḗƒƒḗḗƈŧ.]",

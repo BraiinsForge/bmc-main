@@ -28,7 +28,8 @@ use super::*;
 use crate::compositor::testing::RecordingCompositor;
 use crate::system_upgrade;
 use crate::test_support::{
-    StubFirmwareIndex, StubManager, StubPackageBackend, StubWidgetLifecycle,
+    BosminerConfig, ServiceCall, ServiceRecorder, StubFirmwareIndex, StubManager,
+    StubPackageBackend, StubWidgetLifecycle,
 };
 
 /// A device at `state`'s step whose config holds settings no default would give.
@@ -53,6 +54,23 @@ impl Device {
                 panic!("BUG: the mock provisioning starts at no {state} step")
             }
         };
+        let manager = StubManager::with_network(MockNetworkManager::with_provisioning(
+            factory_default,
+            setup_pending,
+        ));
+        Self::with(manager, platform).await
+    }
+
+    /// A BMM101 at the settings step whose services `services` records.
+    async fn miner(services: &ServiceRecorder) -> Self {
+        let manager = StubManager::with_services(
+            MockNetworkManager::with_provisioning(false, true),
+            services.clone(),
+        );
+        Self::with(manager, BosPlatform::Bmm1).await
+    }
+
+    async fn with(manager: StubManager, platform: BosPlatform) -> Self {
         let dir = tempfile::tempdir().expect("BUG: test tempdir creation must succeed");
         let config_path = dir.path().join("config.json");
         let (mut config, _accounts) =
@@ -66,13 +84,7 @@ impl Device {
             .await
             .expect("BUG: a config in a fresh tempdir saves");
 
-        let manager = Arc::new(
-            StubManager::with_network(MockNetworkManager::with_provisioning(
-                factory_default,
-                setup_pending,
-            ))
-            .on(platform),
-        );
+        let manager = Arc::new(manager.on(platform));
         let (timezone, timezone_receiver) = watch::channel(Timezone::default());
         let capabilities = HardwareProfile::for_product(platform.product()).capabilities();
         let upgrades = SystemUpgradeService::new(
@@ -281,4 +293,220 @@ async fn a_refused_finish_is_answered_so_the_dialog_does_not_wait_forever() {
     overlay_finishes(&deck, &compositor).await;
 
     assert_eq!(compositor.finish_setup_failed_broadcast_count(), 1);
+}
+
+type Setup = InitialSetup<StubManager, StubFirmwareIndex>;
+
+/// procd's respawn delay for boser: how long a crashed boser takes to write the config.
+const BOSER_RESPAWN: Duration = Duration::from_secs(5);
+
+struct Run {
+    manager: Arc<StubManager>,
+    state: StateService,
+    task: JoinHandle<()>,
+    outcome: oneshot::Receiver<Result<(), DeviceSetupError>>,
+}
+
+fn start(services: &ServiceRecorder) -> Run {
+    let manager = Arc::new(StubManager::with_services(
+        MockNetworkManager::with_provisioning(false, true),
+        services.clone(),
+    ));
+    let in_progress = Arc::new(AtomicBool::new(false));
+    let held = SetupInProgress::new(&in_progress).expect("BUG: nothing else holds a fresh flag");
+    let state = StateService::new();
+    let (done, outcome) = oneshot::channel();
+    let task = tokio::spawn(Setup::finish_miner_setup(
+        held,
+        manager.clone(),
+        state.clone(),
+        None,
+        None,
+        done,
+    ));
+    Run {
+        manager,
+        state,
+        task,
+        outcome,
+    }
+}
+
+fn started(service: &str, bosminer_config: BosminerConfig) -> ServiceCall {
+    ServiceCall::Control {
+        service: service.to_owned(),
+        bosminer_config,
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_second_setup_is_refused_until_the_first_one_ends() {
+    let dir = tempfile::tempdir().expect("BUG: create a temp dir");
+    let config = dir.path().join("bosminer.toml");
+    let services = ServiceRecorder::new(config.clone());
+    let miner = Device::miner(&services).await;
+
+    let first = tokio::time::timeout(BOSER_RESPAWN, miner.setup.setup_miner(miner_setup())).await;
+    assert!(
+        first.is_err(),
+        "the first setup still waits for boser: {first:?}"
+    );
+    let second = miner.setup.setup_miner(miner_setup()).await;
+    assert!(
+        matches!(second, Err(DeviceSetupError::InProgress)),
+        "a setup waiting for boser outlives its request and must still refuse another: {second:?}"
+    );
+    std::fs::write(&config, "").expect("BUG: write the config as boser would");
+    tokio::time::sleep(BOSER_RESPAWN).await;
+
+    assert!(
+        !miner.setup.in_progress.load(Ordering::Acquire),
+        "a finished setup lets the next one in"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn bosminer_waits_until_boser_writes_its_config() {
+    let dir = tempfile::tempdir().expect("BUG: create a temp dir");
+    let config = dir.path().join("bosminer.toml");
+    let services = ServiceRecorder::new(config.clone());
+    let run = start(&services);
+    tokio::spawn(async move {
+        tokio::time::sleep(BOSER_RESPAWN).await;
+        std::fs::write(config, "").expect("BUG: write the config as boser would");
+    });
+
+    let outcome = run
+        .outcome
+        .await
+        .expect("BUG: the setup reports its outcome");
+
+    // Read at once: an outcome sent before the config appeared leaves bosminer out.
+    assert_eq!(
+        services.calls(),
+        [
+            started("boser", BosminerConfig::Missing),
+            started("bosminer", BosminerConfig::Written)
+        ]
+    );
+    assert!(outcome.is_ok(), "{outcome:?}");
+    assert_eq!(
+        *run.state.subscribe().borrow(),
+        Some(InitSetupState::DeviceSetupSuccess)
+    );
+    assert!(
+        !run.manager
+            .network_manager()
+            .provisioning()
+            .is_setup_pending()
+            .await
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn bosminer_never_starts_when_boser_writes_no_config() {
+    let dir = tempfile::tempdir().expect("BUG: create a temp dir");
+    let config = dir.path().join("bosminer.toml");
+    let services = ServiceRecorder::new(config.clone());
+    let run = start(&services);
+
+    let outcome = run
+        .outcome
+        .await
+        .expect("BUG: the setup reports its outcome");
+    run.task.await.expect("BUG: the setup task does not panic");
+
+    assert!(
+        matches!(outcome, Err(DeviceSetupError::StartServices(_))),
+        "{outcome:?}"
+    );
+    assert_eq!(
+        services.calls(),
+        [
+            started("boser", BosminerConfig::Missing),
+            ServiceCall::Reboot
+        ]
+    );
+    assert_eq!(
+        *run.state.subscribe().borrow(),
+        Some(InitSetupState::UnexpectedError { restarting: true })
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn service_failure_after_advance_is_reported() {
+    let dir = tempfile::tempdir().expect("BUG: create a temp dir");
+    let config = dir.path().join("bosminer.toml");
+    std::fs::write(&config, "").expect("BUG: write the config as boser would");
+    let services = ServiceRecorder::new(config.clone()).failing("bosminer");
+    let run = start(&services);
+
+    let outcome = run
+        .outcome
+        .await
+        .expect("BUG: the setup reports its outcome");
+    run.task.await.expect("BUG: the setup task does not panic");
+
+    assert!(
+        matches!(outcome, Err(DeviceSetupError::StartServices(_))),
+        "{outcome:?}"
+    );
+    assert_eq!(
+        services.calls(),
+        [
+            started("boser", BosminerConfig::Written),
+            started("bosminer", BosminerConfig::Written),
+            ServiceCall::Reboot
+        ]
+    );
+    assert_eq!(
+        *run.state.subscribe().borrow(),
+        Some(InitSetupState::UnexpectedError { restarting: true })
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_dropped_request_does_not_cancel_the_miner_setup() {
+    let dir = tempfile::tempdir().expect("BUG: create a temp dir");
+    let config = dir.path().join("bosminer.toml");
+    let services = ServiceRecorder::new(config.clone());
+    let miner = Device::miner(&services).await;
+
+    let request = tokio::time::timeout(BOSER_RESPAWN, miner.setup.setup_miner(miner_setup())).await;
+    assert!(
+        request.is_err(),
+        "the request ends while boser has written no config: {request:?}"
+    );
+    std::fs::write(&config, "").expect("BUG: write the config as boser would");
+    tokio::time::sleep(BOSER_RESPAWN).await;
+
+    assert_eq!(
+        services.calls(),
+        [
+            started("boser", BosminerConfig::Missing),
+            started("bosminer", BosminerConfig::Written)
+        ]
+    );
+}
+
+fn miner_setup() -> MinerSetupParams {
+    MinerSetupParams {
+        device: DeviceSetupConfig {
+            timezone: Timezone::default(),
+            system_password: None,
+            time_system: TimeSystem::default(),
+            date_format: DateFormat::default(),
+            number_format: NumberFormat::default(),
+            data_collection: false,
+            temperature_unit: TemperatureUnit::default(),
+            unit_system: UnitSystem::default(),
+        },
+        network: None,
+        hostname: None,
+        pool: PoolEntry {
+            url: "stratum+tcp://pool.example:3333".to_owned(),
+            user: "worker".to_owned(),
+            password: None,
+        },
+    }
 }
