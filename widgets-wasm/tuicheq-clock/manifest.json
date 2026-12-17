@@ -1,0 +1,73 @@
+{
+  "$schema": "../../bmc-widget-manifest/manifest.schema.json",
+  "uid": "6aa295bb-9699-4175-b7e1-e0b789ee2259",
+  "version": "0.1.0",
+  "name": "Tuicheq Clock",
+  "description": "Edge-to-edge digital clock in large numerals",
+  "author": {
+    "name": "Braiins Forge",
+    "url": "https://braiinsforge.com"
+  },
+  "binary": "bin/tuicheq-clock",
+  "icon": "assets/icon.svg",
+  "category": "clock",
+  "settings": [],
+  "supported_viewports": [
+    {
+      "type": "rectangular",
+      "min_width": 317,
+      "max_width": 1280,
+      "min_height": 238,
+      "max_height": 480
+    }
+  ],
+  "params": {
+    "show_seconds": {
+      "name": "Show seconds",
+      "description": "Display seconds after the minutes. The small size always shows hours and minutes only.",
+      "type": "boolean",
+      "default_value": true
+    },
+    "digit_color": {
+      "name": "Color",
+      "description": "Color of the numerals",
+      "type": "string",
+      "default_value": "white",
+      "enum_values": [
+        {
+          "value": "white",
+          "label": "White"
+        },
+        {
+          "value": "orange",
+          "label": "Orange"
+        },
+        {
+          "value": "red",
+          "label": "Red"
+        },
+        {
+          "value": "green",
+          "label": "Green"
+        },
+        {
+          "value": "cyan",
+          "label": "Cyan"
+        }
+      ],
+      "enum_control": "radio"
+    },
+    "blink_separator": {
+      "name": "Blink separator",
+      "description": "Blink the colons once a second",
+      "type": "boolean",
+      "default_value": false
+    },
+    "timezone_override": {
+      "name": "Timezone",
+      "description": "Timezone to display the clock in. Defaults to the system timezone.",
+      "type": "timezone",
+      "optional": true
+    }
+  }
+}

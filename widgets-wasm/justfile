@@ -23,5 +23,7 @@ mod photo-frame 'photo-frame'
 mod spacex-launch 'spacex-launch'
 # Ticker List widget: sim-backed dev, gallery captures and fixture recording.
 mod ticker-list 'ticker-list'
+# Tuicheq Clock widget: fixture recording.
+mod tuicheq-clock 'tuicheq-clock'
 # Weather widget: sim-backed dev, gallery captures and fixture recording.
 mod weather 'weather'

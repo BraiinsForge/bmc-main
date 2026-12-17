@@ -40,6 +40,7 @@ members = [
     "spacex-launch",
     "ticker-list",
     "ticker-single",
+    "tuicheq-clock",
     "weather",
 ]
 
