@@ -407,8 +407,7 @@ impl RenderAssets for FemtoVgRenderer {
                 .mesh_renderer
                 .as_ref()
                 .is_some_and(|mesh| mesh.has_resident_prefix(prefix))
-            // Reclaiming a layer deletes a femtovg image, so the eviction needs
-            // the GPU lock.
+            // Reclaiming a layer deletes a femtovg image, so the eviction is GPU work.
             || self.static_layers.keys().any(|owner| owner.is_widget(prefix))
     }
 

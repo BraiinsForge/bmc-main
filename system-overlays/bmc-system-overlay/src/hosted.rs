@@ -39,9 +39,8 @@ use crate::surface::LayerSurfaceClient;
 use crate::touch_latency::{Hold, TouchLatency, TouchLatencyReport, monotonic_ms};
 
 /// Bound on how long `HostedOverlay::hide` waits for its presentation fence
-/// before unmapping anyway. Covers a repaint under cross-process GPU-lock
-/// contention (device traces showed ~112 ms worst-case frame gaps) while
-/// bounding how long a wedged compositor can defer the unmap.
+/// before unmapping anyway.
+/// Covers a slow repaint while bounding how long a wedged compositor can defer the unmap.
 const UNMAP_FENCE_TIMEOUT: Duration = Duration::from_millis(150);
 
 /// A system overlay hosted inside another process (e.g. bmc-wasm-host). It owns

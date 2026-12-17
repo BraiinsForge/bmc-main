@@ -1,7 +1,7 @@
 # System Overlay Framework
 
 The `bmc-system-overlay` crate is the shared plumbing every overlay builds on. It owns the layer-shell client, the
-double-buffered DMA-BUF render target, the GPU-fence handoff, the declarative tree UI, the connectivity prober, and both
+double-buffered DMA-BUF render target, the GPU handoff, the declarative tree UI, the connectivity prober, and both
 run-mode entrypoints. A concrete overlay is a small crate that implements one trait and ships a `main.rs` calling
 `run_standalone`.
 
@@ -209,18 +209,18 @@ full-width top strip); that event is drained for protocol correctness but must n
 The compositor must reclaim its side too — drop the imported texture and release the buffer on the NULL-buffer unmap.
 That half is in [`compositor-integration.md`](compositor-integration.md).
 
-## GPU fence discipline
+## GPU handoff
 
-The GPU is an etnaviv Vivante part on MMUv2 with per-context address spaces; cross-context in-flight job interleaving
-causes scene-freeze MMU faults, worked around by the cross-process lock at `/run/bmc-gpu-render.lock` and by waiting on
-a GL fence before handing a buffer to the compositor. Overlays fit the existing discipline rather than open a new hole:
+Every renderer flushes its GL commands before it hands a buffer to the compositor, and no handoff waits for the GPU on
+the CPU. The kernel attaches each submitted job's fence to the DMA-BUFs it touches, so the compositor's sampling and the
+display's scanout wait for the rendering on their own. On the Deck's etnaviv GPU this needs Mesa MR 43510, in 26.1.7 and
+26.2 on: older releases could flush the command stream after resetting the GPU state and leave the next job running on
+stale state.
 
-- **Hosted** overlays render inside the host's existing GL context and render loop. They add no new GPU context and ride
-  the host's serialization and fence handoff — an overlay's buffer is published under the same GL-fence-before-handoff
-  rule as a widget's. `render_hosted_overlay` stages the frame under the GPU lock, then exports.
-- **Standalone** overlays are separate processes with their own GL context — exactly the cross-context client the lock
-  exists for. `run_standalone` acquires `/run/bmc-gpu-render.lock` (via `GpuRenderLock::from_env`) and `wait_for_gpu`
-  waits on an EGL fence (falling back to `glFinish`) around the submit.
+- **Hosted** overlays render inside the host's GL context and render loop. `render_hosted_overlay` stages and flushes
+  the frame like a widget's, then exports.
+- **Standalone** overlays are separate processes with their own GL context. `run_standalone` calls `flush_gl` between
+  painting a frame and submitting it.
 
 `OverlayRenderTarget` is a double-buffered DMA-BUF target with `wl_buffer.release` tracking: it pairs two
 lazily-allocated export buffers with a cache of minted `wl_buffer`s so a compositor release frees the matching slot for
@@ -256,7 +256,7 @@ changes preserve the stretched surface size; no custom placement protocol is req
 
 - On opening or a content change, paint current content and submit an unshifted buffer at the current surface offset.
 - While `can_reuse_content(now)` is true and the surface is mapped, commit only changed placement. Skip client-side
-  layout, painting, GPU copies, fence waits, and buffer export.
+  layout, painting, GPU copies, GL flushes, and buffer export.
 - Keep asset prewarming at startup, but no separate panel-image cache or hidden refresh work. Hiding releases the export
   buffers; the next opening paints again.
 

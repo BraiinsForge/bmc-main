@@ -30,10 +30,6 @@
 //! fence before it samples. The wait is server-side (`glWaitSync`): it orders
 //! the GPU's own queues and never blocks the UI thread, which a client wait
 //! (`glClientWaitSync`) would.
-//!
-//! `bmc-gpu-render-lock` answers a similar question for the device, but only
-//! for OpenGL ES — the testbed asks for a desktop context first
-//! (`window.rs`), so its `GL_VERSION` never matches that crate's ES prefix.
 
 /// How the compositor orders itself behind a view's rendering.
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]

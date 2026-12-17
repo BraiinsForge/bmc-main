@@ -95,14 +95,16 @@ On `BMM101` the driver shapes what a clip costs:
 - With `drm.debug=0x04` the driver logs each window it sends as `[drm:mipi_dbi_fb_dirty] Flushing [FB:n] WxH+X+Y`.
 
 On the GC400 the diff pass costs about 10 ms per frame, so a frame that changes everywhere pays that on top of the full
-transfer. Its readback also waits for the composition and swizzle it samples, which takes another 8–9 ms that every
-frame spent in a separate GPU wait before. `diff=` therefore reads about 18 ms, and the GPU wait runs only on frames
-sent whole without a diff. Dropping the separate wait saved about 1.5 ms per frame on `BMM101`. A tick of the analog
-clock, whose second hand changes a few thousand pixels, sends about 9 KB in about 5 ms instead of 307 KB in 81 ms.
-Unchanged frames, such as those caused by off-screen widgets committing, no longer reach the panel at all. A CPU compare
-of the mapped scanout buffers took 15.5 ms per frame and more than doubled the compositor's CPU load, which is why the
-diff runs on the GPU. Damage reported by the widgets would not send less: the analog clock's dynamic regions cover its
-whole dial, and widgets that render through the guest change their static layer every frame.
+transfer. Its readback also waits for the composition and swizzle it samples, which takes another 8–9 ms, so `diff=`
+reads about 18 ms. Unless a screen capture reads it back, a frame sent whole without a diff waits for nothing on the
+CPU: finishing the frame submits its GL work, and the display driver waits on the buffer's fence before scanning it out.
+The scanout buffers are the panel's dumb buffers imported into etnaviv, so the swizzle pass's write fence sits in the
+reservation the driver's `prepare_fb` waits on. A tick of the analog clock, whose second hand changes a few thousand
+pixels, sends about 9 KB in about 5 ms instead of 307 KB in 81 ms. Unchanged frames, such as those caused by off-screen
+widgets committing, no longer reach the panel at all. A CPU compare of the mapped scanout buffers took 15.5 ms per frame
+and more than doubled the compositor's CPU load, which is why the diff runs on the GPU. Damage reported by the widgets
+would not send less: the analog clock's dynamic regions cover its whole dial, and widgets that render through the guest
+change their static layer every frame.
 
 The Deck and `BFM100` keep `FullFrame`. On the Deck, the LTDC scans the whole frame out to its ST7703 panel in DSI video
 mode every refresh, and its plane has no `FB_DAMAGE_CLIPS` (`Primary plane takes damage clips: false`), so partial

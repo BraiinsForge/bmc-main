@@ -3414,7 +3414,7 @@ mod tests {
 
         assert!(
             runtime.last_asset_suspension_for_test().is_none(),
-            "suspending a slot about to be torn down only holds the GPU lock longer"
+            "suspending a slot about to be torn down is wasted GPU work"
         );
     }
 
@@ -3430,7 +3430,7 @@ mod tests {
 
         assert!(
             runtime.last_asset_suspension_for_test().is_none(),
-            "suspending a slot about to be torn down only holds the GPU lock longer"
+            "suspending a slot about to be torn down is wasted GPU work"
         );
     }
 

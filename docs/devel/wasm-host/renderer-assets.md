@@ -165,9 +165,9 @@ upload being replaced or collected meanwhile. A widget that drops its `Picture` 
 
 ## Host-loop GPU scope
 
-The host stages CPU-side delivery readiness for every slot. It enters the cross-process GPU lock and completion-fence
-scope only when staged lifecycle or delivery work can access the renderer, or a widget evicted assets outside a render
-scope. Dormant reservations alone therefore add no GPU lock or fence to an idle loop iteration.
+The host stages CPU-side delivery readiness for every slot. It flushes GL only after staged lifecycle or delivery work
+that can access the renderer, or after a widget evicted assets outside a render scope. Dormant reservations alone
+therefore add no flush to an idle loop iteration.
 
 ## Observability
 

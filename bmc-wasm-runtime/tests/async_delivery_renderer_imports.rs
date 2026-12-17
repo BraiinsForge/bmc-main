@@ -259,7 +259,7 @@ fn fetch_response_callback_can_register_renderer_asset() {
     let (gpu_accessed, gpu_acquisitions) = poll_fetch_delivery(&mut runtime, &mut renderer);
     assert!(
         gpu_accessed,
-        "delivery must report the renderer import so the host fences its GPU work"
+        "delivery must report the renderer import so the host flushes its GL work"
     );
     assert_eq!(
         gpu_acquisitions, 1,
@@ -273,7 +273,7 @@ fn fetch_response_callback_can_register_renderer_asset() {
 }
 
 #[test]
-fn fetch_response_callback_without_renderer_import_needs_no_gpu_fence() {
+fn fetch_response_callback_without_renderer_import_runs_without_gpu_access() {
     let Some(gl) = headless_egl::try_init(64, 64) else {
         return;
     };
@@ -302,13 +302,16 @@ fn fetch_response_callback_without_renderer_import_needs_no_gpu_fence() {
     let (gpu_accessed, gpu_acquisitions) = poll_fetch_delivery(&mut runtime, &mut renderer);
     assert!(
         !gpu_accessed,
-        "a pure guest callback must not request a GPU completion fence"
+        "a pure guest callback must not request a GL flush"
     );
-    assert_eq!(gpu_acquisitions, 0, "a pure callback must remain lock-free");
+    assert_eq!(
+        gpu_acquisitions, 0,
+        "a pure callback must not acquire GPU access"
+    );
 }
 
 #[test]
-fn fetch_response_callback_querying_a_resident_asset_needs_no_gpu_fence() {
+fn fetch_response_callback_querying_a_resident_asset_runs_without_gpu_access() {
     let Some(gl) = headless_egl::try_init(64, 64) else {
         return;
     };
@@ -350,7 +353,7 @@ fn fetch_response_callback_querying_a_resident_asset_needs_no_gpu_fence() {
     let (gpu_accessed, gpu_acquisitions) = poll_fetch_delivery(&mut runtime, &mut renderer);
     assert!(
         !gpu_accessed,
-        "a resident asset lookup must not request a GPU completion fence"
+        "a resident asset lookup must not request a GL flush"
     );
     assert_eq!(
         gpu_acquisitions, 0,
@@ -390,11 +393,11 @@ fn fetch_response_callback_drawing_text_is_skipped_without_gpu_access() {
     let (gpu_accessed, gpu_acquisitions) = poll_fetch_delivery(&mut runtime, &mut renderer);
     assert!(
         !gpu_accessed,
-        "a skipped drawing import must not request a GPU completion fence"
+        "a skipped drawing import must not request a GL flush"
     );
     assert_eq!(
         gpu_acquisitions, 0,
-        "a skipped drawing import stays lock-free"
+        "a skipped drawing import must not acquire GPU access"
     );
 }
 
@@ -428,10 +431,10 @@ fn fetch_response_callback_drawing_button_is_skipped_without_gpu_access() {
     let (gpu_accessed, gpu_acquisitions) = poll_fetch_delivery(&mut runtime, &mut renderer);
     assert!(
         !gpu_accessed,
-        "a skipped button import must not request a GPU completion fence"
+        "a skipped button import must not request a GL flush"
     );
     assert_eq!(
         gpu_acquisitions, 0,
-        "a skipped button import stays lock-free"
+        "a skipped button import must not acquire GPU access"
     );
 }

@@ -1364,7 +1364,7 @@ impl WasmWidgetRuntime {
     /// callback and registers it as a bitmap before requesting the next frame.
     /// The caller-owned renderer therefore has to be parked while delivery
     /// callbacks run, not just while `render()` runs.
-    /// Returns whether delivery accessed the renderer and requires a GPU fence.
+    /// Returns whether delivery accessed the renderer and requires a GL flush.
     ///
     /// # Errors
     ///

@@ -240,10 +240,9 @@ fn dismiss_eases_back_offscreen_then_reports_done() {
     assert!(s.dismiss_done(t0 + Duration::from_millis(400)));
 }
 
-// The host loop can stall past the end of the reveal ramp (GPU-lock
-// contention, slow widget passes). The last presented frame is then
-// mid-ramp, and without a final settle frame the panel freezes short of
-// the settled position until an unrelated repaint.
+// The host loop can stall past the end of the reveal ramp (slow widget passes).
+// The last presented frame is then mid-ramp, and without a final settle frame
+// the panel freezes short of the settled position until an unrelated repaint.
 #[test]
 fn ramp_end_between_ticks_still_renders_the_settle_frame() {
     let t0 = Instant::now();

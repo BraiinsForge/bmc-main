@@ -144,7 +144,7 @@ When a slot is eligible, `WidgetSlot::render` does the GPU work:
 05. Begin a femtovg frame on the shared renderer, cleared unless the buffer is kept (`TargetContents::begin_frame`).
 06. Call `runtime.with_renderer(..., |rt| rt.render(delta_ms, contents))`.
 07. Flush femtovg.
-08. Finish GL work.
+08. Flush GL work, submitting it to the GPU without waiting for it to complete.
 09. Export the current buffer metadata and swap to the next buffer slot.
 10. Submit the matching cached `wl_buffer` to the compositor.
 11. Flush the Wayland connection.
@@ -211,9 +211,8 @@ keep the host waking at that cadence.
 
 After Wayland/control dispatch and lifecycle application, the loop stages delivery readiness for every slot. CPU-only
 work can be staged without acquiring the renderer. If pending lifecycle or callback work can access the renderer, the
-host enters the cross-process GPU lock, polls the staged renderer deliveries, and waits for GPU completion before
-leaving the scope. An idle slot, including a dormant slot with suspended reservations, does not acquire the lock or
-issue a fence merely because it exists.
+host polls the staged renderer deliveries and, if any of them touched the renderer, flushes GL once they are done. An
+idle slot, including a dormant slot with suspended reservations, issues no flush merely because it exists.
 
 Deliveries include completed fetches and image decodes, sockets, WebSocket and discovery events, delayed work, and
 lifecycle hooks, and evictions a widget made outside a render scope. A callback may mutate guest state and request a

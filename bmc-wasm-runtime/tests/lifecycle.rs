@@ -1612,7 +1612,7 @@ fn rendererless_delivery_retains_pending_sleep_edge() {
     };
     assert!(
         !runtime.has_pending_lifecycle(),
-        "an idle runtime must not require a GPU-locked lifecycle flush"
+        "an idle runtime must not require a GL flush"
     );
 
     assert!(runtime.notify_dormant());
@@ -1828,7 +1828,7 @@ fn rendererless_dormant_poll_defers_uncached_image_decode_without_upload() {
     assert!(!runtime.has_pending_image_decodes());
     assert!(
         !renderer_accessed,
-        "discarding an uncached dormant decode must not request a GPU fence"
+        "discarding an uncached dormant decode must not request a GL flush"
     );
     assert_eq!(
         runtime.call_export_i32("dropped_count"),
