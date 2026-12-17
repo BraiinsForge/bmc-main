@@ -40,7 +40,7 @@ use glow::HasContext;
 use smithay::{
     backend::{
         drm::DrmDeviceFd,
-        egl::{EGLContext, EGLDisplay, fence::EGLFence},
+        egl::{EGLContext, EGLDisplay},
     },
     reexports::gbm::{
         AsRaw, BufferObject, BufferObjectFlags, Device as GbmDevice, Format as GbmFormat,
@@ -162,9 +162,8 @@ pub struct EglContext {
     gbm: GbmDevice<DrmDeviceFd>,
     /// Raw EGL display handle for extension calls.
     egl_display_raw: *mut c_void,
-    /// EGL display (smithay wrapper, kept for lifetime).
-    egl_display: EGLDisplay,
     /// EGL context (kept alive for GL operations).
+    /// It holds the EGL display that `egl_display_raw` points to.
     #[expect(dead_code, reason = "kept alive for GL operations")]
     context: EGLContext,
     /// OpenGL ES context via glow.
@@ -245,7 +244,6 @@ impl EglContext {
         Ok(Self {
             gbm,
             egl_display_raw,
-            egl_display,
             context: egl_context,
             gl,
             egl_get_error,
@@ -275,16 +273,6 @@ impl EglContext {
     #[must_use]
     pub fn gl(&self) -> &glow::Context {
         &self.gl
-    }
-
-    /// Submit pending GL commands and wait for completion with an EGL fence.
-    pub fn wait_for_egl_fence(&self) -> Result<()> {
-        let fence = EGLFence::create(&self.egl_display).context("Failed to create EGL fence")?;
-        let completed = fence
-            .client_wait(None, true)
-            .context("Failed to wait for EGL fence")?;
-        anyhow::ensure!(completed, "EGL fence wait returned before completion");
-        Ok(())
     }
 
     /// Allocate an export buffer (GBM BO + EGLImage + GL texture + FBO).

@@ -18,8 +18,8 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
-//! GPU frame helpers for system overlays: an EGL fence wait that makes an
-//! exported DMA-BUF safe to hand to the compositor, and a double-buffered
+//! GPU frame helpers for system overlays: a GL flush that submits a frame
+//! before its exported DMA-BUF goes to the compositor, and a double-buffered
 //! render target wrapping `bmc_widget`'s export-buffer machinery with the
 //! `wl_buffer.release` bookkeeping the compositor drives.
 
@@ -37,18 +37,11 @@ use wayland_client::protocol::wl_buffer;
 use crate::buffer_damage::repainted_regions;
 use crate::{FrameKind, OverlayViewport, RenderOutcome, SystemOverlay, paint_surface_frame};
 
-/// Stall the CPU until the GPU has finished the submitted commands, so the
-/// exported DMA-BUF is safe to hand to the compositor. Uses an EGL fence;
-/// falls back to `glFinish` if the fence fails.
-///
-/// Mirrors `bmc-wasm-host`'s private `Host::wait_for_egl_fence`; keep the
-/// fence/`glFinish` fallback policy in sync with it.
-pub fn wait_for_gpu(egl: &EglContext) {
-    if let Err(e) = egl.wait_for_egl_fence() {
-        tracing::warn!(?e, "EGL fence wait failed; falling back to glFinish");
-        unsafe {
-            egl.gl().finish();
-        }
+/// Submit pending GL commands before an exported DMA-BUF goes to the compositor.
+/// The kernel fences the buffer, and the compositor's reads wait on it.
+pub fn flush_gl(egl: &EglContext) {
+    unsafe {
+        egl.gl().flush();
     }
 }
 

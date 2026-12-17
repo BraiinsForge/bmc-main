@@ -8,7 +8,6 @@ description = "Framework for privileged wlr-layer-shell system overlays"
 
 [dependencies]
 anyhow.workspace = true
-bmc-gpu-render-lock.workspace = true
 bmc-intl.workspace = true
 bmc-net-observe.workspace = true
 bmc-platform.workspace = true

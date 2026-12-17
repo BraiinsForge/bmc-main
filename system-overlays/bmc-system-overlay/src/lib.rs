@@ -41,7 +41,7 @@ mod tree;
 pub use bmc_platform::DisplayShape;
 pub use bmc_shared_utils::language::Language;
 pub use connectivity::{Snapshot, SnapshotVersion, VersionedSnapshot, snapshot_if_changed};
-pub use gpu::{OverlayRenderTarget, export_contents, wait_for_gpu};
+pub use gpu::{OverlayRenderTarget, export_contents};
 pub use hosted::HostedOverlay;
 pub use icon::register_icon;
 pub use overlay::{

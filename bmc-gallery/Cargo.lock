@@ -901,15 +901,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "bmc-gpu-render-lock"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "rustix 0.38.44",
- "tracing",
-]
-
-[[package]]
 name = "bmc-intl"
 version = "0.1.0"
 dependencies = [
@@ -1167,7 +1158,6 @@ name = "bmc-system-overlay"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "bmc-gpu-render-lock",
  "bmc-intl",
  "bmc-net-observe",
  "bmc-platform",

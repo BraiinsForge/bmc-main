@@ -1492,7 +1492,6 @@ name = "bmc-system-overlay"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "bmc-gpu-render-lock",
  "bmc-intl",
  "bmc-net-observe",
  "bmc-platform",
@@ -1918,7 +1917,6 @@ version = "0.1.0"
 dependencies = [
  "ab_glyph",
  "anyhow",
- "bmc-gpu-render-lock",
  "bmc-log",
  "bmc-shared-utils",
  "bmc-widget",
