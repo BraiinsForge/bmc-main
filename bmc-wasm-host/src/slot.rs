@@ -998,12 +998,11 @@ impl<S: SlotSurface> WidgetSlot<S> {
             );
             let wasm_basename = self.wasm_basename.as_str();
             let runtime = &mut self.runtime;
-            let gl_wait_phase = std::cell::Cell::new(HostRenderProfiling::start_phase());
+            let mut gl_flush_phase = HostRenderProfiling::start_phase();
 
-            let status = stage_frame_under_gpu_lock(
+            let status = stage_frame_and_flush(
                 shared,
                 FrameStaging::Retargeted,
-                "host_widget_render",
                 target_width,
                 target_height,
                 |shared| {
@@ -1032,11 +1031,11 @@ impl<S: SlotSurface> WidgetSlot<S> {
                     unsafe { &mut *ptr.as_ptr() }.flush();
                     HostRenderProfiling::log_phase(wasm_basename, "femtovg_flush", phase_start);
 
-                    gl_wait_phase.set(HostRenderProfiling::start_phase());
+                    gl_flush_phase = HostRenderProfiling::start_phase();
                     Ok(status)
                 },
-                || HostRenderProfiling::log_phase(wasm_basename, "gl_wait", gl_wait_phase.get()),
             )?;
+            HostRenderProfiling::log_phase(wasm_basename, "gl_flush", gl_flush_phase);
 
             let phase_start = HostRenderProfiling::start_phase();
             let (dmabuf, slot_idx) = egl_target.buffers.export_and_swap()?;
@@ -1117,23 +1116,7 @@ impl<S: SlotSurface> WidgetSlot<S> {
         Ok(())
     }
 
-    pub fn shutdown(
-        self,
-        shared: &mut SharedHost,
-        renderer: &mut FemtoVgRenderer,
-    ) -> anyhow::Result<()> {
-        let gpu_render_lock = shared.acquire_gpu_render_lock("host_widget_shutdown")?;
-        self.shutdown_with_gpu_access(shared, renderer);
-        shared.flush_and_wait_gl();
-        drop(gpu_render_lock);
-        Ok(())
-    }
-
-    pub(crate) fn shutdown_with_gpu_access(
-        mut self,
-        shared: &mut SharedHost,
-        renderer: &mut FemtoVgRenderer,
-    ) {
+    pub fn shutdown(mut self, shared: &mut SharedHost, renderer: &mut FemtoVgRenderer) {
         // The buffers destroyed below free their stencil only if the frame FBO lets go of it.
         shared.scratch.release_export(&shared.egl);
         let asset_namespace = self.runtime.asset_namespace();
@@ -1158,6 +1141,7 @@ impl<S: SlotSurface> WidgetSlot<S> {
         }
         drop(self.surface);
         drop(self.control_socket);
+        shared.flush_gl();
     }
 
     fn deliver_coalesced_snapshots(
@@ -1652,41 +1636,25 @@ pub(crate) enum FrameStaging {
     Retargeted,
 }
 
-/// Acquire the GPU render lock, prepare the shared scratch FBO, normalise GL
-/// state, execute `render_fn` under the lock, then fence-wait and drop the
-/// lock before returning. `on_after_fence` fires immediately after the fence
-/// completes and before the lock is released (callers use it to record timing
-/// phases that span only the fence wait).
+/// Prepare the shared scratch FBO, normalise GL state, execute `render_fn`, then flush.
 ///
-/// Lock invariant: the GPU render lock is held from acquisition until after
-/// [`SharedHost::flush_and_wait_gl`] completes, then dropped. Any
-/// `export_and_swap` call must happen AFTER this function returns.
-///
-/// `render_fn` receives `&mut SharedHost` so it can retarget `shared.scratch`
-/// and access `shared.egl`. It must NOT
-/// call [`SharedHost::flush_and_wait_gl`] itself — the helper owns that step.
-pub(crate) fn stage_frame_under_gpu_lock<F, T, G>(
+/// `render_fn` receives `&mut SharedHost` to retarget `shared.scratch` and reach `shared.egl`.
+pub(crate) fn stage_frame_and_flush<F, T>(
     shared: &mut SharedHost,
     staging: FrameStaging,
-    lock_label: &'static str,
     w: u32,
     h: u32,
     render_fn: F,
-    on_after_fence: G,
 ) -> anyhow::Result<T>
 where
     F: FnOnce(&mut SharedHost) -> anyhow::Result<T>,
-    G: FnOnce(),
 {
-    let gpu_render_lock = shared.acquire_gpu_render_lock(lock_label)?;
     if staging == FrameStaging::Shared {
         let _ = shared.scratch.begin_frame(&shared.egl, w, h);
     }
     normalize_gl_state(&shared.egl, w, h);
     let result = render_fn(shared);
-    shared.flush_and_wait_gl();
-    on_after_fence();
-    drop(gpu_render_lock);
+    shared.flush_gl();
     result
 }
 

@@ -329,9 +329,7 @@ pub fn drain_and_shutdown(
                 wasm = %slot.wasm_basename,
                 "slot drained on fatal exit",
             );
-            if let Err(error) = slot.shutdown(shared, renderer) {
-                tracing::error!(?error, "failed to release drained widget GPU resources");
-            }
+            slot.shutdown(shared, renderer);
             count += 1;
         }
     }
@@ -341,9 +339,7 @@ pub fn drain_and_shutdown(
             wasm = %slot.wasm_basename,
             "pending slot drained on fatal exit",
         );
-        if let Err(error) = slot.shutdown(shared, renderer) {
-            tracing::error!(?error, "failed to release pending widget GPU resources");
-        }
+        slot.shutdown(shared, renderer);
         count += 1;
     }
     count
@@ -364,7 +360,6 @@ pub fn drain_if_err<T>(
 }
 
 const LISTENER_INDEX: usize = 0;
-const GPU_CLEANUP_RETRY_AFTER_FAILURE: Duration = Duration::from_secs(1);
 
 /// Publish this host's live cache tokens to its GC-root file. Best-effort: a
 /// write failure is logged, never fatal — the next tick retries.
@@ -489,31 +484,23 @@ fn advance_pending_configures(
     schedule_gc_after_load(loaded, next_gc);
 }
 
-fn run_renderer_delivery_scope_if_ready<Guard>(
+fn run_renderer_delivery_scope_if_ready(
     ready: bool,
-    mut acquire: impl FnMut() -> anyhow::Result<Guard>,
     deliver: impl FnOnce(&mut dyn FnMut() -> anyhow::Result<()>) -> anyhow::Result<bool>,
-    fence: impl FnOnce(),
+    flush: impl FnOnce(),
 ) -> anyhow::Result<bool> {
     if !ready {
         return Ok(false);
     }
     let _validation = bmc_render::gpu_access::GpuAccessValidationScope::enter();
-    let mut guard = None;
-    let delivery_result = {
-        let mut require_gpu_access = || {
-            if guard.is_none() {
-                guard = Some(acquire()?);
-            }
-            Ok(())
-        };
-        deliver(&mut require_gpu_access)
-    };
-    let gpu_accessed = guard.is_some();
+    let mut gpu_accessed = false;
+    let delivery_result = deliver(&mut || {
+        gpu_accessed = true;
+        Ok(())
+    });
     if gpu_accessed {
-        fence();
+        flush();
     }
-    drop(guard);
     let runtime_reported_gpu_access = delivery_result?;
     debug_assert_eq!(runtime_reported_gpu_access, gpu_accessed);
     Ok(gpu_accessed)
@@ -538,39 +525,23 @@ struct PostPollState<'a> {
 /// of `self.slots`, so a `&mut self` receiver would collide with it.
 ///
 /// The layer is the largest thing a dormant slot keeps, and the renderer owning
-/// it lives on the host rather than the slot. Dropping it deletes a texture, so
-/// it takes the GPU lock like any other renderer mutation; waking pre-warms a
-/// render, so the re-capture lands before the scene is on screen.
-///
-/// `Err(())` means the GPU lock failed and the caller should skip this slot.
+/// it lives on the host rather than the slot.
+/// Dropping it deletes a texture, so it ends in a GL flush like any other renderer mutation;
+/// waking pre-warms a render, so the re-capture lands before the scene is on screen.
 fn advance_slot_lifecycle(
     shared: &mut SharedHost,
     slot: &mut WidgetSlot,
     now: Instant,
     renderer_ptr: NonNull<dyn bmc_render::renderer::Renderer>,
-) -> Result<(), ()> {
+) {
     let hook = if slot.has_lifecycle_gpu_work(now) {
-        match shared.with_gpu_render_lock("host_widget_lifecycle", |shared| {
-            Ok(slot.apply_lifecycle(now, &shared.egl))
-        }) {
-            Ok(hook) => hook,
-            Err(error) => {
-                tracing::error!(?error, "failed to apply widget GPU lifecycle work");
-                return Err(());
-            }
-        }
+        shared.mutate_gl_and_flush(|shared| slot.apply_lifecycle(now, &shared.egl))
     } else {
         slot.apply_lifecycle(now, &shared.egl)
     };
-    if hook == Some(LifecycleHook::Sleep)
-        && let Err(error) = shared.with_gpu_render_lock("host_widget_layer_release", |_shared| {
-            slot.runtime.release_static_layer(renderer_ptr);
-            Ok(())
-        })
-    {
-        tracing::error!(?error, "failed to release the dormant static layer");
+    if hook == Some(LifecycleHook::Sleep) {
+        shared.mutate_gl_and_flush(|_shared| slot.runtime.release_static_layer(renderer_ptr));
     }
-    Ok(())
 }
 
 impl ControlFirstPostPoll for PostPollState<'_> {
@@ -617,20 +588,12 @@ impl ControlFirstPostPoll for PostPollState<'_> {
                 continue;
             }
             slot.refresh_network();
-            if slot.has_retired_render_target_cleanup()
-                && let Err(error) =
-                    self.shared
-                        .with_gpu_render_lock("host_widget_target_reclaim", |shared| {
-                            slot.reclaim_retired_render_targets(shared);
-                            Ok(())
-                        })
-            {
-                tracing::error!(?error, "failed to reclaim retired widget GPU resources");
+            if slot.has_retired_render_target_cleanup() {
+                self.shared
+                    .mutate_gl_and_flush(|shared| slot.reclaim_retired_render_targets(shared));
             }
             let now = Instant::now();
-            if advance_slot_lifecycle(self.shared, slot, now, self.renderer_ptr).is_err() {
-                continue;
-            }
+            advance_slot_lifecycle(self.shared, slot, now, self.renderer_ptr);
             slot.advance_runtime_time(chrono::Local::now().fixed_offset(), now);
             slot.runtime.stage_deliveries();
             let renderer_delivery_ready = slot.runtime.has_staged_renderer_delivery();
@@ -644,7 +607,6 @@ impl ControlFirstPostPoll for PostPollState<'_> {
                 .then(|| tracing::info_span!("widget", wasm = %slot.wasm_basename).entered());
             let delivery_result = run_renderer_delivery_scope_if_ready(
                 renderer_delivery_ready,
-                || self.shared.acquire_gpu_render_lock("host_widget_delivery"),
                 |require_gpu_access| {
                     #[cfg(feature = "profiling")]
                     {
@@ -656,7 +618,7 @@ impl ControlFirstPostPoll for PostPollState<'_> {
                             require_gpu_access,
                         )
                 },
-                || self.shared.flush_and_wait_gl(),
+                || self.shared.flush_gl(),
             );
             let renderer_accessed = match delivery_result {
                 Ok(renderer_accessed) => renderer_accessed,
@@ -756,15 +718,6 @@ fn run_loop(
         {
             wake = Some(wake.map_or(remaining, |current| current.min(remaining)));
         }
-        if !pending_shutdown.is_empty()
-            || overlays
-                .iter()
-                .any(|overlay| !overlay.running() || overlay.is_failed())
-        {
-            wake = Some(wake.map_or(GPU_CLEANUP_RETRY_AFTER_FAILURE, |duration| {
-                duration.min(GPU_CLEANUP_RETRY_AFTER_FAILURE)
-            }));
-        }
         // -1 = block-forever sentinel; only when slots, pending admissions,
         // and overlays have no deadline or work.
         let slot_timeout = wake.map_or(-1, |d| i32::try_from(d.as_millis()).unwrap_or(i32::MAX));
@@ -858,7 +811,7 @@ fn run_loop(
         for overlay in overlays.iter_mut() {
             if let Err(e) = overlay.dispatch_with_target_resize(
                 |target, client, free_before_resize, width, height| {
-                    shared.with_gpu_render_lock("host_overlay_dispatch_resize", |shared| {
+                    shared.mutate_gl_and_flush(|shared| {
                         if free_before_resize {
                             target.free_for_hide(&shared.egl, client)?;
                         }
@@ -872,10 +825,7 @@ fn run_loop(
                 tracing::error!("ovl-dsp {}", overlay_dispatch_error_kind(&e));
                 overlay.mark_failed();
             }
-            if let Err(e) = crate::overlays::release_hidden_overlay(overlay, renderer_ptr, shared) {
-                tracing::error!("overlay release error, dropping overlay: {e}");
-                overlay.mark_failed();
-            }
+            crate::overlays::release_hidden_overlay(overlay, renderer_ptr, shared);
         }
 
         for overlay in overlays.iter_mut() {
@@ -883,19 +833,12 @@ fn run_loop(
             overlay.tick(now);
             if overlay.needs_hide() {
                 if let Err(e) = overlay.hide_with_target_cleanup(|target, client| {
-                    shared.with_gpu_render_lock("host_overlay_hide", |shared| {
-                        target.free_for_hide(&shared.egl, client)
-                    })
+                    shared.mutate_gl_and_flush(|shared| target.free_for_hide(&shared.egl, client))
                 }) {
                     tracing::error!("overlay hide error, dropping overlay: {e}");
                     overlay.mark_failed();
                 }
-                if let Err(e) =
-                    crate::overlays::release_hidden_overlay(overlay, renderer_ptr, shared)
-                {
-                    tracing::error!("overlay release error, dropping overlay: {e}");
-                    overlay.mark_failed();
-                }
+                crate::overlays::release_hidden_overlay(overlay, renderer_ptr, shared);
                 continue;
             }
             if !overlay.needs_render(now) {
@@ -987,17 +930,12 @@ fn run_loop(
         let mut idx = 0;
         while idx < overlays.len() {
             if !overlays[idx].running() || overlays[idx].is_failed() {
-                if let Err(error) = shared.with_gpu_render_lock("host_overlay_shutdown", |shared| {
+                shared.mutate_gl_and_flush(|shared| {
                     // SAFETY: the renderer outlives the loop, and the single-threaded host
                     // holds no other mutable reference to it during this pass.
                     let renderer = unsafe { &mut *renderer_ptr.as_ptr() };
                     overlays[idx].shutdown(&shared.egl, renderer);
-                    Ok(())
-                }) {
-                    tracing::error!(?error, "failed to release hosted overlay GPU resources");
-                    idx += 1;
-                    continue;
-                }
+                });
                 overlays.remove(idx);
             } else {
                 idx += 1;
@@ -1013,21 +951,9 @@ fn run_loop(
             }
         }
 
-        let mut retry_shutdown = Vec::new();
         for slot in pending_shutdown.drain(..) {
-            match shared.acquire_gpu_render_lock("host_widget_shutdown") {
-                Ok(gpu_render_lock) => {
-                    slot.shutdown_with_gpu_access(shared, renderer);
-                    shared.flush_and_wait_gl();
-                    drop(gpu_render_lock);
-                }
-                Err(error) => {
-                    tracing::error!(?error, "failed to release widget GPU resources; retrying");
-                    retry_shutdown.push(slot);
-                }
-            }
+            slot.shutdown(shared, renderer);
         }
-        *pending_shutdown = retry_shutdown;
 
         // Heartbeat + sweep on the next_gc deadline; republishing also picks up
         // teardowns. After a run the deadline resets a full period out.
@@ -1057,12 +983,7 @@ pub fn run_with_slots(
         &mut overlays,
     );
     for overlay in &mut overlays {
-        if let Err(error) = shared.with_gpu_render_lock("host_overlay_shutdown", |shared| {
-            overlay.shutdown(&shared.egl, renderer);
-            Ok(())
-        }) {
-            tracing::error!(?error, "failed to release hosted overlay GPU resources");
-        }
+        shared.mutate_gl_and_flush(|shared| overlay.shutdown(&shared.egl, renderer));
     }
     drain_if_err(result, slots, &mut pending_shutdown, shared, renderer)
 }
@@ -1198,118 +1119,76 @@ mod tests {
 
     #[test]
     fn idle_delivery_skips_the_gpu_scope() {
-        let lock_count = std::cell::Cell::new(0);
         let delivery_count = std::cell::Cell::new(0);
-        let fence_count = std::cell::Cell::new(0);
+        let flush_count = std::cell::Cell::new(0);
 
         run_renderer_delivery_scope_if_ready(
             false,
-            || {
-                lock_count.set(lock_count.get() + 1);
-                Ok(())
-            },
             |_require_gpu_access| {
                 delivery_count.set(delivery_count.get() + 1);
                 Ok(false)
             },
-            || fence_count.set(fence_count.get() + 1),
+            || flush_count.set(flush_count.get() + 1),
         )
         .expect("BUG: skipping an idle delivery scope cannot fail");
 
         assert_eq!(
-            (lock_count.get(), delivery_count.get(), fence_count.get()),
-            (0, 0, 0),
-            "an idle slot must acquire no GPU lock and issue no completion fence"
+            (delivery_count.get(), flush_count.get()),
+            (0, 0),
+            "an idle slot must run no guest code and issue no GL flush"
         );
 
         run_renderer_delivery_scope_if_ready(
             true,
-            || {
-                lock_count.set(lock_count.get() + 1);
-                Ok(())
-            },
             |require_gpu_access| {
                 delivery_count.set(delivery_count.get() + 1);
                 require_gpu_access()?;
                 require_gpu_access()?;
                 Ok(true)
             },
-            || fence_count.set(fence_count.get() + 1),
+            || flush_count.set(flush_count.get() + 1),
         )
         .expect("BUG: ready delivery scope must run successfully");
         assert_eq!(
-            (lock_count.get(), delivery_count.get(), fence_count.get()),
-            (1, 1, 1),
-            "ready guest work must run under one lock and one completion fence"
+            (delivery_count.get(), flush_count.get()),
+            (1, 1),
+            "ready guest work must end in exactly one GL flush"
         );
 
         run_renderer_delivery_scope_if_ready(
             true,
-            || {
-                lock_count.set(lock_count.get() + 1);
-                Ok(())
-            },
             |_require_gpu_access| {
                 delivery_count.set(delivery_count.get() + 1);
                 Ok(false)
             },
-            || fence_count.set(fence_count.get() + 1),
+            || flush_count.set(flush_count.get() + 1),
         )
         .expect("BUG: a staged event without a guest callback cannot fail");
         assert_eq!(
-            (lock_count.get(), delivery_count.get(), fence_count.get()),
-            (1, 2, 1),
-            "a staged event without runnable guest work must not issue a fence"
+            (delivery_count.get(), flush_count.get()),
+            (2, 1),
+            "a staged event without runnable guest work must not issue a flush"
         );
     }
 
     #[test]
-    fn failed_delivery_fences_gpu_work_before_releasing_the_lock() {
-        let lock_count = std::cell::Cell::new(0);
-        let fence_count = std::cell::Cell::new(0);
+    fn failed_delivery_still_flushes_its_gpu_work() {
+        let flush_count = std::cell::Cell::new(0);
 
         let result = run_renderer_delivery_scope_if_ready(
             true,
-            || {
-                lock_count.set(lock_count.get() + 1);
-                Ok(())
-            },
             |require_gpu_access| {
                 require_gpu_access()?;
                 anyhow::bail!("guest trapped after upload")
             },
-            || fence_count.set(fence_count.get() + 1),
+            || flush_count.set(flush_count.get() + 1),
         );
 
         assert!(result.is_err(), "the delivery error must propagate");
         assert_eq!(
-            (lock_count.get(), fence_count.get()),
-            (1, 1),
-            "submitted GPU work must be fenced before an error releases the lock"
-        );
-    }
-
-    #[test]
-    fn acquisition_failure_prevents_delivery_gpu_work() {
-        let fence_count = std::cell::Cell::new(0);
-        let gpu_work = std::cell::Cell::new(0);
-
-        let result = run_renderer_delivery_scope_if_ready(
-            true,
-            || -> anyhow::Result<()> { anyhow::bail!("flock failed") },
-            |require_gpu_access| {
-                require_gpu_access()?;
-                gpu_work.set(gpu_work.get() + 1);
-                Ok(true)
-            },
-            || fence_count.set(fence_count.get() + 1),
-        );
-
-        assert!(result.is_err(), "the acquisition failure must propagate");
-        assert_eq!(
-            (gpu_work.get(), fence_count.get()),
-            (0, 0),
-            "failed acquisition must prevent mutation and requires no completion fence"
+            flush_count.get(),
+            1,
+            "GL work queued before an error must still be submitted"
         );
     }
 

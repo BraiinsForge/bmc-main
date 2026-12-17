@@ -33,7 +33,7 @@ use super::make_renderbuffer;
 /// leased to every framebuffer of that size that attaches it.
 ///
 /// femtovg needs a stencil attachment but keeps nothing in it between draws,
-/// and the cross-process GPU lock serialises renders, so one per size serves them all.
+/// and a context runs its renders in submission order, so one per size serves them all.
 ///
 /// Keyed by size because GLES 2.0 requires every attachment on a framebuffer to share dimensions,
 /// which makes a mismatch impossible by construction.

@@ -147,44 +147,35 @@ pub fn prewarm_hosted_overlay(
         shared.scratch.max_size(),
         (w, h),
     );
-    crate::slot::stage_frame_under_gpu_lock(
-        shared,
-        crate::slot::FrameStaging::Shared,
-        "host_overlay_prewarm",
-        w,
-        h,
-        |_| {
-            // SAFETY: same invariants as `render_hosted_overlay` — `ptr` is non-null
-            // by construction and the renderer outlives this call; the prewarm pass
-            // runs before the event loop, one overlay at a time, so no other `&mut
-            // dyn Renderer` to this renderer is live.
-            let renderer = unsafe { &mut *ptr.as_ptr() };
-            begin_surface_frame(renderer, (w, h), TargetContents::Cleared);
-            overlay.prewarm(renderer, viewport);
-            renderer.flush();
-            Ok(())
-        },
-        || {},
-    )?;
+    crate::slot::stage_frame_and_flush(shared, crate::slot::FrameStaging::Shared, w, h, |_| {
+        // SAFETY: same invariants as `render_hosted_overlay` — `ptr` is non-null
+        // by construction and the renderer outlives this call; the prewarm pass
+        // runs before the event loop, one overlay at a time, so no other `&mut
+        // dyn Renderer` to this renderer is live.
+        let renderer = unsafe { &mut *ptr.as_ptr() };
+        begin_surface_frame(renderer, (w, h), TargetContents::Cleared);
+        overlay.prewarm(renderer, viewport);
+        renderer.flush();
+        Ok(())
+    })?;
     Ok(())
 }
 
-/// Free what a hidden overlay left in the shared renderer, under the GPU lock.
+/// Free what a hidden overlay left in the shared renderer.
 pub fn release_hidden_overlay(
     overlay: &mut HostedOverlay,
     ptr: NonNull<dyn Renderer>,
     shared: &mut SharedHost,
-) -> anyhow::Result<()> {
+) {
     if !overlay.owes_renderer_release() {
-        return Ok(());
+        return;
     }
-    shared.with_gpu_render_lock("host_overlay_release", |_shared| {
+    shared.mutate_gl_and_flush(|_shared| {
         // SAFETY: as in `render_hosted_overlay`, the renderer outlives this call
         // and the single-threaded host holds no other mutable reference to it.
         let renderer = unsafe { &mut *ptr.as_ptr() };
         overlay.release_renderer_resources(renderer);
-        Ok(())
-    })
+    });
 }
 
 /// Move a clean mapped slide frame through layer-shell placement;
@@ -198,9 +189,7 @@ pub fn render_hosted_overlay(
     #[cfg(feature = "profiling")]
     let frame_start = Instant::now();
     overlay.prepare_for_render_with_target_resize(|target, client, width, height| {
-        shared.with_gpu_render_lock("host_overlay_resize", |shared| {
-            target.resize(&shared.egl, client, width, height)
-        })
+        shared.mutate_gl_and_flush(|shared| target.resize(&shared.egl, client, width, height))
     })?;
     let viewport = overlay.viewport();
     let size = viewport.size();
@@ -223,10 +212,9 @@ pub fn render_hosted_overlay(
     #[cfg(feature = "profiling")]
     overlay.touch_latency_render_started(bmc_system_overlay::monotonic_ms());
     let frame = overlay.frame_kind();
-    let outcome = crate::slot::stage_frame_under_gpu_lock(
+    let outcome = crate::slot::stage_frame_and_flush(
         shared,
         crate::slot::FrameStaging::Retargeted,
-        "host_system_overlay",
         size.0,
         size.1,
         |shared| {
@@ -237,7 +225,6 @@ pub fn render_hosted_overlay(
             let _ = overlay.overlay_mut().take_content_dirty();
             Ok(outcome)
         },
-        || {},
     )?;
     if let Some(offset) = layer_offset {
         overlay.stage_vertical_offset(offset)?;

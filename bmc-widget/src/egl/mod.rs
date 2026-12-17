@@ -277,12 +277,6 @@ impl EglContext {
         &self.gl
     }
 
-    /// Return the EGL extension list reported by the display.
-    #[must_use]
-    pub fn egl_extensions(&self) -> &[String] {
-        self.egl_display.extensions()
-    }
-
     /// Submit pending GL commands and wait for completion with an EGL fence.
     pub fn wait_for_egl_fence(&self) -> Result<()> {
         let fence = EGLFence::create(&self.egl_display).context("Failed to create EGL fence")?;
