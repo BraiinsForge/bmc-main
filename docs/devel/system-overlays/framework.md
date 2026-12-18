@@ -161,13 +161,13 @@ context, runs `init`, and arms the screen edge if the overlay opted in.
 
 Each host loop pass touches every overlay in a fixed order (`bmc-wasm-host/src/main_loop.rs`):
 
-1. `dispatch(egl)` — drain Wayland events: deliver touch, pick up reveal/hide, settings events (including preemption),
-   alarm ring/stop, the alarm list and answers, platform, localization, device-info and Wi-Fi setup events, translate
-   `wl_buffer.release` into freed export slots, and react to a configure-driven resize.
+1. `dispatch_with_target_resize(...)` — drain Wayland events: deliver touch, pick up reveal/hide, settings events
+   (including preemption), alarm ring/stop, the alarm list and answers, platform, localization, device-info and Wi-Fi
+   setup events, translate `wl_buffer.release` into freed export slots, and react to a configure-driven resize.
 2. `tick(now)` — run the overlay's background work and recompute visibility. For a screen-edge overlay, visible means
    *revealed by the compositor* **and** the overlay's own `tick` says it wants to be on screen.
-3. `needs_hide()` → `hide(egl)` — if mapped but no longer visible, attach a NULL buffer, round-trip the unmap, free the
-   export buffers, and (for an edge overlay) re-arm the edge.
+3. `needs_hide()` → `hide_with_target_cleanup(...)` — if mapped but no longer visible, attach a NULL buffer, round-trip
+   the unmap, free the export buffers, and (for an edge overlay) re-arm the edge.
 4. `needs_render(now)` → `render_hosted_overlay(...)` — if it should draw this pass, render through the shared renderer
    and submit to the overlay's own layer surface.
 5. `forward_settings_requests()` / `forward_alarm_requests()` / `forward_alarm_management_requests()` /
@@ -200,11 +200,12 @@ surface) and free the export DMA-BUFs. `OverlayRenderTarget::free_for_hide` (`sr
 and the cached `wl_buffer`s but keeps the target reusable — a later `paint` reallocates lazily. This is distinct from
 `destroy`, which is terminal and called only at shutdown.
 
-The ordering in `hide` is load-bearing: the NULL attach is flushed *before* the exported buffers are destroyed, so the
-compositor observes the unmap first. After a NULL-buffer unmap, layer-shell state is reset, so before the next real
-buffer attach the client reapplies its layer/anchor/size/margins/input-region state via `ensure_ready_for_buffer_attach`
-(`src/surface.rs`). Some compositor flows report a placeholder configure while unmapped (observed as a `1×200`
-full-width top strip); that event is drained for protocol correctness but must not resize the reusable render target.
+The ordering in `hide_with_target_cleanup` is load-bearing: the NULL attach is flushed *before* the exported buffers are
+destroyed, so the compositor observes the unmap first. After a NULL-buffer unmap, layer-shell state is reset, so before
+the next real buffer attach the client reapplies its layer/anchor/size/margins/input-region state via
+`ensure_ready_for_buffer_attach` (`src/surface.rs`). Some compositor flows report a placeholder configure while unmapped
+(observed as a `1×200` full-width top strip); that event is drained for protocol correctness but must not resize the
+reusable render target.
 
 The compositor must reclaim its side too — drop the imported texture and release the buffer on the NULL-buffer unmap.
 That half is in [`compositor-integration.md`](compositor-integration.md).

@@ -111,7 +111,7 @@ pub(crate) fn overlay_needs_hide(mapped: bool, visible: bool) -> bool {
     mapped && !visible
 }
 
-/// The presentation fence as `hide` sees it this pass: not yet requested,
+/// The presentation fence as `hide_with_target_cleanup` sees it this pass: not yet requested,
 /// or armed with its deadline either still ahead or already behind now.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum FenceState {
@@ -126,8 +126,8 @@ pub(crate) struct HideFenceGate {
     pub client_running: bool,
 }
 
-/// What `HostedOverlay::hide` should do this pass for its non-blocking
-/// presentation fence.
+/// What `HostedOverlay::hide_with_target_cleanup` should do this pass
+/// for its non-blocking presentation fence.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum HideFenceAction {
     /// No fence pending yet: request one and wait for a later pass.

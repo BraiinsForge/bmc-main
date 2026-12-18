@@ -38,7 +38,7 @@ use crate::surface::LayerSurfaceClient;
 #[cfg(feature = "touch-latency")]
 use crate::touch_latency::{Hold, TouchLatency, TouchLatencyReport, monotonic_ms};
 
-/// Bound on how long `HostedOverlay::hide` waits for its presentation fence
+/// Bound on how long `HostedOverlay::hide_with_target_cleanup` waits for its presentation fence
 /// before unmapping anyway.
 /// Covers a slow repaint while bounding how long a wedged compositor can defer the unmap.
 const UNMAP_FENCE_TIMEOUT: Duration = Duration::from_millis(150);
@@ -66,8 +66,8 @@ pub struct HostedOverlay {
     visible: bool,
     /// Whether the surface is currently mapped (has a live buffer attached).
     mapped: bool,
-    /// Deadline for the in-flight presentation fence armed by `hide`; `None`
-    /// when no fence is pending.
+    /// Deadline for the in-flight presentation fence armed by `hide_with_target_cleanup`;
+    /// `None` when no fence is pending.
     hide_fence: Option<Instant>,
     /// Set after a non-fatal render/export/attach error. A failed overlay is
     /// dropped from the host's list (terminal) — it must NOT keep a frame
@@ -150,16 +150,6 @@ impl HostedOverlay {
     #[must_use]
     pub fn viewport(&self) -> crate::overlay::OverlayViewport {
         self.client.viewport(self.size)
-    }
-
-    /// Drain Wayland events, deliver touch, and pick up surface-dirty.
-    pub fn dispatch(&mut self, egl: &EglContext) -> anyhow::Result<()> {
-        self.dispatch_with_target_resize(|target, client, free_before_resize, width, height| {
-            if free_before_resize {
-                target.free_for_hide(egl, client)?;
-            }
-            target.resize(egl, client, width, height)
-        })
     }
 
     fn deliver_touch(&mut self) {
@@ -247,8 +237,8 @@ impl HostedOverlay {
         }
     }
 
-    /// Drain Wayland events before delegating
-    /// a compositor-driven target resize.
+    /// Drain Wayland events, deliver touch, and pick up surface-dirty,
+    /// delegating a compositor-driven target resize.
     pub fn dispatch_with_target_resize(
         &mut self,
         resize_target: impl FnOnce(
@@ -285,9 +275,9 @@ impl HostedOverlay {
             if self.size != size {
                 let transition = resize_transition(self.mapped);
                 if transition.unmap_before_resize {
-                    // This NULL-attaches directly, bypassing `hide`'s fence
-                    // machinery, so a fence armed just before the resize
-                    // must not dangle across the remap.
+                    // This NULL-attaches directly and bypasses the fence machinery
+                    // of `hide_with_target_cleanup`,
+                    // so a fence armed just before the resize must not dangle across the remap.
                     self.hide_fence = None;
                     self.client.cancel_presentation_fence();
                     self.client.attach_null_buffer()?;
@@ -387,20 +377,12 @@ impl HostedOverlay {
         overlay_needs_hide(self.mapped, self.visible)
     }
 
-    /// Unmap the surface and free export buffers. Called by the host every
-    /// pass while `needs_hide` is true. Non-blocking: the first call arms a
-    /// presentation fence and returns without unmapping; later calls unmap
-    /// once the fence resolves (compositor callback or deadline) or the
-    /// client is gone, so the compositor's last repaint is confirmed shown
+    /// Unmap the surface and let `free_target` free the export buffers.
+    /// Call it every pass while `needs_hide` is true.
+    /// Non-blocking: the first call arms a presentation fence and returns without unmapping;
+    /// later calls unmap once the fence resolves (compositor callback or deadline)
+    /// or the client is gone, so the compositor's last repaint is confirmed shown
     /// before the NULL attach.
-    pub fn hide(&mut self, egl: &EglContext) -> anyhow::Result<()> {
-        self.hide_with_target_cleanup(|target, client| target.free_for_hide(egl, client))
-    }
-
-    /// Unmap the surface before delegating render-target cleanup.
-    ///
-    /// The callback lets a host synchronize GPU cleanup without holding that
-    /// synchronization across the compositor roundtrip.
     pub fn hide_with_target_cleanup(
         &mut self,
         free_target: impl FnOnce(
@@ -598,15 +580,8 @@ impl HostedOverlay {
         Ok(())
     }
 
-    /// Restore layer-shell pending state after a NULL-buffer unmap before
-    /// rendering into a new frame.
-    pub fn prepare_for_render(&mut self, egl: &EglContext) -> anyhow::Result<()> {
-        self.prepare_for_render_with_target_resize(|target, client, width, height| {
-            target.resize(egl, client, width, height)
-        })
-    }
-
-    /// Restore pending surface state before delegating a required target resize.
+    /// Restore layer-shell pending state after a NULL-buffer unmap
+    /// before rendering into a new frame, delegating a required target resize.
     pub fn prepare_for_render_with_target_resize(
         &mut self,
         resize_target: impl FnOnce(
