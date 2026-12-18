@@ -31,7 +31,7 @@ frames = 4
 Size = "2x2"
 
 [[shot]]
-name = "humidifier-humidifying-Full"
+name = "humidifier-humidifying-full"
 scene = "bmc_gallery::home_assistant_tile_humidifier::Humidifier"
 frames = 4
 
@@ -76,7 +76,7 @@ frames = 4
 Size = "2x1"
 
 [[shot]]
-name = "humidifier-nine-modes-Full"
+name = "humidifier-nine-modes-full"
 scene = "bmc_gallery::home_assistant_tile_humidifier::Humidifier"
 frames = 4
 

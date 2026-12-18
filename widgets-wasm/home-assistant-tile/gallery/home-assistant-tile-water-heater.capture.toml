@@ -1,5 +1,5 @@
-# A water heater's tile at each size, in each mode and a mode Home Assistant does not define, with more modes
-# than a row fits, without turning on and off or a target, and before its unit is known.
+# A water heater's tile at each size, in each of its colours and a mode Home Assistant does not define, with more
+# modes than a row fits, without turning on and off or a target, and before its unit is known.
 
 size = "1400x600"
 sheet = "sheet.png"
@@ -31,7 +31,7 @@ frames = 4
 Size = "2x2"
 
 [[shot]]
-name = "water-heater-heat-pump-Full"
+name = "water-heater-heat-pump-full"
 scene = "bmc_gallery::home_assistant_tile_water_heater::Water Heater"
 frames = 4
 
@@ -85,7 +85,7 @@ frames = 4
 Size = "2x1"
 
 [[shot]]
-name = "water-heater-seven-modes-Full"
+name = "water-heater-seven-modes-full"
 scene = "bmc_gallery::home_assistant_tile_water_heater::Water Heater"
 frames = 4
 

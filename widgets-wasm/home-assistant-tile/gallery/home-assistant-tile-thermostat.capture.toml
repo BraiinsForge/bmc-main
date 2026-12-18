@@ -31,7 +31,7 @@ frames = 4
 Size = "2x2"
 
 [[shot]]
-name = "thermostat-heating-Full"
+name = "thermostat-heating-full"
 scene = "bmc_gallery::home_assistant_tile_thermostat::Thermostat"
 frames = 4
 
@@ -45,6 +45,46 @@ frames = 4
 
 [shot.knobs]
 Action = "Idle"
+
+[[shot]]
+name = "thermostat-cool-2x1"
+scene = "bmc_gallery::home_assistant_tile_thermostat::Thermostat"
+frames = 4
+
+[shot.knobs]
+Mode = "Cool"
+Action = "Cooling"
+"Modes offered" = "All seven"
+
+[[shot]]
+name = "thermostat-dry-2x1"
+scene = "bmc_gallery::home_assistant_tile_thermostat::Thermostat"
+frames = 4
+
+[shot.knobs]
+Mode = "Dry"
+Action = "Drying"
+"Modes offered" = "All seven"
+
+[[shot]]
+name = "thermostat-fan-only-2x1"
+scene = "bmc_gallery::home_assistant_tile_thermostat::Thermostat"
+frames = 4
+
+[shot.knobs]
+Mode = "Fan only"
+Action = "Fan"
+"Modes offered" = "All seven"
+
+[[shot]]
+name = "thermostat-auto-2x1"
+scene = "bmc_gallery::home_assistant_tile_thermostat::Thermostat"
+frames = 4
+
+[shot.knobs]
+Mode = "Auto"
+Action = "None"
+"Modes offered" = "All seven"
 
 [[shot]]
 name = "thermostat-off-2x1"
@@ -130,7 +170,7 @@ Action = "Idle"
 Size = "2x2"
 
 [[shot]]
-name = "thermostat-range-high-Full"
+name = "thermostat-range-high-full"
 scene = "bmc_gallery::home_assistant_tile_thermostat::Thermostat"
 frames = 4
 
@@ -162,7 +202,7 @@ frames = 4
 "Modes offered" = "All seven"
 
 [[shot]]
-name = "thermostat-seven-modes-Full"
+name = "thermostat-seven-modes-full"
 scene = "bmc_gallery::home_assistant_tile_thermostat::Thermostat"
 frames = 4
 

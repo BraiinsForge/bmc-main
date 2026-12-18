@@ -33,7 +33,7 @@ use home_assistant_tile::view::touches::Touches;
 
 scene_meta! { title: "Widgets / Home Assistant Tile / Thermostat" }
 
-const MODES: [(&str, &str); 7] = [
+const MODES: [(&str, &str); 9] = [
     ("heat", "Heat"),
     ("off", "Off"),
     ("cool", "Cool"),
@@ -41,12 +41,16 @@ const MODES: [(&str, &str); 7] = [
     ("auto", "Auto"),
     ("unknown", "Unknown"),
     ("unavailable", "Unavailable"),
+    ("dry", "Dry"),
+    ("fan_only", "Fan only"),
 ];
-const ACTIONS: [(Option<&str>, &str); 4] = [
+const ACTIONS: [(Option<&str>, &str); 6] = [
     (Some("heating"), "Heating"),
     (Some("idle"), "Idle"),
     (Some("cooling"), "Cooling"),
     (None, "None"),
+    (Some("drying"), "Drying"),
+    (Some("fan"), "Fan"),
 ];
 const OFFERED: [(&[&str], &str); 3] = [
     (&["heat", "off"], "Heat and off"),
@@ -74,10 +78,39 @@ const SELECTED_RANGE_ENDS: [(Option<End>, &str); 3] = [
     (Some(End::Low), "Low"),
     (Some(End::High), "High"),
 ];
-const RANGES: [((f64, f64), &str); 3] = [
-    ((21.0, 24.0), "Apart"),
-    ((24.0, 24.0), "Ends meet"),
-    ((100.25, 100.75), "Long"),
+/// A range's ends, and the highest target of a device that reports it where the scene's own would not reach.
+#[derive(Clone, Copy)]
+struct Range {
+    low: f64,
+    high: f64,
+    max: Option<f64>,
+}
+
+const RANGES: [(Range, &str); 3] = [
+    (
+        Range {
+            low: 21.0,
+            high: 24.0,
+            max: None,
+        },
+        "Apart",
+    ),
+    (
+        Range {
+            low: 24.0,
+            high: 24.0,
+            max: None,
+        },
+        "Ends meet",
+    ),
+    (
+        Range {
+            low: 100.25,
+            high: 100.75,
+            max: Some(104.0),
+        },
+        "Long",
+    ),
 ];
 /// The entity's own step, which sets how many places a value shows.
 const STEPS: [(Option<f64>, &str); 2] = [(None, "Default"), (Some(0.25), "Quarter")];
@@ -104,7 +137,7 @@ fn entity(
     action: Option<&str>,
     offered: &[&str],
     fahrenheit: bool,
-    (low, high): (f64, f64),
+    range: Range,
     step: Option<f64>,
 ) -> Entity {
     let (current, target, min, max) = if fahrenheit {
@@ -112,6 +145,7 @@ fn entity(
     } else {
         (20.8, 21.5, 7.0, 35.0)
     };
+    let max = range.max.unwrap_or(max);
     let ranged = mode == "heat_cool";
     let mut attributes = vec![
         number("current_temperature", current),
@@ -124,8 +158,8 @@ fn entity(
     ];
     if ranged {
         attributes.extend([
-            number("target_temp_low", low),
-            number("target_temp_high", high),
+            number("target_temp_low", range.low),
+            number("target_temp_high", range.high),
             number("supported_features", RANGE_FEATURES),
         ]);
     } else {
