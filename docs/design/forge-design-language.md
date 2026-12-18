@@ -826,10 +826,11 @@ their icon:
 ### List group and list row
 
 A settings list. A group is one shape: rows 4 px apart, 20 px corners at its ends and 6 px where rows meet, in
-`surface_container_low`. A row is 64 px tall, or 88 px where the caller lays content of its own over the row, as the
-alarm list does; it has 24 px of padding.
+`surface_container_low`. A row is 64 px tall, or 88 px where it carries a supporting line or the caller lays content of
+its own over the row, as the alarm list does; it has 24 px of padding.
 
-- **Leading:** the title, with an optional 24 px icon 16 px before it.
+- **Leading:** the title, with an optional 24 px icon 16 px before it, and under the title an optional supporting line
+  in `caption` type and `on_surface_variant`, such as why the row cannot act ("Not available on this Deck").
 - **Trailing,** 16 px after the words: nothing; a switch with a key of its own, as available as its row; a value the row
   only shows, such as an IP address; or, for a row that opens a page, its value if it has one and a chevron, 8 px apart.
   Beside a value the title keeps its whole width, and the value takes what is left, ending in "…" when it runs out: a

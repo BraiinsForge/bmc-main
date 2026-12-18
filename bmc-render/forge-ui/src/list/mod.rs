@@ -101,6 +101,9 @@ pub struct ListRow<'a> {
     /// `None` for a row of text alone.
     pub icon: Option<SvgId>,
     pub title: &'a str,
+    /// A quieter line under the title, such as why the row cannot act.
+    pub supporting: Option<&'a str>,
+    /// A row with a supporting line stands tall whatever this says.
     pub size: RowSize,
     pub trailing: Trailing<'a>,
     pub availability: Availability,
@@ -144,7 +147,10 @@ impl ListGroup<'_> {
 impl ListRow<'_> {
     #[must_use]
     pub const fn height(&self) -> f32 {
-        self.size.height()
+        match (self.supporting, self.size) {
+            (Some(_), _) | (None, RowSize::Tall) => RowSize::Tall.height(),
+            (None, RowSize::Compact) => RowSize::Compact.height(),
+        }
     }
 
     fn view(&self, theme: &Theme, width: f32, radii: Radii) -> Node {
@@ -282,7 +288,13 @@ impl ListRow<'_> {
         } else {
             props!(flex: 1)
         };
-        col(props, [title])
+        let supporting = self.supporting.map(|words| {
+            line(
+                TypeRole::CAPTION.style(self.color(theme, theme.scheme.on_surface_variant)),
+                vec![Span::plain(words)],
+            )
+        });
+        col(props, std::iter::once(title).chain(supporting))
     }
 
     fn trailing(&self, theme: &Theme) -> Vec<Node> {

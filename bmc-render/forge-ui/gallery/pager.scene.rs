@@ -61,6 +61,7 @@ fn pager(ctx: &mut SceneCtx, ui: &mut Ui) {
         let rows = ["06:30", "07:15", "08:00", "09:45"].map(|time| ListRow {
             icon: None,
             title: time,
+            supporting: None,
             size: RowSize::Tall,
             trailing: Trailing::None,
             availability: Availability::Enabled,

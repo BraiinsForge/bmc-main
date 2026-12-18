@@ -35,6 +35,7 @@ fn list_row(key: &'static str) -> ListRow<'static> {
     ListRow {
         icon: None,
         title: "Wi-Fi",
+        supporting: None,
         size: RowSize::Compact,
         trailing: Trailing::None,
         availability: Availability::Enabled,
@@ -161,6 +162,53 @@ fn a_disabled_row_fades_its_title_towards_the_surface() {
     assert_eq!(
         title(Availability::Disabled),
         theme.scheme.disabled(theme.scheme.on_surface)
+    );
+}
+
+/// The row's lines of text, top to bottom, as the paragraphs read.
+fn words(list_row: ListRow<'static>) -> Vec<(bmc_ui::TextStyle, String)> {
+    paragraphs(&group(vec![list_row]))
+        .into_iter()
+        .map(|(style, spans)| (style, spans.into_iter().map(|span| span.text).collect()))
+        .collect()
+}
+
+#[test]
+fn a_supporting_line_reads_under_the_title() {
+    let lines = words(ListRow {
+        supporting: Some("Not available on this Deck"),
+        ..list_row("wifi")
+    });
+    let texts: Vec<&str> = lines.iter().map(|(_, text)| text.as_str()).collect();
+    assert_eq!(texts, ["Wi-Fi", "Not available on this Deck"]);
+}
+
+#[test]
+fn a_supporting_line_is_quieter_than_the_title() {
+    let lines = words(ListRow {
+        supporting: Some("Not available on this Deck"),
+        ..list_row("wifi")
+    });
+    let [(title, _), (supporting, _)] = lines.as_slice() else {
+        panic!("BUG: a title and a supporting line, got {lines:?}");
+    };
+    assert!(
+        supporting.size < title.size && supporting.color != title.color,
+        "smaller and dimmer: {supporting:?} under {title:?}"
+    );
+}
+
+#[test]
+fn a_disabled_row_fades_its_supporting_line_too() {
+    let theme = Theme::default();
+    let lines = words(ListRow {
+        supporting: Some("Not available on this Deck"),
+        availability: Availability::Disabled,
+        ..list_row("wifi")
+    });
+    assert_eq!(
+        lines[1].0.color,
+        theme.scheme.disabled(theme.scheme.on_surface_variant)
     );
 }
 
@@ -402,6 +450,19 @@ fn a_row_stands_as_tall_as_its_size() {
             "{size:?}"
         );
     }
+}
+
+#[test]
+fn a_supporting_line_makes_a_compact_row_tall() {
+    let list_row = ListRow {
+        supporting: Some("Not available on this Deck"),
+        ..list_row("supporting")
+    };
+    let node = group(vec![list_row]);
+    let [Node::Row(props, _)] = rows(&node) else {
+        panic!("a group of one row");
+    };
+    assert!((props.height - RowSize::Tall.height()).abs() < f32::EPSILON);
 }
 
 #[test]

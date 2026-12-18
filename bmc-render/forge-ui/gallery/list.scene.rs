@@ -34,6 +34,7 @@ const WIDTH: f32 = 600.0;
 const BASE: ListRow<'static> = ListRow {
     icon: None,
     title: "",
+    supporting: None,
     size: RowSize::Compact,
     trailing: Trailing::None,
     availability: Availability::Enabled,
@@ -98,7 +99,11 @@ fn list(ctx: &mut SceneCtx, ui: &mut Ui) {
                 } else {
                     col(
                         props!(gap: BLOCK_GAP),
-                        [lone().view(&theme), alarms().view(&theme)],
+                        [
+                            lone().view(&theme),
+                            supporting().view(&theme),
+                            alarms().view(&theme),
+                        ],
                     )
                 },
             ],
@@ -168,6 +173,21 @@ fn settings(ripple: Option<RippleSample>) -> ListGroup<'static> {
                 ..BASE
             },
         ],
+    }
+}
+
+/// A row with a supporting line, disabled: it stands tall on its own.
+fn supporting() -> ListGroup<'static> {
+    ListGroup {
+        width: WIDTH,
+        rows: vec![ListRow {
+            icon: ensure_registered(&icons::RESTART),
+            title: "Restart",
+            supporting: Some("Not available on this Deck"),
+            availability: Availability::Disabled,
+            key: "supporting",
+            ..BASE
+        }],
     }
 }
 
