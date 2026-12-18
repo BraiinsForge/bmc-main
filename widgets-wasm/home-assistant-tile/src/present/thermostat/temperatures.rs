@@ -25,6 +25,7 @@ use home_assistant::Entity;
 use home_assistant::domain::temperature;
 use home_assistant::format::{trimmed_decimals, with_unit};
 
+use super::target::Step;
 use crate::present::TemperatureUnit;
 
 /// Home Assistant reports a temperature rounded to the entity's precision: whole, halves or tenths.
@@ -34,7 +35,7 @@ const REPORTED_DECIMALS: u32 = 1;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Temperatures {
     pub unit: Option<String>,
-    pub step: f64,
+    pub step: Step,
 }
 
 impl Temperatures {
@@ -42,10 +43,16 @@ impl Temperatures {
     pub(super) fn of(entity: &Entity, unit: &TemperatureUnit) -> Option<Self> {
         match unit {
             TemperatureUnit::Awaiting => None,
-            TemperatureUnit::Known(unit) => Some(Self {
-                step: temperature::target_step(entity, unit.as_deref()),
-                unit: unit.clone(),
-            }),
+            TemperatureUnit::Known(unit) => {
+                let size = temperature::target_step(entity, unit.as_deref());
+                Some(Self {
+                    step: Step {
+                        size,
+                        decimals: trimmed_decimals(size, f64::DIGITS),
+                    },
+                    unit: unit.clone(),
+                })
+            }
         }
     }
 
@@ -55,7 +62,7 @@ impl Temperatures {
 
     /// The places a target is shown and sent with: as many as its step has.
     pub(super) fn decimals(&self) -> u32 {
-        trimmed_decimals(self.step, f64::DIGITS)
+        self.step.decimals
     }
 
     /// The places a range is held and sent with: at least as many as Home Assistant reports,

@@ -27,12 +27,54 @@ use super::TARGET;
 use crate::interaction::pending::{Pending, Request, Timing};
 use crate::view::blocks::stepper::{Ends, Stepper, Touched, Track};
 
+/// Places a value is counted in while it steps, finer than Home Assistant reports one,
+/// so the next multiple of a step is whole-number arithmetic.
+const COUNTED_DECIMALS: u32 = 3;
+
+/// How far a target moves at a time, and the places it is shown and sent with.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Step {
+    pub size: f64,
+    pub decimals: u32,
+}
+
+/// Which way − or + moves a target.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Direction {
+    Down,
+    Up,
+}
+
+impl Step {
+    /// The multiple of the step next to `from` in `direction`,
+    /// so a target set elsewhere between two steps gets back on them without skipping one.
+    pub(super) fn next(self, from: f64, direction: Direction) -> f64 {
+        let scale = 10_f64.powi(self.decimals.max(COUNTED_DECIMALS).cast_signed());
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "a target and a step on at most six places fit an i64 many times over"
+        )]
+        let (at, size) = (
+            (from * scale).round() as i64,
+            ((self.size * scale).round() as i64).max(1),
+        );
+        let multiple = match direction {
+            Direction::Up => (at.div_euclid(size) + 1) * size,
+            Direction::Down => (at - 1).div_euclid(size) * size,
+        };
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "far below the 2^53 an f64 holds exactly"
+        )]
+        rounded(multiple as f64 / scale, self.decimals)
+    }
+}
+
 /// One target to step, such as a temperature.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Steps {
     value: f64,
-    step: f64,
-    decimals: u32,
+    step: Step,
     bounds: Bounds,
     /// Drawn faint: a value from a run of − and + until Home Assistant confirms it.
     faint: bool,
@@ -41,23 +83,22 @@ pub(super) struct Steps {
 
 impl Steps {
     /// The target asked for until Home Assistant confirms it, else the `reported` one; none without either.
-    /// It steps by `step` on `decimals` places within `bounds`, and reads as `text` writes it.
+    /// It moves by `step` within `bounds`, and reads as `text` writes it.
     pub(super) fn shown(
         pending: &Pending,
         reported: Option<f64>,
-        (step, decimals): (f64, u32),
+        step: Step,
         bounds: Bounds,
         text: impl FnOnce(f64) -> String,
     ) -> Option<Self> {
         let asked = pending
             .number(TARGET)
-            .map(|asked| rounded(f64::from(asked), decimals));
+            .map(|asked| rounded(f64::from(asked), step.decimals));
         let value = asked.or(reported)?;
         Some(Self {
             value,
             step,
-            decimals,
-            bounds: inward(bounds, decimals),
+            bounds: inward(bounds, step.decimals),
             faint: pending.asked_by_taps(TARGET),
             text: text(value),
         })
@@ -83,19 +124,25 @@ impl Steps {
         touched: Touched,
         call: impl FnOnce(f64, u32) -> ServiceCall,
     ) -> Option<Request> {
-        let delta = match touched {
-            Touched::Up => self.step,
-            Touched::Down => -self.step,
+        let direction = match touched {
+            Touched::Up => Direction::Up,
+            Touched::Down => Direction::Down,
             Touched::Set(_) => return None,
         };
-        let next = stepped(self.value, delta, self.bounds, self.decimals);
+        let next = stepped(self.value, self.step, direction, self.bounds);
         #[expect(
             clippy::cast_possible_truncation,
             reason = "a target, held to its step's places when read back"
         )]
         let shown = next as f32;
-        ((next - self.value).abs() > f64::EPSILON)
-            .then(|| Request::number(TARGET, shown, call(next, self.decimals), Timing::AfterTaps))
+        ((next - self.value).abs() > f64::EPSILON).then(|| {
+            Request::number(
+                TARGET,
+                shown,
+                call(next, self.step.decimals),
+                Timing::AfterTaps,
+            )
+        })
     }
 }
 
@@ -160,10 +207,10 @@ pub(super) fn inward(bounds: Bounds, decimals: u32) -> Bounds {
     }
 }
 
-/// The target one `delta` away from `from`, on `decimals` places and within `bounds`;
+/// The next multiple of `step` from `from` in `direction`, within `bounds`;
 /// a missing bound does not limit it, and of two crossed bounds the minimum wins.
-pub(super) fn stepped(from: f64, delta: f64, bounds: Bounds, decimals: u32) -> f64 {
-    let mut target = rounded(from + delta, decimals);
+pub(super) fn stepped(from: f64, step: Step, direction: Direction, bounds: Bounds) -> f64 {
+    let mut target = step.next(from, direction);
     if let Some(max) = bounds.max {
         target = target.min(max);
     }
@@ -199,6 +246,58 @@ mod tests {
                 max: Some(44.0)
             }
         );
-        assert_eq!(stepped(44.7, 1.0, crossed, 0), 45.0);
+        let whole = Step {
+            size: 1.0,
+            decimals: 0,
+        };
+        assert_eq!(stepped(44.7, whole, Direction::Up, crossed), 45.0);
+    }
+
+    fn next(from: f64, size: f64, decimals: u32) -> (f64, f64) {
+        let step = Step { size, decimals };
+        (
+            step.next(from, Direction::Down),
+            step.next(from, Direction::Up),
+        )
+    }
+
+    #[wasm_test]
+    fn a_value_between_steps_moves_to_the_next_multiple_either_way() {
+        assert_eq!(next(42.0, 5.0, 0), (40.0, 45.0));
+        assert_eq!(next(21.1, 0.5, 1), (21.0, 21.5));
+    }
+
+    #[wasm_test]
+    fn a_value_on_a_step_moves_a_whole_step() {
+        assert_eq!(next(45.0, 5.0, 0), (40.0, 50.0));
+        assert_eq!(next(21.5, 0.5, 1), (21.0, 22.0));
+        assert_eq!(next(68.0, 0.25, 2), (67.75, 68.25));
+    }
+
+    #[wasm_test]
+    fn a_step_that_floats_cannot_hold_exactly_still_moves_one_place() {
+        assert_eq!(next(21.3, 0.1, 1), (21.2, 21.4));
+        assert_eq!(next(0.7, 0.1, 1), (0.6, 0.8));
+    }
+
+    #[wasm_test]
+    fn a_value_below_zero_steps_the_same_way() {
+        assert_eq!(next(-2.3, 0.5, 1), (-2.5, -2.0));
+        assert_eq!(next(-2.5, 0.5, 1), (-3.0, -2.0));
+    }
+
+    #[wasm_test]
+    fn a_bound_off_the_step_stops_a_value_snapped_past_it() {
+        let step = Step {
+            size: 5.0,
+            decimals: 0,
+        };
+        let bounds = Bounds {
+            min: Some(37.0),
+            max: Some(48.0),
+        };
+        assert_eq!(stepped(42.0, step, Direction::Up, bounds), 45.0);
+        assert_eq!(stepped(46.0, step, Direction::Up, bounds), 48.0);
+        assert_eq!(stepped(40.0, step, Direction::Down, bounds), 37.0);
     }
 }

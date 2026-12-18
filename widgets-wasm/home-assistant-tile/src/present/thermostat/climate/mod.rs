@@ -28,7 +28,7 @@ use home_assistant::domain::climate::{self, Features, HvacAction, HvacMode, Targ
 use home_assistant::domain::{Bounds, temperature};
 
 use super::modes::{Look, Modes};
-use super::target::{self, Steps, inward, rounded, stepped};
+use super::target::{self, Direction, Steps, inward, rounded, stepped};
 use super::temperatures::Temperatures;
 use super::{MODE, Row, Rows, TARGET, TOGGLE};
 use crate::interaction::pending::{Pending, RangeEnds, Request, Timing};
@@ -231,8 +231,8 @@ impl Tile {
         })
     }
 
-    /// Both ends, the selected one moved a `sign` step, sent once the taps stop.
-    fn range_after(&self, sign: f64) -> Option<Request> {
+    /// Both ends, the selected one moved a step in `direction`, sent once the taps stop.
+    fn range_after(&self, direction: Direction) -> Option<Request> {
         let Some(Target::Range {
             range,
             selected,
@@ -247,9 +247,9 @@ impl Tile {
         let from = end_value(*range, *selected);
         let next = stepped(
             from,
-            sign * temperatures.step,
+            temperatures.step,
+            direction,
             end_bounds(*range, *bounds, *selected, decimals),
-            decimals,
         );
         if (next - from).abs() <= f64::EPSILON {
             return None;
@@ -309,8 +309,8 @@ impl Presenter for Tile {
         };
         match touch {
             range_stepper::Touched::Select(end) => Some(Outcome::Select(end)),
-            range_stepper::Touched::Down => self.range_after(-1.0).map(Outcome::Request),
-            range_stepper::Touched::Up => self.range_after(1.0).map(Outcome::Request),
+            range_stepper::Touched::Down => self.range_after(Direction::Down).map(Outcome::Request),
+            range_stepper::Touched::Up => self.range_after(Direction::Up).map(Outcome::Request),
         }
     }
 
@@ -343,7 +343,7 @@ fn target(
         && let Some(steps) = Steps::shown(
             pending,
             state.target,
-            (temperatures.step, decimals),
+            temperatures.step,
             state.bounds,
             |value| temperatures.text(value, decimals),
         )

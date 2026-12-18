@@ -214,13 +214,12 @@ fn target(state: &State, mode: Option<&OperationMode>, pending: &Pending) -> Opt
     let Some(temperatures) = &state.temperatures else {
         return Some(Target::Shows(EMDASH.to_owned()));
     };
-    let decimals = temperatures.decimals();
     let steps = Steps::shown(
         pending,
         state.target,
-        (temperatures.step, decimals),
+        temperatures.step,
         state.bounds,
-        |value| temperatures.text(value, decimals),
+        |value| temperatures.text(value, temperatures.decimals()),
     );
     Some(steps.map_or_else(|| Target::Shows(EMDASH.to_owned()), Target::Steps))
 }

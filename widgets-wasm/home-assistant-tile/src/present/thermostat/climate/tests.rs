@@ -427,7 +427,7 @@ fn an_end_stops_at_the_other_end_and_at_the_bounds() {
         range.down && !range.up,
         "the low end cannot pass the high one"
     );
-    assert_eq!(pinched.range_after(1.0), None);
+    assert_eq!(pinched.range_after(Direction::Up), None);
 
     let (pending, gesture) = (Pending::default(), Gesture::new(OnTap::Fires, None));
     let at_max = Tile::new(
@@ -491,13 +491,13 @@ fn the_end_not_stepped_goes_back_as_reported_through_a_run_of_taps() {
     let first = step_up(&pending);
     assert_eq!(
         first,
-        fahrenheit_range_request(71.0, 75.2),
-        "the low end on the step, the high one still 75.2 rather than 75"
+        fahrenheit_range_request(70.0, 75.2),
+        "the low end on the next step, the high one still 75.2 rather than 75"
     );
     pending.submit(first, unsendable);
     assert_eq!(
         step_up(&pending),
-        fahrenheit_range_request(72.0, 75.2),
+        fahrenheit_range_request(71.0, 75.2),
         "the high end read back from the run as it was asked for"
     );
 }

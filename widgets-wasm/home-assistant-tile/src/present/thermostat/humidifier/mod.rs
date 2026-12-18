@@ -29,7 +29,7 @@ use home_assistant::domain::{Bounds, on_off};
 use home_assistant::format::with_unit;
 
 use super::modes::{Look, Modes};
-use super::target::{Steps, Target};
+use super::target::{Step, Steps, Target};
 use super::{MODE, Rows, TARGET, TOGGLE, current_text};
 use crate::interaction::pending::{Pending, Request};
 use crate::present::{CardAction, Context, Outcome, Presenter, card, card_action};
@@ -219,7 +219,10 @@ fn target(state: &State, on: Option<bool>, pending: &Pending) -> Target {
     let steps = Steps::shown(
         pending,
         state.target,
-        (state.step, TARGET_DECIMALS),
+        Step {
+            size: state.step,
+            decimals: TARGET_DECIMALS,
+        },
         state.bounds,
         |value| with_unit(format_number!(value, TARGET_DECIMALS), Some(PERCENT)),
     );
