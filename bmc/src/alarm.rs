@@ -370,7 +370,7 @@ pub enum AlarmCmd {
 
 #[derive(Clone, Debug)]
 pub enum AlarmEvent {
-    Stopped { id: AlarmId },
+    Stopped { alarm: ActiveAlarm },
     Snoozed,
     Started { alarm: ActiveAlarm },
 }
@@ -680,8 +680,8 @@ impl AlarmScheduler {
                                     // A dismiss landing this same instant may already hold the alarm;
                                     // then it owns the `Stopped`, and this branch has nothing to announce.
                                     let mut slot = current_alarm.lock().await;
-                                    if slot.take_if(|c| c.alarm.id == alarm_id).is_some() {
-                                        alarm_bus.send_event(AlarmEvent::Stopped { id: alarm_id });
+                                    if let Some(stopped) = slot.take_if(|c| c.alarm.id == alarm_id) {
+                                        alarm_bus.send_event(AlarmEvent::Stopped { alarm: stopped.alarm.clone() });
                                     }
                                 }
                             }
@@ -863,7 +863,7 @@ impl AlarmScheduler {
             let stopped = slot.take_if(|current| matches(current));
             if let Some(stopped) = &stopped {
                 self.alarm_bus.send_event(AlarmEvent::Stopped {
-                    id: stopped.alarm.id.clone(),
+                    alarm: stopped.alarm.clone(),
                 });
             }
             stopped
@@ -1209,14 +1209,10 @@ impl AlarmController {
                     }
                     Err(broadcast::error::RecvError::Closed) => break,
                 };
-                if let AlarmEvent::Stopped { id } = event {
-                    // NOTE: Alarm that is not repeatable needs to be deactivated after it was triggered
-                    if let Some(alarm) = self_.alarms().await.iter().find(|alarm| alarm.id == id)
-                        && alarm.repeat.is_empty()
-                        && let Err(err) = self_.set_enabled(id.clone(), false).await
-                    {
-                        warn!(alarm_id = %id, error = ?err, "Failed to disable non-repeating alarm after it was triggered");
-                    }
+                if let AlarmEvent::Stopped { alarm } = event
+                    && let Err(err) = self_.disable_rung_one_shot(&alarm).await
+                {
+                    warn!(alarm_id = %alarm.id, error = ?err, "Failed to disable non-repeating alarm after it was triggered");
                 }
             }
         });
@@ -1422,6 +1418,30 @@ impl AlarmController {
 
         info!(alarm_id = %alarm_id, "Alarm removed successfully");
 
+        Ok(())
+    }
+
+    /// Turns a one-time alarm off once it has rung, unless its time or days changed while it rang:
+    /// saving a ringing alarm stops the ring, and the new time is one the user means it to ring at.
+    async fn disable_rung_one_shot(&self, rung: &AlarmData) -> Result<(), AlarmError> {
+        if !self.alarms().await.iter().any(|alarm| alarm.id == rung.id) {
+            return Ok(());
+        }
+        let mut disabled = false;
+        self.modify(&rung.id, |stored| {
+            if stored.enabled
+                && stored.repeat.is_empty()
+                && rung.repeat.is_empty()
+                && stored.time == rung.time
+            {
+                stored.enabled = false;
+                disabled = true;
+            }
+        })
+        .await?;
+        if disabled {
+            info!(alarm_id = %rung.id, "One-time alarm disabled after it rang");
+        }
         Ok(())
     }
 

@@ -238,8 +238,9 @@ async fn stopped_is_announced_before_the_next_started() {
 
     let seen = harness.events_until_started(&mut events, &next.id).await;
     assert!(
-        seen.iter()
-            .any(|event| matches!(event, AlarmEvent::Stopped { id } if *id == dismissed.id)),
+        seen.iter().any(
+            |event| matches!(event, AlarmEvent::Stopped { alarm } if alarm.id == dismissed.id)
+        ),
         "Stopped for the dismissed alarm must precede Started for the next one, saw {seen:?}"
     );
 }
@@ -735,6 +736,79 @@ async fn a_rung_one_shot_alarm_is_listed_off() {
             harness
                 .listed(&alarm.id)
                 .is_some_and(|listed| !listed.enabled && listed.next_ring.is_none())
+        })
+        .await;
+}
+
+impl AlarmHarness {
+    /// Returns once the listener has handled every `Stopped` sent so far:
+    /// it handles them in order, so a one-time alarm rung and stopped now
+    /// is turned off only after all of them.
+    async fn after_earlier_stops(&self) {
+        let marker = self.add(3, 0).await;
+        self.ring(&marker).await;
+        self.fixture.bus.stop_current();
+        self.settle("the marker alarm to be turned off", || async {
+            !self.stored(&marker.id).await.enabled
+        })
+        .await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_one_shot_alarm_moved_while_ringing_stays_on() {
+    let harness = AlarmHarness::new().await;
+    let alarm = harness.add(7, 0).await;
+    harness.ring(&alarm).await;
+
+    harness
+        .controller
+        .reschedule(&alarm.id, schedule(7, 30, 0))
+        .await
+        .expect("BUG: reschedule must succeed");
+    harness.after_earlier_stops().await;
+
+    assert!(
+        harness.stored(&alarm.id).await.enabled,
+        "the new time is one the user means the alarm to ring at"
+    );
+    assert!(harness.scheduled(&alarm.id).await);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_one_shot_alarm_saved_at_a_new_time_while_ringing_stays_on() {
+    let harness = AlarmHarness::new().await;
+    let mut alarm = harness.add(7, 0).await;
+    harness.ring(&alarm).await;
+
+    alarm.time = NaiveTime::from_hms_opt(7, 30, 0).expect("BUG: valid test time");
+    harness
+        .controller
+        .set_alarm(alarm.clone())
+        .await
+        .expect("BUG: set_alarm must succeed");
+    harness.after_earlier_stops().await;
+
+    assert!(harness.stored(&alarm.id).await.enabled);
+    assert!(harness.scheduled(&alarm.id).await);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_one_shot_alarm_renamed_while_ringing_counts_as_rung() {
+    let harness = AlarmHarness::new().await;
+    let mut alarm = harness.add(7, 0).await;
+    harness.ring(&alarm).await;
+
+    "renamed".clone_into(&mut alarm.name);
+    harness
+        .controller
+        .set_alarm(alarm.clone())
+        .await
+        .expect("BUG: set_alarm must succeed");
+
+    harness
+        .settle("the rung one-shot alarm to be turned off", || async {
+            !harness.stored(&alarm.id).await.enabled
         })
         .await;
 }
