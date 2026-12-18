@@ -249,7 +249,7 @@ fn fetch_response_callback_can_register_renderer_asset() {
     let gpu_accessed = poll_fetch_delivery(&mut runtime, &mut renderer);
     assert!(
         gpu_accessed,
-        "delivery must report the renderer import so the host flushes its GL work"
+        "delivery must report the renderer import it ran"
     );
 
     assert!(
@@ -288,7 +288,7 @@ fn fetch_response_callback_without_renderer_import_runs_without_gpu_access() {
     let gpu_accessed = poll_fetch_delivery(&mut runtime, &mut renderer);
     assert!(
         !gpu_accessed,
-        "a pure guest callback must not request a GL flush"
+        "a pure guest callback must not report renderer access"
     );
 }
 
@@ -335,7 +335,7 @@ fn fetch_response_callback_querying_a_resident_asset_runs_without_gpu_access() {
     let gpu_accessed = poll_fetch_delivery(&mut runtime, &mut renderer);
     assert!(
         !gpu_accessed,
-        "a resident asset lookup must not request a GL flush"
+        "a resident asset lookup must not report renderer access"
     );
 }
 
@@ -371,7 +371,7 @@ fn fetch_response_callback_drawing_text_is_skipped_without_gpu_access() {
     let gpu_accessed = poll_fetch_delivery(&mut runtime, &mut renderer);
     assert!(
         !gpu_accessed,
-        "a skipped drawing import must not request a GL flush"
+        "a skipped drawing import must not report renderer access"
     );
 }
 
@@ -405,6 +405,6 @@ fn fetch_response_callback_drawing_button_is_skipped_without_gpu_access() {
     let gpu_accessed = poll_fetch_delivery(&mut runtime, &mut renderer);
     assert!(
         !gpu_accessed,
-        "a skipped button import must not request a GL flush"
+        "a skipped button import must not report renderer access"
     );
 }

@@ -211,8 +211,8 @@ keep the host waking at that cadence.
 
 After Wayland/control dispatch and lifecycle application, the loop stages delivery readiness for every slot. CPU-only
 work can be staged without acquiring the renderer. If pending lifecycle or callback work can access the renderer, the
-host polls the staged renderer deliveries and, if any of them touched the renderer, flushes GL once they are done. An
-idle slot, including a dormant slot with suspended reservations, issues no flush merely because it exists.
+host polls the staged renderer deliveries. Their GL work waits for the next frame's flush, which submits it before any
+buffer reaches the compositor.
 
 Deliveries include completed fetches and image decodes, sockets, WebSocket and discovery events, delayed work, and
 lifecycle hooks, and evictions a widget made outside a render scope. A callback may mutate guest state and request a

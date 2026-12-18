@@ -170,7 +170,7 @@ pub fn release_hidden_overlay(
     if !overlay.owes_renderer_release() {
         return;
     }
-    shared.mutate_gl_and_flush(|_shared| {
+    shared.mutate_gl(|_shared| {
         // SAFETY: as in `render_hosted_overlay`, the renderer outlives this call
         // and the single-threaded host holds no other mutable reference to it.
         let renderer = unsafe { &mut *ptr.as_ptr() };
@@ -189,7 +189,7 @@ pub fn render_hosted_overlay(
     #[cfg(feature = "profiling")]
     let frame_start = Instant::now();
     overlay.prepare_for_render_with_target_resize(|target, client, width, height| {
-        shared.mutate_gl_and_flush(|shared| target.resize(&shared.egl, client, width, height))
+        shared.mutate_gl(|shared| target.resize(&shared.egl, client, width, height))
     })?;
     let viewport = overlay.viewport();
     let size = viewport.size();

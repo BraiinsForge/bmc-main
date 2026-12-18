@@ -1543,7 +1543,7 @@ impl HostState {
         self.staged_guest_deliveries.renderer_activity = RendererDeliveryActivity::Idle;
     }
 
-    /// Record a GPU mutation, so a delivery that made one ends in a GL flush.
+    /// Authorize a GPU mutation and record that the delivery made one.
     pub(crate) fn record_renderer_gpu_access(&mut self) {
         bmc_render::gpu_access::authorize_gpu_access();
         self.staged_guest_deliveries.renderer_activity = RendererDeliveryActivity::GpuAccessed;

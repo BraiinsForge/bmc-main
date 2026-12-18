@@ -1120,6 +1120,8 @@ impl<S: SlotSurface> WidgetSlot<S> {
         }
         drop(self.surface);
         drop(self.control_socket);
+        // Submit the GL work queued since the last flush, such as the slot's last deliveries,
+        // so the buffers it references are not held until a frame that may never come.
         shared.flush_gl();
     }
 

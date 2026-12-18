@@ -487,18 +487,12 @@ fn advance_pending_configures(
 fn run_renderer_delivery_scope_if_ready(
     ready: bool,
     deliver: impl FnOnce() -> anyhow::Result<bool>,
-    flush: impl FnOnce(),
 ) -> anyhow::Result<bool> {
     if !ready {
         return Ok(false);
     }
     let _validation = bmc_render::gpu_access::GpuAccessValidationScope::enter();
-    let delivery = deliver();
-    // A failed delivery cannot say what it queued, so it flushes whatever that was.
-    if !matches!(delivery, Ok(false)) {
-        flush();
-    }
-    delivery
+    deliver()
 }
 
 struct PostPollState<'a> {
@@ -515,7 +509,7 @@ struct PostPollState<'a> {
 
 /// Free a slot's retired render targets and apply its lifecycle transition,
 /// releasing its cached static layer when that transition puts the slot to sleep.
-/// Whatever GL work these ran ends in one flush; an idle slot runs none.
+/// One export release ends whatever GL work they ran; an idle slot runs none.
 ///
 /// A free function rather than a method: the caller holds `slot` borrowed out
 /// of `self.slots`, so a `&mut self` receiver would collide with it.
@@ -599,18 +593,15 @@ impl ControlFirstPostPoll for PostPollState<'_> {
             // and the span would otherwise allocate once per slot per iteration.
             let _delivery_span = renderer_delivery_ready
                 .then(|| tracing::info_span!("widget", wasm = %slot.wasm_basename).entered());
-            let delivery_result = run_renderer_delivery_scope_if_ready(
-                renderer_delivery_ready,
-                || {
+            let delivery_result =
+                run_renderer_delivery_scope_if_ready(renderer_delivery_ready, || {
                     #[cfg(feature = "profiling")]
                     {
                         delivery_memory = Some(MemProbe::start());
                     }
                     slot.runtime
                         .poll_staged_deliveries_with_renderer(self.renderer_ptr)
-                },
-                || self.shared.flush_gl(),
-            );
+                });
             let renderer_accessed = match delivery_result {
                 Ok(renderer_accessed) => renderer_accessed,
                 Err(e) => {
@@ -802,7 +793,7 @@ fn run_loop(
         for overlay in overlays.iter_mut() {
             if let Err(e) = overlay.dispatch_with_target_resize(
                 |target, client, free_before_resize, width, height| {
-                    shared.mutate_gl_and_flush(|shared| {
+                    shared.mutate_gl(|shared| {
                         if free_before_resize {
                             target.free_for_hide(&shared.egl, client)?;
                         }
@@ -824,7 +815,7 @@ fn run_loop(
             overlay.tick(now);
             if overlay.needs_hide() {
                 if let Err(e) = overlay.hide_with_target_cleanup(|target, client| {
-                    shared.mutate_gl_and_flush(|shared| target.free_for_hide(&shared.egl, client))
+                    shared.mutate_gl(|shared| target.free_for_hide(&shared.egl, client))
                 }) {
                     tracing::error!("overlay hide error, dropping overlay: {e}");
                     overlay.mark_failed();
@@ -921,7 +912,7 @@ fn run_loop(
         let mut idx = 0;
         while idx < overlays.len() {
             if !overlays[idx].running() || overlays[idx].is_failed() {
-                shared.mutate_gl_and_flush(|shared| {
+                shared.mutate_gl(|shared| {
                     // SAFETY: the renderer outlives the loop, and the single-threaded host
                     // holds no other mutable reference to it during this pass.
                     let renderer = unsafe { &mut *renderer_ptr.as_ptr() };
@@ -974,7 +965,7 @@ pub fn run_with_slots(
         &mut overlays,
     );
     for overlay in &mut overlays {
-        shared.mutate_gl_and_flush(|shared| overlay.shutdown(&shared.egl, renderer));
+        shared.mutate_gl(|shared| overlay.shutdown(&shared.egl, renderer));
     }
     drain_if_err(result, slots, &mut pending_shutdown, shared, renderer)
 }
@@ -1111,70 +1102,25 @@ mod tests {
     #[test]
     fn idle_delivery_skips_the_gpu_scope() {
         let delivery_count = std::cell::Cell::new(0);
-        let flush_count = std::cell::Cell::new(0);
+        let deliver = || {
+            delivery_count.set(delivery_count.get() + 1);
+            Ok(true)
+        };
 
-        run_renderer_delivery_scope_if_ready(
-            false,
-            || {
-                delivery_count.set(delivery_count.get() + 1);
-                Ok(false)
-            },
-            || flush_count.set(flush_count.get() + 1),
-        )
-        .expect("BUG: skipping an idle delivery scope cannot fail");
-
+        run_renderer_delivery_scope_if_ready(false, deliver)
+            .expect("BUG: skipping an idle delivery scope cannot fail");
         assert_eq!(
-            (delivery_count.get(), flush_count.get()),
-            (0, 0),
-            "an idle slot must run no guest code and issue no GL flush"
+            delivery_count.get(),
+            0,
+            "an idle slot must run no guest code"
         );
 
-        run_renderer_delivery_scope_if_ready(
-            true,
-            || {
-                delivery_count.set(delivery_count.get() + 1);
-                Ok(true)
-            },
-            || flush_count.set(flush_count.get() + 1),
-        )
-        .expect("BUG: ready delivery scope must run successfully");
+        run_renderer_delivery_scope_if_ready(true, deliver)
+            .expect("BUG: ready delivery scope must run successfully");
         assert_eq!(
-            (delivery_count.get(), flush_count.get()),
-            (1, 1),
-            "ready guest work must end in exactly one GL flush"
-        );
-
-        run_renderer_delivery_scope_if_ready(
-            true,
-            || {
-                delivery_count.set(delivery_count.get() + 1);
-                Ok(false)
-            },
-            || flush_count.set(flush_count.get() + 1),
-        )
-        .expect("BUG: a staged event without a guest callback cannot fail");
-        assert_eq!(
-            (delivery_count.get(), flush_count.get()),
-            (2, 1),
-            "a staged event without runnable guest work must not issue a flush"
-        );
-    }
-
-    #[test]
-    fn failed_delivery_still_flushes_its_gpu_work() {
-        let flush_count = std::cell::Cell::new(0);
-
-        let result = run_renderer_delivery_scope_if_ready(
-            true,
-            || anyhow::bail!("guest trapped after upload"),
-            || flush_count.set(flush_count.get() + 1),
-        );
-
-        assert!(result.is_err(), "the delivery error must propagate");
-        assert_eq!(
-            flush_count.get(),
+            delivery_count.get(),
             1,
-            "GL work queued before an error must still be submitted"
+            "a ready slot must run its deliveries"
         );
     }
 

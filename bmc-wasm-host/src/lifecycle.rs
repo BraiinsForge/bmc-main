@@ -39,7 +39,7 @@ pub enum GlAccess {
 
 /// Lends the EGL context to lifecycle work and records whether anything asked for it.
 /// GL is reachable only through that request,
-/// so work that ran GL commands cannot go unrecorded and miss its flush.
+/// so work that ran GL commands cannot go unrecorded and skip ending it.
 #[derive(Debug)]
 pub struct RecordingEgl<'a> {
     egl: &'a bmc_widget::egl::EglContext,
