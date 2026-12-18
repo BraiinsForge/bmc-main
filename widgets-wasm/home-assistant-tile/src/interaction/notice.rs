@@ -27,6 +27,8 @@
 pub const FAILURE_MS: u32 = 4_000;
 /// How long a hold let go before it filled is told.
 pub const RELEASED_EARLY_MS: u32 = 2_000;
+/// How long a touch on a card whose action neither a tap nor a hold fires is told.
+pub const NO_ACTION_MS: u32 = 2_000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Clock {

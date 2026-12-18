@@ -124,12 +124,7 @@ impl Tile {
         let modes = Modes::new(offered, mode.as_ref(), pending.asked_by_taps(MODE));
         let rows = Rows::new(context, true, modes.is_some());
 
-        // Like a light's, a humidifier's tile set to neither tap nor hold is a status on purpose.
-        let card_action = if context.gesture.can_fire() {
-            card_action(context, true, turn(position != Position::On))
-        } else {
-            CardAction::None
-        };
+        let card_action = card_action(context, true, turn(position != Position::On));
         let full = context.room.size == SizeVariant::Full;
         let current = state
             .current

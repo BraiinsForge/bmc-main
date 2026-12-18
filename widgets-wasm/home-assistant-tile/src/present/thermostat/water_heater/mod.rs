@@ -126,7 +126,7 @@ impl Tile {
 
         let reported = state.mode.as_ref();
         let off = reported == Some(&OperationMode::Off);
-        let card_action = if state.features.turns_on_and_off() && context.gesture.can_fire() {
+        let card_action = if state.features.turns_on_and_off() {
             // As a switch in no known position, one in no known mode turns on.
             let running = reported.is_some_and(|mode| *mode != OperationMode::Off);
             let call = if running {

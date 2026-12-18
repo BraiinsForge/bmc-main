@@ -45,8 +45,8 @@ use crate::view::style::{Accent, Icon};
 use crate::view::touches::Touches;
 
 const RECONNECTING: &str = "Reconnecting…";
-/// Neither the tap nor the hold setting fires the card action.
-const NO_ACTION: &str = "No action set";
+/// Told for a while after a touch on a card whose action neither the tap nor the hold setting fires.
+pub const NO_ACTION: &str = "No action set";
 const UNAVAILABLE_LINE: &str = "Unavailable";
 /// The line of an entity Home Assistant knows no state for.
 const UNKNOWN_LINE: &str = "Unknown";
@@ -342,9 +342,11 @@ impl Context<'_> {
 /// What a tap or a hold on the card does now.
 #[derive(Debug, Clone, PartialEq)]
 pub enum CardAction {
-    /// The domain has no card action, or neither a tap nor a hold fires one on a tile that shows a status:
-    /// the icon is not dimmed.
+    /// The domain has no card action: a touch on the card does nothing.
     None,
+    /// It has one that neither a tap nor a hold is set to fire:
+    /// the tile tells its state with the icon undimmed, and a touch on the card says so for a while.
+    Unset,
     /// It has one that cannot fire now.
     Blocked,
     Ready(Request),
@@ -354,32 +356,23 @@ impl CardAction {
     #[must_use]
     pub fn availability(&self) -> Option<Availability> {
         match self {
-            Self::None => None,
+            Self::None | Self::Unset => None,
             Self::Blocked => Some(Availability::Blocked),
             Self::Ready(_) => Some(Availability::Ready),
         }
     }
 }
 
-/// `request` as the card action, where it can fire now: the tile can act,
-/// a tap or a hold is set to fire it, and the domain is `ready`, such as a script that is not running.
+/// `request` as the card action, where a tap or a hold is set to fire it; it can fire now where the tile can act
+/// and the domain is `ready`, such as a script that is not running.
 #[must_use]
 pub fn card_action(context: &Context, ready: bool, request: Request) -> CardAction {
-    if ready && context.can_act() && context.gesture.can_fire() {
+    if !context.gesture.can_fire() {
+        CardAction::Unset
+    } else if ready && context.can_act() {
         CardAction::Ready(request)
     } else {
         CardAction::Blocked
-    }
-}
-
-/// [`card_action`] for a tile that tells a status when neither a tap nor a hold is set:
-/// unlike a button's, such a tile is a status on purpose, not a mistake, so its icon is not dimmed.
-#[must_use]
-pub fn status_card_action(context: &Context, ready: bool, request: Request) -> CardAction {
-    if context.gesture.can_fire() {
-        card_action(context, ready, request)
-    } else {
-        CardAction::None
     }
 }
 
@@ -392,9 +385,6 @@ pub fn card(context: &Context, display: StateDisplay, action: &CardAction) -> Ca
         (Reach::Reconnecting, _) => Some(Line::State(RECONNECTING.to_owned())),
         (Reach::Ready | Reach::Unavailable, Some(notice)) => Some(Line::Notice(notice.to_owned())),
         (Reach::Unavailable, None) => Some(Line::State(UNAVAILABLE_LINE.to_owned())),
-        (Reach::Ready, None) if availability.is_some() && !context.gesture.can_fire() => {
-            Some(Line::Notice(NO_ACTION.to_owned()))
-        }
         (Reach::Ready, None) => display.line,
     };
     Card {
@@ -478,7 +468,7 @@ pub trait Presenter {
     /// What a finger lifted from one of its blocks does.
     fn touched(&self, touches: &Touches) -> Option<Outcome>;
 
-    /// What a tap or a hold on the card does now, as [`card_action`] decides it unless the tile is a status on purpose.
+    /// What a tap or a hold on the card does now, as [`card_action`] decides it.
     fn card_action(&self) -> CardAction;
 
     /// The colour the Deck's LED strip previews the entity in after a change made on the tile;
@@ -650,10 +640,14 @@ mod tests {
         assert!(!fires(&tap, Reach::Ready, false), "the domain is not ready");
         assert!(!fires(&tap, Reach::Reconnecting, true));
         assert!(!fires(&tap, Reach::Unavailable, true));
-        assert!(
-            !fires(&Gesture::new(OnTap::Nothing, None), Reach::Ready, true),
-            "neither a tap nor a hold is set"
-        );
+        let neither = Gesture::new(OnTap::Nothing, None);
+        for reach in [Reach::Ready, Reach::Unavailable] {
+            assert_eq!(
+                card_action(&context(&pending, &neither, reach), true, request()),
+                CardAction::Unset,
+                "neither a tap nor a hold is set, whether or not the tile can act"
+            );
+        }
     }
 
     #[wasm_test]
@@ -760,16 +754,16 @@ mod tests {
     }
 
     #[wasm_test]
-    fn a_card_action_neither_a_tap_nor_a_hold_fires_asks_for_one() {
+    fn a_card_action_neither_a_tap_nor_a_hold_fires_leaves_the_state_told_undimmed() {
         let neither = Gesture::new(OnTap::Nothing, None);
         assert_eq!(
-            line(&neither, Reach::Ready, &CardAction::Blocked),
-            Some(Line::Notice(NO_ACTION.to_owned()))
+            line(&neither, Reach::Ready, &CardAction::Unset),
+            Some(Line::State("Never pressed".to_owned()))
         );
         assert_eq!(
-            line(&neither, Reach::Ready, &CardAction::None),
-            Some(Line::State("Never pressed".to_owned())),
-            "an entity with no card action needs none set"
+            CardAction::Unset.availability(),
+            None,
+            "a dimmed icon reads as unusable"
         );
     }
 

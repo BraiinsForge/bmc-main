@@ -238,16 +238,18 @@ temperature or a humidity: thermostats, water heaters and humidifiers.
 
 - The _Tap action_ setting chooses whether a tap fires the action (_Toggle_) or does nothing (_Nothing_). _Toggle_ is
   Home Assistant's name for it, and does what Home Assistant's own toggle does: it presses a button, activates a scene,
-  starts or stops a script, switches a switch or a light, and opens, closes or stops a cover or a valve.
+  starts or stops a script, switches a switch or a light, opens, closes or stops a cover or a valve, and turns a
+  thermostat, a water heater or a humidifier off and on.
 - The _Hold to toggle_ setting fires the action once the tile is held for 1, 2, 3 or 5 s. A ring fills around the icon
   while the finger is down, and the action fires once per hold, even if the finger stays down.
 - The two settings are independent, as in Home Assistant: with both set, a tap fires the action as well. To guard an
   action, set a hold and set _Tap action_ to _Nothing_.
 - Where only a hold fires the action, the tile says so after the state, such as _5 minutes ago · Hold 2 s_, and letting
   go early reads _Released too early_. On a tile one row high, a state too long for both is cut short, never the hint.
-- Where neither a tap nor a hold is set, the tile reads _No action set_ and touches do nothing. A switch's, light's,
-  cover's or valve's tile instead keeps showing its state, as a status that touches on the card do not change; any rows
-  it has still act. A sensor's tile has no action to set, and neither setting changes it.
+- Where neither a tap nor a hold is set, the tile keeps showing its state, as a status that touches on the card do not
+  change, and a touch on the card reads _No action set_ for 2 s. Any rows the tile has still act. A sensor's tile has no
+  action to set, so neither setting changes it and a touch says nothing; nor does a thermostat's or a water heater's
+  that Home Assistant cannot turn off and on.
 
 ### Know when the tile cannot act
 
@@ -264,8 +266,8 @@ temperature or a humidity: thermostats, water heaters and humidifiers.
   _Invalid entity ID_, _Type not supported yet_, _No account set_, _Token refused_, _Use an http:// address_, _Home
   Assistant too old_, _Can't connect, retrying…_, _Communication error_ or _Entity not found_.
 - Orange text needs the user's attention: something to fix, or a touch that did not do what it should. A tile that
-  cannot act for now drops its colour and dims its icon; a switch's, light's, cover's or valve's tile set to neither tap
-  nor hold, a status that takes no touch on the card anyway, keeps its icon undimmed.
+  cannot act for now drops its colour and dims its icon; a tile set to neither tap nor hold, a status that takes no
+  touch on the card anyway, keeps its icon undimmed.
 
 ### Fit any tile size
 
@@ -346,17 +348,19 @@ In the Deck web app, save two Home Assistant accounts: one with that token and o
   for; the switch that ignores the call springs back 2 s after a tap, and the one Home Assistant refuses springs back
   reading _Home Assistant refused_. A tap on the automation disables it, and its traces show no run. A switch set to
   `unknown` in the developer tools reads _Unknown_ with a grey _?_, and a tap turns it on. With Home Assistant paused,
-  taps pile up until one reads _Too many taps_. With neither a tap nor a hold set, the tile shows its position undimmed
-  and touches flip nothing.
+  taps pile up until one reads _Too many taps_. With neither a tap nor a hold set, the tile shows its position undimmed,
+  touches flip nothing, and a touch on the card reads _No action set_ for 2 s.
 - **Sensors:** each sensor and binary sensor reads its value, icon and colour as described above, and a change made in
   Home Assistant shows on the Deck. A display precision changed in Home Assistant shows within 5 minutes, and at once on
   saving the tile's settings. The temperature without a `unique_id` shows its value with the decimals it reports. The
   battery, set to 84, 50 and 12, turns green, orange and red, and its icon empties. The timestamp counts down, passes
   and goes on into the past, as _2 minutes ago_.
 - **Touch:** a second tap while the press is on its way fires nothing; a swipe that starts on the tile changes the
-  scene, fires nothing and leaves no tint; each tap and hold combination behaves as described above. With a 1 s hold and
-  _Tap action_ set to _Nothing_, a hold let go early and then held through at once reads _Pressing…_ in place of
-  _Released too early_. A setting saved while a finger stays on the tile after its hold fired fires nothing more.
+  scene, fires nothing and leaves no tint; each tap and hold combination behaves as described above. With neither a tap
+  nor a hold set, a button's tile reads when it was last used, its icon undimmed, and a touch on it reads _No action
+  set_ for 2 s; on an unavailable button it reads _Unavailable_ still. With a 1 s hold and _Tap action_ set to
+  _Nothing_, a hold let go early and then held through at once reads _Pressing…_ in place of _Released too early_. A
+  setting saved while a finger stays on the tile after its hold fired fires nothing more.
 - **Lights:** the card switches each light on and off, and a change made in Home Assistant shows on the Deck. −, +, the
   bar and the presets set the brightness, and a run of taps sends one call, as Home Assistant's logbook shows. The
   colour temperature and hue bars set the light, the icon follows its colour, and the LED strip shows it for 3 s after

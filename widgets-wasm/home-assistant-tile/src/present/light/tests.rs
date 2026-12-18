@@ -102,7 +102,7 @@ fn tap(tile: &Tile, stepper: Option<Stepper>, touched: Touched) -> Option<Reques
 fn fired(tile: &Tile) -> Option<Request> {
     match tile.card_action() {
         CardAction::Ready(request) => Some(request),
-        CardAction::None | CardAction::Blocked => None,
+        CardAction::None | CardAction::Blocked | CardAction::Unset => None,
     }
 }
 
@@ -299,7 +299,7 @@ fn with_neither_a_tap_nor_a_hold_set_it_shows_its_position_undimmed() {
     let neither = Gesture::new(OnTap::Nothing, None);
     let pending = Pending::default();
     let switch = Tile::new(&switching(true), &context(&pending, &neither, FULL));
-    assert_eq!(switch.card_action(), CardAction::None);
+    assert_eq!(switch.card_action(), CardAction::Unset);
     assert_eq!(switch.card.line, Some(Line::State("On".to_owned())));
     assert_eq!(switch.card.action, None, "a dimmed icon reads as unusable");
 }

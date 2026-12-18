@@ -715,3 +715,18 @@ fn a_1x1_card_has_no_rows_and_a_wider_one_shows_the_target_before_the_modes() {
     assert_eq!(rows(SMALL), []);
     assert_eq!(rows(MEDIUM), [Row::Target, Row::Modes]);
 }
+
+#[wasm_test]
+fn with_neither_a_tap_nor_a_hold_set_it_shows_its_state_undimmed_and_its_rows_still_act() {
+    let neither = Gesture::new(OnTap::Nothing, None);
+    let tile = tile_with(
+        &state(&heating(vec![])),
+        &Pending::default(),
+        &neither,
+        MEDIUM,
+    );
+    assert_eq!(tile.card_action(), CardAction::Unset);
+    assert_eq!(line(&tile), state_line("Heating · 20,8 °C"));
+    assert_eq!(tile.card.action, None, "a dimmed icon reads as unusable");
+    assert!(tile.asked(&target(&tile).tap(Touched::Up)).is_some());
+}

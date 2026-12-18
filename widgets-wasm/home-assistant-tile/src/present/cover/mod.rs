@@ -29,7 +29,7 @@ use home_assistant::{Entity, ServiceCall};
 use super::level::{
     Shown, UNREPORTED, percent_of, percent_text, share_of, step_down, step_up, whole_percent,
 };
-use super::{CardAction, Context, Outcome, Presenter, UNKNOWN_LINE, card, status_card_action};
+use super::{CardAction, Context, Outcome, Presenter, UNKNOWN_LINE, card, card_action};
 use crate::interaction::pending::{Request, Slot, Timing};
 use crate::view::blocks::badge::{Disc, Mark};
 use crate::view::blocks::chips::{Chip, Chips, Role};
@@ -464,7 +464,7 @@ impl Tile {
         );
         let toggles = state.features.open && state.features.close;
         let card_action = if toggles {
-            status_card_action(context, !pending.asked(CARD_ACTION), kind.toggle())
+            card_action(context, !pending.asked(CARD_ACTION), kind.toggle())
         } else {
             CardAction::None
         };

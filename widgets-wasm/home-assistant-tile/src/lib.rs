@@ -42,7 +42,7 @@ mod wasm_glue {
     };
 
     use crate::interaction::gesture::{Availability, Gesture, NextFrame, OnTap, Step, Touch};
-    use crate::interaction::notice::{FAILURE_MS, Notice, RELEASED_EARLY_MS};
+    use crate::interaction::notice::{FAILURE_MS, NO_ACTION_MS, Notice, RELEASED_EARLY_MS};
     use crate::interaction::pending::{Answered, Pending, Request, Slot, Submitted};
     use crate::manifest_params::{Params, TapAction};
     use crate::present::{
@@ -674,7 +674,13 @@ mod wasm_glue {
                     }
                     None => {}
                 }
-                fire_card_action(card::touch(&touches), presenter.card_action(), delta_ms);
+                let touch = card::touch(&touches);
+                let action = presenter.card_action();
+                // A tile that cannot act already says why on its line.
+                if action == CardAction::Unset && touch.released && reach.can_act() {
+                    show_notice(present::NO_ACTION.to_owned(), NO_ACTION_MS);
+                }
+                fire_card_action(touch, action, delta_ms);
             }
             // A finger on the placeholder stays down when the tile comes, and fires nothing when lifted.
             Screen::Placeholder(_) | Screen::Loading(..) => {
@@ -691,7 +697,9 @@ mod wasm_glue {
     fn fire_card_action(touch: Touch, action: CardAction, delta_ms: u32) {
         let (availability, request) = match action {
             CardAction::Ready(request) => (Availability::Ready, Some(request)),
-            CardAction::None | CardAction::Blocked => (Availability::Blocked, None),
+            CardAction::None | CardAction::Blocked | CardAction::Unset => {
+                (Availability::Blocked, None)
+            }
         };
         let (step, next_frame) = STATE.with_borrow_mut(|state| {
             let drawn = state.gesture.hold();

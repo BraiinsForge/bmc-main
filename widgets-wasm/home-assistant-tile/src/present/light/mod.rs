@@ -31,7 +31,7 @@ use home_assistant::domain::on_off;
 use super::level::{
     STEP, Shown, UNREPORTED, percent_of, percent_text, step_down, step_up, whole_percent,
 };
-use super::{CardAction, Context, Outcome, Position, Presenter, card, status_card_action};
+use super::{CardAction, Context, Outcome, Position, Presenter, card, card_action};
 use crate::interaction::pending::{Pending, Request, Slot, Timing};
 use crate::view::blocks::badge::{Disc, Mark};
 use crate::view::blocks::chips::{Chip, Chips, Role};
@@ -206,7 +206,7 @@ impl Tile {
 
         let color = light_color(state, pending);
         let request = turn(!on);
-        let card_action = status_card_action(context, true, request);
+        let card_action = card_action(context, true, request);
         let display = StateDisplay {
             line: Some(Line::State(line(
                 position,

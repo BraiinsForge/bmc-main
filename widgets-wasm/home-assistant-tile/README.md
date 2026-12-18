@@ -41,8 +41,8 @@ rows they share sit in the group module.
 
 A `Tile` gets a `Context`: what is pending, the gesture, the name, any notice, the `Reach`, the room and the end of a
 range the user selected. It builds its blocks with `enabled: context.can_act()`, its card action with
-`present::card_action`, with `present::status_card_action` where it stays a status with neither a tap nor a hold set, as
-a switch's does, or `CardAction::None` where it has none, and its card with `present::card`. The card says
+`present::card_action`, which is `CardAction::Unset` with neither a tap nor a hold set, so the glue tells a touch on the
+card "No action set", or `CardAction::None` where it has none, and its card with `present::card`. The card says
 "Reconnecting…" or "Unavailable" in place of the state and drops its colour, so a tile handles neither itself.
 `present::showing` decides whether a frame shows the tile at all: until the entity's first state arrives, the glue draws
 the card `present::loading` makes with `Group::skeleton`, in the layout the group's tile takes, and any problem with

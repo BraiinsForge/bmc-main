@@ -27,7 +27,7 @@ use home_assistant::domain::switch::DeviceClass;
 use home_assistant::domain::{automation, input_boolean, on_off, remote, siren, switch};
 use home_assistant::{Entity, ServiceCall};
 
-use super::{CardAction, Context, Outcome, Position, Presenter, card, status_card_action};
+use super::{CardAction, Context, Outcome, Position, Presenter, card, card_action};
 use crate::interaction::pending::{Request, Slot};
 use crate::view::blocks::badge::{Disc, Mark};
 use crate::view::card::{Card, Line, StateDisplay};
@@ -165,7 +165,7 @@ impl Tile {
             disc: if on { Disc::Tinted } else { Disc::Bare },
             mark: (shown == Position::Unknown).then_some(Mark::Unknown),
         };
-        let card_action = status_card_action(context, true, kind.request(shown));
+        let card_action = card_action(context, true, kind.request(shown));
         Self {
             card: card(context, display, &card_action),
             card_action,
@@ -240,7 +240,7 @@ mod tests {
     fn fired(tile: &Tile) -> Option<(&'static str, &'static str)> {
         match tile.card_action() {
             CardAction::Ready(request) => Some((request.call().domain, request.call().service)),
-            CardAction::None | CardAction::Blocked => None,
+            CardAction::None | CardAction::Blocked | CardAction::Unset => None,
         }
     }
 
@@ -275,7 +275,7 @@ mod tests {
             &at(Position::On),
             &fixtures::gate(&Pending::default(), &gesture, Reach::Ready),
         );
-        assert_eq!(tile.card_action(), CardAction::None);
+        assert_eq!(tile.card_action(), CardAction::Unset);
         assert_eq!(tile.card.line, Some(Line::State("On".to_owned())));
         assert_eq!(tile.card.action, None, "a dimmed icon reads as unusable");
     }

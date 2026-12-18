@@ -124,7 +124,7 @@ fn service(request: Option<&Request>) -> Option<(&'static str, &'static str)> {
 fn fired(tile: &Tile) -> Option<Request> {
     match tile.card_action() {
         CardAction::Ready(request) => Some(request),
-        CardAction::None | CardAction::Blocked => None,
+        CardAction::None | CardAction::Blocked | CardAction::Unset => None,
     }
 }
 
@@ -545,7 +545,7 @@ fn with_neither_a_tap_nor_a_hold_set_it_shows_its_state_undimmed() {
         &neither,
         ready,
     );
-    assert_eq!(tile.card_action(), CardAction::None);
+    assert_eq!(tile.card_action(), CardAction::Unset);
     assert_eq!(line_of(&tile), "Open");
     assert_eq!(tile.card.action, None, "a dimmed icon reads as unusable");
 }

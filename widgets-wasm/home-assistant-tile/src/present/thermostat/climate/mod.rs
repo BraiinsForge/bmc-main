@@ -152,8 +152,7 @@ impl Tile {
             .zip(state.temperatures.as_ref())
             .map(|(current, temperatures)| temperatures.current(current));
         let toggles = state.features.turns_on() && state.features.turns_off();
-        // Like a light's, a thermostat's tile set to neither tap nor hold is a status on purpose.
-        let card_action = if toggles && context.gesture.can_fire() {
+        let card_action = if toggles {
             card_action(
                 context,
                 !pending.asked(TOGGLE),
