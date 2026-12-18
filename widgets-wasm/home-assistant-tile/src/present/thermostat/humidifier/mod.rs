@@ -28,7 +28,7 @@ use home_assistant::domain::humidifier::{self, Action, Features, Mode};
 use home_assistant::domain::{Bounds, on_off};
 use home_assistant::format::with_unit;
 
-use super::modes::{Look, Modes};
+use super::modes::{Look, Modes, Offered, RowMode};
 use super::target::{Step, Steps, Target};
 use super::{MODE, Rows, TARGET, TOGGLE, current_text};
 use crate::interaction::pending::{Pending, Request};
@@ -114,7 +114,10 @@ impl Tile {
             state
                 .modes
                 .iter()
-                .map(|offered| (offered.clone(), look(offered, on)))
+                .map(|offered| Offered {
+                    mode: offered.clone(),
+                    look: look(offered, on),
+                })
                 .collect()
         } else {
             Vec::new()
@@ -171,13 +174,8 @@ impl Tile {
                 humidifier::set_humidity(next)
             })
             .or_else(|| {
-                let (mode, timing) = self.rows.mode_asked(self.modes.as_ref(), touches)?;
-                Some(Request::choice(
-                    MODE,
-                    mode.name().to_owned(),
-                    humidifier::set_mode(&mode),
-                    timing,
-                ))
+                self.rows
+                    .mode_asked(self.modes.as_ref(), touches, humidifier::set_mode)
             })
     }
 }
@@ -251,6 +249,17 @@ fn action_label(action: Action) -> &'static str {
         Action::Drying => "Drying",
         Action::Idle => "Idle",
         Action::Off => "Off",
+    }
+}
+
+impl RowMode for Mode {
+    fn name(&self) -> &str {
+        Mode::name(self)
+    }
+
+    /// A humidifier turns off by its switch, never by a mode.
+    fn turns_off(&self) -> bool {
+        false
     }
 }
 

@@ -31,9 +31,9 @@ use bmc_wasm_sdk::*;
 use home_assistant::format::{trimmed_decimals, with_unit};
 use home_assistant::{Entity, ServiceCall};
 
-use self::modes::Modes;
+use self::modes::{Modes, RowMode};
 use self::target::Target;
-use crate::interaction::pending::{Request, Slot, Timing};
+use crate::interaction::pending::{Request, Slot};
 use crate::present::{Context, Presenter, TemperatureUnit};
 use crate::view::blocks::chips::Chips;
 use crate::view::blocks::stepper::Stepper;
@@ -158,25 +158,27 @@ impl Rows {
         modes.filter(|_| self.shows(Row::Modes))
     }
 
-    fn mode_chips<M: Clone + PartialEq>(&self, modes: Option<&Modes<M>>) -> Option<Chips> {
+    fn mode_chips<M: RowMode>(&self, modes: Option<&Modes<M>>) -> Option<Chips> {
         self.modes(modes)?.chips(self.can_act, self.width)
     }
 
-    fn mode_picker<M: Clone + PartialEq>(&self, modes: Option<&Modes<M>>) -> Option<Stepper> {
+    fn mode_picker<M: RowMode>(&self, modes: Option<&Modes<M>>) -> Option<Stepper> {
         self.modes(modes)?.picker(self.can_act, self.width)
     }
 
-    /// The mode a finger lifted from the mode row asks for, and when it goes.
-    fn mode_asked<M: Clone + PartialEq>(
+    /// What a finger lifted from the mode row asks for through `call`.
+    fn mode_asked<M: RowMode>(
         &self,
         modes: Option<&Modes<M>>,
         touches: &Touches,
-    ) -> Option<(M, Timing)> {
-        self.modes(modes)?.asked(touches, self.can_act, self.width)
+        call: impl FnOnce(&M) -> ServiceCall,
+    ) -> Option<Request> {
+        self.modes(modes)?
+            .asked(touches, self.can_act, self.width, call)
     }
 
     /// Each row's block, the target row's as `target` draws it.
-    fn view<M: Clone + PartialEq>(
+    fn view<M: RowMode>(
         &self,
         target: impl Fn() -> Option<Node>,
         modes: Option<&Modes<M>>,

@@ -101,6 +101,8 @@ pub struct Request {
     /// Other slots it makes moot, which stop waiting: a light turned off drops a brightness still to be sent,
     /// which would turn it back on.
     supersedes: &'static [Slot],
+    /// Other slots it makes moot only once it goes, as a mode passed on the way to another does not.
+    supersedes_once_sent: &'static [Slot],
 }
 
 impl Request {
@@ -164,6 +166,7 @@ impl Request {
             timing,
             settles,
             supersedes: &[],
+            supersedes_once_sent: &[],
         }
     }
 
@@ -173,6 +176,17 @@ impl Request {
     pub fn superseding(self, slots: &'static [Slot]) -> Self {
         Self {
             supersedes: slots,
+            ..self
+        }
+    }
+
+    /// Also drops what was asked under `slots` once this request goes out or fails to:
+    /// at once for one sent now, and when the taps stop for one still waiting then,
+    /// so a mode the picker passed on the way drops nothing.
+    #[must_use]
+    pub fn superseding_once_sent(self, slots: &'static [Slot]) -> Self {
+        Self {
+            supersedes_once_sent: slots,
             ..self
         }
     }
@@ -238,6 +252,7 @@ struct Entry {
     timing: Timing,
     settles: Settles,
     stage: Stage,
+    supersedes_once_sent: &'static [Slot],
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -263,27 +278,26 @@ impl Pending {
             timing,
             settles,
             supersedes,
+            supersedes_once_sent,
         } = request;
         let (stage, submitted) = match timing {
             Timing::AfterTaps => (Stage::Waiting(call), Submitted::Waiting),
             Timing::Now => match send(slot, &call) {
                 Ok(id) => {
                     self.unanswered.push((id, slot));
+                    self.drop(supersedes_once_sent);
                     (Stage::sent(id), Submitted::Sent)
                 }
                 Err(error) => {
                     // A request still waiting for taps would go out after the user asked for something else.
-                    self.entries.retain(|&asked, entry| {
-                        let replaced = asked == slot || supersedes.contains(&asked);
-                        !(replaced && matches!(entry.stage, Stage::Waiting(_)))
-                    });
+                    self.drop_waiting(&[slot]);
+                    self.drop_waiting(supersedes);
+                    self.drop_waiting(supersedes_once_sent);
                     return Submitted::Unsent(error);
                 }
             },
         };
-        for superseded in supersedes {
-            self.entries.remove(superseded);
-        }
+        self.drop(supersedes);
         self.entries.insert(
             slot,
             Entry {
@@ -291,34 +305,60 @@ impl Pending {
                 timing,
                 settles,
                 stage,
+                supersedes_once_sent,
             },
         );
         submitted
     }
 
-    /// The taps have stopped: sends what waited for them. Returns why each call that could not go did not.
+    fn drop(&mut self, slots: &[Slot]) {
+        self.entries.retain(|asked, _| !slots.contains(asked));
+    }
+
+    /// Drops what was asked under `slots` and still waits for taps,
+    /// for a request that could not go: a call already out still changes the device.
+    fn drop_waiting(&mut self, slots: &[Slot]) {
+        self.entries.retain(|asked, entry| {
+            !(slots.contains(asked) && matches!(entry.stage, Stage::Waiting(_)))
+        });
+    }
+
+    /// The taps have stopped: sends what waited for them, a choice first, as a device with a target per mode
+    /// would otherwise set a new target for the old mode. Returns why each call that could not go did not.
     pub fn send_waiting(
         &mut self,
         mut send: impl FnMut(Slot, &ServiceCall) -> Result<CallId, RequestError>,
     ) -> Vec<RequestError> {
+        let mut waiting: Vec<(bool, Slot)> = self
+            .entries
+            .iter()
+            .filter(|(_, entry)| matches!(entry.stage, Stage::Waiting(_)))
+            .map(|(&slot, entry)| (!matches!(entry.wanted, Wanted::Choice(_)), slot))
+            .collect();
+        waiting.sort_unstable_by_key(|&(after_choices, slot)| (after_choices, slot.name()));
         let mut unsent = Vec::new();
-        let unanswered = &mut self.unanswered;
-        self.entries.retain(|&slot, entry| {
-            let Stage::Waiting(call) = &entry.stage else {
-                return true;
+        for (_, slot) in waiting {
+            // A request sent before this one may have superseded it.
+            let Some(entry) = self.entries.get_mut(&slot) else {
+                continue;
             };
+            let Stage::Waiting(call) = &entry.stage else {
+                continue;
+            };
+            let supersedes = entry.supersedes_once_sent;
             match send(slot, call) {
                 Ok(id) => {
-                    unanswered.push((id, slot));
+                    self.unanswered.push((id, slot));
                     entry.stage = Stage::sent(id);
-                    true
+                    self.drop(supersedes);
                 }
                 Err(error) => {
                     unsent.push(error);
-                    false
+                    self.entries.remove(&slot);
+                    self.drop_waiting(supersedes);
                 }
             }
-        });
+        }
         unsent
     }
 
@@ -716,6 +756,83 @@ mod tests {
         });
         assert_eq!(sent, 1, "heat_cool, passed on the way, never goes");
         assert!(pending.asked_by_taps(MODE));
+    }
+
+    const TARGET: Slot = Slot::new("target");
+
+    fn target(value: f32) -> Request {
+        Request::number(TARGET, value, call(), Timing::AfterTaps)
+    }
+
+    fn off(timing: Timing) -> Request {
+        mode("off", timing).superseding_once_sent(&[TARGET])
+    }
+
+    /// Sends as calls 1, 2, …, recording the slots in the order they went.
+    fn recording(
+        sent: &mut Vec<Slot>,
+    ) -> impl FnMut(Slot, &ServiceCall) -> Result<CallId, RequestError> + '_ {
+        move |slot, _| {
+            sent.push(slot);
+            Ok(id(sent.len()))
+        }
+    }
+
+    #[wasm_test]
+    fn a_choice_waiting_for_taps_goes_before_a_number() {
+        let mut pending = Pending::default();
+        pending.submit(target(22.0), unsendable);
+        pending.submit(mode("cool", Timing::AfterTaps), unsendable);
+        let mut sent = Vec::new();
+        pending.send_waiting(recording(&mut sent));
+        assert_eq!(sent, [MODE, TARGET], "the new target is for the new mode");
+    }
+
+    #[wasm_test]
+    fn a_request_sent_at_once_drops_what_it_supersedes_once_sent() {
+        let mut pending = Pending::default();
+        pending.submit(target(22.0), unsendable);
+        pending.submit(off(Timing::Now), as_call(1));
+        assert_eq!(pending.number(TARGET), None);
+        let mut sent = Vec::new();
+        pending.send_waiting(recording(&mut sent));
+        assert!(sent.is_empty(), "the target would turn the device on again");
+    }
+
+    #[wasm_test]
+    fn a_request_waiting_for_taps_drops_what_it_supersedes_only_once_sent() {
+        let mut pending = Pending::default();
+        pending.submit(target(22.0), unsendable);
+        pending.submit(off(Timing::AfterTaps), unsendable);
+        assert_eq!(
+            pending.number(TARGET),
+            Some(22.0),
+            "off may yet be passed over"
+        );
+        let mut sent = Vec::new();
+        pending.send_waiting(recording(&mut sent));
+        assert_eq!(sent, [MODE]);
+        assert_eq!(pending.number(TARGET), None);
+    }
+
+    #[wasm_test]
+    fn a_request_passed_over_supersedes_nothing() {
+        let mut pending = Pending::default();
+        pending.submit(target(22.0), unsendable);
+        pending.submit(off(Timing::AfterTaps), unsendable);
+        pending.submit(mode("heat", Timing::AfterTaps), unsendable);
+        let mut sent = Vec::new();
+        pending.send_waiting(recording(&mut sent));
+        assert_eq!(sent, [MODE, TARGET]);
+    }
+
+    #[wasm_test]
+    fn a_request_that_cannot_go_drops_what_it_supersedes_once_sent_waiting_for_taps() {
+        let mut pending = Pending::default();
+        pending.submit(target(22.0), unsendable);
+        pending.submit(off(Timing::AfterTaps), unsendable);
+        pending.send_waiting(unsendable);
+        assert_eq!(pending.number(TARGET), None);
     }
 
     #[wasm_test]

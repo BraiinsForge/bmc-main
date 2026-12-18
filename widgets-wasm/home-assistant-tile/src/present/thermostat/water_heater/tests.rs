@@ -231,6 +231,24 @@ fn a_heater_without_a_target_has_no_target_row() {
 }
 
 #[wasm_test]
+fn off_drops_a_target_still_waiting_once_it_goes() {
+    let tile = tile_for(&heater("eco", vec![offering(&["eco", "off"])]));
+    let chips = chips(&tile).expect("BUG: two modes fit as chips");
+    assert_eq!(
+        tile.asked(&chips.tap(0)),
+        Some(
+            Request::choice(
+                MODE,
+                "off".to_owned(),
+                water_heater::set_operation_mode(&OperationMode::Off),
+                Timing::Now
+            )
+            .superseding_once_sent(&[TARGET])
+        )
+    );
+}
+
+#[wasm_test]
 fn the_modes_come_in_the_frontends_order_with_one_it_does_not_define_last() {
     let tile = tile_for(&heater(
         "eco",

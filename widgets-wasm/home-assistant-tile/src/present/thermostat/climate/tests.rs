@@ -35,6 +35,15 @@ const FULL: (u32, u32) = SIZES[3].0;
 /// Target temperature, turn off and turn on.
 const THERMOSTAT_FEATURES: f64 = 385.0;
 
+fn set_mode(mode: HvacMode, timing: Timing) -> Request {
+    Request::choice(
+        MODE,
+        mode.name().to_owned(),
+        climate::set_hvac_mode(mode),
+        timing,
+    )
+}
+
 fn celsius() -> TemperatureUnit {
     TemperatureUnit::Known(Some("°C".to_owned()))
 }
@@ -561,6 +570,41 @@ fn the_modes_come_in_the_frontends_tile_order_and_a_chip_sets_one_at_once() {
     let labels: Vec<&str> = chips.chips.iter().map(|chip| chip.label.as_str()).collect();
     assert_eq!(labels, ["Off", "Cool", "Heat", "Auto"]);
     assert_eq!(chips.selected, Some(2));
+    assert_eq!(
+        tile.asked(&chips.tap(1)),
+        Some(set_mode(HvacMode::Cool, Timing::Now))
+    );
+}
+
+#[wasm_test]
+fn off_drops_a_target_still_waiting_once_it_goes() {
+    let state = state(&heating(vec![modes(&["heat", "off"])]));
+    let gesture = Gesture::new(OnTap::Fires, None);
+    let mut pending = Pending::default();
+    let heating = tile_with(&state, &pending, &gesture, MEDIUM);
+    let raised = heating
+        .asked(&target(&heating).tap(Touched::Up))
+        .expect("BUG: room to raise the target");
+    pending.submit(raised, unsendable);
+    let tile = tile_with(&state, &pending, &gesture, MEDIUM);
+    let chips = chips(&tile).expect("BUG: two modes fit as chips");
+    let off = tile.asked(&chips.tap(0)).expect("BUG: off is offered");
+    assert_eq!(
+        off,
+        set_mode(HvacMode::Off, Timing::Now).superseding_once_sent(&[TARGET])
+    );
+    pending.submit(off, |_, _| Ok(CallId::from_raw(1)));
+    assert_eq!(
+        pending.number(TARGET),
+        None,
+        "the target would turn it on again"
+    );
+}
+
+#[wasm_test]
+fn a_mode_other_than_off_keeps_a_target_still_waiting() {
+    let tile = tile_for(&heating(vec![modes(&["heat", "cool", "off"])]));
+    let chips = chips(&tile).expect("BUG: three modes fit as chips");
     assert_eq!(
         tile.asked(&chips.tap(1)),
         Some(set_mode(HvacMode::Cool, Timing::Now))

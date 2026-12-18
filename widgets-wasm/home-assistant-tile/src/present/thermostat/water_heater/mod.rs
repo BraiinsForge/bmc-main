@@ -27,7 +27,7 @@ use home_assistant::Entity;
 use home_assistant::domain::water_heater::{self, Features, OperationMode};
 use home_assistant::domain::{Bounds, temperature};
 
-use super::modes::{Look, Modes};
+use super::modes::{Look, Modes, Offered, RowMode};
 use super::target::{Steps, Target};
 use super::temperatures::Temperatures;
 use super::{MODE, Rows, TARGET, TOGGLE};
@@ -111,9 +111,9 @@ impl Tile {
         let offered = if state.features.modes() {
             ordered(&state.modes)
                 .into_iter()
-                .map(|offered| {
-                    let look = look(&offered);
-                    (offered, look)
+                .map(|offered| Offered {
+                    look: look(&offered),
+                    mode: offered,
                 })
                 .collect()
         } else {
@@ -171,13 +171,11 @@ impl Tile {
         self.rows
             .target_asked(self.target.as_ref(), touches, water_heater::set_temperature)
             .or_else(|| {
-                let (mode, timing) = self.rows.mode_asked(self.modes.as_ref(), touches)?;
-                Some(Request::choice(
-                    MODE,
-                    mode.name().to_owned(),
-                    water_heater::set_operation_mode(&mode),
-                    timing,
-                ))
+                self.rows.mode_asked(
+                    self.modes.as_ref(),
+                    touches,
+                    water_heater::set_operation_mode,
+                )
             })
     }
 }
@@ -236,6 +234,16 @@ fn ordered(offered: &[OperationMode]) -> Vec<OperationMode> {
         )
         .cloned()
         .collect()
+}
+
+impl RowMode for OperationMode {
+    fn name(&self) -> &str {
+        OperationMode::name(self)
+    }
+
+    fn turns_off(&self) -> bool {
+        *self == OperationMode::Off
+    }
 }
 
 fn look(mode: &OperationMode) -> Look {

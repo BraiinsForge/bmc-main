@@ -27,7 +27,7 @@ use home_assistant::Entity;
 use home_assistant::domain::climate::{self, Features, HvacAction, HvacMode, TargetRange};
 use home_assistant::domain::{Bounds, temperature};
 
-use super::modes::{Look, Modes};
+use super::modes::{Look, Modes, Offered, RowMode};
 use super::target::{self, Direction, Steps, inward, rounded, stepped};
 use super::temperatures::Temperatures;
 use super::{MODE, Row, Rows, TARGET, TOGGLE};
@@ -134,7 +134,10 @@ impl Tile {
         let offered = MODE_ORDER
             .into_iter()
             .filter(|known| state.modes.contains(known))
-            .map(|known| (known, look(known)))
+            .map(|known| Offered {
+                mode: known,
+                look: look(known),
+            })
             .collect();
         let modes = Modes::new(offered, mode.as_ref(), pending.asked_by_taps(MODE));
 
@@ -285,8 +288,9 @@ impl Tile {
         self.rows
             .target_asked(self.one(), touches, climate::set_temperature)
             .or_else(|| {
-                let (mode, timing) = self.rows.mode_asked(self.modes.as_ref(), touches)?;
-                Some(set_mode(mode, timing))
+                self.rows.mode_asked(self.modes.as_ref(), touches, |mode| {
+                    climate::set_hvac_mode(*mode)
+                })
             })
     }
 }
@@ -394,15 +398,6 @@ fn end_bounds(range: TargetRange, bounds: Bounds, end: End, decimals: u32) -> Bo
     inward(limits, decimals)
 }
 
-fn set_mode(mode: HvacMode, timing: Timing) -> Request {
-    Request::choice(
-        MODE,
-        mode.name().to_owned(),
-        climate::set_hvac_mode(mode),
-        timing,
-    )
-}
-
 /// The line under the name: what the device reports it is doing, whatever that is, else its mode;
 /// then the current temperature, where the card does not show it large.
 fn line(action: Option<HvacAction>, mode: Option<HvacMode>, current: Option<&str>) -> String {
@@ -414,6 +409,16 @@ fn line(action: Option<HvacAction>, mode: Option<HvacMode>, current: Option<&str
     match current {
         Some(current) => fmt!("{doing} \u{b7} {current}"),
         None => doing.to_owned(),
+    }
+}
+
+impl RowMode for HvacMode {
+    fn name(&self) -> &str {
+        HvacMode::name(*self)
+    }
+
+    fn turns_off(&self) -> bool {
+        *self == HvacMode::Off
     }
 }
 

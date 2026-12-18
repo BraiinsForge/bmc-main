@@ -22,8 +22,10 @@
 
 use bmc_wasm_sdk::typography::EMDASH;
 
-use super::MODE;
-use crate::interaction::pending::Timing;
+use home_assistant::ServiceCall;
+
+use super::{MODE, TARGET};
+use crate::interaction::pending::{Request, Timing};
 use crate::view::blocks::chips::{Chip, Chips, Role};
 use crate::view::blocks::stepper::{Ends, Stepper, Touched, Track};
 use crate::view::style::{Accent, Icon};
@@ -38,20 +40,39 @@ pub(super) struct Look {
     pub(super) accent: Option<Accent>,
 }
 
+/// A kind of mode the row can offer.
+pub(super) trait RowMode: Clone + PartialEq {
+    /// Home Assistant's name for it, which a pending choice holds.
+    fn name(&self) -> &str;
+
+    /// Choosing it turns the device off: a target still waiting is dropped once it goes,
+    /// as it would turn the device on again.
+    fn turns_off(&self) -> bool;
+}
+
+/// A mode the row offers.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Offered<M> {
+    pub(super) mode: M,
+    pub(super) look: Look,
+}
+
 /// The modes in the order the row shows them, and the one shown.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Modes<M> {
-    offered: Vec<(M, Look)>,
+    offered: Vec<Offered<M>>,
     selected: Option<usize>,
     /// Drawn faint: a mode the picker stepped to until Home Assistant confirms it.
     faint: bool,
 }
 
-impl<M: Clone + PartialEq> Modes<M> {
+impl<M: RowMode> Modes<M> {
     /// `offered`, with `shown` selected where it is among them; none where nothing is offered.
-    pub(super) fn new(offered: Vec<(M, Look)>, shown: Option<&M>, faint: bool) -> Option<Self> {
+    pub(super) fn new(offered: Vec<Offered<M>>, shown: Option<&M>, faint: bool) -> Option<Self> {
         (!offered.is_empty()).then(|| Self {
-            selected: offered.iter().position(|(mode, _)| Some(mode) == shown),
+            selected: offered
+                .iter()
+                .position(|offered| Some(&offered.mode) == shown),
             offered,
             faint,
         })
@@ -64,7 +85,7 @@ impl<M: Clone + PartialEq> Modes<M> {
             chips: self
                 .offered
                 .iter()
-                .map(|(_, look)| Chip {
+                .map(|Offered { look, .. }| Chip {
                     label: look.label.clone(),
                     icon: Some(look.icon),
                     accent: look.accent.map(Accent::color),
@@ -93,36 +114,48 @@ impl<M: Clone + PartialEq> Modes<M> {
             track: Track::Value(
                 self.selected
                     .and_then(|at| self.offered.get(at))
-                    .map_or(EMDASH, |(_, look)| look.label.as_str())
+                    .map_or(EMDASH, |offered| offered.look.label.as_str())
                     .to_owned(),
             ),
             width,
         })
     }
 
-    /// The mode a finger lifted from the row asks for, and when it goes: at once from a chip,
+    /// The mode a finger lifted from the row asks for through `call`: at once from a chip,
     /// once the taps stop from ← →, so a mode passed on the way never reaches the device.
     pub(super) fn asked(
         &self,
         touches: &Touches,
         can_act: bool,
         width: f32,
-    ) -> Option<(M, Timing)> {
-        if let Some(chip) = self
+        call: impl FnOnce(&M) -> ServiceCall,
+    ) -> Option<Request> {
+        let (at, timing) = match self
             .chips(can_act, width)
             .and_then(|chips| chips.touched(touches))
         {
-            return Some((self.offered.get(chip)?.0.clone(), Timing::Now));
-        }
-        let at = match (
+            Some(chip) => (chip, Timing::Now),
+            None => (self.stepped_to(touches, can_act, width)?, Timing::AfterTaps),
+        };
+        let mode = &self.offered.get(at)?.mode;
+        let request = Request::choice(MODE, mode.name().to_owned(), call(mode), timing);
+        Some(if mode.turns_off() {
+            request.superseding_once_sent(&[TARGET])
+        } else {
+            request
+        })
+    }
+
+    /// The mode ← or → moves to, where the row is a picker.
+    fn stepped_to(&self, touches: &Touches, can_act: bool, width: f32) -> Option<usize> {
+        match (
             self.picker(can_act, width)?.touched(touches)?,
             self.selected,
         ) {
-            (Touched::Up, None) => 0,
-            (Touched::Up, Some(at)) => at + 1,
-            (Touched::Down, Some(at)) => at.checked_sub(1)?,
-            (Touched::Down, None) | (Touched::Set(_), _) => return None,
-        };
-        Some((self.offered.get(at)?.0.clone(), Timing::AfterTaps))
+            (Touched::Up, None) => Some(0),
+            (Touched::Up, Some(at)) => Some(at + 1),
+            (Touched::Down, Some(at)) => at.checked_sub(1),
+            (Touched::Down, None) | (Touched::Set(_), _) => None,
+        }
     }
 }
