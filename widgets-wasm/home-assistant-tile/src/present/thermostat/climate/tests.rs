@@ -44,9 +44,7 @@ fn set_mode(mode: HvacMode, timing: Timing) -> Request {
     )
 }
 
-fn celsius() -> TemperatureUnit {
-    TemperatureUnit::Known(Some("°C".to_owned()))
-}
+const CELSIUS: Option<Unit> = Some(Unit::Celsius);
 
 fn number(name: &str, value: f64) -> (&str, AttributeValue) {
     (name, AttributeValue::Number(value))
@@ -75,7 +73,7 @@ fn heating(extra: Vec<(&str, AttributeValue)>) -> Entity {
 }
 
 fn state(entity: &Entity) -> State {
-    State::read(entity, &celsius())
+    State::read(entity, CELSIUS)
 }
 
 fn tile_with(state: &State, pending: &Pending, gesture: &Gesture, size: (u32, u32)) -> Tile {
@@ -286,7 +284,7 @@ fn celsius_inside(temperature: f64) -> State {
             number("min_temp", 44.6),
             number("max_temp", 89.6),
         ]),
-        &TemperatureUnit::Known(Some("°F".to_owned())),
+        Some(Unit::Fahrenheit),
     )
 }
 
@@ -330,7 +328,7 @@ fn a_thermostat_that_is_off_shows_off_in_place_of_the_target_and_does_not_step()
 
 #[wasm_test]
 fn nothing_shows_in_degrees_or_steps_before_the_unit_is_known() {
-    let awaiting = State::read(&heating(vec![]), &TemperatureUnit::Awaiting);
+    let awaiting = State::read(&heating(vec![]), None);
     let tile = tile(&awaiting, MEDIUM);
     let stepper = target(&tile);
     assert_eq!(stepper.track, Track::Value(EMDASH.to_owned()));
@@ -467,7 +465,7 @@ fn ranged_celsius_inside(low: f64, high: f64) -> State {
             number("min_temp", 44.6),
             number("max_temp", 89.6),
         ]),
-        &TemperatureUnit::Known(Some("°F".to_owned())),
+        Some(Unit::Fahrenheit),
     )
 }
 

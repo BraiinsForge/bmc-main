@@ -191,8 +191,9 @@ temperature or a humidity: thermostats, water heaters and humidifiers.
 - A tap on the card turns off a thermostat that Home Assistant can turn both off and on, and turns it back on in the
   mode Home Assistant picks, which is not always the one it had: heat for a thermostat that only heats. Any other
   thermostat takes no tap on the card.
-- Temperatures are in the unit Home Assistant is set to. Until it has said which, the target reads _—_, the line and a
-  fullscreen tile leave out the room's temperature, and nothing steps.
+- Temperatures are in the unit Home Assistant is set to, whatever the Deck's own temperature setting, so the steps are
+  the device's: converted, they would be uneven. Until Home Assistant has said which unit, or where it does not answer,
+  the target reads _—_, the line and a fullscreen tile leave out the room's temperature, and nothing steps.
 
 ### Control a water heater
 

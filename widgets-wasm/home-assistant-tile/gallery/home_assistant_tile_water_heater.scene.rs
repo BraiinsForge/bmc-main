@@ -21,12 +21,13 @@
 //! A water heater's tile: its target and operation modes as far as each size has room, in each mode and state.
 
 use bmc_gallery::prelude::*;
+use home_assistant::domain::temperature::Unit;
 use home_assistant::{AttributeValue, Entity};
 use home_assistant_tile::fixtures;
 use home_assistant_tile::interaction::gesture::{Gesture, OnTap};
 use home_assistant_tile::interaction::pending::Pending;
 use home_assistant_tile::present::thermostat::water_heater::{State, Tile};
-use home_assistant_tile::present::{Presenter, Reach, TemperatureUnit};
+use home_assistant_tile::present::{Presenter, Reach};
 use home_assistant_tile::view::touches::Touches;
 
 scene_meta! { title: "Widgets / Home Assistant Tile / Water heater" }
@@ -62,9 +63,9 @@ const OFFERED: [(&[&str], &str); 3] = [
 ];
 /// Its features' bits: all of them, all but turning on and off, or the modes alone.
 const FEATURES: [(f64, &str); 3] = [(11.0, "All"), (3.0, "No on/off"), (2.0, "Modes only")];
-const UNITS: [(Option<&str>, &str); 3] = [
-    (Some("°C"), "Celsius"),
-    (Some("°F"), "Fahrenheit"),
+const UNITS: [(Option<Unit>, &str); 3] = [
+    (Some(Unit::Celsius), "Celsius"),
+    (Some(Unit::Fahrenheit), "Fahrenheit"),
     (None, "On its way"),
 ];
 const READINESS: [(Reach, &str); 2] = [
@@ -120,12 +121,8 @@ fn water_heater(ctx: &mut SceneCtx, ui: &mut Ui) {
         .get()]
     .0;
 
-    let unit = match unit {
-        Some(unit) => TemperatureUnit::Known(Some(unit.to_owned())),
-        None => TemperatureUnit::Awaiting,
-    };
-    let fahrenheit = unit == TemperatureUnit::Known(Some("°F".to_owned()));
-    let state = State::read(&entity(mode, offered, features, fahrenheit), &unit);
+    let fahrenheit = unit == Some(Unit::Fahrenheit);
+    let state = State::read(&entity(mode, offered, features, fahrenheit), unit);
     ctx.wrapping_flow(
         ui,
         [titled("Tile", size, move || {

@@ -30,10 +30,36 @@ pub(super) const TARGET_TEMP_STEP: &str = "target_temp_step";
 pub(super) const MIN_TEMP: &str = "min_temp";
 pub(super) const MAX_TEMP: &str = "max_temp";
 
-const FAHRENHEIT_SYMBOL: &str = "°F";
 /// The frontend's step for an entity without `target_temp_step`, in Celsius and in Fahrenheit.
-const DEFAULT_STEP: f64 = 0.5;
+const DEFAULT_STEP_CELSIUS: f64 = 0.5;
 const DEFAULT_STEP_FAHRENHEIT: f64 = 1.0;
+
+/// The units Home Assistant can be set to show temperatures in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unit {
+    Celsius,
+    Fahrenheit,
+}
+
+impl Unit {
+    /// The unit Home Assistant writes as `symbol`, as its configuration names it; none for any other.
+    #[must_use]
+    pub fn of(symbol: &str) -> Option<Self> {
+        match symbol {
+            "°C" => Some(Self::Celsius),
+            "°F" => Some(Self::Fahrenheit),
+            _ => None,
+        }
+    }
+
+    #[must_use]
+    pub fn symbol(self) -> &'static str {
+        match self {
+            Self::Celsius => "°C",
+            Self::Fahrenheit => "°F",
+        }
+    }
+}
 
 /// The temperature where the device measures it; none where it measures none.
 #[must_use]
@@ -58,15 +84,14 @@ pub fn bounds(entity: &Entity) -> Bounds {
 /// How far a target moves at a time: the entity's `target_temp_step`,
 /// else the frontend's default for `unit`, Home Assistant's temperature unit.
 #[must_use]
-pub fn target_step(entity: &Entity, unit: Option<&str>) -> f64 {
+pub fn target_step(entity: &Entity, unit: Unit) -> f64 {
     // The frontend's `||` passes over a step of zero, as it does over none.
     entity
         .number(TARGET_TEMP_STEP)
         .filter(|step| *step > 0.0)
-        .unwrap_or(if unit == Some(FAHRENHEIT_SYMBOL) {
-            DEFAULT_STEP_FAHRENHEIT
-        } else {
-            DEFAULT_STEP
+        .unwrap_or(match unit {
+            Unit::Celsius => DEFAULT_STEP_CELSIUS,
+            Unit::Fahrenheit => DEFAULT_STEP_FAHRENHEIT,
         })
 }
 
@@ -131,10 +156,22 @@ mod tests {
                 .unwrap_or_default();
             target_step(&entity(attributes), unit)
         };
-        assert_eq!(step(Some(0.1), Some("°C")), 0.1);
-        assert_eq!(step(None, Some("°C")), 0.5);
-        assert_eq!(step(None, Some("°F")), 1.0);
-        assert_eq!(step(None, None), 0.5, "an unknown unit is not Fahrenheit");
-        assert_eq!(step(Some(0.0), Some("°F")), 1.0, "a zero step is no step");
+        assert_eq!(step(Some(0.1), Unit::Celsius), 0.1);
+        assert_eq!(step(None, Unit::Celsius), 0.5);
+        assert_eq!(step(None, Unit::Fahrenheit), 1.0);
+        assert_eq!(
+            step(Some(0.0), Unit::Fahrenheit),
+            1.0,
+            "a zero step is no step"
+        );
+    }
+
+    #[wasm_test]
+    fn a_unit_reads_back_from_its_symbol_and_no_other_is_a_unit() {
+        for unit in [Unit::Celsius, Unit::Fahrenheit] {
+            assert_eq!(Unit::of(unit.symbol()), Some(unit));
+        }
+        assert_eq!(Unit::of("K"), None);
+        assert_eq!(Unit::of(""), None);
     }
 }

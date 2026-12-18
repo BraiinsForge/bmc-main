@@ -28,13 +28,14 @@ mod temperatures;
 pub mod water_heater;
 
 use bmc_wasm_sdk::*;
+use home_assistant::domain::temperature::Unit;
 use home_assistant::format::{trimmed_decimals, with_unit};
 use home_assistant::{Entity, ServiceCall};
 
 use self::modes::{Modes, RowMode};
 use self::target::Target;
 use crate::interaction::pending::{Request, Slot};
-use crate::present::{Context, Presenter, TemperatureUnit};
+use crate::present::{Context, Presenter};
 use crate::view::blocks::chips::Chips;
 use crate::view::blocks::stepper::Stepper;
 use crate::view::style::Icon;
@@ -78,7 +79,7 @@ impl Kind {
         self,
         entity: &Entity,
         context: &Context,
-        unit: &TemperatureUnit,
+        unit: Option<Unit>,
     ) -> Box<dyn Presenter> {
         match self {
             Self::Climate => Box::new(climate::Tile::new(

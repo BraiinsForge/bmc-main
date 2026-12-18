@@ -24,15 +24,16 @@
 use bmc_wasm_sdk::typography::{EMDASH, unbroken};
 use bmc_wasm_sdk::*;
 use home_assistant::Entity;
+use home_assistant::domain::Bounds;
 use home_assistant::domain::climate::{self, Features, HvacAction, HvacMode, TargetRange};
-use home_assistant::domain::{Bounds, temperature};
+use home_assistant::domain::temperature::{self, Unit};
 
 use super::modes::{Look, Modes, Offered, RowMode};
 use super::target::{self, Direction, Steps, inward, rounded, stepped};
 use super::temperatures::Temperatures;
 use super::{MODE, Row, Rows, TARGET, TOGGLE};
 use crate::interaction::pending::{Pending, RangeEnds, Request, Timing};
-use crate::present::{CardAction, Context, Outcome, Presenter, TemperatureUnit, card, card_action};
+use crate::present::{CardAction, Context, Outcome, Presenter, card, card_action};
 use crate::view::blocks::badge::{Disc, Mark};
 use crate::view::blocks::range_stepper::{self, End, Layout, RangeStepper, Side};
 use crate::view::card::{Card, Line, Reading, StateDisplay};
@@ -79,7 +80,7 @@ pub struct State {
 
 impl State {
     #[must_use]
-    pub fn read(entity: &Entity, unit: &TemperatureUnit) -> Self {
+    pub fn read(entity: &Entity, unit: Option<Unit>) -> Self {
         Self {
             mode: climate::hvac_mode(entity),
             modes: climate::hvac_modes(entity),

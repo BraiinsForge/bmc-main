@@ -34,6 +34,7 @@ mod wasm_glue {
 
     use bmc_wasm_sdk::timer::{self, Timer, TimerCallback};
     use bmc_wasm_sdk::*;
+    use home_assistant::domain::temperature::Unit;
     use home_assistant::domain::{Domain, FRIENDLY_NAME};
     use home_assistant::{
         CallFailure, CallId, Client, Event, Reply, RequestError, ServiceCall, ServiceData, Status,
@@ -46,7 +47,7 @@ mod wasm_glue {
     use crate::manifest_params::{Params, TapAction};
     use crate::present::{
         self, CONFIG_COMMAND, CardAction, Context, Following, Group, Outcome, Precision, Presenter,
-        Problem, Reach, Room, Showing, TEMPERATURE_UNIT, TemperatureUnit, UNNAMED,
+        Problem, Reach, Room, Showing, TEMPERATURE_UNIT, UNNAMED,
     };
     use crate::view::blocks::range_stepper::End;
     use crate::view::card::{self, Card};
@@ -82,14 +83,15 @@ mod wasm_glue {
 
     /// Home Assistant's temperature unit, which changes only when someone sets it, so it is not refreshed.
     struct UnitWatch {
-        shown: TemperatureUnit,
+        /// None until Home Assistant names it.
+        shown: Option<Unit>,
         lookup: Option<CallId>,
     }
 
     impl UnitWatch {
         fn start() -> Self {
             Self {
-                shown: TemperatureUnit::Awaiting,
+                shown: None,
                 lookup: None,
             }
         }
@@ -389,7 +391,7 @@ mod wasm_glue {
             };
             watch.lookup = None;
             log_unanswered(UNIT_LOOKUP, result);
-            watch.shown = watch.shown.answered(result);
+            watch.shown = present::reported_unit(watch.shown, result);
             true
         })
     }
@@ -749,7 +751,7 @@ mod wasm_glue {
                         .followed
                         .as_ref()
                         .and_then(|followed| followed.temperature_unit.as_ref())
-                        .map_or(TemperatureUnit::Known(None), |watch| watch.shown.clone());
+                        .and_then(|watch| watch.shown);
                     let context = Context {
                         pending: &state.pending,
                         gesture: &state.gesture,
@@ -762,7 +764,7 @@ mod wasm_glue {
                         selected_range_end: state.selected_range_end,
                     };
                     Screen::Tile {
-                        presenter: group.tile(entity, &context, precision, &unit),
+                        presenter: group.tile(entity, &context, precision, unit),
                         reach: context.reach,
                     }
                 }

@@ -188,7 +188,10 @@ mod tests {
         );
         assert_eq!(temperature::current_temperature(&entity), Some(48.0));
         assert_eq!(temperature::target_temperature(&entity), Some(52.0));
-        assert_eq!(temperature::target_step(&entity, Some("°C")), 0.5);
+        assert_eq!(
+            temperature::target_step(&entity, temperature::Unit::Celsius),
+            0.5
+        );
         assert_eq!(
             temperature::bounds(&entity),
             Bounds {

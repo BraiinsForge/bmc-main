@@ -22,11 +22,10 @@
 
 use bmc_wasm_sdk::*;
 use home_assistant::Entity;
-use home_assistant::domain::temperature;
+use home_assistant::domain::temperature::{self, Unit};
 use home_assistant::format::{trimmed_decimals, with_unit};
 
 use super::target::Step;
-use crate::present::TemperatureUnit;
 
 /// Home Assistant reports a temperature rounded to the entity's precision: whole, halves or tenths.
 const REPORTED_DECIMALS: u32 = 1;
@@ -34,30 +33,26 @@ const REPORTED_DECIMALS: u32 = 1;
 /// Home Assistant's temperature unit, and how far a target moves at a time in it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Temperatures {
-    pub unit: Option<String>,
+    pub unit: Unit,
     pub step: Step,
 }
 
 impl Temperatures {
     /// `entity`'s, in `unit`; none while the unit is on its way, so no temperature shows and nothing steps.
-    pub(super) fn of(entity: &Entity, unit: &TemperatureUnit) -> Option<Self> {
-        match unit {
-            TemperatureUnit::Awaiting => None,
-            TemperatureUnit::Known(unit) => {
-                let size = temperature::target_step(entity, unit.as_deref());
-                Some(Self {
-                    step: Step {
-                        size,
-                        decimals: trimmed_decimals(size, f64::DIGITS),
-                    },
-                    unit: unit.clone(),
-                })
-            }
-        }
+    pub(super) fn of(entity: &Entity, unit: Option<Unit>) -> Option<Self> {
+        let unit = unit?;
+        let size = temperature::target_step(entity, unit);
+        Some(Self {
+            unit,
+            step: Step {
+                size,
+                decimals: trimmed_decimals(size, f64::DIGITS),
+            },
+        })
     }
 
     pub(super) fn text(&self, value: f64, decimals: u32) -> String {
-        with_unit(format_number!(value, decimals), self.unit.as_deref())
+        with_unit(format_number!(value, decimals), Some(self.unit.symbol()))
     }
 
     /// The places a target is shown and sent with: as many as its step has.
@@ -72,6 +67,6 @@ impl Temperatures {
     }
 
     pub(super) fn current(&self, current: f64) -> String {
-        super::current_text(current, self.unit.as_deref())
+        super::current_text(current, Some(self.unit.symbol()))
     }
 }

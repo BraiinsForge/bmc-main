@@ -24,15 +24,16 @@
 use bmc_wasm_sdk::typography::{EMDASH, unbroken};
 use bmc_wasm_sdk::*;
 use home_assistant::Entity;
+use home_assistant::domain::Bounds;
+use home_assistant::domain::temperature::{self, Unit};
 use home_assistant::domain::water_heater::{self, Features, OperationMode};
-use home_assistant::domain::{Bounds, temperature};
 
 use super::modes::{Look, Modes, Offered, RowMode};
 use super::target::{Steps, Target};
 use super::temperatures::Temperatures;
 use super::{MODE, Rows, TARGET, TOGGLE};
 use crate::interaction::pending::{Pending, Request};
-use crate::present::{CardAction, Context, Outcome, Presenter, TemperatureUnit, card, card_action};
+use crate::present::{CardAction, Context, Outcome, Presenter, card, card_action};
 use crate::view::blocks::badge::{Disc, Mark};
 use crate::view::card::{Card, Line, Reading, StateDisplay};
 use crate::view::icons::{CIRCLE_MEDIUM, LEAF, LIGHTNING_BOLT, POWER, ROCKET_LAUNCH};
@@ -74,7 +75,7 @@ pub struct State {
 
 impl State {
     #[must_use]
-    pub fn read(entity: &Entity, unit: &TemperatureUnit) -> Self {
+    pub fn read(entity: &Entity, unit: Option<Unit>) -> Self {
         Self {
             mode: water_heater::operation_mode(entity),
             modes: water_heater::operation_modes(entity),

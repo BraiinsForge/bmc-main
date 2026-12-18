@@ -32,6 +32,7 @@ pub mod switch;
 pub mod thermostat;
 
 use bmc_wasm_sdk::*;
+use home_assistant::domain::temperature::Unit;
 use home_assistant::domain::{Domain, UNAVAILABLE};
 use home_assistant::{CallFailure, Entity, Presence, Reply, RequestError, Status, is_entity_id};
 
@@ -419,45 +420,28 @@ pub fn card(context: &Context, display: StateDisplay, action: &CardAction) -> Ca
     }
 }
 
-/// A value the tile asks Home Assistant for apart from the entity's state.
+/// A sensor's display precision from the entity registry, apart from its state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Lookup<T> {
-    /// Asked for and not answered.
+pub enum Precision {
+    /// Asked for and not answered: a number shown now could jump to other decimals a moment later.
     Awaiting,
-    /// None where Home Assistant has none to give, or the lookup failed.
-    Known(Option<T>),
+    /// None where the user and the integration set none, the entity is not in the registry, or the lookup failed.
+    Known(Option<u32>),
 }
 
-impl<T: Clone> Lookup<T> {
-    /// The lookup once it ended with `result`, `read` taking the value from the reply it expects.
+impl Precision {
+    /// The precision once its lookup ended with `result`.
     /// A dropped connection leaves it as it was, for the lookup the next login sends;
-    /// any other failure stops the waiting, with no value until an answer comes.
-    fn settled(
-        &self,
-        result: Result<&Reply, &CallFailure>,
-        read: impl FnOnce(&Reply) -> Option<Option<T>>,
-    ) -> Self {
-        match (result.map(read), self) {
-            (Ok(Some(value)), _) => Self::Known(value),
-            (Err(CallFailure::Disconnected), _) | (_, Self::Known(_)) => self.clone(),
-            (Ok(None) | Err(CallFailure::Rejected(_) | CallFailure::TimedOut), Self::Awaiting) => {
+    /// any other failure stops a number waiting, showing it as written until a refresh answers.
+    #[must_use]
+    pub fn answered(self, result: Result<&Reply, &CallFailure>) -> Self {
+        match (result, self) {
+            (Ok(Reply::Precision(precision)), _) => Self::Known(*precision),
+            (Err(CallFailure::Disconnected), _) | (_, Self::Known(_)) => self,
+            (Ok(_) | Err(CallFailure::Rejected(_) | CallFailure::TimedOut), Self::Awaiting) => {
                 Self::Known(None)
             }
         }
-    }
-}
-
-/// A sensor's display precision from the entity registry.
-/// While awaited, a number shown now could jump to other decimals a moment later; without one, it shows as written.
-pub type Precision = Lookup<u32>;
-
-impl Precision {
-    #[must_use]
-    pub fn answered(self, result: Result<&Reply, &CallFailure>) -> Self {
-        self.settled(result, |reply| match reply {
-            Reply::Precision(precision) => Some(*precision),
-            Reply::Done | Reply::Values(_) | Reply::History(_) | Reply::Statistics(_) => None,
-        })
     }
 }
 
@@ -465,17 +449,15 @@ impl Precision {
 pub const CONFIG_COMMAND: &str = "get_config";
 pub const TEMPERATURE_UNIT: &str = "/unit_system/temperature";
 
-/// The unit Home Assistant shows temperatures in, such as "°C", which a thermostat reports them in too.
-/// While awaited, a temperature shown now could carry the wrong unit and step; without one, it shows bare.
-pub type TemperatureUnit = Lookup<String>;
-
-impl TemperatureUnit {
-    #[must_use]
-    pub fn answered(&self, result: Result<&Reply, &CallFailure>) -> Self {
-        self.settled(result, |reply| match reply {
-            Reply::Values(values) => Some(values.text(TEMPERATURE_UNIT).map(str::to_owned)),
-            Reply::Done | Reply::Precision(_) | Reply::History(_) | Reply::Statistics(_) => None,
-        })
+/// Home Assistant's temperature unit, which a thermostat reports its temperatures in too,
+/// once a lookup ended with `result`: the unit it names, else the one `shown`,
+/// so a lookup that fails keeps the temperatures waiting rather than show them in no unit.
+#[must_use]
+pub fn reported_unit(shown: Option<Unit>, result: Result<&Reply, &CallFailure>) -> Option<Unit> {
+    match result {
+        Ok(Reply::Values(values)) => values.text(TEMPERATURE_UNIT).and_then(Unit::of).or(shown),
+        Ok(Reply::Done | Reply::Precision(_) | Reply::History(_) | Reply::Statistics(_))
+        | Err(_) => shown,
     }
 }
 
@@ -580,7 +562,7 @@ impl Group {
         }
     }
 
-    /// Whether its tile shows temperatures, in the [`TemperatureUnit`] the glue looks up.
+    /// Whether its tile shows temperatures, in the [unit](reported_unit) the glue looks up.
     #[must_use]
     pub fn reads_temperature_unit(self) -> bool {
         match self {
@@ -601,7 +583,7 @@ impl Group {
         entity: &Entity,
         context: &Context,
         precision: Precision,
-        unit: &TemperatureUnit,
+        unit: Option<Unit>,
     ) -> Box<dyn Presenter> {
         match self {
             Self::Cover(kind) => {
@@ -908,26 +890,30 @@ mod tests {
     }
 
     #[wasm_test]
-    fn the_temperature_unit_is_read_from_the_configuration_or_left_out_when_it_does_not_come() {
+    fn the_temperature_unit_is_read_from_the_configuration_and_awaited_until_it_comes() {
         let config = |unit: &str| {
-            Reply::Values(Values::reporting(vec![(
+            Ok(Reply::Values(Values::reporting(vec![(
                 TEMPERATURE_UNIT,
                 AttributeValue::Text(unit.to_owned()),
-            )]))
+            )])))
         };
         assert_eq!(
-            TemperatureUnit::Awaiting.answered(Ok(&config("°F"))),
-            TemperatureUnit::Known(Some("°F".to_owned()))
+            reported_unit(None, config("°F").as_ref()),
+            Some(Unit::Fahrenheit)
         );
         assert_eq!(
-            TemperatureUnit::Awaiting.answered(Err(&CallFailure::TimedOut)),
-            TemperatureUnit::Known(None),
-            "temperatures show without a unit rather than wait"
+            reported_unit(None, Err(&CallFailure::TimedOut)),
+            None,
+            "temperatures wait rather than show in no unit"
         );
         assert_eq!(
-            TemperatureUnit::Awaiting.answered(Err(&CallFailure::Disconnected)),
-            TemperatureUnit::Awaiting,
-            "the next login asks again"
+            reported_unit(None, config("K").as_ref()),
+            None,
+            "a unit Home Assistant does not use for temperatures is none"
+        );
+        assert_eq!(
+            reported_unit(Some(Unit::Celsius), Err(&CallFailure::Disconnected)),
+            Some(Unit::Celsius)
         );
     }
 

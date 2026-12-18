@@ -60,7 +60,7 @@ fn heater(mode: &str, extra: Vec<(&str, AttributeValue)>) -> Entity {
 
 fn tile_with(entity: &Entity, pending: &Pending, size: (u32, u32)) -> Tile {
     Tile::new(
-        &State::read(entity, &TemperatureUnit::Known(Some("°C".to_owned()))),
+        &State::read(entity, Some(Unit::Celsius)),
         &fixtures::context(
             pending,
             &Gesture::new(OnTap::Fires, None),
@@ -179,7 +179,7 @@ fn a_target_asked_for_shows_faint_until_home_assistant_confirms_it() {
 #[wasm_test]
 fn nothing_shows_in_degrees_or_steps_before_the_unit_is_known() {
     let tile = Tile::new(
-        &State::read(&heater("eco", vec![]), &TemperatureUnit::Awaiting),
+        &State::read(&heater("eco", vec![]), None),
         &fixtures::context(
             &Pending::default(),
             &Gesture::new(OnTap::Fires, None),
