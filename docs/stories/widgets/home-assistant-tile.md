@@ -170,7 +170,8 @@ temperature or a humidity: thermostats, water heaters and humidifiers.
   _Off_, for one that does not say. The room's temperature follows it, such as _Heating · 20,8 °C_; on a fullscreen tile
   it is set large instead, beside the name.
 - The tile wears Home Assistant's colour for the mode: deep orange for heat, blue for cool, green for auto, amber for
-  heat/cool, orange for dry, cyan for fan only, and none while off.
+  heat/cool, orange for dry, cyan for fan only, and none while off. In a mode other than off the icon sits on its tinted
+  disc; off or in no known mode, the disc is gone and the icon grey.
 - The first row steps the target with − and +, by the thermostat's own step, or by 0.5 °C or 1 °F for one without, to
   the next multiple of it, so a target set elsewhere between two steps gets back on them. It never goes past the
   thermostat's lowest or highest target, and reaches one that falls between steps on the places the step is shown with:
@@ -185,9 +186,11 @@ temperature or a humidity: thermostats, water heaters and humidifiers.
   the selected end is wide, its value drawn smaller where it would not fit, such as 100,25 °F, and the other shows only
   its icon over its number.
 - The second row picks the mode, in Home Assistant's order, off first, each drawn with its icon and the selected one in
-  its colour. A tap sets a mode at once. Where the row has no room for all the modes, it shows the selected one between
-  ← and →, and only the mode the taps stop on goes to Home Assistant, so the thermostat never runs in a mode passed on
-  the way.
+  its colour. A tap sets a mode at once, and the row shows it selected at once; the line, the colour and the icon follow
+  once Home Assistant reports the new mode. Where the row has no room for all the modes, it shows the selected one
+  between ← and →, and only the mode the taps stop on goes to Home Assistant, so the thermostat never runs in a mode
+  passed on the way. Off, once it goes, drops a target still waiting for its taps to stop, which would turn the
+  thermostat on again; another mode keeps it, and goes first.
 - A tap on the card turns off a thermostat that Home Assistant can turn both off and on, and turns it back on in the
   mode Home Assistant picks, which is not always the one it had: heat for a thermostat that only heats. Any other
   thermostat takes no tap on the card.
@@ -204,7 +207,8 @@ temperature or a humidity: thermostats, water heaters and humidifiers.
   fullscreen tile shows the water's temperature large beside the name.
 - The tile wears Home Assistant's colour for the mode: green for eco, orange for electric, gas and heat pump, deep
   orange for performance and high demand, amber for a mode Home Assistant does not define, and none while off, when the
-  icon shows the boiler struck through.
+  icon shows the boiler struck through. As a thermostat's, the icon sits on its tinted disc only in a known mode other
+  than off.
 - The first row steps the target as a thermostat's does, and reads _Off_ while the water heater is off.
 - The second row picks the operation mode, in Home Assistant's order, off first, as a thermostat's modes do. A mode Home
   Assistant does not define comes last, under its own name and a dot for an icon.
@@ -219,7 +223,8 @@ temperature or a humidity: thermostats, water heaters and humidifiers.
 - The line tells what the humidifier is doing, such as _Humidifying_, _Drying_ or _Idle_, or whether it is on for one
   that does not say, followed by the room's humidity, such as _Humidifying · 41%_; on a fullscreen tile the humidity is
   set large instead. A dehumidifier reads the same way.
-- The tile is blue while the humidifier is on, and grey with the humidifier struck through while it is off.
+- The tile is blue while the humidifier is on, and grey with the humidifier struck through while it is off. The icon
+  sits on its tinted disc only while the humidifier is on.
 - A tap on the card switches the humidifier on and off, and the tile shows the position asked for at once.
 - The first row steps the target humidity with − and +, to the next multiple of the humidifier's own step or of 1%, in
   whole percent and never past its lowest or highest target, only while the humidifier is on; a run of taps goes to Home

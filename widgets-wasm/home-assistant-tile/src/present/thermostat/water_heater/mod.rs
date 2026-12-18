@@ -104,6 +104,7 @@ impl Tile {
     #[must_use]
     pub fn new(state: &State, context: &Context) -> Self {
         let pending = context.pending;
+        // The rows show a mode asked for at once; the heading tells the one Home Assistant reports.
         let mode = pending
             .choice(MODE)
             .map(OperationMode::of)
@@ -123,12 +124,11 @@ impl Tile {
         let modes = Modes::new(offered, mode.as_ref(), pending.asked_by_taps(MODE));
         let rows = Rows::new(context, target.is_some(), modes.is_some());
 
-        let off = mode == Some(OperationMode::Off);
+        let reported = state.mode.as_ref();
+        let off = reported == Some(&OperationMode::Off);
         let card_action = if state.features.turns_on_and_off() && context.gesture.can_fire() {
             // As a switch in no known position, one in no known mode turns on.
-            let running = mode
-                .as_ref()
-                .is_some_and(|mode| *mode != OperationMode::Off);
+            let running = reported.is_some_and(|mode| *mode != OperationMode::Off);
             let call = if running {
                 water_heater::turn_off()
             } else {
@@ -144,13 +144,15 @@ impl Tile {
         };
         let display = StateDisplay {
             line: Some(Line::State(
-                mode.as_ref()
-                    .map_or_else(|| "Unknown".to_owned(), mode_label),
+                reported.map_or_else(|| "Unknown".to_owned(), mode_label),
             )),
-            color: mode.as_ref().and_then(mode_accent),
+            color: reported.and_then(mode_accent),
             icon: if off { Icon(&WATER_BOILER_OFF) } else { ICON },
-            disc: if off { Disc::Bare } else { Disc::Tinted },
-            mark: mode.is_none().then_some(Mark::Unknown),
+            disc: match reported {
+                Some(OperationMode::Off) | None => Disc::Bare,
+                Some(_) => Disc::Tinted,
+            },
+            mark: reported.is_none().then_some(Mark::Unknown),
         };
         Self {
             card: card(context, display, &card_action),

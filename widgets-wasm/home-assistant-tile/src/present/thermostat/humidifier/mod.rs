@@ -32,7 +32,7 @@ use super::modes::{Look, Modes, Offered, RowMode};
 use super::target::{Step, Steps, Target};
 use super::{MODE, Rows, TARGET, TOGGLE, current_text};
 use crate::interaction::pending::{Pending, Request};
-use crate::present::{CardAction, Context, Outcome, Presenter, card, card_action};
+use crate::present::{CardAction, Context, Outcome, Position, Presenter, card, card_action};
 use crate::view::blocks::badge::{Disc, Mark};
 use crate::view::card::{Card, Line, Reading, StateDisplay};
 use crate::view::icons::{CIRCLE_MEDIUM, HOME, LEAF, ROCKET_LAUNCH, WATER_PERCENT};
@@ -58,8 +58,7 @@ pub(super) const ICON: Icon = Icon(&AIR_HUMIDIFIER);
 /// What the tile reads of a humidifier.
 #[derive(Debug, Clone, PartialEq)]
 pub struct State {
-    /// None in `unknown`.
-    pub on: Option<bool>,
+    pub position: Position,
     pub action: Option<Action>,
     pub current: Option<f64>,
     pub target: Option<f64>,
@@ -74,7 +73,7 @@ impl State {
     #[must_use]
     pub fn read(entity: &Entity) -> Self {
         Self {
-            on: on_off(entity),
+            position: Position::of(on_off(entity)),
             action: humidifier::action(entity),
             current: humidifier::current_humidity(entity),
             target: humidifier::target_humidity(entity),
@@ -104,19 +103,19 @@ impl Tile {
     pub fn new(state: &State, context: &Context) -> Self {
         let pending = context.pending;
         let flipped = pending.on(TOGGLE);
-        let on = flipped.or(state.on);
+        let position = flipped.map_or(state.position, |on| Position::of(Some(on)));
         let mode = pending
             .choice(MODE)
             .map(Mode::of)
             .or_else(|| state.mode.clone());
-        let target = target(state, on, pending);
+        let target = target(state, position, pending);
         let offered = if state.features.modes() {
             state
                 .modes
                 .iter()
                 .map(|offered| Offered {
                     mode: offered.clone(),
-                    look: look(offered, on),
+                    look: look(offered, position),
                 })
                 .collect()
         } else {
@@ -127,7 +126,7 @@ impl Tile {
 
         // Like a light's, a humidifier's tile set to neither tap nor hold is a status on purpose.
         let card_action = if context.gesture.can_fire() {
-            card_action(context, true, turn(on != Some(true)))
+            card_action(context, true, turn(position != Position::On))
         } else {
             CardAction::None
         };
@@ -140,21 +139,19 @@ impl Tile {
         let display = StateDisplay {
             line: Some(Line::State(line(
                 action,
-                on,
+                position,
                 current.as_deref().filter(|_| !full),
             ))),
-            color: (on == Some(true)).then_some(ON_ACCENT),
-            icon: if on == Some(false) {
-                Icon(&AIR_HUMIDIFIER_OFF)
-            } else {
-                ICON
+            color: (position == Position::On).then_some(ON_ACCENT),
+            icon: match position {
+                Position::Off => Icon(&AIR_HUMIDIFIER_OFF),
+                Position::On | Position::Unknown => ICON,
             },
-            disc: if on == Some(false) {
-                Disc::Bare
-            } else {
-                Disc::Tinted
+            disc: match position {
+                Position::On => Disc::Tinted,
+                Position::Off | Position::Unknown => Disc::Bare,
             },
-            mark: on.is_none().then_some(Mark::Unknown),
+            mark: (position == Position::Unknown).then_some(Mark::Unknown),
         };
         Self {
             card: card(context, display, &card_action),
@@ -210,9 +207,11 @@ fn turn(on: bool) -> Request {
 }
 
 /// The target row: the target while the humidifier is on, else _Off_.
-fn target(state: &State, on: Option<bool>, pending: &Pending) -> Target {
-    if on != Some(true) {
-        return Target::Shows(on.map_or(EMDASH, |_| "Off").to_owned());
+fn target(state: &State, position: Position, pending: &Pending) -> Target {
+    match position {
+        Position::On => {}
+        Position::Off => return Target::Shows(position.text().to_owned()),
+        Position::Unknown => return Target::Shows(EMDASH.to_owned()),
     }
     let steps = Steps::shown(
         pending,
@@ -229,13 +228,8 @@ fn target(state: &State, on: Option<bool>, pending: &Pending) -> Target {
 
 /// The line under the name: what the device reports it is doing, whatever that is, else whether it is on;
 /// then the current humidity, where the card does not show it large.
-fn line(action: Option<Action>, on: Option<bool>, current: Option<&str>) -> String {
-    let doing = match (action, on) {
-        (Some(action), _) => action_label(action),
-        (None, Some(true)) => "On",
-        (None, Some(false)) => "Off",
-        (None, None) => "Unknown",
-    };
+fn line(action: Option<Action>, position: Position, current: Option<&str>) -> String {
+    let doing = action.map_or_else(|| position.text(), action_label);
     match current {
         Some(current) => fmt!("{doing} \u{b7} {current}"),
         None => doing.to_owned(),
@@ -264,11 +258,11 @@ impl RowMode for Mode {
 }
 
 /// The selected mode wears the tile's colour, as the frontend's modes do: blue while on, none otherwise.
-fn look(mode: &Mode, on: Option<bool>) -> Look {
+fn look(mode: &Mode, position: Position) -> Look {
     Look {
         label: mode_label(mode),
         icon: mode_icon(mode),
-        accent: (on == Some(true)).then_some(ON_ACCENT),
+        accent: (position == Position::On).then_some(ON_ACCENT),
     }
 }
 

@@ -179,6 +179,11 @@ fn a_humidifier_in_no_known_state_says_so_and_has_no_target_to_step() {
     let tile = tile_for(&humidifier("unknown", vec![]));
     assert_eq!(line(&tile), Line::State("Unknown · 41%".to_owned()));
     assert_eq!(tile.card.mark, Some(Mark::Unknown));
+    assert_eq!(
+        tile.card.disc,
+        Disc::Bare,
+        "as a switch in no known position"
+    );
     let stepper = target_of(&tile);
     assert_eq!(stepper.track, Track::Value(EMDASH.to_owned()));
     assert!(!stepper.up && !stepper.down);

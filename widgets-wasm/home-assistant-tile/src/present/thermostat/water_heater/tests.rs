@@ -110,6 +110,33 @@ fn the_line_tells_the_mode_alone() {
 }
 
 #[wasm_test]
+fn only_a_water_heater_in_a_known_mode_other_than_off_keeps_the_disc() {
+    let disc = |state: &str| tile_for(&heater(state, vec![])).card.disc;
+    assert_eq!(disc("eco"), Disc::Tinted);
+    assert_eq!(disc("off"), Disc::Bare);
+    assert_eq!(disc("unknown"), Disc::Bare);
+}
+
+#[wasm_test]
+fn off_on_its_way_changes_the_rows_but_not_the_heading() {
+    let entity = heater("eco", vec![offering(&["eco", "off"])]);
+    let mut pending = Pending::default();
+    pending.submit(
+        Request::choice(
+            MODE,
+            "off".to_owned(),
+            water_heater::set_operation_mode(&OperationMode::Off),
+            Timing::Now,
+        ),
+        |_, _| Ok(CallId::from_raw(1)),
+    );
+    let tile = tile_with(&entity, &pending, MEDIUM);
+    assert_eq!(line(&tile), Line::State("Eco".to_owned()));
+    assert_eq!(tile.card.color, Some(Accent::Green));
+    assert_eq!(chips(&tile).and_then(|chips| chips.selected), Some(0));
+}
+
+#[wasm_test]
 fn a_fullscreen_card_shows_the_current_temperature_large() {
     let tile = tile_with(&heater("eco", vec![]), &Pending::default(), FULL);
     assert_eq!(tile.reading, Reading::Words(unbroken("48 °C")));

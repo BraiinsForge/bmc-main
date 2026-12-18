@@ -180,9 +180,27 @@ fn the_tile_wears_the_colour_of_its_mode_and_none_while_off() {
     );
     assert_eq!(
         asked.card.color,
-        Some(Accent::Blue),
-        "the mode asked for, at once"
+        Some(Accent::DeepOrange),
+        "the mode Home Assistant reports, until it reports the one asked for"
     );
+    assert_eq!(
+        chips(&asked).map(|chips| chips.selected),
+        Some(Some(1)),
+        "the row shows the mode asked for at once"
+    );
+}
+
+#[wasm_test]
+fn off_on_its_way_changes_the_rows_but_not_the_heading() {
+    let state = state(&heating(vec![modes(&["heat", "off"])]));
+    let mut pending = Pending::default();
+    pending.submit(set_mode(HvacMode::Off, Timing::Now), |_, _| {
+        Ok(CallId::from_raw(1))
+    });
+    let tile = tile_with(&state, &pending, &Gesture::new(OnTap::Fires, None), MEDIUM);
+    assert_eq!(line(&tile), state_line("Heating · 20,8 °C"));
+    assert_eq!(tile.card.disc, Disc::Tinted);
+    assert_eq!(target(&tile).track, Track::Value("Off".to_owned()));
 }
 
 #[wasm_test]
@@ -684,6 +702,11 @@ fn a_thermostat_in_no_known_mode_says_so() {
     let tile = tile_for(&Entity::reporting("unknown", vec![]));
     assert_eq!(line(&tile), state_line("Unknown"));
     assert_eq!(tile.card.mark, Some(Mark::Unknown));
+    assert_eq!(
+        tile.card.disc,
+        Disc::Bare,
+        "as a switch in no known position"
+    );
 }
 
 #[wasm_test]

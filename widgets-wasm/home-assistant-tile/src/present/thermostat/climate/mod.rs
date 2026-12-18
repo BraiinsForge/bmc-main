@@ -124,10 +124,11 @@ pub struct Tile {
 }
 
 impl Tile {
-    /// `state` with what the user asked for laid over it.
+    /// `state`, with what the user asked for laid over its rows.
     #[must_use]
     pub fn new(state: &State, context: &Context) -> Self {
         let pending = context.pending;
+        // The rows show a mode asked for at once; the heading tells the one Home Assistant reports.
         let mode = pending.choice(MODE).and_then(HvacMode::of).or(state.mode);
         // Not from `hvac_action`: a device that starts or stops cooling would move the end − and + step.
         let selected_range_end = context.selected_range_end.unwrap_or(End::Low);
@@ -164,16 +165,16 @@ impl Tile {
         let display = StateDisplay {
             line: Some(Line::State(line(
                 state.action,
-                mode,
+                state.mode,
                 current.as_deref().filter(|_| !full),
             ))),
-            color: mode.and_then(mode_accent),
+            color: state.mode.and_then(mode_accent),
             icon: ICON,
-            disc: match mode {
-                Some(HvacMode::Off) => Disc::Bare,
-                Some(_) | None => Disc::Tinted,
+            disc: match state.mode {
+                Some(HvacMode::Off) | None => Disc::Bare,
+                Some(_) => Disc::Tinted,
             },
-            mark: mode.is_none().then_some(Mark::Unknown),
+            mark: state.mode.is_none().then_some(Mark::Unknown),
         };
         Self {
             card: card(context, display, &card_action),
