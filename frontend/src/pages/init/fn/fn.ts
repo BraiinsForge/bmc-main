@@ -53,7 +53,9 @@ export function postSetupDestination(
 
 export type SetupOutcome = 'applied' | 'pending' | 'unreachable';
 
-export const SETUP_PROBE_ATTEMPTS = 15;
+// Outlasts the device's network restart plus its 30 s wait for loopback,
+// after which a setup that failed answers the probe again.
+export const SETUP_PROBE_ATTEMPTS = 20;
 export const SETUP_PROBE_DELAY_MS = 2_000;
 
 /**

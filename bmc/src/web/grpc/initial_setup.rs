@@ -204,7 +204,15 @@ where
         ctx: RequestContext,
         _request: ServiceRequest<'_, Empty>,
     ) -> ServiceResult<SettingsDataResponse> {
-        self.require_device_settings_step(&intl(&ctx)).await?;
+        let intl = intl(&ctx);
+        self.require_device_settings_step(&intl).await?;
+        if self.product_setup.in_progress() {
+            return Err(ConnectError::unavailable(format_message!(
+                intl,
+                default_message: "The device is still applying the settings from the setup.",
+                description: "Error when the setup's settings are asked for while the device is still applying them",
+            )));
+        }
 
         let timezones = Timezone::list().iter().map(into_grpc_timezone).collect();
         let hostname = self.manager.network_manager().hostname().await;
@@ -283,6 +291,7 @@ pub(crate) trait ProductSetup: Send + Sync {
     async fn skip_wifi(&self, intl: &Intl) -> Result<(), ConnectError>;
     async fn setup_device(&self, intl: &Intl, request: SettingsRequest)
     -> Result<(), ConnectError>;
+    fn in_progress(&self) -> bool;
 }
 
 /// Display device (Deck)
@@ -312,6 +321,10 @@ impl<T: BmcManager, F: FirmwareIndex> ProductSetup for DisplaySetup<T, F> {
             default_message: "Wi-Fi setup is required on this device.",
             description: "Error when skipping the setup's Wi-Fi step on a device that cannot work without Wi-Fi",
         )))
+    }
+
+    fn in_progress(&self) -> bool {
+        self.inner.in_progress()
     }
 
     async fn setup_device(
@@ -346,6 +359,10 @@ impl<T: BmcManager, F: FirmwareIndex> ProductSetup for MinerSetup<T, F> {
 
     async fn skip_wifi(&self, intl: &Intl) -> Result<(), ConnectError> {
         self.inner.skip_wifi().await.or_status(intl)
+    }
+
+    fn in_progress(&self) -> bool {
+        self.inner.in_progress()
     }
 
     async fn setup_device(
@@ -665,11 +682,21 @@ pub(crate) fn try_from_unit_system(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::system_upgrade::{self, SystemUpgradeService};
+    use crate::test_support::{
+        StubFirmwareIndex, StubManager, StubPackageBackend, StubWidgetLifecycle,
+    };
     use crate::web::grpc::tests::{
-        assert_worded, reasons, status_text, the_reason, violation_fields,
+        assert_worded, no_session, reasons, status_text, the_reason, violation_fields, wire_request,
     };
     use bmc_grpc::web::{NetworkConfig, NetworkConfigStatic, network_config::Protocol};
     use bmc_intl::Language;
+    use bmc_net::mock::MockNetworkManager;
+    use bmc_platform::BosPlatform;
+    use bmc_scheduler::JobScheduler;
+    use connectrpc::ErrorCode;
+    use std::sync::atomic::AtomicBool;
+    use tokio::sync::watch;
 
     fn english() -> Arc<Intl> {
         bmc_intl::shared_formatter(Language::EN)
@@ -846,5 +873,74 @@ mod tests {
             refusal("-miner"),
             "Don't start or end the name, or a part between dots, with a hyphen"
         );
+    }
+
+    #[tokio::test]
+    async fn while_a_setup_applies_the_settings_the_page_is_told_to_ask_again() {
+        let miner = Miner::at_the_settings_step(Arc::new(AtomicBool::new(true))).await;
+
+        wire_request!(request, Empty::default());
+        let error = miner
+            .service
+            .get_settings_data(no_session(), request)
+            .await
+            .expect_err("a running setup has not settled the settings step");
+
+        assert_eq!(
+            error.code,
+            ErrorCode::Unavailable,
+            "the setup page reads an answer as a lost request and FailedPrecondition as an applied one"
+        );
+    }
+
+    /// A miner at the settings step whose setup flag is the one the test passes in.
+    struct Miner {
+        service: InitialSetupService<StubManager>,
+        _dir: tempfile::TempDir,
+        _timezone: watch::Sender<Timezone>,
+    }
+
+    impl Miner {
+        async fn at_the_settings_step(in_progress: Arc<AtomicBool>) -> Self {
+            let dir = tempfile::tempdir().expect("BUG: test tempdir creation must succeed");
+            let platform = BosPlatform::Bmm1;
+            let (config, _accounts) = ConfigHandle::init(
+                dir.path().join("config.json"),
+                50,
+                50,
+                50,
+                50,
+                platform.product(),
+            )
+            .await;
+            let manager = Arc::new(
+                StubManager::with_network(MockNetworkManager::with_provisioning(false, true))
+                    .on(platform),
+            );
+            let (timezone, timezone_receiver) = watch::channel(Timezone::default());
+            let upgrades = SystemUpgradeService::new(
+                StubFirmwareIndex,
+                &dir.path().join("upgrade.img"),
+                Arc::clone(&manager),
+                system_upgrade::StateService::new(),
+                JobScheduler::init(timezone_receiver, None).await,
+                tokio::time::Instant::now(),
+                HardwareProfile::for_product(platform.product()).capabilities(),
+                Arc::new(StubPackageBackend),
+                Arc::new(StubWidgetLifecycle),
+                dir.path().join("pending-install.json"),
+            );
+            let setup = InitialSetup::new(
+                Arc::clone(&manager),
+                in_progress,
+                Arc::new(RwLock::new(config)),
+                upgrades,
+            );
+            Self {
+                service: InitialSetupService::new(manager, setup),
+                _dir: dir,
+                _timezone: timezone,
+            }
+        }
     }
 }

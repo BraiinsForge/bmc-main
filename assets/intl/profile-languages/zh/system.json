@@ -449,6 +449,11 @@
     "translation": "{hours, plural, other {{hours}小时}}{minutes, plural, other {{minutes}分钟}}后",
     "description": "Relative time label for a moment ahead, hours and minutes spelled out; both are whole numbers"
   },
+  "FWpf4oOB3z": {
+    "source": "The device is still applying the settings from the setup.",
+    "translation": "设备仍在应用设置流程中的设置。",
+    "description": "Error when the setup's settings are asked for while the device is still applying them"
+  },
   "FXafNB0ZLr": {
     "source": "Failed to save the device settings!",
     "translation": "保存设备设置失败！",

@@ -449,6 +449,11 @@
     "translation": "[īƞ {hours, plural, one {{hours} ħǿǿŭŭř} other {{hours} ħǿǿŭŭřş}} {minutes, plural, one {{minutes} ḿīƞŭŭŧḗḗ} other {{minutes} ḿīƞŭŭŧḗḗş}}]",
     "description": "Relative time label for a moment ahead, hours and minutes spelled out; both are whole numbers"
   },
+  "FWpf4oOB3z": {
+    "source": "The device is still applying the settings from the setup.",
+    "translation": "[Ŧħḗḗ ḓḗḗṽīƈḗḗ īş şŧīŀŀ ȧȧƥƥŀẏīƞɠ ŧħḗḗ şḗḗŧŧīƞɠş ƒřǿǿḿ ŧħḗḗ şḗḗŧŭŭƥ.]",
+    "description": "Error when the setup's settings are asked for while the device is still applying them"
+  },
   "FXafNB0ZLr": {
     "source": "Failed to save the device settings!",
     "translation": "[Ƒȧȧīŀḗḗḓ ŧǿǿ şȧȧṽḗḗ ŧħḗḗ ḓḗḗṽīƈḗḗ şḗḗŧŧīƞɠş!]",

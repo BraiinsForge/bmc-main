@@ -140,6 +140,10 @@ impl<T: BmcManager, F: FirmwareIndex> InitialSetup<T, F> {
         self.config_handle.clone()
     }
 
+    pub(crate) fn in_progress(&self) -> bool {
+        self.in_progress.load(Ordering::Acquire)
+    }
+
     pub(crate) fn connect_to_wifi(
         &self,
         config: WifiNetworkConfig,
