@@ -621,7 +621,7 @@ impl EglCompositor {
             alarm_no_overlay_since: None,
             last_neighbors_suppressed: false,
             last_scene_covered: false,
-            last_modal_overlay_active: false,
+            last_modal_overlays: Vec::new(),
         };
         app_state.reevaluate_automatic_cycling(Instant::now());
 
@@ -832,15 +832,18 @@ impl EglCompositor {
 
             // A modal full-screen overlay (alarm, startup) mapping or unmapping
             // is not a scene command either, so — like the suppression check
-            // above — detect the edge here and tell the settings-tray to retract
+            // above — detect it here and tell the settings-tray to retract
             // via `deck_settings_v1.preempted`. Generic: any full-screen
             // preempting overlay drives this, so new modal overlays need no
             // wiring and the tray binds no overlay-specific protocol.
-            let modal_active = app_state.compositor.modal_overlay_active();
-            if modal_active != app_state.last_modal_overlay_active {
-                app_state.last_modal_overlay_active = modal_active;
-                app_state.compositor.settings.set_preempted(modal_active);
+            let modal_overlays = app_state.compositor.modal_overlays();
+            if let Some(preemption) = crate::compositor::layer_surface::preemption_change(
+                &app_state.last_modal_overlays,
+                &modal_overlays,
+            ) {
+                app_state.compositor.settings.set_preempted(preemption);
             }
+            app_state.last_modal_overlays = modal_overlays;
 
             app_state.refresh_redraw_state();
 
@@ -1228,13 +1231,12 @@ struct AppState {
     /// Last observed value of [`CompositorState::opaque_layer_covers_output`], which flips
     /// on a layer commit rather than a scene command, as `last_neighbors_suppressed` does.
     last_scene_covered: bool,
-    /// Last observed value of [`CompositorState::modal_overlay_active`]. A modal
+    /// Last observed value of [`CompositorState::modal_overlays`]. A modal
     /// full-screen overlay maps/unmaps during dispatch, not on a scene command,
     /// so — like `last_neighbors_suppressed` — comparing against this each loop
-    /// iteration lets us emit `deck_settings_v1.preempted` only on the edge, so
-    /// the settings-tray retracts when an alarm (or other modal overlay) covers
-    /// the screen and is told when it clears.
-    last_modal_overlay_active: bool,
+    /// iteration lets the settings-tray retract whenever a modal overlay maps,
+    /// also over another one, and be told when the last one clears.
+    last_modal_overlays: Vec<ObjectId>,
 }
 
 impl AppState {

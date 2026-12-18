@@ -77,14 +77,14 @@ The BDK-343 `dismiss` request is **dropped** in the re-home: hide is owned by `d
 
 The main members; the `.xml` has the v2 controls (volume, night mode, restart, `capabilities`) and every detail.
 
-| Member                            | Kind    | Since | Notes                                                     |
-| --------------------------------- | ------- | ----- | --------------------------------------------------------- |
-| `set_brightness(value)`           | request | 1     | 0–100; bmc applies it night-mode-aware                    |
-| `reconfigure_wifi`                | request | 1     | Enter WiFi setup mode; progress via `wifi_ap`             |
-| `brightness(value)`               | event   | 1     | Effective 0–100; on bind and on change                    |
-| `wifi_ap(ssid)`                   | event   | 1     | Setup-AP SSID, empty when inactive; on bind and on change |
-| `preempted(active)`               | event   | 3     | Modal overlay covers the screen; tray retracts, no replay |
-| `restart_declined_reason(reason)` | event   | 4     | Tray words it; below 4, `restart_declined` in English     |
+| Member                            | Kind    | Since | Notes                                                               |
+| --------------------------------- | ------- | ----- | ------------------------------------------------------------------- |
+| `set_brightness(value)`           | request | 1     | 0–100; bmc applies it night-mode-aware                              |
+| `reconfigure_wifi`                | request | 1     | Enter WiFi setup mode; progress via `wifi_ap`                       |
+| `brightness(value)`               | event   | 1     | Effective 0–100; on bind and on change                              |
+| `wifi_ap(ssid)`                   | event   | 1     | Setup-AP SSID, empty when inactive; on bind and on change           |
+| `preempted(active)`               | event   | 3     | Modal overlay maps or the last one clears; tray retracts, no replay |
+| `restart_declined_reason(reason)` | event   | 4     | Tray words it; below 4, `restart_declined` in English               |
 
 **Responsibility split.** The overlay sends `set_brightness` / `reconfigure_wifi` (and the v2 controls); the compositor
 forwards them to bmc over the existing action channel and emits `brightness` / `wifi_ap` (and the v2 events) back when
@@ -95,8 +95,8 @@ why the overlay routes through bmc rather than writing the backlight sysfs itsel
 `preempted` is different in kind: it does not come from bmc but from the compositor's own view of the layer stack, and
 it is *generic* — any full-screen modal overlay drives it, so the tray learns "something took the screen" without
 binding that overlay's protocol. Only the settings-tray binds `deck_settings_v1`, so this compositor→tray signal rides
-its existing channel rather than a new protocol. The modal-preemption policy (which surfaces count, and the
-edge-triggered emit) is in [`compositor-integration.md`](compositor-integration.md).
+its existing channel rather than a new protocol. The modal-preemption policy (which surfaces count, and when it is
+emitted) is in [`compositor-integration.md`](compositor-integration.md).
 
 ## `deck_device_info_v1`
 

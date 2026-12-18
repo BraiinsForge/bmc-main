@@ -33,6 +33,7 @@ use smithay::reexports::wayland_server::{
     Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource,
 };
 
+use super::layer_surface::Preemption;
 use super::state::CompositorState;
 use super::wire_text::wire_text;
 
@@ -165,14 +166,14 @@ impl SettingsState {
         }
     }
 
-    /// Emit the preemption state to every live v3 resource: `true` while a
-    /// modal full-screen overlay (alarm, startup) is covering the scene. The
-    /// tray retracts on `true`. Edge-driven by the loop (see
-    /// `CompositorState::modal_overlay_active`); no cache, no bind replay.
-    pub fn set_preempted(&mut self, active: bool) {
+    /// Tell every live v3 resource how the modal overlays changed, as the wire's flag:
+    /// 1 when one maps over the scene, also over another, 0 once none is left.
+    /// The tray retracts on 1. No cache, no bind replay.
+    pub fn set_preempted(&mut self, preemption: Preemption) {
+        let active = u32::from(preemption == Preemption::Begins);
         self.prune();
         for r in self.resources.iter().filter(|r| r.version() >= 3) {
-            r.preempted(u32::from(active));
+            r.preempted(active);
         }
     }
 }

@@ -143,8 +143,9 @@
         again. active is 1 while such an overlay is covering the screen, 0 once
         it clears. The tray retracts on active=1 so it does not sit on top of a
         firing alarm. Generic: any full-screen preempting overlay drives this,
-        not a specific feature. Edge-driven: emitted on change, not replayed on
-        bind.
+        not a specific feature. Sent with active=1 again when another such
+        overlay maps while one is up, so the tray also retracts from an alarm
+        that maps over the startup screen. Not replayed on bind.
       </description>
       <arg name="active" type="uint" summary="1 = a modal overlay is covering the screen, 0 = clear"/>
     </event>

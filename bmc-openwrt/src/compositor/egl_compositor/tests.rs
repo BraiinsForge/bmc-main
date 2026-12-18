@@ -213,7 +213,7 @@ fn make_app_state() -> AppState {
         alarm_no_overlay_since: None,
         last_neighbors_suppressed: false,
         last_scene_covered: false,
-        last_modal_overlay_active: false,
+        last_modal_overlays: Vec::new(),
     }
 }
 

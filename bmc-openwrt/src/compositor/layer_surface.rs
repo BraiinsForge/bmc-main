@@ -129,6 +129,29 @@ pub fn is_fullscreen_blocker(
         && geo.size.h >= output.h
 }
 
+/// How the modal overlays showing changed, as far as the settings tray cares.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Preemption {
+    /// One mapped, also over another already up, so an alarm over the setup screen
+    /// still retracts the tray.
+    Begins,
+    /// The last one went.
+    Clears,
+}
+
+/// What to tell the settings tray as the modal overlays showing go from `before` to `now`;
+/// `None` when nothing it acts on changed.
+#[must_use]
+pub fn preemption_change<T: PartialEq>(before: &[T], now: &[T]) -> Option<Preemption> {
+    if now.iter().any(|overlay| !before.contains(overlay)) {
+        Some(Preemption::Begins)
+    } else if now.is_empty() && !before.is_empty() {
+        Some(Preemption::Clears)
+    } else {
+        None
+    }
+}
+
 /// A mapped layer surface as the renderer draws it.
 #[derive(Debug, Clone)]
 pub struct LayerRenderItem {
@@ -550,6 +573,43 @@ mod tests {
         assert!(is_fullscreen_blocker(Layer::Overlay, geo, output));
         assert!(is_fullscreen_blocker(Layer::Top, geo, output));
         assert!(is_fullscreen_blocker(Layer::Bottom, geo, output));
+    }
+
+    #[test]
+    fn the_first_modal_overlay_preempts_the_tray() {
+        assert_eq!(preemption_change(&[], &["alarm"]), Some(Preemption::Begins));
+    }
+
+    #[test]
+    fn a_modal_overlay_over_another_preempts_the_tray_again() {
+        assert_eq!(
+            preemption_change(&["setup"], &["setup", "alarm"]),
+            Some(Preemption::Begins),
+            "an alarm over the setup screen must still retract a tray pulled down over it"
+        );
+    }
+
+    #[test]
+    fn a_modal_overlay_replacing_another_preempts_the_tray() {
+        assert_eq!(
+            preemption_change(&["setup"], &["alarm"]),
+            Some(Preemption::Begins)
+        );
+    }
+
+    #[test]
+    fn a_modal_overlay_staying_up_says_nothing() {
+        assert_eq!(preemption_change(&["setup"], &["setup"]), None);
+    }
+
+    #[test]
+    fn one_of_two_modal_overlays_leaving_says_nothing() {
+        assert_eq!(preemption_change(&["setup", "alarm"], &["setup"]), None);
+    }
+
+    #[test]
+    fn the_last_modal_overlay_leaving_clears_the_preemption() {
+        assert_eq!(preemption_change(&["alarm"], &[]), Some(Preemption::Clears));
     }
 
     #[test]

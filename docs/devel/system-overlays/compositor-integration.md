@@ -95,22 +95,24 @@ The settings tray sits on the top (`Overlay`) layer, painted above everything so
 content — but it must *yield* when a modal full-screen overlay takes the screen (a firing alarm; the startup screen).
 The compositor owns this because it is the single source of truth for the layer stack.
 
-`modal_overlay_active()` is the predicate: a mapped `is_fullscreen_blocker` on a layer *below* `Overlay` (so the tray
-never counts itself). This is purely geometric — any full-screen overlay below the tray qualifies, so a new modal
-overlay needs no wiring here and the tray needs no per-feature knowledge. Today the alarm, the startup screen, and the
-firmware-upgrade blocker match; the startup screen only ever maps at boot, before the tray can be pulled down. The
-firmware blocker is the payoff for keeping this geometric: it preempts the tray without a line of upgrade-specific code
-here or in the tray. The package card does not qualify: it is a corner surface that deliberately leaves the scene
-usable. On the BMM100 the package surface takes the whole display and does qualify, which costs nothing there — the
-board has no touchscreen, so there is no tray to preempt and no scene drag to suppress (see
+`modal_overlays()` lists them: each mapped `is_fullscreen_blocker` on a layer *below* `Overlay` (so the tray never
+counts itself). This is purely geometric — any full-screen overlay below the tray qualifies, so a new modal overlay
+needs no wiring here and the tray needs no per-feature knowledge. Today the alarm, the startup screen, and the
+firmware-upgrade blocker match. The startup screen also stays up through a Wi-Fi reconfiguration, and the tray can be
+pulled down over it. The firmware blocker is the payoff for keeping this geometric: it preempts the tray without a line
+of upgrade-specific code here or in the tray. The package card does not qualify: it is a corner surface that
+deliberately leaves the scene usable. On the BMM100 the package surface takes the whole display and does qualify, which
+costs nothing there — the board has no touchscreen, so there is no tray to preempt and no scene drag to suppress (see
 [`overlays.md`](overlays.md)).
 
 Like the neighbor-suppression check, a modal map/unmap happens during dispatch, not on a scene command, so the main loop
-compares `modal_overlay_active()` against its last value each iteration and, on the edge, emits `deck_settings_v1`'s
-`preempted(active)` to the tray. The tray retracts on `preempted(1)` (see [`overlays.md`](overlays.md)). The signal is
-edge-triggered and not cached for bind replay: the tray binds at startup before any modal maps, and a preemption while
-the tray is hidden is harmless (a screen-edge overlay stays unmapped unless revealed). Deliberately *not* used for this:
-tying it to the alarm specifically — that would make every future modal overlay re-plumb the tray.
+compares `modal_overlays()` against its last value each iteration (`preemption_change`). It emits `deck_settings_v1`'s
+`preempted(1)` whenever an overlay is new, also while another is already up, so an alarm mapping over the startup screen
+still retracts a tray pulled down over that screen, and `preempted(0)` once the last one goes. The tray retracts on
+`preempted(1)` (see [`overlays.md`](overlays.md)). The signal is not cached for bind replay: the tray binds at startup
+before any modal maps, and a preemption while the tray is hidden is harmless (a screen-edge overlay stays unmapped
+unless revealed). Deliberately *not* used for this: tying it to the alarm specifically — that would make every future
+modal overlay re-plumb the tray.
 
 ## Edge-reveal gesture
 
@@ -166,9 +168,9 @@ once a real value exists, so a cold cache does not snap the overlay's slider to 
 unconditionally (empty string when setup mode is inactive). The protocol shape and the reason bmc — not the overlay —
 owns brightness are in [`protocols.md`](protocols.md).
 
-The `preempted` event does not come from bmc: `set_preempted(active)` is called from the loop's modal-preemption edge
-check (above) and fans out to bound v3 resources. It is not cached — see the modal-preemption section for why edge-only
-emission is correct.
+The `preempted` event does not come from bmc: `set_preempted(active)` is called from the loop's modal-preemption check
+(above) whenever `preemption_change` reports one, and fans out to bound v3 resources. It is not cached — see the
+modal-preemption section for why a preemption needs no replay.
 
 ## `deck_alarm_v1` dispatch
 
@@ -240,9 +242,9 @@ last view.
 the resource list. Two behaviors live in the cache:
 
 - **Bind replay.** The current snapshot is cached and replayed to each newly bound resource. This is the opposite of
-  `deck_settings_v1`'s `preempted`, which is deliberately edge-only: the tray is guaranteed to be bound before any modal
-  maps, whereas upgrade overlays and the startup screen bind at their own times and must be able to learn about a run
-  already in progress.
+  `deck_settings_v1`'s `preempted`, which is deliberately not replayed: the tray is guaranteed to be bound before any
+  modal maps, whereas upgrade overlays and the startup screen bind at their own times and must be able to learn about a
+  run already in progress.
 - **Deadline ownership.** A terminal snapshot gets a deadline of `now + TERMINAL_LIFETIME` on first arrival, and a later
   snapshot of the *same* `generation` reuses it rather than restarting it, so a coalesced re-send cannot extend the
   screen. Each replay recomputes `remaining_ms` against that deadline; once it has passed, `events()` yields nothing and
