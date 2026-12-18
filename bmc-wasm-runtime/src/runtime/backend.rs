@@ -1906,11 +1906,6 @@ impl WasmWidgetRuntime {
         }
     }
 
-    #[expect(
-        clippy::too_many_lines,
-        reason = "one pass over every asset kind shares the renderer reborrow, \
-                  the observation and the reservation check"
-    )]
     fn suspend_renderer_assets(
         &mut self,
     ) -> Result<(RendererAssetSuspensionObservation, Vec<BitmapId>), String> {
@@ -1951,10 +1946,7 @@ impl WasmWidgetRuntime {
                 }
                 (RendererAssetKind::Bitmap(_), RendererAssetId::Bitmap(expected)) => {
                     if matches!(renderer.bitmap_tag_state(&tag), AssetTagState::Resident(_)) {
-                        self.store
-                            .data_mut()
-                            .require_renderer_gpu_access()
-                            .map_err(|error| error.to_string())?;
+                        self.store.data_mut().record_renderer_gpu_access();
                     }
                     let result = renderer.suspend_bitmap(&tag);
                     match result {
@@ -1970,10 +1962,7 @@ impl WasmWidgetRuntime {
                 }
                 (RendererAssetKind::Mesh, RendererAssetId::Mesh(expected)) => {
                     if matches!(renderer.mesh_tag_state(&tag), AssetTagState::Resident(_)) {
-                        self.store
-                            .data_mut()
-                            .require_renderer_gpu_access()
-                            .map_err(|error| error.to_string())?;
+                        self.store.data_mut().record_renderer_gpu_access();
                     }
                     let result = renderer.suspend_mesh(&tag);
                     match result {
@@ -2119,8 +2108,6 @@ impl WasmWidgetRuntime {
     }
 
     /// Runs before the scope can upload, so the queue never evicts what lands in it.
-    /// Refused GPU access fails the delivery, and teardown frees what the flush could not,
-    /// so a refused prefix is not kept.
     fn flush_deferred_evictions(&mut self, mut renderer: NonNull<dyn Renderer>) {
         let state = self.store.data_mut();
         if state.deferred_evictions.is_empty() {
@@ -2130,9 +2117,7 @@ impl WasmWidgetRuntime {
         // as for `imports::with_renderer_and_state`; no guest code runs during the flush.
         let renderer: &mut dyn Renderer = unsafe { renderer.as_mut() };
         for eviction in std::mem::take(&mut state.deferred_evictions) {
-            if let Err(error) = super::imports::evict_renderer_assets(renderer, state, &eviction) {
-                tracing::warn!(?eviction, %error, "deferred eviction refused GPU access");
-            }
+            super::imports::evict_renderer_assets(renderer, state, &eviction);
         }
     }
 
@@ -2891,24 +2876,6 @@ mod tests {
         assert!(
             !rt.exports_on_touch() && !rt.notify_wake(),
             "a widget that leaves the hooks out must get neither touches nor a wake call"
-        );
-    }
-
-    #[test]
-    fn panic_clears_renderer_gpu_access_callback() {
-        let mut runtime = minimal_runtime();
-        let mut require_gpu_access = || Ok(());
-
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            runtime.with_renderer_gpu_access(&mut require_gpu_access, |_| {
-                panic!("fixture delivery panic")
-            });
-        }));
-
-        assert!(result.is_err(), "the fixture panic must propagate");
-        assert!(
-            !runtime.store.data().renderer_gpu_access_is_installed(),
-            "unwinding must not leave a callback pointer into the dead delivery frame"
         );
     }
 

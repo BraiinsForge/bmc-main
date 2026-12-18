@@ -486,24 +486,19 @@ fn advance_pending_configures(
 
 fn run_renderer_delivery_scope_if_ready(
     ready: bool,
-    deliver: impl FnOnce(&mut dyn FnMut() -> anyhow::Result<()>) -> anyhow::Result<bool>,
+    deliver: impl FnOnce() -> anyhow::Result<bool>,
     flush: impl FnOnce(),
 ) -> anyhow::Result<bool> {
     if !ready {
         return Ok(false);
     }
     let _validation = bmc_render::gpu_access::GpuAccessValidationScope::enter();
-    let mut gpu_accessed = false;
-    let delivery_result = deliver(&mut || {
-        gpu_accessed = true;
-        Ok(())
-    });
-    if gpu_accessed {
+    let delivery = deliver();
+    // A failed delivery cannot say what it queued, so it flushes whatever that was.
+    if !matches!(delivery, Ok(false)) {
         flush();
     }
-    let runtime_reported_gpu_access = delivery_result?;
-    debug_assert_eq!(runtime_reported_gpu_access, gpu_accessed);
-    Ok(gpu_accessed)
+    delivery
 }
 
 struct PostPollState<'a> {
@@ -607,16 +602,13 @@ impl ControlFirstPostPoll for PostPollState<'_> {
                 .then(|| tracing::info_span!("widget", wasm = %slot.wasm_basename).entered());
             let delivery_result = run_renderer_delivery_scope_if_ready(
                 renderer_delivery_ready,
-                |require_gpu_access| {
+                || {
                     #[cfg(feature = "profiling")]
                     {
                         delivery_memory = Some(MemProbe::start());
                     }
                     slot.runtime
-                        .poll_staged_deliveries_with_renderer_and_gpu_access(
-                            self.renderer_ptr,
-                            require_gpu_access,
-                        )
+                        .poll_staged_deliveries_with_renderer(self.renderer_ptr)
                 },
                 || self.shared.flush_gl(),
             );
@@ -1124,7 +1116,7 @@ mod tests {
 
         run_renderer_delivery_scope_if_ready(
             false,
-            |_require_gpu_access| {
+            || {
                 delivery_count.set(delivery_count.get() + 1);
                 Ok(false)
             },
@@ -1140,10 +1132,8 @@ mod tests {
 
         run_renderer_delivery_scope_if_ready(
             true,
-            |require_gpu_access| {
+            || {
                 delivery_count.set(delivery_count.get() + 1);
-                require_gpu_access()?;
-                require_gpu_access()?;
                 Ok(true)
             },
             || flush_count.set(flush_count.get() + 1),
@@ -1157,7 +1147,7 @@ mod tests {
 
         run_renderer_delivery_scope_if_ready(
             true,
-            |_require_gpu_access| {
+            || {
                 delivery_count.set(delivery_count.get() + 1);
                 Ok(false)
             },
@@ -1177,10 +1167,7 @@ mod tests {
 
         let result = run_renderer_delivery_scope_if_ready(
             true,
-            |require_gpu_access| {
-                require_gpu_access()?;
-                anyhow::bail!("guest trapped after upload")
-            },
+            || anyhow::bail!("guest trapped after upload"),
             || flush_count.set(flush_count.get() + 1),
         );
 

@@ -1483,7 +1483,7 @@ fn dormant_package_reservations_survive_coalesced_edges_without_loading() {
 }
 
 #[test]
-fn stale_ledger_id_still_acquires_gpu_access_before_tag_suspension() {
+fn stale_ledger_id_still_reports_gpu_access_for_tag_suspension() {
     let Some(gl) = headless_egl::try_init(64, 64) else {
         return;
     };
@@ -1561,21 +1561,12 @@ fn stale_ledger_id_still_acquires_gpu_access_before_tag_suspension() {
         );
 
         runtime.notify_dormant();
-        let gpu_acquisitions = std::cell::Cell::new(0);
         let gpu_accessed = runtime
-            .poll_deliveries_with_renderer_and_gpu_access(renderer_ptr(&mut renderer), || {
-                gpu_acquisitions.set(gpu_acquisitions.get() + 1);
-                Ok(())
-            })
+            .poll_deliveries_with_renderer(renderer_ptr(&mut renderer))
             .expect("BUG: stale reservation must be reported without trapping");
         assert!(
             gpu_accessed,
             "{kind:?} tag suspension must report GPU work despite an ID mismatch"
-        );
-        assert_eq!(
-            gpu_acquisitions.get(),
-            1,
-            "{kind:?} tag suspension must acquire GPU access before deletion"
         );
     }
 }

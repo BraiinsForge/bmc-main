@@ -140,9 +140,3 @@ pub(crate) fn with_renderer_and_state<R>(
     let renderer: &mut dyn Renderer = unsafe { ptr.as_mut() };
     Ok(f(renderer, state))
 }
-
-pub(crate) fn require_renderer_gpu_access(state: &mut HostState) -> Result<(), wasmi::Error> {
-    state
-        .require_renderer_gpu_access()
-        .map_err(|error| wasmi::Error::new(error.to_string()))
-}

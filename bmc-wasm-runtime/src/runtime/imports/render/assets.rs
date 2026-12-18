@@ -250,7 +250,7 @@ fn register_bitmap_from_cache_import(linker: &mut Linker<HostState>) -> Result<(
                 if state.renderer_assets_are_dormant() {
                     match renderer.bitmap_tag_state(&tag) {
                         AssetTagState::Resident(resident) if resident == id => {
-                            super::super::require_renderer_gpu_access(state)?;
+                            state.record_renderer_gpu_access();
                             if !matches!(
                                 renderer.suspend_bitmap(&tag),
                                 AssetSuspendResult::Suspended(suspended) if suspended == id
@@ -402,7 +402,7 @@ fn register_bitmap_import(linker: &mut Linker<HostState>) -> Result<()> {
                 }
             };
             let id = super::super::with_renderer_and_state(&mut caller, |renderer, state| {
-                super::super::require_renderer_gpu_access(state)?;
+                state.record_renderer_gpu_access();
                 let Some(id) = renderer.register_bitmap_rgba(&tag, &rgba, width, height) else {
                     return Ok(0);
                 };
@@ -472,7 +472,7 @@ fn register_bitmap_nearest_import(linker: &mut Linker<HostState>) -> Result<()> 
                 }
             };
             let id = super::super::with_renderer_and_state(&mut caller, |renderer, state| {
-                super::super::require_renderer_gpu_access(state)?;
+                state.record_renderer_gpu_access();
                 let Some(id) = renderer.register_bitmap_rgba_nearest(&tag, &rgba, width, height)
                 else {
                     return Ok(0);
@@ -838,7 +838,7 @@ fn register_mesh_import(linker: &mut Linker<HostState>) -> Result<()> {
                 return Ok(0);
             };
             let id: u32 = super::super::with_renderer_and_state(&mut caller, |renderer, state| {
-                super::super::require_renderer_gpu_access(state)?;
+                state.record_renderer_gpu_access();
                 let Some(id) = renderer.register_mesh(&tag, &data) else {
                     return Ok(0);
                 };

@@ -195,36 +195,26 @@ fn fetch_callback_wat(action: CallbackAction, initial_bitmap: Option<&[u8]>) -> 
     )
 }
 
-fn poll_fetch_delivery(
-    runtime: &mut WasmWidgetRuntime,
-    renderer: &mut FemtoVgRenderer,
-) -> (bool, usize) {
+fn poll_fetch_delivery(runtime: &mut WasmWidgetRuntime, renderer: &mut FemtoVgRenderer) -> bool {
     let raw: *mut dyn Renderer = core::ptr::addr_of_mut!(*renderer);
     let ptr = NonNull::new(raw).expect("BUG: addr_of_mut! cannot produce null");
     let deadline = Instant::now() + Duration::from_secs(2);
     let mut renderer_accessed = false;
-    let gpu_acquisitions = std::cell::Cell::new(0);
     while runtime.has_pending_fetches() && Instant::now() < deadline {
         renderer_accessed |= runtime
-            .poll_deliveries_with_renderer_and_gpu_access(ptr, || {
-                gpu_acquisitions.set(gpu_acquisitions.get() + 1);
-                Ok(())
-            })
+            .poll_deliveries_with_renderer(ptr)
             .expect("BUG: fixture delivery must not trap");
         std::thread::yield_now();
     }
     renderer_accessed |= runtime
-        .poll_deliveries_with_renderer_and_gpu_access(ptr, || {
-            gpu_acquisitions.set(gpu_acquisitions.get() + 1);
-            Ok(())
-        })
+        .poll_deliveries_with_renderer(ptr)
         .expect("BUG: fixture delivery must not trap");
     assert_eq!(
         runtime.call_export_i32("callback_count"),
         Some(1),
         "the intercepted fetch must reach its guest callback"
     );
-    (renderer_accessed, gpu_acquisitions.get())
+    renderer_accessed
 }
 
 #[test]
@@ -256,14 +246,10 @@ fn fetch_response_callback_can_register_renderer_asset() {
     .expect("BUG: runtime construct");
     let namespace = runtime.asset_namespace();
 
-    let (gpu_accessed, gpu_acquisitions) = poll_fetch_delivery(&mut runtime, &mut renderer);
+    let gpu_accessed = poll_fetch_delivery(&mut runtime, &mut renderer);
     assert!(
         gpu_accessed,
         "delivery must report the renderer import so the host flushes its GL work"
-    );
-    assert_eq!(
-        gpu_acquisitions, 1,
-        "one upload must acquire GPU access once"
     );
 
     assert!(
@@ -299,14 +285,10 @@ fn fetch_response_callback_without_renderer_import_runs_without_gpu_access() {
     )
     .expect("BUG: runtime construct");
 
-    let (gpu_accessed, gpu_acquisitions) = poll_fetch_delivery(&mut runtime, &mut renderer);
+    let gpu_accessed = poll_fetch_delivery(&mut runtime, &mut renderer);
     assert!(
         !gpu_accessed,
         "a pure guest callback must not request a GL flush"
-    );
-    assert_eq!(
-        gpu_acquisitions, 0,
-        "a pure callback must not acquire GPU access"
     );
 }
 
@@ -350,14 +332,10 @@ fn fetch_response_callback_querying_a_resident_asset_runs_without_gpu_access() {
         "the fixture must make the callback registration a resident lookup"
     );
 
-    let (gpu_accessed, gpu_acquisitions) = poll_fetch_delivery(&mut runtime, &mut renderer);
+    let gpu_accessed = poll_fetch_delivery(&mut runtime, &mut renderer);
     assert!(
         !gpu_accessed,
         "a resident asset lookup must not request a GL flush"
-    );
-    assert_eq!(
-        gpu_acquisitions, 0,
-        "resident lookup must not acquire GPU access"
     );
 }
 
@@ -390,14 +368,10 @@ fn fetch_response_callback_drawing_text_is_skipped_without_gpu_access() {
     )
     .expect("BUG: runtime construct");
 
-    let (gpu_accessed, gpu_acquisitions) = poll_fetch_delivery(&mut runtime, &mut renderer);
+    let gpu_accessed = poll_fetch_delivery(&mut runtime, &mut renderer);
     assert!(
         !gpu_accessed,
         "a skipped drawing import must not request a GL flush"
-    );
-    assert_eq!(
-        gpu_acquisitions, 0,
-        "a skipped drawing import must not acquire GPU access"
     );
 }
 
@@ -428,13 +402,9 @@ fn fetch_response_callback_drawing_button_is_skipped_without_gpu_access() {
     )
     .expect("BUG: runtime construct");
 
-    let (gpu_accessed, gpu_acquisitions) = poll_fetch_delivery(&mut runtime, &mut renderer);
+    let gpu_accessed = poll_fetch_delivery(&mut runtime, &mut renderer);
     assert!(
         !gpu_accessed,
         "a skipped button import must not request a GL flush"
-    );
-    assert_eq!(
-        gpu_acquisitions, 0,
-        "a skipped button import must not acquire GPU access"
     );
 }

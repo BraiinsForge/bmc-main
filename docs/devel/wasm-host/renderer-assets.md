@@ -153,9 +153,9 @@ bitmap with the other assets, keeping the reservation so the ID cannot draw anot
 Nothing can leak. A result whose part is gone becomes a `Picture` that is dropped at once. A decode that lands while
 dormant uploads nothing and reports `PictureOutcome::WhileDormant`, and teardown evicts the namespace.
 
-The drop calls `host_evict_prefix`, which never traps. Without a renderer, as in `on_params_update` or `unload`, or when
-GPU access is refused, it evicts audio at once and queues the rest, counting only the audio. The queue asks the host for
-a render scope, which evicts it before anything uploads.
+The drop calls `host_evict_prefix`, which never traps. Without a renderer, as in `on_params_update` or `unload`, it
+evicts audio at once and queues the rest, counting only the audio. The queue asks the host for a render scope, which
+evicts it before anything uploads.
 
 A picture the operator uploaded comes from a `file` param. `FileRef::open` asks the host to open the stored file it
 names; the answer arrives as a fetch response whose body the host keeps as the open file, never in guest memory. Its

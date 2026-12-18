@@ -1026,12 +1026,6 @@ enum RendererDeliveryActivity {
     GpuAccessed,
 }
 
-#[derive(Clone, Copy)]
-struct RendererGpuAccess {
-    context: NonNull<()>,
-    invoke: unsafe fn(NonNull<()>) -> anyhow::Result<()>,
-}
-
 #[derive(Default)]
 pub(crate) struct StagedGuestDeliveries {
     pub fetch_responses: Vec<SettledFetch>,
@@ -1134,12 +1128,8 @@ pub(crate) struct HostState {
     /// traps the guest with `wasmi::Error::new("renderer accessed outside render scope")`
     /// rather than panic the host.
     pub renderer_ptr: Option<NonNull<dyn Renderer>>,
-    /// Renderer evictions left for the next render scope,
-    /// because no renderer was parked or GPU access was refused.
+    /// Renderer evictions left for the next render scope, because no renderer was parked.
     pub(crate) deferred_evictions: BTreeSet<DeferredEviction>,
-
-    renderer_gpu_access: Option<RendererGpuAccess>,
-    renderer_gpu_access_failure: Option<String>,
 
     renderer_asset_gate: RendererAssetGate,
 
@@ -1551,56 +1541,12 @@ impl HostState {
 
     pub(crate) fn begin_renderer_delivery(&mut self) {
         self.staged_guest_deliveries.renderer_activity = RendererDeliveryActivity::Idle;
-        self.renderer_gpu_access_failure = None;
     }
 
-    pub(crate) fn install_renderer_gpu_access<F>(&mut self, callback: &mut F)
-    where
-        F: FnMut() -> anyhow::Result<()>,
-    {
-        unsafe fn invoke<F>(context: NonNull<()>) -> anyhow::Result<()>
-        where
-            F: FnMut() -> anyhow::Result<()>,
-        {
-            // SAFETY: installation derives this pointer from a live `&mut F`;
-            // delivery clears it before that borrow ends.
-            let callback = unsafe { context.cast::<F>().as_mut() };
-            callback()
-        }
-
-        self.renderer_gpu_access = Some(RendererGpuAccess {
-            context: NonNull::from(callback).cast(),
-            invoke: invoke::<F>,
-        });
-    }
-
-    pub(crate) fn clear_renderer_gpu_access(&mut self) {
-        self.renderer_gpu_access = None;
-    }
-
-    #[cfg(test)]
-    pub(crate) fn renderer_gpu_access_is_installed(&self) -> bool {
-        self.renderer_gpu_access.is_some()
-    }
-
-    pub(crate) fn require_renderer_gpu_access(&mut self) -> anyhow::Result<()> {
-        let Some(access) = self.renderer_gpu_access else {
-            bmc_render::gpu_access::authorize_gpu_access();
-            return Ok(());
-        };
-        // SAFETY: `install_renderer_gpu_access` stores the matching trampoline
-        // and the callback remains live until delivery clears the entry.
-        if let Err(error) = unsafe { (access.invoke)(access.context) } {
-            self.renderer_gpu_access_failure = Some(error.to_string());
-            return Err(error);
-        }
+    /// Record a GPU mutation, so a delivery that made one ends in a GL flush.
+    pub(crate) fn record_renderer_gpu_access(&mut self) {
         bmc_render::gpu_access::authorize_gpu_access();
         self.staged_guest_deliveries.renderer_activity = RendererDeliveryActivity::GpuAccessed;
-        Ok(())
-    }
-
-    pub(crate) fn take_renderer_gpu_access_failure(&mut self) -> Option<String> {
-        self.renderer_gpu_access_failure.take()
     }
 
     pub(crate) fn renderer_was_accessed_during_delivery(&self) -> bool {
@@ -1683,8 +1629,6 @@ impl HostState {
             layered: LayeredTree::new(widget_static_layer(&instance_id)),
             renderer_ptr: None,
             deferred_evictions: BTreeSet::new(),
-            renderer_gpu_access: None,
-            renderer_gpu_access_failure: None,
             renderer_asset_gate: RendererAssetGate::Active,
             renderer_assets: crate::renderer_assets::RendererAssetLedger::default(),
             renderer_asset_failure: None,

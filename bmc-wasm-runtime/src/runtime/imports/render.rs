@@ -145,7 +145,7 @@ fn draw_outside_tree<R>(
     f: impl FnOnce(&mut dyn Renderer) -> R,
 ) -> Result<R, wasmi::Error> {
     super::with_renderer_and_state(caller, |renderer, state| {
-        super::require_renderer_gpu_access(state)?;
+        state.record_renderer_gpu_access();
         state.draw_outside_tree(renderer);
         Ok(f(renderer))
     })
@@ -206,7 +206,7 @@ fn register_button_import(linker: &mut Linker<HostState>) -> Result<()> {
             };
 
             super::with_renderer_and_state(&mut caller, |renderer, state| {
-                super::require_renderer_gpu_access(state)?;
+                state.record_renderer_gpu_access();
                 state.draw_outside_tree(renderer);
                 let clicked = draw_button(
                     renderer,

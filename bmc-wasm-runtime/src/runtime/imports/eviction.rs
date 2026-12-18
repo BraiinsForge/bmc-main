@@ -24,8 +24,9 @@
 //! sample whose tag starts with the given prefix, plus any active rodio
 //! sinks for evicted audio IDs.
 //! `host_evict_all()` sweeps the widget's whole namespace in one call.
-//! Both evict audio at once. Outside a render scope, or when GPU access is refused,
-//! the renderer assets wait for the next scope and the count covers only the audio.
+//! Both evict audio at once.
+//! Outside a render scope, the renderer assets wait for the next scope,
+//! and the count covers only the audio.
 
 use anyhow::Result;
 use bmc_render::renderer::Renderer;
@@ -39,14 +40,14 @@ pub(crate) fn evict_renderer_assets(
     renderer: &mut dyn Renderer,
     state: &mut HostState,
     eviction: &DeferredEviction,
-) -> Result<usize, wasmi::Error> {
+) -> usize {
     let namespaced = namespaced_prefix(state, eviction);
     if renderer.evict_prefix_requires_gpu_access(&namespaced) {
-        super::require_renderer_gpu_access(state)?;
+        state.record_renderer_gpu_access();
     }
     let rend = renderer.evict_prefix(&namespaced);
     forget_renderer_assets(state, eviction);
-    Ok(rend)
+    rend
 }
 
 fn namespaced_prefix(state: &HostState, eviction: &DeferredEviction) -> String {
@@ -72,7 +73,6 @@ fn evict(caller: &mut Caller<'_, HostState>, eviction: DeferredEviction) -> u32 
         super::with_renderer_and_state(caller, |renderer, state| {
             evict_renderer_assets(renderer, state, &eviction)
         })
-        .and_then(std::convert::identity)
         .ok()
     } else {
         None
