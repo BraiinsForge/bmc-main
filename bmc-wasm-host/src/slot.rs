@@ -698,12 +698,12 @@ impl<S: SlotSurface> WidgetSlot<S> {
         );
     }
 
-    pub fn reclaim_retired_render_targets(&mut self, shared: &SharedHost) {
+    pub fn reclaim_retired_render_targets(&mut self, egl: &dyn LifecycleEgl) {
         let mut pending = Vec::new();
         for mut target in self.retired_render_targets.drain(..) {
             match self
                 .factory
-                .destroy_released_slots(&mut target, &shared.egl, &mut self.surface)
+                .destroy_released_slots(&mut target, egl, &mut self.surface)
             {
                 crate::render_target::RenderTargetCleanup::Complete => {}
                 crate::render_target::RenderTargetCleanup::PendingRelease => {
@@ -712,27 +712,6 @@ impl<S: SlotSurface> WidgetSlot<S> {
             }
         }
         self.retired_render_targets = pending;
-    }
-
-    #[must_use]
-    pub fn has_retired_render_target_cleanup(&self) -> bool {
-        self.retired_render_targets.iter().any(|target| {
-            target
-                .as_egl()
-                .is_some_and(EglRenderTarget::has_released_slot_cleanup)
-        })
-    }
-
-    #[must_use]
-    pub fn has_lifecycle_gpu_work(&self, now: Instant) -> bool {
-        self.lifecycle.render_target_change_ready(now)
-            || ((self.lifecycle.current() == LifecycleState::Prepared
-                || self.lifecycle.target() == LifecycleState::Prepared)
-                && self.render_target.as_ref().is_some_and(|target| {
-                    target
-                        .as_egl()
-                        .is_some_and(EglRenderTarget::has_prepared_compaction_work)
-                }))
     }
 
     pub fn dispatch_control_socket(&mut self) -> Result<()> {

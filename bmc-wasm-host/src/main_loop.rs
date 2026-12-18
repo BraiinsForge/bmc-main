@@ -34,7 +34,7 @@ use bmc_system_overlay::HostedOverlay;
 use crate::cache_gc;
 use crate::control::{AdmissionAdvance, ListenSocket, PendingAdmission};
 use crate::host::SharedHost;
-use crate::lifecycle::LifecycleHook;
+use crate::lifecycle::{GlAccess, LifecycleHook, RecordingEgl};
 use crate::slot::{SlotSurface, WidgetSlot};
 
 /// Let a startup/scene burst settle before the next GC, per review.
@@ -513,29 +513,32 @@ struct PostPollState<'a> {
     to_teardown: Vec<SlotId>,
 }
 
-/// Apply a slot's lifecycle transition, releasing its cached static layer when
-/// that transition puts the slot to sleep.
+/// Free a slot's retired render targets and apply its lifecycle transition,
+/// releasing its cached static layer when that transition puts the slot to sleep.
+/// Whatever GL work these ran ends in one flush; an idle slot runs none.
 ///
 /// A free function rather than a method: the caller holds `slot` borrowed out
 /// of `self.slots`, so a `&mut self` receiver would collide with it.
 ///
 /// The layer is the largest thing a dormant slot keeps, and the renderer owning
 /// it lives on the host rather than the slot.
-/// Dropping it deletes a texture, so it ends in a GL flush like any other renderer mutation;
-/// waking pre-warms a render, so the re-capture lands before the scene is on screen.
+/// Waking pre-warms a render, so the re-capture lands before the scene is on screen.
 fn advance_slot_lifecycle(
     shared: &mut SharedHost,
     slot: &mut WidgetSlot,
     now: Instant,
     renderer_ptr: NonNull<dyn bmc_render::renderer::Renderer>,
 ) {
-    let hook = if slot.has_lifecycle_gpu_work(now) {
-        shared.mutate_gl_and_flush(|shared| slot.apply_lifecycle(now, &shared.egl))
-    } else {
-        slot.apply_lifecycle(now, &shared.egl)
-    };
+    let egl = RecordingEgl::new(&shared.egl);
+    slot.reclaim_retired_render_targets(&egl);
+    let hook = slot.apply_lifecycle(now, &egl);
+    let mut access = egl.access();
     if hook == Some(LifecycleHook::Sleep) {
-        shared.mutate_gl_and_flush(|_shared| slot.runtime.release_static_layer(renderer_ptr));
+        slot.runtime.release_static_layer(renderer_ptr);
+        access = GlAccess::Touched;
+    }
+    if access == GlAccess::Touched {
+        shared.end_gl_mutation();
     }
 }
 
@@ -583,10 +586,6 @@ impl ControlFirstPostPoll for PostPollState<'_> {
                 continue;
             }
             slot.refresh_network();
-            if slot.has_retired_render_target_cleanup() {
-                self.shared
-                    .mutate_gl_and_flush(|shared| slot.reclaim_retired_render_targets(shared));
-            }
             let now = Instant::now();
             advance_slot_lifecycle(self.shared, slot, now, self.renderer_ptr);
             slot.advance_runtime_time(chrono::Local::now().fixed_offset(), now);

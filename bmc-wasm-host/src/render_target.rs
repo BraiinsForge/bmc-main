@@ -85,25 +85,6 @@ fn prepared_compaction_slot(
 
 impl EglRenderTarget {
     #[must_use]
-    pub fn has_prepared_compaction_work(&self) -> bool {
-        prepared_compaction_slot(
-            self.wl_buffers.release_state(),
-            self.buffers.allocated_slots(),
-            self.buffers.current_slot(),
-        )
-        .is_some()
-    }
-
-    #[must_use]
-    pub fn has_released_slot_cleanup(&self) -> bool {
-        self.wl_buffers
-            .release_state()
-            .destroyable_slots(self.buffers.allocated_slots())
-            .next()
-            .is_some()
-    }
-
-    #[must_use]
     pub fn current_slot_available(&self) -> bool {
         self.wl_buffers.is_available(self.buffers.current_slot())
     }
@@ -143,7 +124,6 @@ impl EglRenderTarget {
         egl: &dyn LifecycleEgl,
         surface: &mut dyn LifecycleSurface,
     ) {
-        let egl = egl.as_egl_context();
         let Some(slot) = prepared_compaction_slot(
             self.wl_buffers.release_state(),
             self.buffers.allocated_slots(),
@@ -151,7 +131,7 @@ impl EglRenderTarget {
         ) else {
             return;
         };
-        if self.buffers.destroy_slot(egl, slot)
+        if self.buffers.destroy_slot(egl.as_egl_context(), slot)
             && let Some(buffer) = self.wl_buffers.take_slot(slot)
         {
             surface.destroy_minted_wl_buffer(buffer);
@@ -163,13 +143,12 @@ impl EglRenderTarget {
         egl: &dyn LifecycleEgl,
         surface: &mut dyn LifecycleSurface,
     ) -> RenderTargetCleanup {
-        let egl = egl.as_egl_context();
         let release_state = self.wl_buffers.release_state();
         let slots: Vec<_> = release_state
             .destroyable_slots(self.buffers.allocated_slots())
             .collect();
         for slot in slots {
-            if self.buffers.destroy_slot(egl, slot)
+            if self.buffers.destroy_slot(egl.as_egl_context(), slot)
                 && let Some(buffer) = self.wl_buffers.take_slot(slot)
             {
                 surface.destroy_minted_wl_buffer(buffer);

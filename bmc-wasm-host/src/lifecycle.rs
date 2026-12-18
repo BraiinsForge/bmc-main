@@ -18,6 +18,7 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
+use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -27,6 +28,44 @@ const RETRY_AFTER_FAILURE: Duration = Duration::from_secs(1);
 
 pub trait LifecycleEgl {
     fn as_egl_context(&self) -> &bmc_widget::egl::EglContext;
+}
+
+/// Whether lifecycle work asked for the EGL context.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GlAccess {
+    Untouched,
+    Touched,
+}
+
+/// Lends the EGL context to lifecycle work and records whether anything asked for it.
+/// GL is reachable only through that request,
+/// so work that ran GL commands cannot go unrecorded and miss its flush.
+#[derive(Debug)]
+pub struct RecordingEgl<'a> {
+    egl: &'a bmc_widget::egl::EglContext,
+    access: Cell<GlAccess>,
+}
+
+impl<'a> RecordingEgl<'a> {
+    #[must_use]
+    pub fn new(egl: &'a bmc_widget::egl::EglContext) -> Self {
+        Self {
+            egl,
+            access: Cell::new(GlAccess::Untouched),
+        }
+    }
+
+    #[must_use]
+    pub fn access(&self) -> GlAccess {
+        self.access.get()
+    }
+}
+
+impl LifecycleEgl for RecordingEgl<'_> {
+    fn as_egl_context(&self) -> &bmc_widget::egl::EglContext {
+        self.access.set(GlAccess::Touched);
+        self.egl
+    }
 }
 
 pub trait LifecycleSurface {
@@ -163,16 +202,6 @@ impl LifecycleStateMachine {
     #[must_use]
     pub fn retry_at(&self) -> Option<Instant> {
         self.retry_at
-    }
-
-    #[must_use]
-    pub fn render_target_change_ready(&self, now: Instant) -> bool {
-        if has_render_target(self.current) == has_render_target(self.target) {
-            return false;
-        }
-        !self.blocked
-            || !has_render_target(self.target)
-            || self.retry_at.is_some_and(|retry_at| now >= retry_at)
     }
 
     pub fn on_event(&mut self, new_target: LifecycleState) -> LifecycleEventEffect {

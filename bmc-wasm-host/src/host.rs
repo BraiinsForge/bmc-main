@@ -117,13 +117,18 @@ impl SharedHost {
         }
     }
 
-    /// Run a GL mutation outside a frame,
-    /// then point the shared frame FBO back at its staging pair and flush.
+    /// Run a GL mutation outside a frame, then end it.
     pub(crate) fn mutate_gl_and_flush<T>(&mut self, operation: impl FnOnce(&mut Self) -> T) -> T {
         let result = operation(self);
+        self.end_gl_mutation();
+        result
+    }
+
+    /// End GL work done outside a frame:
+    /// point the shared frame FBO back at its staging pair and flush.
+    pub(crate) fn end_gl_mutation(&mut self) {
         self.scratch.release_export(&self.egl);
         self.flush_gl();
-        result
     }
 
     /// Whether the EGL context has been reported lost (e.g., GPU reset).
