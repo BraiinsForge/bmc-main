@@ -99,10 +99,21 @@ fn the_button_waits_for_the_address_it_sits_under() {
     );
 }
 
+#[ignore = "Continue with defaults is off on bmcpkgs/stable-26.12 (OFFER_FINISH_ON_DEVICE)"]
 #[test]
 fn the_settings_step_offers_to_continue_with_defaults() {
     let mut overlay = settings_step(true);
     assert!(drawn(&mut overlay, SkipKey::Open));
+}
+
+/// On `bmcpkgs/stable-26.12` the button stays off even where the compositor
+/// takes `finish_setup`: finishing here keeps the stored time zone, so a Deck
+/// not set up at the factory would show the wrong time.
+#[test]
+fn the_stable_settings_step_does_not_offer_to_continue_with_defaults() {
+    let mut overlay = settings_step(true);
+    assert_eq!(skip_shown(&overlay), SetupSkip::Unavailable);
+    assert!(!drawn(&mut overlay, SkipKey::Open));
 }
 
 #[test]
@@ -130,6 +141,7 @@ fn a_miner_finishes_its_setup_in_the_browser() {
     );
 }
 
+#[ignore = "Continue with defaults is off on bmcpkgs/stable-26.12 (OFFER_FINISH_ON_DEVICE)"]
 #[test]
 fn the_button_sits_whole_on_the_panel() {
     let mut overlay = settings_step(true);
@@ -172,6 +184,7 @@ fn the_address_shown_ahead_of_the_settings_step_offers_no_button() {
     );
 }
 
+#[ignore = "Continue with defaults is off on bmcpkgs/stable-26.12 (OFFER_FINISH_ON_DEVICE)"]
 #[test]
 fn the_button_asks_before_finishing() {
     let mut overlay = settings_step(true);
@@ -180,6 +193,7 @@ fn the_button_asks_before_finishing() {
     assert_eq!(overlay.drain_device_info_requests(), vec![]);
 }
 
+#[ignore = "Continue with defaults is off on bmcpkgs/stable-26.12 (OFFER_FINISH_ON_DEVICE)"]
 #[test]
 fn back_closes_the_dialog_without_finishing() {
     let mut overlay = settings_step(true);
@@ -189,6 +203,7 @@ fn back_closes_the_dialog_without_finishing() {
     assert_eq!(overlay.drain_device_info_requests(), vec![]);
 }
 
+#[ignore = "Continue with defaults is off on bmcpkgs/stable-26.12 (OFFER_FINISH_ON_DEVICE)"]
 #[test]
 fn continue_asks_the_device_to_finish_once() {
     let mut overlay = confirmed();
@@ -204,6 +219,7 @@ fn continue_asks_the_device_to_finish_once() {
     );
 }
 
+#[ignore = "Continue with defaults is off on bmcpkgs/stable-26.12 (OFFER_FINISH_ON_DEVICE)"]
 #[test]
 fn back_does_nothing_while_the_device_finishes() {
     let mut overlay = confirmed();
@@ -211,6 +227,7 @@ fn back_does_nothing_while_the_device_finishes() {
     assert_eq!(skip_shown(&overlay), SetupSkip::Finishing);
 }
 
+#[ignore = "Continue with defaults is off on bmcpkgs/stable-26.12 (OFFER_FINISH_ON_DEVICE)"]
 #[test]
 fn a_failed_finish_reopens_the_dialog_to_try_again() {
     let mut overlay = confirmed();
@@ -245,6 +262,7 @@ fn rejoin(overlay: &mut DeviceInfoOverlay) {
     );
 }
 
+#[ignore = "Continue with defaults is off on bmcpkgs/stable-26.12 (OFFER_FINISH_ON_DEVICE)"]
 #[test]
 fn a_dialog_left_open_is_closed_back_at_the_settings_step() {
     let mut overlay = settings_step(true);
@@ -257,6 +275,7 @@ fn a_dialog_left_open_is_closed_back_at_the_settings_step() {
     );
 }
 
+#[ignore = "Continue with defaults is off on bmcpkgs/stable-26.12 (OFFER_FINISH_ON_DEVICE)"]
 #[test]
 fn a_failure_from_before_a_rejoin_is_not_shown_again() {
     let mut overlay = confirmed();
@@ -269,6 +288,7 @@ fn a_failure_from_before_a_rejoin_is_not_shown_again() {
     );
 }
 
+#[ignore = "Continue with defaults is off on bmcpkgs/stable-26.12 (OFFER_FINISH_ON_DEVICE)"]
 #[test]
 fn an_open_dialog_stays_open_while_the_address_is_polled() {
     let mut overlay = settings_step(true);
@@ -281,6 +301,7 @@ fn an_open_dialog_stays_open_while_the_address_is_polled() {
     );
 }
 
+#[ignore = "Continue with defaults is off on bmcpkgs/stable-26.12 (OFFER_FINISH_ON_DEVICE)"]
 #[test]
 fn a_finish_sent_before_an_address_poll_is_credited_to_the_device() {
     let mut overlay = confirmed();
@@ -295,6 +316,7 @@ fn a_finish_sent_before_an_address_poll_is_credited_to_the_device() {
     );
 }
 
+#[ignore = "Continue with defaults is off on bmcpkgs/stable-26.12 (OFFER_FINISH_ON_DEVICE)"]
 #[test]
 fn finishing_on_the_device_leaves_the_login_off_the_ready_screen() {
     let mut overlay = confirmed();
@@ -308,6 +330,7 @@ fn finishing_on_the_device_leaves_the_login_off_the_ready_screen() {
     );
 }
 
+#[ignore = "Continue with defaults is off on bmcpkgs/stable-26.12 (OFFER_FINISH_ON_DEVICE)"]
 #[test]
 fn a_setup_finished_in_the_browser_keeps_the_login() {
     let mut overlay = settings_step(true);
@@ -321,6 +344,7 @@ fn a_setup_finished_in_the_browser_keeps_the_login() {
     );
 }
 
+#[ignore = "Continue with defaults is off on bmcpkgs/stable-26.12 (OFFER_FINISH_ON_DEVICE)"]
 #[test]
 fn a_browser_finishing_first_keeps_the_login_when_the_refusal_follows() {
     let mut overlay = confirmed();
@@ -335,6 +359,7 @@ fn a_browser_finishing_first_keeps_the_login_when_the_refusal_follows() {
     );
 }
 
+#[ignore = "Continue with defaults is off on bmcpkgs/stable-26.12 (OFFER_FINISH_ON_DEVICE)"]
 #[test]
 fn a_browser_finishing_after_a_failure_keeps_the_login() {
     let mut overlay = confirmed();
@@ -348,6 +373,7 @@ fn a_browser_finishing_after_a_failure_keeps_the_login() {
     );
 }
 
+#[ignore = "Continue with defaults is off on bmcpkgs/stable-26.12 (OFFER_FINISH_ON_DEVICE)"]
 #[test]
 fn a_tap_beside_the_dialog_closes_it_without_finishing() {
     let mut overlay = settings_step(true);
@@ -371,6 +397,7 @@ fn land_on(overlay: &mut DeviceInfoOverlay, key: SkipKey) {
     });
 }
 
+#[ignore = "Continue with defaults is off on bmcpkgs/stable-26.12 (OFFER_FINISH_ON_DEVICE)"]
 #[test]
 fn a_finger_landing_on_the_button_asks_for_a_frame() {
     let mut overlay = settings_step(true);
@@ -382,6 +409,7 @@ fn a_finger_landing_on_the_button_asks_for_a_frame() {
     );
 }
 
+#[ignore = "Continue with defaults is off on bmcpkgs/stable-26.12 (OFFER_FINISH_ON_DEVICE)"]
 #[test]
 fn the_ripple_is_drawn_where_the_finger_landed() {
     let mut overlay = settings_step(true);
@@ -403,6 +431,7 @@ fn the_ripple_is_drawn_where_the_finger_landed() {
     );
 }
 
+#[ignore = "Continue with defaults is off on bmcpkgs/stable-26.12 (OFFER_FINISH_ON_DEVICE)"]
 #[test]
 fn a_pressed_button_masks_its_ends_in_the_page_black() {
     let mut overlay = settings_step(true);
@@ -422,6 +451,7 @@ fn a_pressed_button_masks_its_ends_in_the_page_black() {
     );
 }
 
+#[ignore = "Continue with defaults is off on bmcpkgs/stable-26.12 (OFFER_FINISH_ON_DEVICE)"]
 #[test]
 fn the_frame_a_finger_lands_in_starts_the_ripple() {
     let mut overlay = settings_step(true);

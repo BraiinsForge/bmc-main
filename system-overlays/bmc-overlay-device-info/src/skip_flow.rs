@@ -71,13 +71,21 @@ impl OnDeviceFinish {
     }
 }
 
+/// Whether the settings step offers Continue with defaults at all.
+///
+/// Off on `bmcpkgs/stable-26.12` only: finishing here keeps the stored time
+/// zone, which the settings page would have taken from the browser, so a
+/// Deck that was not set up at the factory would show the wrong time.
+const OFFER_FINISH_ON_DEVICE: bool = false;
+
 impl DeviceInfoOverlay {
     /// What the settings step at `ip` offers with `dialog` on it.
     /// Only a first setup has a settings step to finish here,
     /// a miner takes its pool on the settings page,
     /// and the button sits under the address.
     pub(super) fn setup_skip(&self, ip: Option<Ipv4Addr>, dialog: SkipDialog) -> SetupSkip {
-        if self.on_device.offer == FinishSetupOffer::NotOffered
+        if !OFFER_FINISH_ON_DEVICE
+            || self.on_device.offer == FinishSetupOffer::NotOffered
             || self.miner
             || self.mode != Mode::SetupPending
             || ip.is_none()
