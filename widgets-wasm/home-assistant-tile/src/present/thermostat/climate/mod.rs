@@ -29,7 +29,7 @@ use home_assistant::domain::climate::{self, Features, HvacAction, HvacMode, Targ
 use home_assistant::domain::temperature::{self, Unit};
 
 use super::modes::{Look, Modes, Offered, RowMode};
-use super::target::{self, Direction, Steps, inward, rounded, stepped};
+use super::target::{self, Direction, Step, Steps, inward, rounded, stepped};
 use super::temperatures::Temperatures;
 use super::{MODE, Row, Rows, TARGET, TOGGLE};
 use crate::interaction::pending::{Pending, RangeEnds, Request, Timing};
@@ -220,7 +220,7 @@ impl Tile {
             number: format_number!(value, decimals),
         };
         let value = end_value(*range, *selected);
-        let limits = end_bounds(*range, *bounds, *selected, decimals);
+        let limits = end_bounds(*range, *bounds, *selected, temperatures.step);
         Some(RangeStepper {
             key: TARGET.name().to_owned(),
             low: side(range.low, HvacMode::Heat, HEAT_ACCENT),
@@ -247,13 +247,12 @@ impl Tile {
         else {
             return None;
         };
-        let decimals = temperatures.decimals();
         let from = end_value(*range, *selected);
         let next = stepped(
             from,
             temperatures.step,
             direction,
-            end_bounds(*range, *bounds, *selected, decimals),
+            end_bounds(*range, *bounds, *selected, temperatures.step),
         );
         if (next - from).abs() <= f64::EPSILON {
             return None;
@@ -385,7 +384,7 @@ fn end_value(range: TargetRange, end: End) -> f64 {
 
 /// Where `end` can go: within the entity's bounds and never past the other end;
 /// then [`inward`], as the other end need not sit on the step's places either.
-fn end_bounds(range: TargetRange, bounds: Bounds, end: End, decimals: u32) -> Bounds {
+fn end_bounds(range: TargetRange, bounds: Bounds, end: End, step: Step) -> Bounds {
     let limits = match end {
         End::Low => Bounds {
             max: Some(bounds.max.map_or(range.high, |max| max.min(range.high))),
@@ -396,7 +395,7 @@ fn end_bounds(range: TargetRange, bounds: Bounds, end: End, decimals: u32) -> Bo
             ..bounds
         },
     };
-    inward(limits, decimals)
+    inward(limits, step)
 }
 
 /// The line under the name: what the device reports it is doing, whatever that is, else its mode;

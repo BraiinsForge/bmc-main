@@ -307,7 +307,7 @@ fn celsius_inside(temperature: f64) -> State {
 }
 
 #[wasm_test]
-fn a_bound_off_the_step_stops_the_target_at_the_last_step_inside_it() {
+fn a_bound_off_the_step_is_reached_on_the_steps_places() {
     let below_max = tile(&celsius_inside(88.0), MEDIUM);
     assert_eq!(
         below_max.asked(&target(&below_max).tap(Touched::Up)),
@@ -528,7 +528,7 @@ fn the_end_not_stepped_goes_back_as_reported_through_a_run_of_taps() {
 }
 
 #[wasm_test]
-fn an_end_stops_at_the_last_step_short_of_the_other() {
+fn an_end_stops_short_of_the_other_on_the_steps_places() {
     assert!(
         !range_of(&tile(&ranged_celsius_inside(71.0, 71.6), MEDIUM)).up,
         "72 is past the high end's 71.6"

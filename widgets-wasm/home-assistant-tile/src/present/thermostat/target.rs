@@ -110,7 +110,7 @@ impl Steps {
         Some(Self {
             value,
             step,
-            bounds: inward(bounds, step.decimals),
+            bounds: inward(bounds, step),
             faint: pending.asked_by_taps(TARGET),
             text: text(value),
         })
@@ -194,10 +194,13 @@ impl Target {
     }
 }
 
-/// `bounds` narrowed to the nearest values on `decimals` places inside them, so a target never leaves the range
-/// the device reports. A minimum of 44.6 °F with a step of 1 °F becomes 45: clamped to 44.6, a target would go out
-/// as 45 and leave − enabled, and a maximum of 89.6 would send 90.
-pub(super) fn inward(bounds: Bounds, decimals: u32) -> Bounds {
+/// `bounds` narrowed to the nearest values on `step`'s places inside them,
+/// so a target never leaves the range the device reports, yet reaches a bound between two steps.
+/// A minimum of 44.6 °F with a step of 1 °F becomes 45: clamped to 44.6, a target would go out as 45
+/// and leave − enabled, and a maximum of 89.6 would send 90.
+/// A minimum of 43.3 °C with a step of 0.5 °C stays: − from 44 goes to 43.5, then 43.3.
+pub(super) fn inward(bounds: Bounds, step: Step) -> Bounds {
+    let decimals = step.decimals;
     let place = 10_f64.powi(-decimals.cast_signed());
     Bounds {
         min: bounds.min.map(|min| {
@@ -244,12 +247,13 @@ mod tests {
 
     #[wasm_test]
     fn of_two_bounds_narrowed_past_each_other_the_minimum_wins() {
+        let whole = step(1.0);
         let crossed = inward(
             Bounds {
                 min: Some(44.6),
                 max: Some(44.9),
             },
-            0,
+            whole,
         );
         assert_eq!(
             crossed,
@@ -258,7 +262,20 @@ mod tests {
                 max: Some(44.0)
             }
         );
-        assert_eq!(stepped(44.7, step(1.0), Direction::Up, crossed), 45.0);
+        assert_eq!(stepped(44.7, whole, Direction::Up, crossed), 45.0);
+    }
+
+    #[wasm_test]
+    fn a_bound_between_two_steps_is_reached_on_the_steps_places() {
+        let half = step(0.5);
+        let bounds = inward(
+            Bounds {
+                min: Some(43.3),
+                max: None,
+            },
+            half,
+        );
+        assert_eq!(stepped(43.5, half, Direction::Down, bounds), 43.3);
     }
 
     fn step(size: f64) -> Step {
