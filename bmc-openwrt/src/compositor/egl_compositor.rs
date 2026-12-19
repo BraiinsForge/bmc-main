@@ -2695,6 +2695,9 @@ fn handle_command(state: &mut AppState, cmd: CompositorCommand) {
         CompositorCommand::RestartDeclined { reason } => {
             state.compositor.settings.restart_declined(reason);
         }
+        CompositorCommand::SetPackagesVersion { version } => {
+            state.compositor.platform.set_packages_version(version);
+        }
         CompositorCommand::SetAlarms { alarms } => {
             state.compositor.alarm_management.set_alarms(alarms);
         }
@@ -3235,6 +3238,12 @@ impl Compositor for EglCompositor {
     ) -> Result<(), CompositorError> {
         self.command_tx
             .send(CompositorCommand::AnswerWifiJoin { join, answer })
+            .map_err(|e| CompositorError::SendError(e.to_string()))
+    }
+
+    fn broadcast_packages_version(&self, version: Option<String>) -> Result<(), CompositorError> {
+        self.command_tx
+            .send(CompositorCommand::SetPackagesVersion { version })
             .map_err(|e| CompositorError::SendError(e.to_string()))
     }
 

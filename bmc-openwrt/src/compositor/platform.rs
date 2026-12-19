@@ -21,8 +21,8 @@
 //! Server state and dispatch for the `deck_platform_v1` protocol.
 //!
 //! The capability set, the product name, the display and the system version are fixed at compositor start
-//! and sent once per bind, so there is nothing to replay later
-//! and no resource list to keep.
+//! and sent once per bind. The packages version can change as the compositor runs,
+//! so the bound resources are kept to tell them.
 
 use ::deck_platform_v1::server::deck_platform_v1::{
     self, Capability, DeckPlatformV1, DisplayShape as WireDisplayShape,
@@ -77,6 +77,9 @@ pub struct PlatformState {
     pub display: WireDisplay,
     /// `None` on a device that cannot tell its version.
     pub system_version: Option<String>,
+    /// `None` until bmc tells it, and on a device that cannot.
+    packages_version: Option<String>,
+    resources: Vec<DeckPlatformV1>,
 }
 
 impl PlatformState {
@@ -94,7 +97,29 @@ impl PlatformState {
                 },
             },
             system_version: None,
+            packages_version: None,
+            resources: Vec::new(),
         }
+    }
+
+    /// Keep `version` for later binds, and tell the bound resources when it changed.
+    pub fn set_packages_version(&mut self, version: Option<String>) {
+        if self.packages_version == version {
+            return;
+        }
+        self.packages_version = version;
+        self.resources.retain(Resource::is_alive);
+        if let Some(version) = &self.packages_version {
+            for resource in &self.resources {
+                send_packages_version(resource, version);
+            }
+        }
+    }
+}
+
+fn send_packages_version(resource: &DeckPlatformV1, version: &str) {
+    if resource.version() >= deck_platform_v1::EVT_PACKAGES_VERSION_SINCE {
+        resource.packages_version(wire_text(version));
     }
 }
 
@@ -121,21 +146,28 @@ impl GlobalDispatch<DeckPlatformV1, ()> for CompositorState {
         {
             resource.system_version(wire_text(version.as_str()));
         }
+        if let Some(version) = &state.platform.packages_version {
+            send_packages_version(&resource, version);
+        }
+        state.platform.resources.retain(Resource::is_alive);
+        state.platform.resources.push(resource);
     }
 }
 
 impl Dispatch<DeckPlatformV1, ()> for CompositorState {
     fn request(
-        _state: &mut Self,
+        state: &mut Self,
         _client: &Client,
-        _resource: &DeckPlatformV1,
+        resource: &DeckPlatformV1,
         request: deck_platform_v1::Request,
         (): &(),
         _dhandle: &DisplayHandle,
         _data_init: &mut DataInit<'_, Self>,
     ) {
         match request {
-            deck_platform_v1::Request::Destroy => {}
+            deck_platform_v1::Request::Destroy => {
+                state.platform.resources.retain(|bound| bound != resource);
+            }
             other => tracing::warn!("Unknown deck_platform_v1 request: {other:?}"),
         }
     }
@@ -206,6 +238,7 @@ mod bind_wire_test {
         product_name: Option<String>,
         display: Option<SeenDisplay>,
         system_version: Option<String>,
+        packages_versions: Vec<String>,
     }
 
     /// `display_info` as the client receives it: `shape` is the raw wire value.
@@ -295,6 +328,9 @@ mod bind_wire_test {
                         "BUG: system_version must arrive once per bind"
                     );
                 }
+                client_api::Event::PackagesVersion { version } => {
+                    state.packages_versions.push(version);
+                }
                 other => panic!("BUG: unexpected deck_platform_v1 event {other:?}"),
             }
         }
@@ -316,9 +352,37 @@ mod bind_wire_test {
         (display, compositor)
     }
 
+    /// A client bound to a compositor that knows both versions, and all it was told.
+    struct Bound {
+        display: Display<CompositorState>,
+        compositor: CompositorState,
+        conn: Connection,
+        queue: EventQueue<TestClient>,
+        client: TestClient,
+    }
+
+    impl Bound {
+        fn pump(&mut self) {
+            pump(
+                &mut self.display,
+                &mut self.compositor,
+                &self.conn,
+                &mut self.queue,
+                &mut self.client,
+            );
+        }
+    }
+
     fn bind_and_collect(product: Product, bind_version: u32) -> TestClient {
+        bind(product, bind_version).client
+    }
+
+    fn bind(product: Product, bind_version: u32) -> Bound {
         let (mut display, mut compositor) = compositor(product);
         compositor.platform.system_version = Some("26.12.0".to_owned());
+        compositor
+            .platform
+            .set_packages_version(Some("2026.09.18-39e9db98-26.10".to_owned()));
         let (server_stream, client_stream) =
             UnixStream::pair().expect("BUG: unix socket pair should be creatable");
         display
@@ -356,7 +420,13 @@ mod bind_wire_test {
             &mut client,
         );
 
-        client
+        Bound {
+            display,
+            compositor,
+            conn,
+            queue,
+            client,
+        }
     }
 
     fn pump(
@@ -476,6 +546,32 @@ mod bind_wire_test {
         assert_eq!(
             (version_at(5).as_deref(), version_at(4)),
             (Some("26.12.0"), None)
+        );
+    }
+
+    #[test]
+    fn a_v5_bind_is_told_the_packages_version_and_a_v4_bind_is_not() {
+        let versions_at =
+            |bind_version| bind_and_collect(Product::Bmc100, bind_version).packages_versions;
+        assert_eq!(
+            (versions_at(5), versions_at(4)),
+            (vec!["2026.09.18-39e9db98-26.10".to_owned()], Vec::new())
+        );
+    }
+
+    #[test]
+    fn a_package_upgrade_reaches_a_client_already_bound() {
+        let mut bound = bind(Product::Bmc100, 5);
+
+        bound
+            .compositor
+            .platform
+            .set_packages_version(Some("2026.10.19-5a1c0e2d-26.10".to_owned()));
+        bound.pump();
+
+        assert_eq!(
+            bound.client.packages_versions,
+            ["2026.09.18-39e9db98-26.10", "2026.10.19-5a1c0e2d-26.10"]
         );
     }
 }

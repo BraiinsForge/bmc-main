@@ -32,7 +32,7 @@ use crate::boser::{StreamConfig, Timing};
 use crate::button_manager::ButtonManager;
 use crate::compositor::{
     AccessPointInfo, AlarmCommand, Compositor, CompositorEvent, SetupProgress, UpgradeKind,
-    UpgradeRunSnapshot, run_night_mode_cycling_task, run_screen_blank_reset_task,
+    UpgradeRunSnapshot, UpgradeRunStatus, run_night_mode_cycling_task, run_screen_blank_reset_task,
 };
 use crate::config::ConfigHandle;
 use crate::credential;
@@ -647,6 +647,44 @@ fn spawn_upgrade_run_listener(
     });
 }
 
+/// Hand the compositor the packages version now, and again after each package upgrade,
+/// which installs another while bmc keeps running.
+fn spawn_packages_version_listener<T: BmcManager + 'static>(
+    compositor: Arc<dyn Compositor>,
+    manager: Arc<T>,
+    mut runs: watch::Receiver<Option<UpgradeRunSnapshot>>,
+) {
+    tokio::spawn(async move {
+        loop {
+            let version = manager.packages_version().await;
+            if let Err(error) = compositor.broadcast_packages_version(version) {
+                warn!(%error, "failed to hand the packages version to the compositor");
+            }
+            if !packages_installed(&mut runs).await {
+                break;
+            }
+        }
+    });
+}
+
+/// Wait for a package upgrade to succeed; `false` once no run can come any more.
+async fn packages_installed(runs: &mut watch::Receiver<Option<UpgradeRunSnapshot>>) -> bool {
+    loop {
+        if runs.changed().await.is_err() {
+            return false;
+        }
+        let succeeded = runs.borrow_and_update().as_ref().is_some_and(|run| {
+            run.state
+                == UpgradeRunStatus::Succeeded {
+                    kind: UpgradeKind::Packages,
+                }
+        });
+        if succeeded {
+            return true;
+        }
+    }
+}
+
 fn post_upgrade_kind(firmware: UpgradeMarker, service: UpgradeMarker) -> Option<UpgradeKind> {
     if firmware != UpgradeMarker::Absent {
         Some(UpgradeKind::Firmware)
@@ -943,6 +981,11 @@ where
 
         spawn_upgrade_run_listener(
             compositor.clone(),
+            system_upgrade_service.subscribe_run_status(),
+        );
+        spawn_packages_version_listener(
+            compositor.clone(),
+            manager.clone(),
             system_upgrade_service.subscribe_run_status(),
         );
         // Consume both even though only one decides the outcome: a firmware

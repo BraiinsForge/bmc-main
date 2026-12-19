@@ -22,8 +22,8 @@
 use super::{
     BoserObservation, ClientJoined, Destination, Publication, SETUP_AP_REFRESHES,
     SETUP_URL_CLEAR_AFTER, SetupPendingWait, boser_observation, clear_setup_ap,
-    current_access_point, forward_upgrade_run_status, post_upgrade_kind, relay_compositor_events,
-    running_setup_ap, runs_setup_ap, setup_ap_client, setup_pending_wait,
+    current_access_point, forward_upgrade_run_status, packages_installed, post_upgrade_kind,
+    relay_compositor_events, running_setup_ap, runs_setup_ap, setup_ap_client, setup_pending_wait,
 };
 use crate::compositor::testing::RecordingCompositor;
 use crate::compositor::{
@@ -639,4 +639,51 @@ async fn a_lift_is_relayed_as_no_hold() {
     harness.send(CompositorEvent::TouchSequenceEnded);
 
     assert_eq!(harness.relayed_touch_held().await, None);
+}
+
+fn run(state: UpgradeRunStatus) -> UpgradeRunSnapshot {
+    UpgradeRunSnapshot {
+        generation: UpgradeGeneration::new(1),
+        id: None,
+        state,
+    }
+}
+
+#[tokio::test]
+async fn a_finished_package_upgrade_installed_packages() {
+    let (sender, mut runs) = watch::channel(None);
+    sender
+        .send(Some(run(UpgradeRunStatus::Succeeded {
+            kind: UpgradeKind::Packages,
+        })))
+        .expect("BUG: the receiver is live");
+    drop(sender);
+
+    assert!(packages_installed(&mut runs).await);
+    assert!(
+        !packages_installed(&mut runs).await,
+        "no run can come once the sender is gone"
+    );
+}
+
+#[tokio::test]
+async fn runs_that_install_no_packages_are_waited_past() {
+    for state in [
+        UpgradeRunStatus::Running {
+            kind: UpgradeKind::Packages,
+            phase: None,
+            progress: None,
+        },
+        UpgradeRunStatus::Succeeded {
+            kind: UpgradeKind::Firmware,
+        },
+    ] {
+        let (sender, mut runs) = watch::channel(None);
+        sender
+            .send(Some(run(state.clone())))
+            .expect("BUG: the receiver is live");
+        drop(sender);
+
+        assert!(!packages_installed(&mut runs).await, "{state:?}");
+    }
 }

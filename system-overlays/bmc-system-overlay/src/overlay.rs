@@ -1222,6 +1222,11 @@ pub trait SystemOverlay {
     /// Not called on a device that cannot tell its version. Default: no-op.
     fn on_platform_system_version(&mut self, _version: &str) {}
 
+    /// The packages version the web app shows, as display text:
+    /// delivered like the system version, and again each time a package upgrade installs another.
+    /// Not called on a device that cannot tell its version. Default: no-op.
+    fn on_platform_packages_version(&mut self, _version: &str) {}
+
     /// Opt in to screen-edge reveal. `None` (default) means a normal overlay
     /// whose visibility is driven by [`TickOutcome::visible`]. `Some(edge)` arms
     /// that edge at startup: the surface stays hidden (no buffer) until the
@@ -1462,6 +1467,7 @@ pub(crate) struct PlatformEvents {
     pub caps: Option<PlatformCaps>,
     pub product_name: Option<String>,
     pub system_version: Option<String>,
+    pub packages_version: Option<String>,
 }
 
 /// Hand the received platform events to an overlay that asked for them.
@@ -1479,6 +1485,9 @@ pub(crate) fn deliver_platform_events(overlay: &mut dyn SystemOverlay, events: P
     }
     if let Some(version) = events.system_version {
         overlay.on_platform_system_version(&version);
+    }
+    if let Some(version) = events.packages_version {
+        overlay.on_platform_packages_version(&version);
     }
 }
 
@@ -1707,6 +1716,7 @@ mod tests {
         caps: Option<PlatformCaps>,
         product_name: Option<String>,
         system_version: Option<String>,
+        packages_version: Option<String>,
         time_system: Option<TimeSystem>,
         first_day_of_week: Option<Weekday>,
         time_zone: Option<String>,
@@ -1756,6 +1766,10 @@ mod tests {
             self.system_version = Some(version.to_owned());
         }
 
+        fn on_platform_packages_version(&mut self, version: &str) {
+            self.packages_version = Some(version.to_owned());
+        }
+
         fn on_time_system(&mut self, system: TimeSystem) {
             self.time_system = Some(system);
         }
@@ -1794,6 +1808,7 @@ mod tests {
             caps: Some(MINER_CAPS),
             product_name: Some("Braiins Mini Miner".to_owned()),
             system_version: Some("26.12.0".to_owned()),
+            packages_version: Some("2026.09.18-39e9db98-26.10".to_owned()),
         }
     }
 
@@ -1807,6 +1822,10 @@ mod tests {
         assert_eq!(overlay.caps, Some(MINER_CAPS));
         assert_eq!(overlay.product_name.as_deref(), Some("Braiins Mini Miner"));
         assert_eq!(overlay.system_version.as_deref(), Some("26.12.0"));
+        assert_eq!(
+            overlay.packages_version.as_deref(),
+            Some("2026.09.18-39e9db98-26.10")
+        );
     }
 
     #[test]

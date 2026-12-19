@@ -94,6 +94,9 @@ pub enum CompositorCommand {
     RestartDeclined {
         reason: DeclineReason,
     },
+    SetPackagesVersion {
+        version: Option<String>,
+    },
     SetAlarms {
         alarms: Vec<AlarmListItem>,
     },

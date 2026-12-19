@@ -110,8 +110,8 @@ the compositor free of a dependency into the overlay folder:
 - `deck-alarm-v1` — firing-alarm ring/stop signalling and dismiss/snooze return path (`deck_alarm_v1`).
 - `deck-alarm-management-v1` — listing, adding, changing and deleting the device's alarms (`deck_alarm_management_v1`).
 - `deck-upgrade-v1` — one-way upgrade-progress snapshots (`deck_upgrade_v1`).
-- `deck-platform-v1` — the hardware platform's capability set, product name, display and system version, sent once on
-  bind (`deck_platform_v1`).
+- `deck-platform-v1` — the hardware platform's capability set, product name, display, system version and packages
+  version, sent on bind, the packages version again whenever a package upgrade installs another (`deck_platform_v1`).
 - `deck-wifi-setup-v1` — on-screen Wi-Fi setup: scan, join by a device-issued id, and whether a client joined the setup
   AP (`deck_wifi_setup_v1`).
 - `deck-localization-v1` — the device language, the clock, the first day of the week and the time zone

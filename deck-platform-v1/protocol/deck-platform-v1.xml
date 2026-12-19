@@ -17,9 +17,11 @@
       with the name on the box,
       and what the display looks like, so a full-screen surface can lay out
       for a round panel,
-      and which system version it runs.
-      All are fixed for the compositor's lifetime: the compositor is started
-      with the hardware profile and the version bmc reports over gRPC.
+      and which system and packages versions it runs.
+      All but the packages version are fixed for the compositor's lifetime:
+      the compositor is started with the hardware profile and the system
+      version bmc reports over gRPC, while a package upgrade can install
+      another packages version as it runs.
 
       The interface is event-only. None of this is anything a client
       could change, so there is no request beyond the destructor.
@@ -93,6 +95,17 @@
         Not emitted on a device that cannot tell its version.
       </description>
       <arg name="version" type="string" summary="system version, e.g. 2026-05-21-0-e05df053-26.05-plus"/>
+    </event>
+
+    <event name="packages_version" since="5">
+      <description summary="the version of the device's packages">
+        The version the web app shows as the packages version,
+        the BMC application's own, as display text.
+        Sent on bind right after system_version, and again whenever
+        a package upgrade installs another while the compositor runs.
+        Not emitted on a device that cannot tell its version.
+      </description>
+      <arg name="version" type="string" summary="packages version, e.g. 2026.09.18-39e9db98-26.10"/>
     </event>
   </interface>
 </protocol>

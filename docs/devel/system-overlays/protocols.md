@@ -258,8 +258,8 @@ left, not a fresh full interval.
 
 New for the mining-status pickaxe, and generic on purpose: it carries the subset of the hardware platform's capability
 set that system overlays consume, since version 2 the product's display name, since version 3 the display's size and
-shape, since version 4 whether a plugged-in cable takes the setup AP down, and since version 5 the system version. The
-capabilities come from `bmc_platform::HardwareCapabilities`, which bmc also serves to browsers as
+shape, since version 4 whether a plugged-in cable takes the setup AP down, and since version 5 the system and packages
+versions. The capabilities come from `bmc_platform::HardwareCapabilities`, which bmc also serves to browsers as
 `window.SYSTEM.capabilities`, so an overlay can gate a function on what the board supports without reading the product
 name itself; the name is for copy that addresses the user ("Your Braiins Deck is connected!"), and no client branches on
 it. A capability needed by an overlay goes here first, unless it comes with a protocol of its own, whose global is then
@@ -286,6 +286,9 @@ Events:
 - `system_version(version: string)` — Since v5. The version the web app shows as the system version. Emitted once per
   resource, right after `display_info`; static for the compositor's lifetime. Left out on a device that cannot tell its
   version.
+- `packages_version(version: string)` — Since v5. The version the web app shows as the packages version, the BMC
+  application's own. Sent right after `system_version`, and again whenever a package upgrade installs another. Left out
+  on a device that cannot tell its version.
 
 The `capability` bitfield is `wifi = 1`, `ethernet = 2`, `mining = 4` (the board mines, and a BOS API answers on the
 local host), `boser_managed = 8` (boser owns the device configuration), and since v4 `cable_parks_setup_ap = 16` (a
@@ -295,9 +298,9 @@ the known ones.
 
 **Responsibility split.** The compositor derives the bitfield and the name from the `HardwareProfile` it was started
 with (`platform.rs`, `caps_wire` and `Product::display_name`), so there is no second per-product table to keep in step.
-The system version is read before the compositor starts and handed to it. The interface is event-only and nothing in it
-changes, so the compositor keeps no resource list: a bind is answered and forgotten. On the client side the framework
-delivers the set through `SystemOverlay::on_platform_capabilities` and the name through
+The system version is read before the compositor starts and handed to it; bmc hands over the packages version at start
+and after each package upgrade, so the compositor keeps its bound resources to tell them when it changes. On the client
+side the framework delivers the set through `SystemOverlay::on_platform_capabilities` and the name through
 `SystemOverlay::on_platform_product_name`, both before any other protocol's events and before the first `tick`, gated on
 `uses_platform`, the same way the tray receives `SettingsCaps`. The device-info overlay is the consumer of the name: it
 addresses the user by it and picks its wording and artwork from the `wifi`, `ethernet` and `mining` bits. The settings

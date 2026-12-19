@@ -21,7 +21,8 @@
 //! Vendored `deck-platform-v1.xml` Wayland protocol: the hardware platform's
 //! capability set, from version 2 its product name,
 //! from version 3 its display's size and shape,
-//! and from version 5 the system version, sent once on bind
+//! and from version 5 the system and packages versions, all sent on bind,
+//! the packages version again whenever a package upgrade installs another,
 //! so an overlay can gate its functions on what the board supports,
 //! address the user by the product's name, lay out for a round panel,
 //! and show which version runs.

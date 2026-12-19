@@ -207,6 +207,8 @@ struct State {
     /// Set on the `product_name` event a v2 compositor sends after `capabilities`.
     pending_platform_product_name: Option<String>,
     pending_platform_system_version: Option<String>,
+    /// The latest `packages_version` since the last dispatch round; it may come again later.
+    pending_platform_packages_version: Option<String>,
 
     /// Set true on the first layer-surface Configure (after which we may map).
     configured: bool,
@@ -289,6 +291,7 @@ impl Default for State {
             pending_platform_caps: None,
             pending_platform_product_name: None,
             pending_platform_system_version: None,
+            pending_platform_packages_version: None,
             configured: false,
             configured_size: (0, 0),
             pending_touch: Vec::new(),
@@ -942,6 +945,7 @@ impl LayerSurfaceClient {
             caps: self.state.pending_platform_caps.take(),
             product_name: self.state.pending_platform_product_name.take(),
             system_version: self.state.pending_platform_system_version.take(),
+            packages_version: self.state.pending_platform_packages_version.take(),
         }
     }
 
@@ -1406,6 +1410,9 @@ impl Dispatch<DeckPlatformV1, ()> for State {
             }
             deck_platform_v1::Event::SystemVersion { version } => {
                 state.pending_platform_system_version = Some(version);
+            }
+            deck_platform_v1::Event::PackagesVersion { version } => {
+                state.pending_platform_packages_version = Some(version);
             }
             deck_platform_v1::Event::DisplayInfo {
                 width,

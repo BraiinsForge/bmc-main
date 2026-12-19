@@ -711,6 +711,14 @@ pub trait Compositor: Send + Sync {
         Ok(())
     }
 
+    /// Tell every overlay the version of the device's packages
+    /// via the `deck_platform_v1` `packages_version` event; `None` on a device that cannot tell it.
+    ///
+    /// Default: no-op.
+    fn broadcast_packages_version(&self, _version: Option<String>) -> Result<(), CompositorError> {
+        Ok(())
+    }
+
     /// Report the complete alarm list
     /// via `deck_alarm_management_v1`'s `alarms_begin`, `alarm` and `alarms_done`. Default: no-op.
     fn broadcast_alarms(&self, _alarms: Vec<AlarmListItem>) -> Result<(), CompositorError> {
