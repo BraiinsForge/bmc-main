@@ -1,8 +1,9 @@
 # Clock Alarm
 
-Users set up alarms from the Deck's web app; when one goes off, the Deck takes over the whole screen to show it is
-ringing and offers the two actions that matter in the moment — stop it, or snooze it. The screen is the visual half of a
-firing alarm; the LED and sound feedback are covered in [LED Notifications](led-notifications.md).
+Users set up alarms from the Deck's web app, or on the Deck itself from the settings tray; when one goes off, the Deck
+takes over the whole screen to show it is ringing and offers the two actions that matter in the moment — stop it, or
+snooze it. The screen is the visual half of a firing alarm; the LED and sound feedback are covered in
+[LED Notifications](led-notifications.md).
 
 ## User stories
 
@@ -56,13 +57,17 @@ firing alarm; the LED and sound feedback are covered in [LED Notifications](led-
 - The web app lists every configured alarm with its time, label, repeat days, sound, and snooze setting, each with an
   on/off toggle.
 - I can add a new alarm, edit an existing one, toggle one on or off without deleting it, or delete it.
+- The Deck's settings tray does the same for the time and days, without the label, sound and snooze (see
+  [Manage alarms from the Deck](settings-tray.md#manage-alarms-from-the-deck)). A change made in the web app shows in
+  the tray at once, and one made in the tray shows in the web app after a reload.
 
 ### Choose when an alarm rings
 
 > As a user, I want to set each alarm's time and repeat days so it fits my routine.
 
 - Each alarm has a time, shown in my configured 12- or 24-hour format.
-- I can repeat it on any set of weekdays, or leave it as a one-off.
+- I can repeat it on any set of weekdays, or leave it as a one-off. A one-off turns itself off once it has rung, and
+  stays in the list to be turned on again; moved to another time or days while it rings, it stays on for the new one.
 - Several alarms may share a time, for example the same time with a different sound on different days. If two alarms
   ring at once, one of them takes over the screen and sound.
 
@@ -80,6 +85,7 @@ firing alarm; the LED and sound feedback are covered in [LED Notifications](led-
 - Snooze can be enabled or disabled per alarm.
 - When enabled, I set the snooze duration and how many times it may be snoozed — the same limit the firing screen
   enforces when it stops offering Snooze.
+- Saving a snoozed alarm without changing it, in the web app or on the Deck, keeps its snooze.
 
 ## Constraints
 

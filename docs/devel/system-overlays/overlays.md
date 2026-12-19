@@ -304,18 +304,23 @@ from the same `decide`, on the bare surface and on a 480×320 BMM101 backdrop.
 
 ## Settings tray (`bmc-overlay-settings-tray`)
 
-The swipe-from-top quick-settings panel: brightness and volume controls, a night-mode toggle, and hold-to-confirm
-restart and WiFi reconfigure buttons over the address and connection info. It is the only overlay that uses both
-vendored protocols. It is ported from the `settings-stub` widget, translated to the native `bmc-render` tree.
+The swipe-from-top quick-settings panel: brightness and volume, night mode, the alarms on the Deck, and restart and WiFi
+reconfigure (a question on the Deck, a hold on the compact and round layouts), beside the address and connection info.
+It is the only overlay that uses both vendored protocols.
 
-Three arrangements, picked in `ui::layout_for` from the viewport alone: **wide** (960 px and up, which only the Deck's
-1280 reaches) puts a labeled control row under an info header; **compact** (a rectangle below that, BMM101) stacks an
-address table, a brightness slider and labeled buttons; **round** (the BFM100 disc) runs one column of bare buttons
-inside the chord-safe band. The layout modules live under `ui/`, one per arrangement, with the shared parts beside them.
+The viewport alone picks what it draws. 960 px and up, which only the Deck's 1280 reaches (`ui::TrayLayout`), gets the
+Deck's pages, built from the Forge UI library (`bmc-forge-ui`): a main page of sliders and tiles, and Settings (see
+below), where restart and reconfigure live. Below that, `ui::layout_for` picks one of two arrangements by shape:
+**compact** (the BMM101 rectangle) stacks an address table, a brightness slider and labeled buttons; **round** (the
+BFM100 disc) runs one column of bare buttons inside the chord-safe band. Those layout modules live under `ui/`, the
+Deck's pages under `ui/main_page/` and `ui/settings/`.
 
 Its `LayerConfig` is built by hand: `Layer::Overlay`, anchored to all four edges, **full** input region (the tray is
-full-screen and blocks scene swipes while it is up). `screen_edge()` returns `ScreenEdge::Top`, and `uses_settings()`
-and `uses_platform()` are `true`.
+full-screen and blocks scene swipes while it is up). `screen_edge()` returns `ScreenEdge::Top`, and `uses_settings()`,
+`uses_platform()` and `uses_alarm_management()` are `true`. `covers_scene()` is `true` after a frame of the Deck's
+pages, which paint every pixel: once the slide is down, the compositor parks the widgets under them (see
+[`compositor-integration.md`](compositor-integration.md)). The compact and round layouts leave the scene showing around
+their panel.
 
 ### Reveal and dismiss
 
@@ -327,8 +332,10 @@ cache is retained (see [`framework.md`](framework.md)); `SLIDE_MS = 180` ms, eas
 It dismisses on any of:
 
 - an **upward swipe** that travels up at least `DISMISS_DY` (60 px) and is mostly vertical — classified in `dismiss.rs`,
-  distinct from a horizontal drag across the controls;
-- **inactivity** after `INACTIVITY_TIMEOUT` (15 s) with no touch;
+  distinct from a horizontal drag across the controls. On the Deck only the main page takes it: Settings keeps its pages
+  open under a swipe;
+- **inactivity** after `INACTIVITY_TIMEOUT` (15 s) with no touch on the main page, and after
+  `SETTINGS_INACTIVITY_TIMEOUT` (10 minutes) in Settings, where an alarm takes longer to set;
 - **preemption** — the compositor reports (via `deck_settings_v1.preempted`) that a modal full-screen overlay, such as a
   firing alarm, has mapped below the tray. `on_preempted(true)` runs the same dismiss so the tray never sits on top of
   it. This is generic: any full-screen modal overlay triggers it, so the tray does *not* bind each such feature's
@@ -344,54 +351,82 @@ because a screen-edge overlay is only shown while both revealed *and* `tick`-vis
 - **Brightness and volume** — a ± pair of round buttons each, stepping the value by `STEP` (10) and clamping to
   `ui::MIN_BRIGHTNESS`..100 and 0..100 respectively, sent as `SettingsRequest::SetBrightness` / `SetVolume`. The
   compositor's own event (`on_brightness`, `on_volume`) updates the displayed value, except during the
-  `STEP_ECHO_SETTLE` (300 ms) window after a step, where a stale echo would otherwise bounce the value back. The compact
-  layout has no room for the pair and takes brightness from a slider instead: the drag position comes back every frame
-  as `brightness_drag`, snaps to `BRIGHTNESS_GRID` (5) stops between the floor and 100, and is taken locally at once,
-  but the request goes out at most once per `BRIGHTNESS_SEND_INTERVAL` (150 ms) and once more when the finger lifts,
-  since bmc writes the config file to flash on every one. The compact layout renders no volume control at all: no board
-  of that size has a speaker.
+  `STEP_ECHO_SETTLE` (300 ms) window after a write, where a stale echo would otherwise bounce the value back. Both
+  sliders keep their value, that window and the throttle below in one `SliderValue`. The compact layout and the Deck's
+  main page take brightness from a slider instead, and the Deck's main page volume too: the drag position comes back
+  every frame, snaps to `BRIGHTNESS_GRID` / `VOLUME_GRID` (5) stops, and is taken locally at once, but the request goes
+  out at most once per `SEND_INTERVAL` (150 ms) and once more when the finger lifts, since bmc writes the config file to
+  flash on every one. The compact layout renders no volume control at all: no board of that size has a speaker.
 - **WiFi info** — the configured SSID, the current IP, and a signal-strength icon from the connectivity prober's
   `snapshot_if_changed`, plus the hostname, read once from `/proc/sys/kernel/hostname`; the signal icon is chosen from
   dBm thresholds. The versioned read is polled on every tick (free while the snapshot is unchanged, even at the ~30 Hz
   animation cadence); `NETWORK_REFRESH` (2 s) is the idle wake cadence.
-- **Where the addresses render** — the wide header carries the IP, the hostname, and a QR code of `http://<ip>`; the
-  compact layout carries the same three as a label/value table beside a smaller QR, with a third "Connection" row; the
-  disc has room for one address, so it heads the panel with the IP alone (`---` while unknown) and drops the hostname,
-  keeping SSID and signal on its bottom line. No layout renders a QR without an IP to encode.
-- **Connection** — the compact table's third row, the wide header's WiFi block and the disc's bottom line show the
-  signal icon and the station SSID, or the Ethernet icon and "Ethernet" while the cable carries the uplink
-  (`Snapshot::cable_uplink`, which holds whenever the observe crate's ranking lands on a wired interface); the wide
-  block's header then reads "Connection". `parts::connection_icon` picks the icon for all three. Where the platform's
-  hotplug parks the setup AP while the cable holds an address, the cable wins over setup mode too: the tray's `wifi_ap`
-  event follows setup-mode transitions only, so the SSID it still holds names a network that is down. On the Deck bmc
-  owns the AP and keeps it up beside a cable, so there the setup view stays. The tray reads which applies from
+- **Where the addresses render** — the Deck's main page carries a QR code of `http://<ip>` with the IP, the hostname and
+  the connection under it, and keeps the QR's place with a greyed skeleton while there is no IP; the compact layout
+  carries the same three as a label/value table beside a smaller QR, with a third "Connection" row; the disc has room
+  for one address, so it heads the panel with the IP alone (`---` while unknown) and drops the hostname, keeping SSID
+  and signal on its bottom line. The compact and round layouts render no QR without an IP to encode.
+- **Connection** — the compact table's third row, the Deck's info lines and the disc's bottom line show the signal icon
+  and the station SSID, or the Ethernet icon and "Ethernet" while the cable carries the uplink
+  (`Snapshot::cable_uplink`, which holds whenever the observe crate's ranking lands on a wired interface). Where the
+  platform's hotplug parks the setup AP while the cable holds an address, the cable wins over setup mode too: the tray's
+  `wifi_ap` event follows setup-mode transitions only, so the SSID it still holds names a network that is down. On the
+  Deck bmc owns the AP and keeps it up beside a cable, so there the setup view stays. The tray reads which applies from
   `deck_platform_v1`'s `cable_parks_setup_ap` bit, and assumes the cable parks the AP until told.
-- **WiFi setup view** — when `on_wifi_ap` reports a non-empty setup-AP SSID, the wide and round layouts replace the
-  station info with the SETUP badge and the AP SSID for the user to join from their phone, and every layout hides the
-  reconfigure button. The compact table's Connection row shows the problem icon and the badge alone: its value cell
-  holds sixteen characters, and the device-info setup screen under the tray names the network in full for as long as
-  setup runs, one swipe away. The other controls stay.
-- **Hold notice** — from the moment a hold starts until its outcome has shown, `ui::notice` lays a two-line notice over
-  the section above the buttons: what the hold will do and how to cancel, then that it is underway, then why it failed.
-  Everything but the held button is wrapped in `Node::Dimmed` at `DIMMED` and loses its touch keys; close dims but stays
-  live. A declined restart shows bmc's own sentence under "Can't restart now"; a pending timeout, where bmc said
-  nothing, shows the tray's "Restart failed / Try again". The failure stays for `ERROR_DISPLAY` (3 s). Restart wins if
-  both FSMs report at once, which single-touch tracking makes unreachable in practice.
-- **Hold circle** — a held button grows a circle behind it that shrinks onto the button and fades in over the first 35 %
-  of the hold. It is a renderer animation from the hold's current progress over the time it has left, so the frames of a
-  hold replay the cached tree, and a tree rebuilt mid-hold carries on from the same spot. The hold FSMs wake the tray
-  only at their own edges: a hold completing, a request timing out, a failure message clearing.
-- **Reconfigure WiFi** — a hold-to-confirm button (`HOLD` = 5 s) that sends `SettingsRequest::ReconfigureWifi`; the FSM
-  advances through holding/pending/active states from the `wifi_ap` event, and reports a failure if setup has not
-  started within `RECONFIGURE_TIMEOUT` (30 s). bmc confirms only once the AP is up, and bringing it up takes it tens of
-  seconds, so the timeout matches its own setup-AP window. The tray stays open while a notice awaits its outcome, so the
-  user sees a failure rather than the tray closing on it; the inactivity timer counts from the notice clearing.
+- **WiFi setup view** — when `on_wifi_ap` reports a non-empty setup-AP SSID, the Deck's main page sends the owner back
+  to device-info's setup screen under the tray, which offers both ways to set up, and its Continue setup button closes
+  the tray as Close does. The tray's setup mode and device-info's setup screen follow the same provisioning state; they
+  part only when device-info has crashed or a reconfiguration failed to exit. The round layout replaces the station info
+  with the SETUP badge and the AP SSID, and the compact and round layouts hide the reconfigure button. The Deck's
+  Network page keeps its row, which says setup is running, points to the screen behind Settings and asks nothing. The
+  compact table's Connection row shows the problem icon and the badge alone: its value cell holds sixteen characters,
+  and the device-info setup screen under the tray names the network in full for as long as setup runs, one swipe away.
+  The other controls stay.
+- **Hold notice** — on the compact and round layouts, from the moment a hold starts until its outcome has shown,
+  `ui::notice` lays a two-line notice over the section above the buttons: what the hold will do and how to cancel, then
+  that it is underway, then why it failed. Everything but the held button is wrapped in `Node::Dimmed` at `DIMMED` and
+  loses its touch keys; close dims but stays live. A declined restart shows bmc's own sentence under "Can't restart
+  now"; a pending timeout, where bmc said nothing, shows the tray's "Restart failed / Try again". The failure stays for
+  `ERROR_DISPLAY` (3 s). Restart wins if both FSMs report at once, which single-touch tracking makes unreachable in
+  practice. The Deck asks a question instead, which the next item describes.
+- **Questions (the Deck)** — Restart and Reconfigure Wi-Fi are plain list rows on the Deck's Settings pages, with keys
+  of their own (`settings_restart`, `settings_reconfigure`) so the holds never start there. A tap opens a dialog
+  (`ui::settings::confirm`) over the page; confirming calls the FSM's `confirm`, which goes straight to pending and
+  sends the request. The dialog stays while the request is out and keeps a failure, bmc's reason included, until it
+  closes; setup that starts takes it away, as the tray then retracts for the setup screen. Cancel, a tap beside it,
+  leaving the page and a hide all close it. A row's supporting line says what the row cannot show in its title: that it
+  is not available, that setup is running, or, for a question closed before its answer, the answer for `ERROR_DISPLAY`.
+- **Hold circle** — on the compact and round layouts a held button grows a circle behind it that shrinks onto the button
+  and fades in over the first 35 % of the hold. It is a renderer animation from the hold's current progress over the
+  time it has left, so the frames of a hold replay the cached tree, and a tree rebuilt mid-hold carries on from the same
+  spot. The Deck's pages draw their own press feedback instead (`motion.rs`): a ripple under the finger, each step a
+  rebuilt tree, as the design definition's [States and motion](../../design/forge-design-language.md#states-and-motion)
+  asks. Only the Deck advances that motion. The hold FSMs wake the tray only at their own edges: a hold completing, a
+  request timing out, a failure message clearing.
+- **Reconfigure WiFi** — on the compact and round layouts a hold-to-confirm button (`HOLD` = 5 s), on the Deck a
+  question; either sends `SettingsRequest::ReconfigureWifi`; the FSM advances through holding/pending/active states from
+  the `wifi_ap` event, and reports a failure if setup has not started within `RECONFIGURE_TIMEOUT` (30 s). bmc confirms
+  only once the AP is up, and bringing it up takes it tens of seconds, so the timeout matches its own setup-AP window.
+  The tray stays open while a notice awaits its outcome, so the user sees a failure rather than the tray closing on it;
+  the inactivity timer counts from the notice clearing.
+
+### Settings (the Deck)
+
+The Settings pill on the main page opens a category column and the selected category's page: **Alarms** (only where the
+compositor offers `deck_alarm_management_v1`), **Network** (its info rows and Reconfigure Wi-Fi) and **System** (the
+Deck's name and Restart), both actions asking first. The alarm list and the full-screen alarm editor talk to bmc through
+`deck_alarm_management_v1` (see [`protocols.md`](protocols.md)): `alarms/` sends each request under a serial of its own
+and routes every answer back to what asked, `alarm_list.rs` keeps the page, the switches bmc has not answered and a
+refusal, and `alarm_editor/` keeps the draft and the questions it asks before deleting, dropping changes or saving over
+a change made elsewhere. A list never moves the draft: it updates the stored alarm the draft is compared with, while
+whether ✕ asks follows whether the user touched anything.
 
 ### Platform gating
 
-The reconfigure button follows the compositor's `caps.wifi_setup`. A v1 compositor sends no capabilities, so the tray
-shows brightness alone there. The tray never reads the product: the layout follows the viewport's size and shape (round
-vs. wide vs. narrow rectangular).
+The reconfigure button follows the compositor's `caps.wifi_setup`, and the Alarms category whether it offers
+`deck_alarm_management_v1`. A v1 compositor sends no capabilities, so the tray shows brightness alone there. The tray
+never reads the product: what it draws follows the viewport's size and shape (round vs. the Deck's width vs. narrow
+rectangular).
 
 ## Alarm (`bmc-overlay-alarm`)
 

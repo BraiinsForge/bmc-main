@@ -128,7 +128,7 @@ compositor IPC:
   `deck_platform_v1`, `deck_wifi_setup_v1`.
 - **Offline** (`bmc-overlay-offline`): `Background`, bottom-right, no input. IPC: `deck_platform_v1`.
 - **Settings tray** (`bmc-overlay-settings-tray`): `Overlay`, full-screen, full input, `Top` edge. IPC:
-  `deck_settings_v1`, `deck_platform_v1`.
+  `deck_settings_v1`, `deck_alarm_management_v1`, `deck_platform_v1`.
 - **Alarm** (`bmc-overlay-alarm`): `Top`, full-screen, full input. IPC: `deck_alarm_v1`.
 - **Upgrade (fw)** (`bmc-overlay-upgrade`): `Top`, full-screen, full input. IPC: `deck_upgrade_v1`.
 - **Upgrade (pkg)** (`bmc-overlay-upgrade`): `Bottom`, bottom-right card (full-screen under 400 px), no input. IPC:

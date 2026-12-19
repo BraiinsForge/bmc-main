@@ -69,8 +69,9 @@ the widget underneath.
 ### [Settings Tray](settings-tray.md)
 
 A persistent overlay, revealed by swiping down from the top edge of any scene, for quick access to core system settings:
-brightness, sound volume, night mode, hold-to-confirm device restart, and Wi-Fi reconfiguration. Controls are gated by
-what the device actually supports.
+brightness, sound volume, night mode, a confirmed device restart, and Wi-Fi reconfiguration. On the Deck it also opens
+Settings, where the alarms are listed, switched, added, changed and deleted. Controls are gated by what the device
+actually supports.
 
 ### [Night Mode](night-mode.md)
 
@@ -161,8 +162,8 @@ back.
 ### Audio & Alarms
 
 See [Clock Alarm](alarm.md) for the whole alarm feature — configuring alarms from the web app (time, repeat days, label,
-sound, and per-alarm snooze) and the on-screen behavior of a firing alarm (the ringing screen, Stop/Snooze, and snooze
-limits).
+sound, and per-alarm snooze) or the Deck's settings tray (time and repeat days) and the on-screen behavior of a firing
+alarm (the ringing screen, Stop/Snooze, and snooze limits).
 
 ### Display & Scenes
 
