@@ -557,7 +557,7 @@ pub fn start_night_mode_listener<U>(
         loop {
             let active = *night_mode_rx.borrow_and_update();
             let config = system_manager.night_mode_config().await;
-            let localization = config_handle.read().await.localization_config();
+            let localization = config_handle.read().await.localization_config().clone();
             let offered = crate::i18n::offered_by(&*compositor);
             let until = night_mode_until(active, &config, &localization, offered.as_deref());
             if let Err(e) = compositor.broadcast_night_mode(active, until.as_deref()) {

@@ -357,7 +357,7 @@ impl<T: DisplayBacklightDriver> GrpcConfigurationService for ConfigurationServic
     ) -> ServiceResult<GeneralSettingsDataResponse> {
         let (localization, data_collection) = {
             let config = self.config_handle.read().await;
-            let localization = config.localization_config();
+            let localization = config.localization_config().clone();
 
             let data_collection = config.data_collection();
             (localization, data_collection)

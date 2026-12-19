@@ -98,7 +98,8 @@ fn spawn_alarm_overlay_listener(
             tokio::select! {
                 event = events.recv() => match event {
                     Ok(AlarmEvent::Started { alarm }) => {
-                        let localization = config_handle.read().await.localization_config();
+                        let localization =
+                            config_handle.read().await.localization_config().clone();
                         let offered = crate::i18n::offered_by(&*compositor);
                         let (time, period) =
                             alarm_ring_time(&localization, offered.as_deref(), alarm.data.time);
@@ -1188,7 +1189,7 @@ where
 
         {
             let config_guard = config_handle.read().await;
-            let localization = config_guard.localization_config();
+            let localization = config_guard.localization_config().clone();
             let timezone = manager.timezone();
             let night_mode_active = *system_manager.subscribe_night_mode().borrow();
             let next_alarm = alarm_backend.subscribe_next_alarm().borrow().clone();

@@ -354,6 +354,18 @@ mod tests {
         )
     }
 
+    fn section(config: &Config) -> &crate::config::LocalizationConfig {
+        config
+            .localization()
+            .expect("BUG: the fixture holds a localization section")
+    }
+
+    fn section_mut(config: &mut Config) -> &mut crate::config::LocalizationConfig {
+        config
+            .localization_mut()
+            .expect("BUG: the fixture holds a localization section")
+    }
+
     /// `config` as the next boot reads it back.
     fn reloaded(config: &Config) -> Config {
         serde_json::to_string(config)
@@ -375,7 +387,7 @@ mod tests {
                 .parse()
                 .expect("BUG: the config parses");
             assert_eq!(
-                loaded.current().localization_config().language(),
+                section(loaded.current()).language(),
                 english,
                 "{date_format}"
             );
@@ -388,11 +400,8 @@ mod tests {
             .parse::<LoadedConfig>()
             .expect("BUG: the config parses")
             .into_parts();
-        config.set_date_format(DateLayout::Fixed(DateFormat::DdMmYyyyDot));
-        assert_eq!(
-            reloaded(&config).localization_config().language(),
-            Language::EN_US
-        );
+        section_mut(&mut config).date_format = DateLayout::Fixed(DateFormat::DdMmYyyyDot);
+        assert_eq!(section(&reloaded(&config)).language(), Language::EN_US);
     }
 
     #[test]
@@ -410,17 +419,14 @@ mod tests {
     }
 
     #[test]
-    fn a_config_without_a_section_is_british_and_stays_so_once_one_is_made() {
-        let (mut config, _) = format!(r#"{{"version":{CONFIG_VERSION},"scenes":[]}}"#)
+    fn a_config_without_a_section_reads_as_holding_none() {
+        let (config, _) = format!(r#"{{"version":{CONFIG_VERSION},"scenes":[]}}"#)
             .parse::<LoadedConfig>()
             .expect("BUG: the config parses")
             .into_parts();
-        assert_eq!(config.localization_config().language(), Language::EN_GB);
-        config.set_date_format(DateLayout::Fixed(DateFormat::MDYyyySlash));
-        assert_eq!(
-            reloaded(&config).localization_config().language(),
-            Language::EN_GB,
-            "the section made for the date layout carries the language it had"
+        assert!(
+            config.localization().is_none(),
+            "only the handle's init knows what a device without one speaks"
         );
     }
 
@@ -430,11 +436,8 @@ mod tests {
             .parse::<LoadedConfig>()
             .expect("BUG: the config parses")
             .into_parts();
-        config.set_language(Language::ZH);
-        assert_eq!(
-            reloaded(&config).localization_config().language(),
-            Language::ZH
-        );
+        section_mut(&mut config).set_language(Language::ZH);
+        assert_eq!(section(&reloaded(&config)).language(), Language::ZH);
     }
 
     #[test]
@@ -447,7 +450,7 @@ mod tests {
                 .to_string()
                 .parse()
                 .expect("BUG: a bad language must not fail the config load");
-            let localization = loaded.current().localization_config();
+            let localization = section(loaded.current());
             assert_eq!(localization.language(), Language::EN_US, "{stored}");
             assert_eq!(
                 localization.date_format,
@@ -474,7 +477,7 @@ mod tests {
                 .expect("BUG: the config parses")
                 .into_parts();
             assert_eq!(
-                config.localization_config().date_format,
+                section(&config).date_format,
                 DateLayout::Fixed(format),
                 "{name}"
             );
@@ -489,12 +492,12 @@ mod tests {
             .parse::<LoadedConfig>()
             .expect("BUG: the config parses")
             .into_parts();
-        config.set_date_format(DateLayout::FollowLanguage);
+        section_mut(&mut config).date_format = DateLayout::FollowLanguage;
         let written = serde_json::to_value(&config).expect("BUG: a config serializes");
 
         assert_eq!(written["localization"]["date_format"], "FollowLanguage");
         assert_eq!(
-            reloaded(&config).localization_config().date_format,
+            section(&reloaded(&config)).date_format,
             DateLayout::FollowLanguage
         );
     }
@@ -519,7 +522,7 @@ mod tests {
                 .expect("BUG: the config parses")
                 .into_parts();
             assert_eq!(
-                config.localization_config().number_format,
+                section(&config).number_format,
                 NumberStyle::Fixed(format),
                 "{name}"
             );
@@ -534,12 +537,12 @@ mod tests {
             .parse::<LoadedConfig>()
             .expect("BUG: the config parses")
             .into_parts();
-        config.set_number_format(NumberStyle::FollowLanguage);
+        section_mut(&mut config).number_format = NumberStyle::FollowLanguage;
         let written = serde_json::to_value(&config).expect("BUG: a config serializes");
 
         assert_eq!(written["localization"]["number_format"], "FollowLanguage");
         assert_eq!(
-            reloaded(&config).localization_config().number_format,
+            section(&reloaded(&config)).number_format,
             NumberStyle::FollowLanguage
         );
     }
