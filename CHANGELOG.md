@@ -4,6 +4,69 @@ This changelog covers the display application, widgets, and web UI delivered as 
 own release notes at [downloads.braiins.com/braiins-os](https://downloads.braiins.com/braiins-os/). Features vary by
 device.
 
+## 26.12
+
+### Highlights
+
+- New Photo Frame widget: a slideshow of your own photos.
+- On the Deck, a new settings tray with a Settings page for your alarms.
+- A Deck being set up can join your Wi-Fi from its own screen.
+- The Home Assistant Tile widget now controls thermostats, water heaters, humidifiers, blinds, garage doors, gates and
+  valves.
+- Scenes glide smoothly into place after a swipe.
+- Widgets and the settings tray update faster, so animations look smoother.
+
+### Settings and alarms on the Deck
+
+- The settings tray has a new look, with sliders for brightness and volume.
+- A new Settings page holds your alarms, network and system settings.
+- Manage alarms right on the Deck. Their name and sound are still set in the web app.
+
+### Setting up the Deck
+
+- Pick your Wi-Fi network on the setup screen and type its password on the on-screen keyboard.
+- You can still set up the Deck from a phone or computer instead.
+
+### Widgets and display
+
+- Scenes glide smoothly into place after a swipe.
+- Widgets and the settings tray update faster, so animations look smoother.
+- The Image widget is now called Online Image. Widgets you already set up keep working.
+
+#### Photo Frame widget
+
+A new widget that shows a slideshow of your own photos. Add them in the widget's settings in the web app; they are
+stored on the device.
+
+- Choose how long each photo stays up, and whether it fills the widget.
+- Tap the photo, then its left or right half to go back or forward.
+
+#### Home Assistant Tile widget
+
+- Control thermostats, water heaters and humidifiers.
+- Open and close blinds, curtains, garage doors, gates and valves.
+
+### Braiins Mini Miner 101 support
+
+- Wi-Fi networks with a space in their name now show up during setup.
+- Joining a Wi-Fi network set to WPA2/WPA3 security no longer times out.
+- After setup, the miner always starts mining with the pool you entered, without a false error on the setup page.
+
+### For widget authors
+
+- A widget setting can ask the user to upload pictures, and a list can hold up to 1000 items; see
+  [Params](docs/devel/wasm-widgets/params.md) and the [picture demo](widgets-wasm-examples/picture-demo/).
+- A widget can refresh a picture every few seconds, such as a camera snapshot, without writing it to storage each time,
+  and redraw only the parts that change; see [Best Practices](docs/devel/wasm-widgets/best-practices.md).
+
+### Fixes to everyday use
+
+- On the Deck, saving an unchanged alarm no longer cancels its snooze or stops it ringing.
+- On the Deck, moving a ringing one-time alarm to a new time no longer switches it off.
+
+The [26.12 technical release notes](docs/releases/26.12.md) describe the implementation and maintenance work behind
+these changes.
+
 ## 26.11
 
 ### Highlights
