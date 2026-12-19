@@ -26,7 +26,12 @@ use bmc_render::renderer::Renderer;
 use bmc_render::ui::{Svg, SvgId};
 use bmc_system_overlay::register_icon;
 
-use crate::ui::{ControlIcons, WifiIcons};
+use bmc_forge_ui::icons as forge;
+
+use crate::ui::main_page::MainIcons;
+use crate::ui::settings::ForgeIcons;
+use crate::ui::settings::system::SystemIcons;
+use crate::ui::{ControlIcons, TrayLayout, WifiIcons};
 
 const SOUND_LOW: Svg = include_svg!("assets/controls/sound-low.svg");
 const SOUND_HIGH: Svg = include_svg!("assets/controls/sound-high.svg");
@@ -41,16 +46,65 @@ const WIFI_SIGNAL_PROBLEM: Svg = include_svg!("assets/icons/wifi/signal-problem.
 const WIFI_SIGNAL_LOW: Svg = include_svg!("assets/icons/wifi/signal-low.svg");
 const WIFI_SIGNAL_FAIR: Svg = include_svg!("assets/icons/wifi/signal-fair.svg");
 const WIFI_SIGNAL_STRONG: Svg = include_svg!("assets/icons/wifi/signal-strong.svg");
+/// The Deck as Settings › System draws it.
+pub(crate) const DECK_ABOUT: Svg = include_svg!("assets/system/deck-about.svg");
 
-/// All icon handles the tray renders with.
+/// The icons the tray draws with, for the layout they were registered for.
+#[derive(Debug, Clone, Copy)]
+pub enum TrayIcons {
+    Deck(DeckIcons),
+    Small(SmallIcons),
+}
+
+/// The Deck's pages' icons.
 #[derive(Debug, Clone, Copy, Default)]
-pub struct TrayIcons {
+pub struct DeckIcons {
+    pub main: MainIcons,
+    pub system: SystemIcons,
+}
+
+/// The compact and round layouts' icons.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SmallIcons {
     pub wifi: WifiIcons,
     pub controls: ControlIcons,
 }
 
+impl TrayIcons {
+    #[must_use]
+    pub fn layout(self) -> TrayLayout {
+        match self {
+            Self::Deck(_) => TrayLayout::Deck,
+            Self::Small(_) => TrayLayout::Small,
+        }
+    }
+}
+
+/// The registered icons, kept until the tray draws another layout.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct IconCache(Option<TrayIcons>);
+
+impl IconCache {
+    /// The icons `layout` draws, registered by `register` the first time that layout asks.
+    pub(crate) fn get(
+        &mut self,
+        layout: TrayLayout,
+        register: impl FnOnce() -> TrayIcons,
+    ) -> TrayIcons {
+        match self.0 {
+            Some(icons) if icons.layout() == layout => icons,
+            Some(_) | None => {
+                let icons = register();
+                self.0 = Some(icons);
+                icons
+            }
+        }
+    }
+}
+
+/// Registers the icons `layout` draws.
 #[must_use]
-pub fn register_icons(renderer: &mut dyn Renderer) -> TrayIcons {
+pub fn register_icons(renderer: &mut dyn Renderer, layout: TrayLayout) -> TrayIcons {
     // include_svg! compiles the SVG XML into the binary form register_svg
     // consumes at build time; here we only hand the pre-compiled bytes to the
     // renderer. Registration returning None (parse failure or ID exhaustion)
@@ -60,26 +114,72 @@ pub fn register_icons(renderer: &mut dyn Renderer) -> TrayIcons {
             renderer.register_svg(icon.name, icon.source.data())
         })
     };
-    TrayIcons {
-        wifi: WifiIcons {
-            problem: reg(&WIFI_SIGNAL_PROBLEM),
-            low: reg(&WIFI_SIGNAL_LOW),
-            fair: reg(&WIFI_SIGNAL_FAIR),
-            strong: reg(&WIFI_SIGNAL_STRONG),
-            cable: reg(&ETHERNET),
-        },
-        controls: ControlIcons {
-            sound_low: reg(&SOUND_LOW),
-            sound_high: reg(&SOUND_HIGH),
-            brightness_low: reg(&BRIGHTNESS_LOW),
-            brightness_high: reg(&BRIGHTNESS_HIGH),
-            night_mode: reg(&NIGHT_MODE),
-            night_mode_aspect: {
-                let (w, h) = NIGHT_MODE.viewbox();
-                w / h
+    match layout {
+        TrayLayout::Deck => {
+            let forge = ForgeIcons {
+                back: reg(&forge::ARROW_LEFT),
+                close: reg(&forge::CLOSE),
+                cog: reg(&forge::COG),
+                ethernet: reg(&forge::ETHERNET),
+                tag: reg(&forge::TAG_OUTLINE),
+                web: reg(&forge::WEB),
+                wifi: reg(&forge::WIFI),
+            };
+            TrayIcons::Deck(DeckIcons {
+                main: MainIcons {
+                    forge,
+                    brightness: reg(&forge::BRIGHTNESS),
+                    night: reg(&forge::WEATHER_NIGHT),
+                    volume: reg(&forge::VOLUME),
+                },
+                system: SystemIcons {
+                    deck: reg(&DECK_ABOUT),
+                    restart: reg(&forge::RESTART),
+                },
+            })
+        }
+        TrayLayout::Small => TrayIcons::Small(SmallIcons {
+            wifi: WifiIcons {
+                problem: reg(&WIFI_SIGNAL_PROBLEM),
+                low: reg(&WIFI_SIGNAL_LOW),
+                fair: reg(&WIFI_SIGNAL_FAIR),
+                strong: reg(&WIFI_SIGNAL_STRONG),
+                cable: reg(&ETHERNET),
             },
-            restart: reg(&RESTART),
-            close: reg(&CLOSE),
-        },
+            controls: ControlIcons {
+                sound_low: reg(&SOUND_LOW),
+                sound_high: reg(&SOUND_HIGH),
+                brightness_low: reg(&BRIGHTNESS_LOW),
+                brightness_high: reg(&BRIGHTNESS_HIGH),
+                night_mode: reg(&NIGHT_MODE),
+                night_mode_aspect: {
+                    let (w, h) = NIGHT_MODE.viewbox();
+                    w / h
+                },
+                restart: reg(&RESTART),
+                close: reg(&CLOSE),
+            },
+        }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DeckIcons, IconCache, SmallIcons, TrayIcons, TrayLayout};
+
+    #[test]
+    fn a_layout_change_registers_that_layouts_icons() {
+        let mut cache = IconCache::default();
+        let mut registered = 0;
+        for layout in [TrayLayout::Small, TrayLayout::Small, TrayLayout::Deck] {
+            let _ = cache.get(layout, || {
+                registered += 1;
+                match layout {
+                    TrayLayout::Deck => TrayIcons::Deck(DeckIcons::default()),
+                    TrayLayout::Small => TrayIcons::Small(SmallIcons::default()),
+                }
+            });
+        }
+        assert_eq!(registered, 2, "once for each layout");
     }
 }

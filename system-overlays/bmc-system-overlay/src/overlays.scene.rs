@@ -42,7 +42,9 @@ use bmc_overlay_device_info::{
     TextEntry, TextFrame, Typing, Uplinks, WifiTap, render_device_info, render_text_entry,
 };
 use bmc_overlay_offline::{Connectivity, OfflineView, Status, decide, render_offline};
-use bmc_overlay_settings_tray::ui::{Action, BRIGHTNESS_UP_KEY, Hold, Phase, Status as TrayStatus};
+use bmc_overlay_settings_tray::ui::{
+    Action, BRIGHTNESS_UP_KEY, Hold, Phase, Status as TrayStatus, TrayLayout,
+};
 use bmc_overlay_settings_tray::{
     NightModeView, SettingsTrayRenderState, SettingsTrayView, render_settings_tray,
 };
@@ -50,8 +52,8 @@ use bmc_overlay_upgrade::{Surface, SurfaceTier, UpgradeRenderState, UpgradeView,
 use bmc_platform::{HardwareProfile, Product};
 use bmc_system_overlay::{
     AccessPoint, DeclineReason, DisplayShape, DownloadProgress, FrameKind, Language, Layering,
-    NextFrame, OverlayFrame, OverlayViewport, SettingsCaps, UpgradeKind, UpgradePhase,
-    WifiConnectDeclineReason, WifiConnectDeclined, WifiNetworkId, WifiSecurity,
+    NextFrame, OverlayFrame, OverlayViewport, RestartDeclined, SettingsCaps, UpgradeKind,
+    UpgradePhase, WifiConnectDeclineReason, WifiConnectDeclined, WifiNetworkId, WifiSecurity,
 };
 
 scene_meta! { title: "Overlays" }
@@ -144,9 +146,8 @@ fn tray_view(stage: TrayStage, caps: SettingsCaps) -> SettingsTrayView {
         }),
         ..SettingsTrayView::resting()
     };
-    view.cable.parks_setup_ap = HardwareProfile::for_product(stage.product)
-        .capabilities()
-        .cable_parks_setup_ap();
+    let board = HardwareProfile::for_product(stage.product).capabilities();
+    view.cable.parks_setup_ap = board.cable_parks_setup_ap();
     view.with_caps(Some(caps))
 }
 
@@ -592,8 +593,22 @@ render_states!(
     TRAY_SETUP,
     TRAY_WEAK_SIGNAL,
     TRAY_NO_SIGNAL,
+    TRAY_OFFLINE,
     TRAY_CABLE,
     TRAY_CABLE_SETUP,
+    TRAY_SETTINGS_NETWORK,
+    TRAY_SETTINGS_NETWORK_ASKING,
+    TRAY_SETTINGS_NETWORK_STARTING,
+    TRAY_SETTINGS_NETWORK_QUESTION_FAILED,
+    TRAY_SETTINGS_NETWORK_FAILED,
+    TRAY_SETTINGS_NETWORK_SETUP,
+    TRAY_SETTINGS_SYSTEM,
+    TRAY_SETTINGS_SYSTEM_ASKING,
+    TRAY_SETTINGS_SYSTEM_CONFIRMED,
+    TRAY_SETTINGS_SYSTEM_QUESTION_DECLINED,
+    TRAY_SETTINGS_SYSTEM_RESTARTING,
+    TRAY_SETTINGS_SYSTEM_DECLINED,
+    TRAY_SETTINGS_SYSTEM_FAILED,
 );
 
 #[expect(
@@ -1476,17 +1491,155 @@ mod wifi_setup_bmm101 {
     }
 }
 
-/// Every tray state on one stage: the tray at rest, each control group's variants,
-/// and the worst case with every group on at once.
-/// The capability knobs start at the stage's set and turn each bit on or off.
+/// A tray state's caption, its view, and what the card keeps between frames.
+type TrayCard = (
+    &'static str,
+    SettingsTrayView,
+    &'static LocalKey<RefCell<SettingsTrayRenderState>>,
+);
+
+/// Settings open on `category`'s page.
+fn settings_page(
+    stage: TrayStage,
+    caps: SettingsCaps,
+    category: bmc_overlay_settings_tray::ui::settings::Category,
+) -> SettingsTrayView {
+    let mut view = tray_view(stage, caps);
+    view.screen = bmc_overlay_settings_tray::ui::settings::Screen::Settings(category);
+    view.product_name = Some("Braiins Deck".to_owned());
+    view
+}
+
+/// One card for each Settings page and its states, the Network and System questions among them.
 #[expect(
     clippy::too_many_lines,
-    reason = "a flat catalogue: one card per tray state, which reads worse \
-              split across helpers than listed in one place"
+    reason = "a flat catalogue: one card per state, which reads worse split \
+              across helpers than listed page by page"
 )]
-fn settings_tray_screens(ctx: &mut SceneCtx, ui: &mut Ui, stage: TrayStage) {
-    let flat = ctx.toggle("Flat backdrop", false).get();
-    let caps = SettingsCaps {
+fn settings_cards(stage: TrayStage, caps: SettingsCaps) -> Vec<TrayCard> {
+    use bmc_overlay_settings_tray::ui::settings::RequestView;
+    use bmc_overlay_settings_tray::ui::settings::confirm::{ConfirmView, Question};
+    use bmc_overlay_settings_tray::ui::settings::system::RestartHint;
+    use bmc_overlay_settings_tray::ui::settings::{Category, ReconfigureHint};
+    let on = |category| settings_page(stage, caps, category);
+    let network = |edit: fn(&mut SettingsTrayView)| {
+        let mut view = on(Category::Network);
+        edit(&mut view);
+        view
+    };
+    let system = |edit: fn(&mut SettingsTrayView)| {
+        let mut view = on(Category::System);
+        edit(&mut view);
+        view
+    };
+    vec![
+        (
+            "Settings › Network",
+            network(|_| {}),
+            &TRAY_SETTINGS_NETWORK,
+        ),
+        (
+            "Settings › Network, asking to start setup",
+            network(|view| {
+                view.confirm = Some(ConfirmView {
+                    question: Question::ReconfigureWifi,
+                    answer: RequestView::Idle,
+                });
+            }),
+            &TRAY_SETTINGS_NETWORK_ASKING,
+        ),
+        (
+            "Settings › Network, setup starting",
+            network(|view| {
+                view.confirm = Some(ConfirmView {
+                    question: Question::ReconfigureWifi,
+                    answer: RequestView::Pending,
+                });
+            }),
+            &TRAY_SETTINGS_NETWORK_STARTING,
+        ),
+        (
+            "Settings › Network, setup failed in the question",
+            network(|view| {
+                view.confirm = Some(ConfirmView {
+                    question: Question::ReconfigureWifi,
+                    answer: RequestView::Failed(None),
+                });
+            }),
+            &TRAY_SETTINGS_NETWORK_QUESTION_FAILED,
+        ),
+        (
+            "Settings › Network, setup failed",
+            network(|view| view.reconfigure = ReconfigureHint::Failed),
+            &TRAY_SETTINGS_NETWORK_FAILED,
+        ),
+        (
+            "Settings › Network, setup running",
+            network(|view| {
+                view.setup_ssid = Some("Braiins-Deck-Setup-A1B2C3".to_owned());
+                view.reconfigure = ReconfigureHint::SetupRunning;
+            }),
+            &TRAY_SETTINGS_NETWORK_SETUP,
+        ),
+        ("Settings › System", system(|_| {}), &TRAY_SETTINGS_SYSTEM),
+        (
+            "Settings › System, asking to restart",
+            system(|view| {
+                view.confirm = Some(ConfirmView {
+                    question: Question::Restart,
+                    answer: RequestView::Idle,
+                });
+            }),
+            &TRAY_SETTINGS_SYSTEM_ASKING,
+        ),
+        (
+            "Settings › System, restart confirmed",
+            system(|view| {
+                view.confirm = Some(ConfirmView {
+                    question: Question::Restart,
+                    answer: RequestView::Pending,
+                });
+            }),
+            &TRAY_SETTINGS_SYSTEM_CONFIRMED,
+        ),
+        (
+            "Settings › System, restart declined in the question",
+            system(|view| {
+                view.confirm = Some(ConfirmView {
+                    question: Question::Restart,
+                    answer: RequestView::Failed(Some(bmc_intl::format_lazy(
+                        &intl(),
+                        &DeclineReason::UpgradeInProgress.sentence(),
+                    ))),
+                });
+            }),
+            &TRAY_SETTINGS_SYSTEM_QUESTION_DECLINED,
+        ),
+        (
+            "Settings › System, restarting",
+            system(|view| view.restart = RestartHint::Restarting),
+            &TRAY_SETTINGS_SYSTEM_RESTARTING,
+        ),
+        (
+            "Settings › System, restart declined",
+            system(|view| {
+                view.restart = RestartHint::Declined(RestartDeclined::Reason(
+                    DeclineReason::UpgradeInProgress,
+                ));
+            }),
+            &TRAY_SETTINGS_SYSTEM_DECLINED,
+        ),
+        (
+            "Settings › System, restart failed",
+            system(|view| view.restart = RestartHint::Failed),
+            &TRAY_SETTINGS_SYSTEM_FAILED,
+        ),
+    ]
+}
+
+/// The stage's capabilities, each with a knob that starts at what the stage has.
+fn caps_knobs(ctx: &mut SceneCtx, stage: TrayStage) -> SettingsCaps {
+    SettingsCaps {
         brightness: ctx
             .toggle("Brightness capability", stage.caps.brightness)
             .get(),
@@ -1496,10 +1649,59 @@ fn settings_tray_screens(ctx: &mut SceneCtx, ui: &mut Ui, stage: TrayStage) {
         wifi_setup: ctx
             .toggle("Wi-Fi setup capability", stage.caps.wifi_setup)
             .get(),
-    };
-    let resting = tray_view(stage, caps);
+    }
+}
+
+/// The Settings pages in their states. A scene apart from the main page's:
+/// both in one column outgrow the texture a capture renders into.
+fn settings_screens(ctx: &mut SceneCtx, ui: &mut Ui, stage: TrayStage) {
+    let flat = ctx.toggle("Flat backdrop", false).get();
+    let caps = caps_knobs(ctx, stage);
+    tray_cards(
+        ctx,
+        ui,
+        stage,
+        flat,
+        "Settings",
+        &settings_cards(stage, caps),
+    );
+}
+
+fn tray_cards(
+    ctx: &mut SceneCtx,
+    ui: &mut Ui,
+    stage: TrayStage,
+    flat: bool,
+    heading: &str,
+    cards: &[TrayCard],
+) {
     let size = stage.viewport.size();
-    let shape = stage.viewport.shape;
+    ui.heading(heading);
+    let sizes = matrix_sizes(size, cards.len());
+    ctx.matrix_with(ui, &sizes, |ctx, ui, at| {
+        let (caption, view, state) = &cards[at];
+        ui.vertical(|ui| {
+            ui.label(*caption);
+            ctx.custom_stage(
+                ui,
+                size,
+                settings_tray_cell(view.clone(), stage.viewport.shape, state, flat),
+            );
+        });
+    });
+}
+
+/// The tray at rest on one stage, each control group's variants,
+/// and the worst case with every group on at once.
+#[expect(
+    clippy::too_many_lines,
+    reason = "a flat catalogue: one card per tray state, which reads worse \
+              split across helpers than listed in one place"
+)]
+fn settings_tray_screens(ctx: &mut SceneCtx, ui: &mut Ui, stage: TrayStage) {
+    let flat = ctx.toggle("Flat backdrop", false).get();
+    let caps = caps_knobs(ctx, stage);
+    let resting = tray_view(stage, caps);
     let has_volume = resting.show_volume;
     let variant = |edit: fn(&mut SettingsTrayView)| {
         let mut view = tray_view(stage, caps);
@@ -1549,62 +1751,77 @@ fn settings_tray_screens(ctx: &mut SceneCtx, ui: &mut Ui, stage: TrayStage) {
             ),
         ]);
     }
+    // The Deck tells these in Settings, or not at all, and draws its plain main page for them.
+    if TrayLayout::from_viewport(stage.viewport) == TrayLayout::Small {
+        cards.extend([
+            (
+                "Pressed brightness-up (inverted disc)",
+                variant(|view| view.pressed_key = Some(BRIGHTNESS_UP_KEY.to_owned())),
+                &TRAY_PRESSED,
+            ),
+            (
+                "Restart holding from 15%",
+                variant(|view| {
+                    view.status = Some(TrayStatus {
+                        action: Action::Restart,
+                        phase: Phase::Holding(Hold::new(
+                            std::time::Duration::from_millis(750),
+                            std::time::Duration::from_secs(5),
+                        )),
+                        reason: None,
+                    });
+                }),
+                &TRAY_RESTART_HOLDING,
+            ),
+            (
+                "Restart pending",
+                variant(|view| {
+                    view.status = Some(TrayStatus {
+                        action: Action::Restart,
+                        phase: Phase::Pending,
+                        reason: None,
+                    });
+                }),
+                &TRAY_RESTART_PENDING,
+            ),
+            (
+                "Restart declined",
+                {
+                    let mut view = tray_view(stage, caps);
+                    view.status = Some(TrayStatus {
+                        action: Action::Restart,
+                        phase: Phase::Failed,
+                        reason: Some(declined_reason),
+                    });
+                    view
+                },
+                &TRAY_RESTART_DECLINED,
+            ),
+            (
+                "Wi-Fi setup failed",
+                variant(|view| {
+                    view.wifi_button = true;
+                    view.status = Some(TrayStatus {
+                        action: Action::WifiReconfig,
+                        phase: Phase::Failed,
+                        reason: None,
+                    });
+                }),
+                &TRAY_WIFI_FAILED,
+            ),
+            (
+                "Weak signal",
+                variant(|view| view.wifi_signal = Some(-80)),
+                &TRAY_WEAK_SIGNAL,
+            ),
+            (
+                "No signal reading",
+                variant(|view| view.wifi_signal = None),
+                &TRAY_NO_SIGNAL,
+            ),
+        ]);
+    }
     cards.extend([
-        (
-            "Pressed brightness-up (inverted disc)",
-            variant(|view| view.pressed_key = Some(BRIGHTNESS_UP_KEY.to_owned())),
-            &TRAY_PRESSED,
-        ),
-        (
-            "Restart holding from 15%",
-            variant(|view| {
-                view.status = Some(TrayStatus {
-                    action: Action::Restart,
-                    phase: Phase::Holding(Hold::new(
-                        std::time::Duration::from_millis(750),
-                        std::time::Duration::from_secs(5),
-                    )),
-                    reason: None,
-                });
-            }),
-            &TRAY_RESTART_HOLDING,
-        ),
-        (
-            "Restart pending",
-            variant(|view| {
-                view.status = Some(TrayStatus {
-                    action: Action::Restart,
-                    phase: Phase::Pending,
-                    reason: None,
-                });
-            }),
-            &TRAY_RESTART_PENDING,
-        ),
-        (
-            "Restart declined",
-            {
-                let mut view = tray_view(stage, caps);
-                view.status = Some(TrayStatus {
-                    action: Action::Restart,
-                    phase: Phase::Failed,
-                    reason: Some(declined_reason),
-                });
-                view
-            },
-            &TRAY_RESTART_DECLINED,
-        ),
-        (
-            "Wi-Fi setup failed",
-            variant(|view| {
-                view.wifi_button = true;
-                view.status = Some(TrayStatus {
-                    action: Action::WifiReconfig,
-                    phase: Phase::Failed,
-                    reason: None,
-                });
-            }),
-            &TRAY_WIFI_FAILED,
-        ),
         (
             "All groups",
             all_groups_view(tray_view(stage, caps)),
@@ -1614,16 +1831,6 @@ fn settings_tray_screens(ctx: &mut SceneCtx, ui: &mut Ui, stage: TrayStage) {
             "Setup mode",
             variant(|view| view.setup_ssid = Some("Braiins-Deck-Setup-A1B2C3".to_owned())),
             &TRAY_SETUP,
-        ),
-        (
-            "Weak signal",
-            variant(|view| view.wifi_signal = Some(-80)),
-            &TRAY_WEAK_SIGNAL,
-        ),
-        (
-            "No signal reading",
-            variant(|view| view.wifi_signal = None),
-            &TRAY_NO_SIGNAL,
         ),
         (
             "Ethernet cable",
@@ -1638,21 +1845,16 @@ fn settings_tray_screens(ctx: &mut SceneCtx, ui: &mut Ui, stage: TrayStage) {
             }),
             &TRAY_CABLE_SETUP,
         ),
+        (
+            "Offline: no address",
+            variant(|view| {
+                view.ip = None;
+                view.wifi_signal = None;
+            }),
+            &TRAY_OFFLINE,
+        ),
     ]);
-
-    ui.heading("Settings tray");
-    let sizes = matrix_sizes(size, cards.len());
-    ctx.matrix_with(ui, &sizes, |ctx, ui, at| {
-        let (caption, view, state) = &cards[at];
-        ui.vertical(|ui| {
-            ui.label(*caption);
-            ctx.custom_stage(
-                ui,
-                size,
-                settings_tray_cell(view.clone(), shape, state, flat),
-            );
-        });
-    });
+    tray_cards(ctx, ui, stage, flat, "Settings tray", &cards);
 }
 
 #[scene]
@@ -1933,13 +2135,18 @@ mod upgrade_bmm101 {
 mod settings_tray_bmc100 {
     use bmc_gallery::prelude::{SceneCtx, Ui, scene, scene_meta};
 
-    use super::{BMC100_TRAY, settings_tray_screens};
+    use super::{BMC100_TRAY, settings_screens, settings_tray_screens};
 
     scene_meta! { title: "Overlays / Settings Tray / BMC100" }
 
     #[scene("Settings Tray", default)]
     fn bmc100(ctx: &mut SceneCtx, ui: &mut Ui) {
         settings_tray_screens(ctx, ui, BMC100_TRAY);
+    }
+
+    #[scene("Settings")]
+    fn settings(ctx: &mut SceneCtx, ui: &mut Ui) {
+        settings_screens(ctx, ui, BMC100_TRAY);
     }
 }
 

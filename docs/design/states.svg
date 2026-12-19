@@ -30,10 +30,10 @@
 <text x="1072" y="326" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#C8C8C8" text-anchor="start">shakes 6 px and lights its reason; no ripple</text>
 <clipPath id="clip-holding-off"><rect x="72" y="400" width="340" height="104" rx="20"/></clipPath>
 <rect x="72" y="400" width="340" height="104" rx="20" fill="#3D3D3D"/>
-<path transform="translate(106.0 436.0) scale(1.3333333333333333)" d="M12,4C14.1,4 16.1,4.8 17.6,6.3C20.7,9.4 20.7,14.5 17.6,17.6C15.8,19.5 13.3,20.2 10.9,19.9L11.4,17.9C13.1,18.1 14.9,17.5 16.2,16.2C18.5,13.9 18.5,10.1 16.2,7.7C15.1,6.6 13.5,6 12,6V10.6L7,5.6L12,0.6V4M6.3,17.6C3.7,15 3.3,11 5.1,7.9L6.6,9.4C5.5,11.6 5.9,14.4 7.8,16.2C8.3,16.7 8.9,17.1 9.6,17.4L9,19.4C8,19 7.1,18.4 6.3,17.6Z" fill="#F8F4F2"/>
+<path transform="translate(106.0 436.0) scale(1.3333333333333333)" d="M12 18V6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-2.69L23.31 12 20 8.69V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20z" fill="#F8F4F2"/>
 <path d="M122 427 A25 25 0 1 1 107.30536869268818 472.2254248593737" fill="none" stroke="#D3B997" stroke-width="6" stroke-linecap="round"/>
-<text x="162" y="444" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#F8F4F2" text-anchor="start">Restart</text>
-<text x="162" y="480" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#F8F4F2" text-anchor="start">Restarting in 3 s</text>
+<text x="162" y="444" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#F8F4F2" text-anchor="start">Screen off</text>
+<text x="162" y="480" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#F8F4F2" text-anchor="start">Turning off in 1 s</text>
 <text x="72" y="540" font-family="Braiins Deck Sans" font-size="20" font-weight="700" fill="#F8F4F2" text-anchor="start">Holding, off</text>
 <text x="72" y="566" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#C8C8C8" text-anchor="start">a ring fills round the icon in the accent's fill</text>
 <clipPath id="clip-holding-on"><rect x="572" y="400" width="340" height="104" rx="20"/></clipPath>
@@ -46,10 +46,10 @@
 <text x="572" y="566" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#C8C8C8" text-anchor="start">on the accent the ring turns warm black</text>
 <clipPath id="clip-let-go-early"><rect x="1066" y="400" width="340" height="104" rx="20"/></clipPath>
 <rect x="1066" y="400" width="340" height="104" rx="20" fill="#3D3D3D"/>
-<path transform="translate(1100.0 436.0) scale(1.3333333333333333)" d="M12,4C14.1,4 16.1,4.8 17.6,6.3C20.7,9.4 20.7,14.5 17.6,17.6C15.8,19.5 13.3,20.2 10.9,19.9L11.4,17.9C13.1,18.1 14.9,17.5 16.2,16.2C18.5,13.9 18.5,10.1 16.2,7.7C15.1,6.6 13.5,6 12,6V10.6L7,5.6L12,0.6V4M6.3,17.6C3.7,15 3.3,11 5.1,7.9L6.6,9.4C5.5,11.6 5.9,14.4 7.8,16.2C8.3,16.7 8.9,17.1 9.6,17.4L9,19.4C8,19 7.1,18.4 6.3,17.6Z" fill="#F8F4F2"/>
+<path transform="translate(1100.0 436.0) scale(1.3333333333333333)" d="M12 18V6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-2.69L23.31 12 20 8.69V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20z" fill="#F8F4F2"/>
 <path d="M1116 427 A25 25 0 0 1 1139.776412907379 444.2745751406263" fill="none" stroke="#D3B997" stroke-width="6" stroke-linecap="round"/>
-<text x="1156" y="444" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#F8F4F2" text-anchor="start">Restart</text>
-<text x="1156" y="480" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#F8F4F2" text-anchor="start">Hold 5 s to restart</text>
+<text x="1156" y="444" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#F8F4F2" text-anchor="start">Screen off</text>
+<text x="1156" y="480" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#F8F4F2" text-anchor="start">Hold 2 s to turn off</text>
 <path d="M1062 452 h-14 M1434 452 h14" stroke="#D3B997" stroke-width="3" stroke-linecap="round"/>
 <text x="1072" y="540" font-family="Braiins Deck Sans" font-size="20" font-weight="700" fill="#F8F4F2" text-anchor="start">Let go early</text>
 <text x="1072" y="566" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#C8C8C8" text-anchor="start">the ring drains, the tile shakes, the hint lights</text>

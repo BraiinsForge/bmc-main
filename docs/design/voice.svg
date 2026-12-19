@@ -38,13 +38,13 @@
 </g>
 <g id="hold">
 <rect x="584" y="404" width="400" height="104" rx="20" fill="#3D3D3D"/>
-<path transform="translate(618.0 440.0) scale(1.3333333333333333)" d="M12,4C14.1,4 16.1,4.8 17.6,6.3C20.7,9.4 20.7,14.5 17.6,17.6C15.8,19.5 13.3,20.2 10.9,19.9L11.4,17.9C13.1,18.1 14.9,17.5 16.2,16.2C18.5,13.9 18.5,10.1 16.2,7.7C15.1,6.6 13.5,6 12,6V10.6L7,5.6L12,0.6V4M6.3,17.6C3.7,15 3.3,11 5.1,7.9L6.6,9.4C5.5,11.6 5.9,14.4 7.8,16.2C8.3,16.7 8.9,17.1 9.6,17.4L9,19.4C8,19 7.1,18.4 6.3,17.6Z" fill="#F8F4F2"/>
+<path transform="translate(618.0 440.0) scale(1.3333333333333333)" d="M12 18V6a6 6 0 0 1 6 6 6 6 0 0 1-6 6m8-2.69L23.31 12 20 8.69V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20z" fill="#F8F4F2"/>
 <path d="M634 431 A25 25 0 1 1 619.3053686926881 476.2254248593737" fill="none" stroke="#D3B997" stroke-width="6" stroke-linecap="round"/>
-<text x="674" y="448" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#F8F4F2" text-anchor="start">Restart</text>
-<text x="674" y="484" font-family="Braiins Deck Sans" fill="#F8F4F2"><tspan font-size="24" font-weight="700">Restarting in 3 s</tspan></text>
+<text x="674" y="448" font-family="Braiins Deck Sans" font-size="24" font-weight="700" fill="#F8F4F2" text-anchor="start">Screen off</text>
+<text x="674" y="484" font-family="Braiins Deck Sans" fill="#F8F4F2"><tspan font-size="24" font-weight="700">Turning off in 1 s</tspan></text>
 <text x="584" y="544" font-family="Braiins Deck Sans" font-size="20" font-weight="700" fill="#F8F4F2" text-anchor="start">A hold counts down</text>
-<text x="584" y="570" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#C8C8C8" text-anchor="start">at rest: Hold 5 s to restart the Deck;</text>
-<text x="584" y="594" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#C8C8C8" text-anchor="start">held: Restarting in 3 s · release to cancel</text>
+<text x="584" y="570" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#C8C8C8" text-anchor="start">at rest: Hold 2 s to turn off;</text>
+<text x="584" y="594" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#C8C8C8" text-anchor="start">held: Turning off in 1 s · release to cancel</text>
 </g>
 <g id="facts">
 <path d="M1096 424 a20 20 0 0 1 20 -20 h360 a20 20 0 0 1 20 20 v62 a20 20 0 0 1 -20 20 h-360 a20 20 0 0 1 -20 -20 z" fill="#1E1E1E"/>

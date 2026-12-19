@@ -657,10 +657,16 @@ Screen = "Success"
 [shot.globals]
 Language = "zh"
 
-# Each scene stages every state of its overlay, the tray's declined restart among them.
+# Each scene stages every state of its overlay: the small trays' declined restart on their main
+# screen, the Deck's in Settings › System.
 [[shot]]
 name = "settings-tray-bmc100"
 scene = "bmc_gallery::overlays::settings_tray_bmc100::Settings Tray"
+frames = 2
+
+[[shot]]
+name = "settings-tray-bmc100-settings"
+scene = "bmc_gallery::overlays::settings_tray_bmc100::Settings"
 frames = 2
 
 [[shot]]

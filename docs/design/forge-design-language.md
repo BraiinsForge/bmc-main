@@ -403,18 +403,18 @@ uses, so that new screens match it.
 
 ### Wording
 
-| Pattern                  | Wording                                                                                                                                            | Example                                                                                |
-| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| The state                | a bold "On" or "Off" on a tile; a detail follows a middle dot                                                                                      | "On · Rainbow"                                                                         |
-| A wait                   | the action's verb in "-ing" and "…", shown only after 300 ms without an answer                                                                     | "Turning on…", "Deleting…", "Saving…"                                                  |
-| A failure                | "Couldn't" and the action; a tile shows it for a few seconds, a dialog keeps it in its text                                                        | "Couldn't turn on", "Couldn't save the alarm"                                          |
-| Why a control cannot act | "Needs" and what is missing, where the state word would stand                                                                                      | "Needs Wi-Fi", "Needs the clock set"                                                   |
-| A hold                   | at rest, how long to hold and what it does; while held, a countdown and how to stop                                                                | "Hold 5 s to restart the Deck", "Restarting in 3 s · release to cancel"                |
-| A question               | the title asks about one action, the text says what happens, the confirming button repeats the title's verb and the other keeps things as they are | "Delete alarm?" · "Cancel" / "Delete"; "Discard changes?" · "Keep editing" / "Discard" |
-| Facts in one line        | joined by a middle dot                                                                                                                             | "On · Rainbow", "Restarting in 3 s · release to cancel"                                |
-| An ellipsis              | one character, "…", never three dots                                                                                                               | "Turning on…"                                                                          |
-| Contractions             | used, as people speak                                                                                                                              | "can't", "couldn't", "won't"                                                           |
-| Case                     | sentence case, as in [Typography](#case)                                                                                                           | "Add alarm", "Edit alarm"                                                              |
+| Pattern                  | Wording                                                                                                                                            | Example                                                                                                                |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| The state                | a bold "On" or "Off" on a tile; a detail follows a middle dot                                                                                      | "On · Rainbow"                                                                                                         |
+| A wait                   | the action's verb in "-ing" and "…", shown only after 300 ms without an answer                                                                     | "Turning on…", "Deleting…", "Saving…"                                                                                  |
+| A failure                | "Couldn't" and the action; a tile shows it for a few seconds, a dialog keeps it in its text                                                        | "Couldn't turn on", "Couldn't save the alarm"                                                                          |
+| Why a control cannot act | "Needs" and what is missing, where the state word would stand                                                                                      | "Needs Wi-Fi", "Needs the clock set"                                                                                   |
+| A hold                   | at rest, how long to hold and what it does; while held, a countdown and how to stop                                                                | no screen holds yet; a Quick Settings tile would read "Hold 2 s to turn off", "Turning off in 1 s · release to cancel" |
+| A question               | the title asks about one action, the text says what happens, the confirming button repeats the title's verb and the other keeps things as they are | "Delete alarm?" · "Cancel" / "Delete"; "Discard changes?" · "Keep editing" / "Discard"                                 |
+| Facts in one line        | joined by a middle dot                                                                                                                             | "On · Rainbow", "Turning off in 1 s · release to cancel"                                                               |
+| An ellipsis              | one character, "…", never three dots                                                                                                               | "Turning on…"                                                                                                          |
+| Contractions             | used, as people speak                                                                                                                              | "can't", "couldn't", "won't"                                                                                           |
+| Case                     | sentence case, as in [Typography](#case)                                                                                                           | "Add alarm", "Edit alarm"                                                                                              |
 
 ### Translation
 
@@ -795,8 +795,8 @@ the corner's rounding begins, so a long title ellipsises before it. The nav tile
 
 - **On** fills with the accent and shows the icon filled; **off** is `surface_container_highest` with the icon in
   outline (see [On and off](#on-and-off)).
-- **Tap or hold:** a tile does one or the other. A hold tile, such as Restart, shows its hint where the state would be
-  and fills the ring.
+- **Tap or hold:** a tile does one or the other. A hold tile, such as a Quick Settings tile that turns the screen off,
+  shows its hint where the state would be and fills the ring.
 - **Pending, failed, disabled and let go early** as in [States](#states).
 
 ### Nav tile
@@ -885,6 +885,9 @@ viewport leaves no outside to tap.
   (filled); a destructive action in a form, such as Delete, sits at the far left.
 - **A form** brings its own content and states its own size; it exists only where that size fits.
 - **A dialog over a dialog** is the second built over the first, which then sinks under its scrim as a page does.
+- **An action that cannot be taken back,** such as restarting the device, asks first: a question as the title, what will
+  happen as the text, Cancel and the action. The dialog stays while the request is out, the action reading what is
+  happening ("Restarting…"), and a failure takes the text's place until the dialog closes.
 - It opens and closes at once, and the size comes from the viewport alone, since a widget cannot measure its text.
 
 ### Time wheel

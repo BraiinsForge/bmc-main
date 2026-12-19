@@ -224,8 +224,7 @@ fn night_mode_group(intl: &Intl, tier: Tier, icons: ControlIcons, night: NightMo
 }
 
 /// All control groups in spec order, split into the ± pair groups
-/// (volume/brightness) and the single-button groups. On the Large tier
-/// the two halves concatenate into one row; medium/small render them as two rows.
+/// (volume/brightness) and the single-button groups, which [`control_rows`] lays out.
 /// `wifi` is true only when the WiFi button applies (caps gate, not
 /// in setup mode). While the notice is up, every group but the action's own
 /// is dimmed and disabled.
@@ -329,9 +328,9 @@ pub(super) fn control_groups(
     (pairs, singles)
 }
 
-/// The control row nodes: one row (pairs + singles) on the Large tier, two
-/// rows ([pairs], [singles]) on medium/small, each row centered. Empty rows
-/// are dropped entirely.
+/// The control row nodes: one row (pairs + singles) on a tier that captions its groups,
+/// two rows ([pairs], [singles]) on the bare round one, each row centred.
+/// Empty rows are dropped entirely.
 pub(super) fn control_rows(tier: Tier, pairs: Vec<Node>, singles: Vec<Node>) -> Vec<Node> {
     let centered = |groups: Vec<Node>| {
         col(
@@ -367,7 +366,7 @@ pub(super) fn control_rows(tier: Tier, pairs: Vec<Node>, singles: Vec<Node>) -> 
 #[cfg(test)]
 mod tests {
     use bmc_render::tree::Draw;
-    use bmc_render::ui::{Color, Fill, GRAY_50, TRANSPARENT, WHITE};
+    use bmc_render::ui::{Color, Fill, TRANSPARENT};
 
     use super::*;
     use crate::ui::notice::DIMMED;
@@ -378,11 +377,7 @@ mod tests {
     /// The disc spends its room on the chord-safe band.
     #[test]
     fn only_the_labeled_tiers_caption_their_buttons() {
-        for (panel, labeled) in [
-            (wide_panel(), true),
-            (narrow_panel(), true),
-            (round_panel(), false),
-        ] {
+        for (panel, labeled) in [(narrow_panel(), true), (round_panel(), false)] {
             let mut texts = Vec::new();
             collect_texts(
                 &build_with_controls(panel, all_controls(), None),
@@ -404,10 +399,6 @@ mod tests {
     /// Labels render verbatim, so the widest must fit its group.
     /// A wrapped label costs a line the 320px stack cannot spare,
     /// which is why BMM101 captions at 12pt and not at 14.
-    ///
-    /// The Deck goes unchecked: the same estimate says its 20pt label
-    /// overruns 180px, and it ships that way, so either the glyphs are
-    /// narrower than the estimate or the label wraps and nobody minds.
     #[test]
     fn the_widest_label_fits_a_bmm101_group() {
         let captions = tier_for(&narrow_panel())
@@ -444,7 +435,7 @@ mod tests {
             out
         };
 
-        let minimal = keys(wide_panel(), WifiView::Idle, Controls::default());
+        let minimal = keys(round_panel(), WifiView::Idle, Controls::default());
         assert!(
             minimal.iter().any(|k| k == CLOSE_KEY),
             "{CLOSE_KEY} always renders"
@@ -464,7 +455,7 @@ mod tests {
             "wifi button renders when the panel supports it"
         );
 
-        let full = keys(wide_panel(), WifiView::Idle, all_controls());
+        let full = keys(round_panel(), WifiView::Idle, all_controls());
         for key in [
             BRIGHTNESS_DOWN_KEY,
             BRIGHTNESS_UP_KEY,
@@ -478,13 +469,13 @@ mod tests {
             assert!(full.iter().any(|k| k == key), "{key} renders when enabled");
         }
 
-        let mut no_wifi_panel = wide_panel();
+        let mut no_wifi_panel = round_panel();
         no_wifi_panel.wifi_button = false;
         let no_wifi = keys(no_wifi_panel, WifiView::Idle, all_controls());
         assert!(!no_wifi.iter().any(|k| k == WIFI_RECONFIG_KEY));
 
         let setup = keys(
-            wide_panel(),
+            round_panel(),
             WifiView::Setup {
                 ap_ssid: "Deck ABCD",
             },
@@ -496,7 +487,7 @@ mod tests {
 
     /// The night button's circle fill and icon tint.
     fn night_colors(controls: Controls<'_>) -> (Color, Color) {
-        let tree = build_with_controls(wide_panel(), controls, None);
+        let tree = build_with_controls(round_panel(), controls, None);
         let draws = find_canvas(&tree, NIGHT_MODE_KEY).expect("BUG: night canvas must exist");
         let Draw::Circle {
             fill: Fill::Solid(fill),
@@ -515,7 +506,7 @@ mod tests {
     /// touches; the held button stays lit and live, and so does close.
     #[test]
     fn the_notice_dims_and_disables_every_other_button() {
-        for panel in [wide_panel(), narrow_panel(), round_panel()] {
+        for panel in [narrow_panel(), round_panel()] {
             let tree = build_with_controls(panel, all_controls(), Some(&held_status()));
             let held = canvas_brightness(&tree, RESTART_KEY).expect("BUG: the held button renders");
             assert_close(held, 1.0, "the held button stays lit");
@@ -572,7 +563,7 @@ mod tests {
             pressed: Some(VOLUME_UP_KEY),
             ..Controls::default()
         };
-        let tree = build_with_controls(wide_panel(), controls, None);
+        let tree = build_with_controls(round_panel(), controls, None);
         let draws = find_canvas(&tree, VOLUME_UP_KEY).expect("BUG: volume-up canvas must exist");
         let Draw::Circle {
             fill: Fill::Solid(fill),
@@ -599,40 +590,12 @@ mod tests {
         assert_eq!(fill, CIRCLE_FILL, "only the pressed button inverts");
     }
 
-    #[test]
-    fn large_tier_hold_hint_stays_legible_over_the_progress_circle() {
-        let controls = Controls {
-            restart: true,
-            ..Controls::default()
-        };
-        let held = status_at(Action::Restart, holding(0.15));
-        assert_eq!(
-            text_color(
-                &build_with_controls(wide_panel(), controls, Some(&held)),
-                "hold 5 seconds",
-            ),
-            Some(WHITE),
-        );
-
-        let resting = Controls {
-            restart: true,
-            ..Controls::default()
-        };
-        assert_eq!(
-            text_color(
-                &build_with_controls(wide_panel(), resting, None),
-                "hold 5 seconds",
-            ),
-            Some(GRAY_50),
-        );
-    }
-
     /// Every status reads on the notice alone:
     /// no layout keeps a line of its own for it, nor for the night end time.
     #[test]
     fn no_layout_keeps_a_caption_line() {
         let failed = status_at(Action::Restart, Phase::Failed);
-        for panel in [wide_panel(), narrow_panel(), round_panel()] {
+        for panel in [narrow_panel(), round_panel()] {
             let mut texts = Vec::new();
             collect_texts(
                 &build_with_controls(panel, all_controls(), Some(&failed)),
@@ -650,7 +613,7 @@ mod tests {
     }
 
     fn assert_control_rows_fit(status: Option<&Status>) {
-        for panel in [wide_panel(), narrow_panel(), round_panel()] {
+        for panel in [narrow_panel(), round_panel()] {
             let tree = build_tree(
                 &english(),
                 Some("braiins-deck"),

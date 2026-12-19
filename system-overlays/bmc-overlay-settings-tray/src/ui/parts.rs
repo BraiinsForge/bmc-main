@@ -23,7 +23,7 @@
 
 use super::{
     CIRCLE_FILL, CIRCLE_PRESSED, CLOSE_GLYPH, CLOSE_KEY, CLOSE_TARGET, HOLD_ALPHA_FULL_AT,
-    HOLD_FILL, Hold, ICON_PRESSED_TINT, Panel, Tier, WIDE_QR_QUIET_ZONE, WifiIcons, WifiView,
+    HOLD_FILL, Hold, ICON_PRESSED_TINT, Panel, QR_QUIET_ZONE, Tier, WifiIcons, WifiView,
 };
 use std::time::Duration;
 
@@ -35,24 +35,22 @@ use bmc_render::ui::{
 };
 use bmc_system_overlay::DisplayShape;
 
+/// One line of `words` in `style`, cut with an ellipsis where it runs out of room.
+pub(crate) fn line(mut style: TextStyle, words: impl Into<String>) -> Node {
+    style.text_overflow = TextOverflow::Ellipsis;
+    Node::Paragraph {
+        props: PropsData::default(),
+        base_style: style,
+        spans: vec![bmc_render::ui::Span::plain(words)],
+    }
+}
+
 pub(super) fn text_style(size: u32, color: Color) -> TextStyle {
     TextStyle {
         size,
         color,
         ..TextStyle::default()
     }
-}
-
-/// A runtime string on one line, ending in "…" past `max_width` px.
-pub(super) fn capped_text(s: &str, size: u32, max_width: u32) -> Node {
-    text(
-        s,
-        TextStyle {
-            max_width,
-            text_overflow: TextOverflow::Ellipsis,
-            ..text_style(size, WHITE)
-        },
-    )
 }
 
 pub(super) fn fixed_width(width: f32) -> Node {
@@ -114,17 +112,21 @@ pub(super) fn header_row(header: &str, size: u32) -> Node {
 /// a network to join from a phone, not the one the device is on.
 pub(super) fn setup_badge(intl: &Intl, size: u32) -> Node {
     text(
-        format_message!(
-            intl,
-            default_message: "SETUP",
-            description: "Settings tray, short badge in capitals beside the Wi-Fi setup network's name; five characters or fewer",
-        ),
+        setup_badge_label(intl),
         TextStyle {
             size,
             weight: FontWeight::BOLD,
             color: GREEN_50,
             ..TextStyle::default()
         },
+    )
+}
+
+pub(super) fn setup_badge_label(intl: &Intl) -> String {
+    format_message!(
+        intl,
+        default_message: "SETUP",
+        description: "Settings tray, short badge in capitals beside the Wi-Fi setup network's name; five characters or fewer",
     )
 }
 
@@ -138,6 +140,15 @@ pub(super) fn ethernet(intl: &Intl) -> String {
         intl,
         default_message: "Ethernet",
         description: "Settings tray, in place of the network name while the device is online through its cable",
+    )
+}
+
+/// In place of the network name while no Wi-Fi is configured.
+pub(super) fn not_configured(intl: &Intl) -> String {
+    format_message!(
+        intl,
+        default_message: "Not configured",
+        description: "Settings tray, in place of the network name when no Wi-Fi is configured",
     )
 }
 
@@ -404,7 +415,7 @@ pub(super) fn ip_qr(ip: &str, size: f32) -> Node {
             style: QrStyle {
                 dark: BLACK,
                 light: WHITE,
-                quiet_zone: WIDE_QR_QUIET_ZONE,
+                quiet_zone: QR_QUIET_ZONE,
             },
             text: format!("http://{ip}"),
         }],
@@ -646,7 +657,7 @@ mod tests {
                 ..Controls::default()
             };
             let status = status_at(Action::Restart, holding(progress));
-            let tree = build_with_controls(wide_panel(), controls, Some(&status));
+            let tree = build_with_controls(round_panel(), controls, Some(&status));
             assert!(
                 find_canvas(&tree, RESTART_KEY).is_some(),
                 "the restart button remains present at every hold progress",
@@ -654,7 +665,7 @@ mod tests {
             find_hold_circle_for_key(&tree, RESTART_KEY)
         };
         let resting = build_with_controls(
-            wide_panel(),
+            round_panel(),
             Controls {
                 restart: true,
                 ..Controls::default()

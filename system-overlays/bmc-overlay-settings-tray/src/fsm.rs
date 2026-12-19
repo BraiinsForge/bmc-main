@@ -38,7 +38,7 @@ pub(crate) const WIFI_HOLD: Duration = Duration::from_secs(5);
 /// about 20 s more, and its button stays off until the wait covers that.
 pub(crate) const RECONFIGURE_TIMEOUT: Duration = Duration::from_secs(30);
 /// Max wait after firing restart before giving up and showing the error.
-const RESTART_TIMEOUT: Duration = Duration::from_secs(10);
+pub(crate) const RESTART_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long the transient failure message stays up.
 pub(crate) const ERROR_DISPLAY: Duration = Duration::from_secs(3);
 
@@ -110,6 +110,20 @@ impl ButtonState {
         };
         *self = next;
         action
+    }
+
+    /// Setup confirmed in a question rather than held for: at rest, or retried after a failure,
+    /// the request goes out at once.
+    pub fn confirm(&mut self, now: Instant) -> FsmAction {
+        match *self {
+            ButtonState::Idle { .. } => {
+                *self = ButtonState::Pending { since: now };
+                FsmAction::SendReconfigure
+            }
+            ButtonState::Holding { .. } | ButtonState::Pending { .. } | ButtonState::Active => {
+                FsmAction::None
+            }
+        }
     }
 
     /// Advance on a wifi_ap event. `active` is whether setup mode is on.
@@ -253,6 +267,20 @@ impl RestartState {
         };
         *self = next;
         action
+    }
+
+    /// A restart confirmed in a question rather than held for: at rest, or retried after a failure,
+    /// the request goes out at once.
+    pub fn confirm(&mut self, now: Instant) -> RestartAction {
+        match *self {
+            RestartState::Idle { .. } => {
+                *self = RestartState::Pending { since: now };
+                RestartAction::SendRestart
+            }
+            RestartState::Holding { .. }
+            | RestartState::Pending { .. }
+            | RestartState::Cooldown { .. } => RestartAction::None,
+        }
     }
 
     /// A restart_declined event arrived: surface the reason and lock out

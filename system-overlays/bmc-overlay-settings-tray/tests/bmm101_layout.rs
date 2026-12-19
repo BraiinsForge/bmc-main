@@ -18,9 +18,8 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
-//! Resting-layout regressions run through the real flex layout: the Large tier
-//! splits into two equal halves with every control circle in the bottom one,
-//! and BMM101's address table cuts its values, never its labels.
+//! Resting-layout regressions run through the real flex layout:
+//! BMM101's controls fit its panel, and its address table cuts its values, never its labels.
 //!
 //! The probe renderer wraps paragraphs like a real text backend: constrained
 //! below its natural width, a paragraph breaks into more lines the narrower
@@ -38,10 +37,9 @@
     reason = "test geometry is far below f32 mantissa precision"
 )]
 
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use bmc_intl::{Intl, Language};
-use bmc_overlay_settings_tray::ui::{Action, Hold, Phase, Status};
 use bmc_overlay_settings_tray::{SettingsTrayRenderState, SettingsTrayView, render_settings_tray};
 use bmc_render::gpu::mesh::MeshDrawArgs;
 use bmc_render::renderer::prelude::*;
@@ -463,60 +461,6 @@ impl RenderOffscreen for ProbeRenderer {
     }
 }
 
-#[test]
-fn large_tier_controls_sit_in_the_bottom_half() {
-    assert_controls_in_the_bottom_half("braiins-deck", "Braiins-WiFi");
-}
-
-#[test]
-fn a_long_hostname_and_ssid_keep_the_controls_in_the_bottom_half() {
-    assert_controls_in_the_bottom_half(&"braiins-deck-".repeat(6), &"a-network-name-".repeat(5));
-}
-
-fn assert_controls_in_the_bottom_half(hostname: &str, ssid: &str) {
-    let mut view = SettingsTrayView::resting().with_caps(Some(DECK_CAPS));
-    view.hostname = Some(hostname.to_owned());
-    view.ip = Some("192.168.1.42".to_owned());
-    view.wifi_signal = Some(-52);
-    view.ssid = Some(ssid.to_owned());
-
-    let now = Instant::now();
-    let mut state = SettingsTrayRenderState::new(now);
-    let mut renderer = ProbeRenderer::default();
-    let _ = render_settings_tray(
-        &mut renderer,
-        DECK,
-        &mut state,
-        &view,
-        &english(),
-        OverlayFrame {
-            kind: FrameKind::Fresh,
-            layering: Layering::Unlayered,
-            now,
-        },
-    );
-
-    assert!(
-        !renderer.circles.is_empty(),
-        "the Large tier must render round control buttons"
-    );
-    // The probe's coarse text metrics shift the flow by a few pixels, so
-    // assert the circle centers (not edges) against the middle: the collapsed
-    // layout put them a full hundred pixels above it.
-    let middle = DECK.height as f32 / 2.0;
-    for (cx, cy, r) in &renderer.circles {
-        assert!(
-            *cy >= middle,
-            "control circle at ({cx}, {cy}) r={r} must center below the \
-             panel middle {middle}"
-        );
-        assert!(
-            cy + r <= DECK.height as f32 + 1e-3,
-            "control circle at ({cx}, {cy}) r={r} must stay on the panel"
-        );
-    }
-}
-
 /// Bottom edge of BMM101's close target: the compact tier's 16 px corner inset
 /// plus the 48 px square.
 const BMM101_CLOSE_BOTTOM: f32 = 64.0;
@@ -590,47 +534,6 @@ fn bmm101_controls_fit_between_the_close_target_and_the_bottom_edge() {
 }
 
 #[test]
-fn large_tier_hold_circle_is_centered_on_its_button() {
-    let mut view = SettingsTrayView::resting().with_caps(Some(DECK_CAPS));
-    view.status = Some(Status {
-        action: Action::Restart,
-        phase: Phase::Holding(Hold::new(
-            Duration::from_millis(2_500),
-            Duration::from_secs(5),
-        )),
-        reason: None,
-    });
-
-    let now = Instant::now();
-    let mut state = SettingsTrayRenderState::new(now);
-    let mut renderer = ProbeRenderer::default();
-    let _ = render_settings_tray(
-        &mut renderer,
-        DECK,
-        &mut state,
-        &view,
-        &english(),
-        OverlayFrame {
-            kind: FrameKind::Fresh,
-            layering: Layering::Unlayered,
-            now,
-        },
-    );
-
-    let &(hold_x, hold_y, _) = renderer
-        .circles
-        .iter()
-        .find(|(_, _, r)| (*r - 84.0).abs() < 1e-3)
-        .expect("BUG: a half-held Large-tier button must draw an 84px circle");
-    assert!(
-        renderer.circles.iter().any(|(x, y, r)| {
-            (*r - 56.0).abs() < 1e-3 && (*x - hold_x).abs() < 1e-3 && (*y - hold_y).abs() < 1e-3
-        }),
-        "the hold circle must share its center with the held button",
-    );
-}
-
-#[test]
 fn bmm101_cuts_a_long_value_and_keeps_every_label_whole() {
     let mut view = SettingsTrayView::resting().with_caps(Some(BMM101_CAPS));
     view.hostname = Some("braiins-mini-".repeat(4));
@@ -671,38 +574,48 @@ fn bmm101_cuts_a_long_value_and_keeps_every_label_whole() {
 
 #[test]
 fn the_layout_follows_the_size_the_tray_renders_at() {
-    let view = SettingsTrayView::resting().with_caps(Some(DECK_CAPS));
-    let labels_at = |size| {
-        let now = Instant::now();
-        let mut state = SettingsTrayRenderState::new(now);
-        let mut renderer = ProbeRenderer::default();
-        let _ = render_settings_tray(
-            &mut renderer,
-            size,
-            &mut state,
-            &view,
-            &english(),
-            OverlayFrame {
-                kind: FrameKind::Fresh,
-                layering: Layering::Unlayered,
-                now,
-            },
-        );
-        renderer
-            .paragraphs
-            .into_iter()
-            .map(|(text, _)| text)
-            .collect::<Vec<_>>()
-    };
-
-    let wide = labels_at(DECK);
+    let wide = labels_at(DECK, DECK_CAPS);
     assert!(
         !wide.iter().any(|t| t == "Connection"),
-        "{DECK:?} lays out wide: {wide:?}"
+        "{DECK:?} lays out the Deck's main page: {wide:?}"
     );
-    let compact = labels_at(BMM101);
+    let compact = labels_at(BMM101, DECK_CAPS);
     assert!(
         compact.iter().any(|t| t == "Connection"),
         "{BMM101:?} lays out compact: {compact:?}"
     );
+}
+
+#[test]
+fn only_the_decks_tray_offers_settings() {
+    let offers = |size, caps| labels_at(size, caps).iter().any(|t| t == "Settings");
+    assert_eq!(
+        (offers(DECK, DECK_CAPS), offers(BMM101, BMM101_CAPS)),
+        (true, false)
+    );
+}
+
+/// The words a resting tray with `caps` draws at `size`.
+fn labels_at(size: OverlayViewport, caps: SettingsCaps) -> Vec<String> {
+    let view = SettingsTrayView::resting().with_caps(Some(caps));
+    let now = Instant::now();
+    let mut state = SettingsTrayRenderState::new(now);
+    let mut renderer = ProbeRenderer::default();
+    let _ = render_settings_tray(
+        &mut renderer,
+        size,
+        &mut state,
+        &view,
+        &english(),
+        OverlayFrame {
+            kind: FrameKind::Fresh,
+            layering: Layering::Unlayered,
+            now,
+        },
+    );
+    renderer
+        .paragraphs
+        .into_iter()
+        .map(|(text, _)| text)
+        .collect()
 }

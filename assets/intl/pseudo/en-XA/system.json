@@ -9,6 +9,11 @@
     "translation": "[Şŧȧȧřŧīƞɠ şḗḗŧŭŭƥ Ẇī-Ƒī...]",
     "description": "Device-info setup title while the device's own network is coming up"
   },
+  "+VdwzdCxqV": {
+    "source": "Can't restart now: {reason}",
+    "translation": "[Ƈȧȧƞ'ŧ řḗḗşŧȧȧřŧ ƞǿǿẇ: {reason}]",
+    "description": "Settings › System, under Restart for a few seconds after the Deck refused to restart; reason is the Deck's own sentence, such as An upgrade is in progress"
+  },
   "+oTfHJv+oS": {
     "source": "Choose the first day of the week",
     "translation": "[Ƈħǿǿǿǿşḗḗ ŧħḗḗ ƒīřşŧ ḓȧȧẏ ǿǿƒ ŧħḗḗ ẇḗḗḗḗķ]",
@@ -53,6 +58,11 @@
     "source": "Back",
     "translation": "[Ɓȧȧƈķ]",
     "description": "Device-info Wi-Fi setup, the on-screen keyboard's button that closes it unchanged and returns to the form of a network typed in by hand; keep it short"
+  },
+  "/SXti4NZCR": {
+    "source": "Settings",
+    "translation": "[Şḗḗŧŧīƞɠş]",
+    "description": "Settings, the title at the top left, beside the Back button"
   },
   "/UsRkMLyI2": {
     "source": "Setting up…",
@@ -164,6 +174,11 @@
     "translation": "[Īƞṽȧȧŀīḓ ƒīḗḗŀḓ ƞȧȧḿḗḗ: {key}!]",
     "description": "Error on a widget setting with a malformed field; key is the field's name"
   },
+  "35tQ81W9Zc": {
+    "source": "Start",
+    "translation": "[Şŧȧȧřŧ]",
+    "description": "Asked before Settings starts Wi-Fi setup, the button that starts it; the verb of the question above it, Start Wi-Fi setup?"
+  },
   "3KMjhU/aZV": {
     "source": "Restarting {device_name}...",
     "translation": "[Řḗḗşŧȧȧřŧīƞɠ {device_name}...]",
@@ -173,6 +188,11 @@
     "source": "Password",
     "translation": "[Ƥȧȧşşẇǿǿřḓ]",
     "description": "Device-info Wi-Fi setup, the placeholder in the empty field the network's password is typed into"
+  },
+  "3Vksz6BO3v": {
+    "source": "on at {time}",
+    "translation": "[ǿǿƞ ȧȧŧ {time}]",
+    "description": "Settings tray main page, after Night Mode's Off: when its schedule turns it on; time is such as 22:00"
   },
   "3quk+sAOTG": {
     "source": "{limit, plural, one {Widget package rejected: archive holds more than {limit} file or folder.} other {Widget package rejected: archive holds more than {limit} files and folders.}}",
@@ -193,6 +213,11 @@
     "source": "WPA",
     "translation": "[ẆƤȦ]",
     "description": "Device-info Wi-Fi setup, a security type; WPA is a product name"
+  },
+  "5/oCa8j/dS": {
+    "source": "Reconfigure Wi-Fi",
+    "translation": "[Řḗḗƈǿǿƞƒīɠŭŭřḗḗ Ẇī-Ƒī]",
+    "description": "Settings › Network, the title of the row that asks before it starts Wi-Fi setup over"
   },
   "5E2DQVd7xu": {
     "source": "This widget has been stopped",
@@ -248,6 +273,16 @@
     "source": "{primary} {secondary}",
     "translation": "[{primary} {secondary}]",
     "description": "Relative time, the two segments side by side: 7m 30s"
+  },
+  "66OsX/Rmz7": {
+    "source": "Restarting…",
+    "translation": "[Řḗḗşŧȧȧřŧīƞɠ…]",
+    "description": "Asked before Settings restarts the Deck, the Restart button while the Deck goes down"
+  },
+  "6HtpeFGawJ": {
+    "source": "Wi-Fi setup is open on the screen",
+    "translation": "[Ẇī-Ƒī şḗḗŧŭŭƥ īş ǿǿƥḗḗƞ ǿǿƞ ŧħḗḗ şƈřḗḗḗḗƞ]",
+    "description": "Settings tray main page in Wi-Fi setup mode, under the SETUP badge: the setup waits on the device's own screen, behind Settings"
   },
   "6g85nAn7eL": {
     "source": "Package upgrade failed!",
@@ -349,10 +384,20 @@
     "translation": "[Ƈǿǿƞŧīƞŭŭḗḗ ẇīŧħ ḓḗḗƒȧȧŭŭŀŧş]",
     "description": "Device-info setup, a button on the settings step that finishes the setup on the device itself, keeping the settings it already has, instead of in a web browser; keep it short"
   },
+  "BMkojZoTtL": {
+    "source": "Settings",
+    "translation": "[Şḗḗŧŧīƞɠş]",
+    "description": "Settings tray, the button at the top of the main page that opens Settings"
+  },
   "BsQpa08si4": {
     "source": "Color is required for this effect type.",
     "translation": "[Ƈǿǿŀǿǿř īş řḗḗɋŭŭīřḗḗḓ ƒǿǿř ŧħīş ḗḗƒƒḗḗƈŧ ŧẏƥḗḗ.]",
     "description": "Error on the LED test page when the chosen light effect needs a color and none is given"
+  },
+  "C/qYib9yGw": {
+    "source": "Couldn't restart. Try again.",
+    "translation": "[Ƈǿǿŭŭŀḓƞ'ŧ řḗḗşŧȧȧřŧ. Ŧřẏ ȧȧɠȧȧīƞ.]",
+    "description": "Asked before Settings restarts the Deck, in place of the text under the question once the Deck did not restart"
   },
   "C9S9Si98Va": {
     "source": "Invalid ID!",
@@ -479,6 +524,11 @@
     "translation": "[Şḗḗŧ ŭŭƥ ǿǿƞ{br}ŧħīş ḓḗḗṽīƈḗḗ]",
     "description": "Device-info Wi-Fi setup, a two-line switch segment: pick the network on the device's own screen. The other segment reads 'Set up in a web browser'. br breaks the name onto its second line; place it to split the name into two even lines"
   },
+  "G2qceDwC9F": {
+    "source": "Restarting…",
+    "translation": "[Řḗḗşŧȧȧřŧīƞɠ…]",
+    "description": "Settings › System, under Restart once the restart was confirmed, while the Deck goes down"
+  },
   "G57QrXQYg5": {
     "source": "Other…",
     "translation": "[Ǿŧħḗḗř…]",
@@ -519,6 +569,11 @@
     "translation": "[Ƈǿǿƞƞḗḗƈŧḗḗḓ ƀŭŭŧ ƞǿǿŧħīƞɠ ħȧȧƥƥḗḗƞş?]",
     "description": "Device-info setup, first line of the headline above the QR code"
   },
+  "GyqsvqeN4a": {
+    "source": "Turning off…",
+    "translation": "[Ŧŭŭřƞīƞɠ ǿǿƒƒ…]",
+    "description": "Settings tray main page, a tile's state while it waits to turn off, such as Night Mode"
+  },
   "H/F400Zh8S": {
     "source": "{value} is not a valid IPv4.",
     "translation": "[{value} īş ƞǿǿŧ ȧȧ ṽȧȧŀīḓ ĪƤṽ4.]",
@@ -549,6 +604,11 @@
     "translation": "[ǾƑƑĿĪȠḖ]",
     "description": "Small chip in the screen corner while the device has no network connection; shown in capitals where the script has them"
   },
+  "IA55l4u9ci": {
+    "source": "Wi-Fi",
+    "translation": "[Ẇī-Ƒī]",
+    "description": "Settings › Network, label of the Wi-Fi network the Deck is on"
+  },
   "IDaiHN/uXI": {
     "source": "Unexpected Boser response!",
     "translation": "[Ŭƞḗḗẋƥḗḗƈŧḗḗḓ Ɓǿǿşḗḗř řḗḗşƥǿǿƞşḗḗ!]",
@@ -558,6 +618,11 @@
     "source": "Failed to join the Wi-Fi network!",
     "translation": "[Ƒȧȧīŀḗḗḓ ŧǿǿ ĵǿǿīƞ ŧħḗḗ Ẇī-Ƒī ƞḗḗŧẇǿǿřķ!]",
     "description": "Error when connecting to a Wi-Fi network failed and the cause is neither a wrong password nor a missing network"
+  },
+  "ILISe8xgOW": {
+    "source": "Can't restart now: {reason}",
+    "translation": "[Ƈȧȧƞ'ŧ řḗḗşŧȧȧřŧ ƞǿǿẇ: {reason}]",
+    "description": "Asked before Settings restarts the Deck, in place of the text under the question once the Deck refused; reason is the Deck's own sentence, such as An upgrade is in progress"
   },
   "IguTkPDg/H": {
     "source": "Choose a snooze duration",
@@ -629,6 +694,11 @@
     "translation": "[Ŀīƞḗḗ {line}: ƀřȧȧƈķḗḗŧş ḿŭŭşŧ ħǿǿŀḓ ȧȧƞ ĪƤṽ6 ȧȧḓḓřḗḗşş.]",
     "description": "Error under an account's allowed hosts list; line is the entry's line number"
   },
+  "LeGYl4KBkv": {
+    "source": "Off",
+    "translation": "[Ǿƒƒ]",
+    "description": "Settings tray main page, the state of a tile that is off, such as Night Mode; short"
+  },
   "Lfe9zEjKaa": {
     "source": "Line {line}: a wildcard needs a domain right after \"*.\".",
     "translation": "[Ŀīƞḗḗ {line}: ȧȧ ẇīŀḓƈȧȧřḓ ƞḗḗḗḗḓş ȧȧ ḓǿǿḿȧȧīƞ řīɠħŧ ȧȧƒŧḗḗř \"*.\".]",
@@ -643,11 +713,6 @@
     "source": "This slot does not exist!",
     "translation": "[Ŧħīş şŀǿǿŧ ḓǿǿḗḗş ƞǿǿŧ ḗḗẋīşŧ!]",
     "description": "Error on a widget's row or column in a combined scene"
-  },
-  "LmOJe5rX2r": {
-    "source": "Wi-Fi Connection",
-    "translation": "[Ẇī-Ƒī Ƈǿǿƞƞḗḗƈŧīǿǿƞ]",
-    "description": "Settings tray, header over the connected network"
   },
   "LyJkem2Xkh": {
     "source": "or scan the QR code",
@@ -704,10 +769,20 @@
     "translation": "[Ƈȧȧƞƞǿǿŧ ƈħḗḗƈķ ƒǿǿř ŭŭƥɠřȧȧḓḗḗ: ƞǿǿ ƥȧȧƈķȧȧɠḗḗş ȧȧřḗḗ ƥŭŭƀŀīşħḗḗḓ ƒǿǿř ƒīřḿẇȧȧřḗḗ {firmware} ẏḗḗŧ.]",
     "description": "Error when checking for an upgrade before the packages for a firmware version are released; firmware is a version such as 26.10"
   },
+  "O2LsiRVNWf": {
+    "source": "Restart",
+    "translation": "[Řḗḗşŧȧȧřŧ]",
+    "description": "Asked before Settings restarts the Deck, the button that restarts it"
+  },
   "OCm3mUiaLn": {
     "source": "Choose a temperature unit",
     "translation": "[Ƈħǿǿǿǿşḗḗ ȧȧ ŧḗḗḿƥḗḗřȧȧŧŭŭřḗḗ ŭŭƞīŧ]",
     "description": "Error under the temperature unit field when nothing is chosen"
+  },
+  "OLau2upAmc": {
+    "source": "Network",
+    "translation": "[Ƞḗḗŧẇǿǿřķ]",
+    "description": "Settings, the network category: its entry in the category list and its page's title"
   },
   "OWV4zp14B/": {
     "source": "Activating packages",
@@ -798,6 +873,11 @@
     "source": "Failed to save the number format!",
     "translation": "[Ƒȧȧīŀḗḗḓ ŧǿǿ şȧȧṽḗḗ ŧħḗḗ ƞŭŭḿƀḗḗř ƒǿǿřḿȧȧŧ!]",
     "description": "Error when the device could not store how numbers are grouped and punctuated"
+  },
+  "Rq9OznqqHX": {
+    "source": "off at {time}",
+    "translation": "[ǿǿƒƒ ȧȧŧ {time}]",
+    "description": "Settings tray main page, after Night Mode's On: when its schedule turns it off; time is such as 06:30"
   },
   "S615Bp6/AD": {
     "source": "Widget package rejected: not a valid NAR archive.",
@@ -1074,11 +1154,6 @@
     "translation": "[Řḗḗşŧȧȧřŧ {device_name} ŧǿǿ ŧřẏ ȧȧɠȧȧīƞ]",
     "description": "Device-info setup failure line asking the user to restart; device_name is the product name"
   },
-  "YCJHkln//6": {
-    "source": "Join this network from your phone to reconfigure Wi-Fi.",
-    "translation": "[Ĵǿǿīƞ ŧħīş ƞḗḗŧẇǿǿřķ ƒřǿǿḿ ẏǿǿŭŭř ƥħǿǿƞḗḗ ŧǿǿ řḗḗƈǿǿƞƒīɠŭŭřḗḗ Ẇī-Ƒī.]",
-    "description": "Settings tray, hint under the setup network's name"
-  },
   "YJr+4bxqGL": {
     "source": "Cannot check for upgrade: package index is unusable.",
     "translation": "[Ƈȧȧƞƞǿǿŧ ƈħḗḗƈķ ƒǿǿř ŭŭƥɠřȧȧḓḗḗ: ƥȧȧƈķȧȧɠḗḗ īƞḓḗḗẋ īş ŭŭƞŭŭşȧȧƀŀḗḗ.]",
@@ -1144,6 +1219,11 @@
     "translation": "[Şŧȧȧřŧīƞɠ...]",
     "description": "Device-info Wi-Fi setup, shown with the switch segment 'Set up in a web browser' while the device's own setup network is still coming up, so that way cannot be picked yet: under its name, or in its place on a small screen; keep it as short as the English"
   },
+  "ZxZt5SFxDI": {
+    "source": "Couldn't restart. Try again.",
+    "translation": "[Ƈǿǿŭŭŀḓƞ'ŧ řḗḗşŧȧȧřŧ. Ŧřẏ ȧȧɠȧȧīƞ.]",
+    "description": "Settings › System, under Restart for a few seconds after the Deck did not restart"
+  },
   "ZytF+u89Vc": {
     "source": "Keep the device plugged in and online during the update",
     "translation": "[Ķḗḗḗḗƥ ŧħḗḗ ḓḗḗṽīƈḗḗ ƥŀŭŭɠɠḗḗḓ īƞ ȧȧƞḓ ǿǿƞŀīƞḗḗ ḓŭŭřīƞɠ ŧħḗḗ ŭŭƥḓȧȧŧḗḗ]",
@@ -1164,6 +1244,11 @@
     "translation": "[Ƒȧȧīŀḗḗḓ ŧǿǿ şḗḗŧ ŧħḗḗ ƞīɠħŧ ḿǿǿḓḗḗ ŧīḿḗḗ īƞŧḗḗřṽȧȧŀ!]",
     "description": "Error when the device could not apply the hours night mode runs between"
   },
+  "aHeAUPe/l/": {
+    "source": "Night Mode",
+    "translation": "[Ƞīɠħŧ Ḿǿǿḓḗḗ]",
+    "description": "Settings tray main page, the night mode tile's title"
+  },
   "aKk9WxdFBy": {
     "source": "Line {line}: the part after \":\" is not a port number.",
     "translation": "[Ŀīƞḗḗ {line}: ŧħḗḗ ƥȧȧřŧ ȧȧƒŧḗḗř \":\" īş ƞǿǿŧ ȧȧ ƥǿǿřŧ ƞŭŭḿƀḗḗř.]",
@@ -1178,6 +1263,11 @@
     "source": "Join",
     "translation": "[Ĵǿǿīƞ]",
     "description": "Device-info Wi-Fi setup, the on-screen keyboard's confirm key: join the network with the typed password; the key is narrow on a small screen, so keep it to one very short word"
+  },
+  "asFL31JH22": {
+    "source": "System",
+    "translation": "[Şẏşŧḗḗḿ]",
+    "description": "Settings, the system category: its entry in the category list and its page's title"
   },
   "awDGbtfzaX": {
     "source": "Widget install failed. See the device log for details.",
@@ -1204,10 +1294,20 @@
     "translation": "[Ƈȧȧƞƞǿǿŧ ƈħḗḗƈķ ƒǿǿř ŭŭƥɠřȧȧḓḗḗ: ƞǿǿ ƒīřḿẇȧȧřḗḗ īş ƥŭŭƀŀīşħḗḗḓ ƒǿǿř ŧħīş ḓḗḗṽīƈḗḗ.]",
     "description": "Error when checking for an upgrade on hardware no firmware image is published for"
   },
+  "bUqfVTl83G": {
+    "source": "Cancel",
+    "translation": "[Ƈȧȧƞƈḗḗŀ]",
+    "description": "Asked before Settings restarts the Deck or starts Wi-Fi setup, the button that closes the question without acting"
+  },
   "bZW/Dljxnk": {
     "source": "This is only available once the device has finished its setup.",
     "translation": "[Ŧħīş īş ǿǿƞŀẏ ȧȧṽȧȧīŀȧȧƀŀḗḗ ǿǿƞƈḗḗ ŧħḗḗ ḓḗḗṽīƈḗḗ ħȧȧş ƒīƞīşħḗḗḓ īŧş şḗḗŧŭŭƥ.]",
     "description": "Error when a network setting is used before the device's first-time setup is done"
+  },
+  "bmLXPGi651": {
+    "source": "Wi-Fi setup will open on the screen, where you can choose another network.",
+    "translation": "[Ẇī-Ƒī şḗḗŧŭŭƥ ẇīŀŀ ǿǿƥḗḗƞ ǿǿƞ ŧħḗḗ şƈřḗḗḗḗƞ, ẇħḗḗřḗḗ ẏǿǿŭŭ ƈȧȧƞ ƈħǿǿǿǿşḗḗ ȧȧƞǿǿŧħḗḗř ƞḗḗŧẇǿǿřķ.]",
+    "description": "Asked before Settings starts Wi-Fi setup, under the question"
   },
   "bnxAOQxJ+J": {
     "source": "Volume",
@@ -1234,6 +1334,11 @@
     "translation": "[Ƈǿǿƞƞḗḗƈŧ]",
     "description": "Device-info Wi-Fi setup, the button that joins the network typed into the form; keep it short"
   },
+  "cO2q6MNGXD": {
+    "source": "Not available on this Deck",
+    "translation": "[Ƞǿǿŧ ȧȧṽȧȧīŀȧȧƀŀḗḗ ǿǿƞ ŧħīş Ḓḗḗƈķ]",
+    "description": "Settings › System, under Restart on a Deck whose system cannot restart it from here"
+  },
   "cO4YOH0q/x": {
     "source": "Widget package rejected: \"{path}\" is larger than the {limit}-byte limit.",
     "translation": "[Ẇīḓɠḗḗŧ ƥȧȧƈķȧȧɠḗḗ řḗḗĵḗḗƈŧḗḗḓ: \"{path}\" īş ŀȧȧřɠḗḗř ŧħȧȧƞ ŧħḗḗ {limit}-ƀẏŧḗḗ ŀīḿīŧ.]",
@@ -1253,6 +1358,16 @@
     "source": "Widget package rejected: \"{path}\" is a symlink; the package may not contain symlinks.",
     "translation": "[Ẇīḓɠḗḗŧ ƥȧȧƈķȧȧɠḗḗ řḗḗĵḗḗƈŧḗḗḓ: \"{path}\" īş ȧȧ şẏḿŀīƞķ; ŧħḗḗ ƥȧȧƈķȧȧɠḗḗ ḿȧȧẏ ƞǿǿŧ ƈǿǿƞŧȧȧīƞ şẏḿŀīƞķş.]",
     "description": "Error on an uploaded widget package with a symbolic link in it; path is its path in the package"
+  },
+  "cZqcZaIhE2": {
+    "source": "Restart the Deck?",
+    "translation": "[Řḗḗşŧȧȧřŧ ŧħḗḗ Ḓḗḗƈķ?]",
+    "description": "Asked before Settings restarts the Deck, the question"
+  },
+  "ccL4Ft7EDs": {
+    "source": "Continue setup",
+    "translation": "[Ƈǿǿƞŧīƞŭŭḗḗ şḗḗŧŭŭƥ]",
+    "description": "Settings tray main page in Wi-Fi setup mode, the button that closes Settings and goes back to the Wi-Fi setup screen"
   },
   "csfAr9c73Q": {
     "source": "Failed to get IP address!",
@@ -1274,15 +1389,30 @@
     "translation": "[Ŧħīş ḓḗḗṽīƈḗḗ ḓǿǿḗḗş ƞǿǿŧ şŭŭƥƥǿǿřŧ ŧħȧȧŧ şīẑḗḗ.]",
     "description": "Error when placing a widget at a size the display has no slot for"
   },
+  "dLoYGRR8T9": {
+    "source": "Couldn't start setup. Try again.",
+    "translation": "[Ƈǿǿŭŭŀḓƞ'ŧ şŧȧȧřŧ şḗḗŧŭŭƥ. Ŧřẏ ȧȧɠȧȧīƞ.]",
+    "description": "Settings › Network, under Reconfigure Wi-Fi for a few seconds after Wi-Fi setup failed to start"
+  },
   "dcysy6W8xK": {
     "source": "Restart",
     "translation": "[Řḗḗşŧȧȧřŧ]",
     "description": "Settings tray, label under the restart button"
   },
+  "ddjBqgy8qw": {
+    "source": "Not available on this Deck",
+    "translation": "[Ƞǿǿŧ ȧȧṽȧȧīŀȧȧƀŀḗḗ ǿǿƞ ŧħīş Ḓḗḗƈķ]",
+    "description": "Settings › Network, under Reconfigure Wi-Fi on a Deck that cannot start Wi-Fi setup from here"
+  },
   "dfahNQHOhF": {
     "source": "Switching to the Ethernet cable...",
     "translation": "[Şẇīŧƈħīƞɠ ŧǿǿ ŧħḗḗ Ḗŧħḗḗřƞḗḗŧ ƈȧȧƀŀḗḗ...]",
     "description": "Device-info title while a device redoing its Wi-Fi gives up its setup network and continues over its Ethernet cable"
+  },
+  "dh8asj/2l4": {
+    "source": "The Deck will shut down and start again.",
+    "translation": "[Ŧħḗḗ Ḓḗḗƈķ ẇīŀŀ şħŭŭŧ ḓǿǿẇƞ ȧȧƞḓ şŧȧȧřŧ ȧȧɠȧȧīƞ.]",
+    "description": "Asked before Settings restarts the Deck, under the question"
   },
   "dnBRMZe2Go": {
     "source": "hold {seconds, plural, one {{seconds} second} other {{seconds} seconds}}",
@@ -1293,6 +1423,11 @@
     "source": "Missing value!",
     "translation": "[Ḿīşşīƞɠ ṽȧȧŀŭŭḗḗ!]",
     "description": "Error under a required form field left empty"
+  },
+  "eEe1/2UczJ": {
+    "source": "Starting setup…",
+    "translation": "[Şŧȧȧřŧīƞɠ şḗḗŧŭŭƥ…]",
+    "description": "Settings › Network, under Reconfigure Wi-Fi while the Deck starts Wi-Fi setup"
   },
   "eZrOynbkr2": {
     "source": "None",
@@ -1473,6 +1608,11 @@
     "source": "Failed to save the LED notifications setting!",
     "translation": "[Ƒȧȧīŀḗḗḓ ŧǿǿ şȧȧṽḗḗ ŧħḗḗ ĿḖḒ ƞǿǿŧīƒīƈȧȧŧīǿǿƞş şḗḗŧŧīƞɠ!]",
     "description": "Error when the device could not store whether its LEDs show notifications"
+  },
+  "ke9bTwS59P": {
+    "source": "Start Wi-Fi setup?",
+    "translation": "[Şŧȧȧřŧ Ẇī-Ƒī şḗḗŧŭŭƥ?]",
+    "description": "Asked before Settings starts Wi-Fi setup, the question; the button that confirms it repeats its verb, Start"
   },
   "kjA+R4gGe6": {
     "source": "Failed to get Wi-Fi status!",
@@ -1834,6 +1974,11 @@
     "translation": "[Ƥřḗḗƥȧȧřīƞɠ ŭŭƥḓȧȧŧḗḗ]",
     "description": "Upgrade overlay title before the upgrade reports its first phase"
   },
+  "uXBrrdcdSV": {
+    "source": "On",
+    "translation": "[Ǿƞ]",
+    "description": "Settings tray main page, the state of a tile that is on, such as Night Mode; short"
+  },
   "uXhdMHmowN": {
     "source": "Protocol must be specified.",
     "translation": "[Ƥřǿǿŧǿǿƈǿǿŀ ḿŭŭşŧ ƀḗḗ şƥḗḗƈīƒīḗḗḓ.]",
@@ -1848,6 +1993,11 @@
     "source": "Widget package rejected: \"{path}\" is not the launcher wrapper the widget SDK generates.",
     "translation": "[Ẇīḓɠḗḗŧ ƥȧȧƈķȧȧɠḗḗ řḗḗĵḗḗƈŧḗḗḓ: \"{path}\" īş ƞǿǿŧ ŧħḗḗ ŀȧȧŭŭƞƈħḗḗř ẇřȧȧƥƥḗḗř ŧħḗḗ ẇīḓɠḗḗŧ ŞḒĶ ɠḗḗƞḗḗřȧȧŧḗḗş.]",
     "description": "Error on an uploaded widget package with a launcher someone changed; path is its path in the package; SDK is a technology name"
+  },
+  "use2cvhUyf": {
+    "source": "Couldn't start Wi-Fi setup. Try again.",
+    "translation": "[Ƈǿǿŭŭŀḓƞ'ŧ şŧȧȧřŧ Ẇī-Ƒī şḗḗŧŭŭƥ. Ŧřẏ ȧȧɠȧȧīƞ.]",
+    "description": "Asked before Settings starts Wi-Fi setup, in place of the text under the question once setup did not start"
   },
   "v8yqe1Qm2t": {
     "source": "Stop Alarm",
@@ -1869,10 +2019,25 @@
     "translation": "[Ȧƥƥŀẏīƞɠ]",
     "description": "Upgrade overlay, short title before a percentage on a small display: applying firmware"
   },
+  "va5wmb35vC": {
+    "source": "IP address",
+    "translation": "[ĪƤ ȧȧḓḓřḗḗşş]",
+    "description": "Settings › Network, label of the Deck's IP address"
+  },
+  "viuVTC1BD+": {
+    "source": "Turning on…",
+    "translation": "[Ŧŭŭřƞīƞɠ ǿǿƞ…]",
+    "description": "Settings tray main page, a tile's state while it waits to turn on, such as Night Mode"
+  },
   "vvZ41n1Csg": {
     "source": "Choose a timezone",
     "translation": "[Ƈħǿǿǿǿşḗḗ ȧȧ ŧīḿḗḗẑǿǿƞḗḗ]",
     "description": "Error under the timezone field when nothing valid is chosen"
+  },
+  "wLynwWDo18": {
+    "source": "Restart",
+    "translation": "[Řḗḗşŧȧȧřŧ]",
+    "description": "Settings › System, the title of the row that asks before it restarts the Deck"
   },
   "wYMNAQyCIN": {
     "source": "{minutes, plural, one {{minutes} minute} other {{minutes} minutes}} {seconds, plural, one {{seconds} second} other {{seconds} seconds}} ago",
@@ -1904,6 +2069,11 @@
     "translation": "[Ƥřǿǿƀŀḗḗḿ Ǿƈƈŭŭřřḗḗḓ]",
     "description": "Device-info screen title when setup failed and the device must restart"
   },
+  "xDRbGpbDzj": {
+    "source": "Starting…",
+    "translation": "[Şŧȧȧřŧīƞɠ…]",
+    "description": "Asked before Settings starts Wi-Fi setup, the Start button while the Deck starts it"
+  },
   "xHiHFfHwhH": {
     "source": "Brightness",
     "translation": "[Ɓřīɠħŧƞḗḗşş]",
@@ -1923,6 +2093,11 @@
     "source": "Cannot check for upgrade: package upgrade cannot be realized.",
     "translation": "[Ƈȧȧƞƞǿǿŧ ƈħḗḗƈķ ƒǿǿř ŭŭƥɠřȧȧḓḗḗ: ƥȧȧƈķȧȧɠḗḗ ŭŭƥɠřȧȧḓḗḗ ƈȧȧƞƞǿǿŧ ƀḗḗ řḗḗȧȧŀīẑḗḗḓ.]",
     "description": "Error when checking for an upgrade and no package server offers some of the packages it needs"
+  },
+  "xbmH97RPv1": {
+    "source": "Setup is on: close Settings to continue",
+    "translation": "[Şḗḗŧŭŭƥ īş ǿǿƞ: ƈŀǿǿşḗḗ Şḗḗŧŧīƞɠş ŧǿǿ ƈǿǿƞŧīƞŭŭḗḗ]",
+    "description": "Settings › Network, under Reconfigure Wi-Fi while Wi-Fi setup already runs on the device's own screen, behind Settings"
   },
   "xuufSH6v9I": {
     "source": "The setup then opens in its web browser",

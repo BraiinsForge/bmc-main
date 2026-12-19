@@ -28,8 +28,10 @@ use bmc_system_overlay::gl_check::{
 };
 
 use super::*;
+use crate::tree::tray_tree;
+use crate::ui::settings::RequestView;
+use crate::ui::settings::confirm::{ConfirmView, Question};
 
-const DECK: (u32, u32) = (1_280, 480);
 const BMM101: (u32, u32) = (480, 320);
 const HOLD: Duration = Duration::from_secs(5);
 const FIRST_IP: &str = "10.0.0.42";
@@ -75,9 +77,9 @@ fn on_track(fraction: f32) -> (f64, f64) {
     )
 }
 
-/// The centre of the Deck tray's restart button.
+/// The centre of the BMM101 tray's restart button; the Deck's tray restarts from Settings.
 fn on_restart() -> (f64, f64) {
-    let button = bounds_of(DECK, ui::RESTART_KEY);
+    let button = bounds_of(BMM101, ui::RESTART_KEY);
     let (x, y) = button.centre();
     (f64::from(x), f64::from(y))
 }
@@ -233,9 +235,9 @@ fn a_slider_drag_paints_as_a_full_paint_does() {
 
 #[test]
 fn a_restart_hold_paints_as_a_full_paint_does() {
-    let outcomes = assert_layered_run_matches_full_paint(DECK, |run| {
+    let outcomes = assert_layered_run_matches_full_paint(BMM101, |run| {
         let (x, y) = on_restart();
-        let mut tray = Tray::new(run, DECK);
+        let mut tray = Tray::new(run, BMM101);
         for _ in 0..4 {
             tray.paint(run, FrameKind::Fresh);
         }
@@ -282,6 +284,47 @@ fn a_restart_hold_paints_as_a_full_paint_does() {
     );
 }
 
+/// The Restart question over the Deck's System page, its answer moving on each frame.
+#[test]
+fn the_restart_question_over_the_system_page_paints_as_a_full_paint_does() {
+    const DECK: (u32, u32) = (1_280, 480);
+    let caps = bmc_system_overlay::SettingsCaps {
+        brightness: true,
+        sound: true,
+        wifi_setup: true,
+    };
+    let answers = [
+        RequestView::Idle,
+        RequestView::Pending,
+        RequestView::Failed(Some("An upgrade is in progress".to_owned())),
+        RequestView::Idle,
+    ];
+    let intl = bmc_intl::formatter(bmc_intl::Language::default());
+    let viewport = OverlayViewport::rectangular(DECK.0, DECK.1);
+    let _ = assert_layered_run_matches_full_paint(DECK, |run| {
+        let mut state = SettingsTrayRenderState::new(run.now());
+        for answer in &answers {
+            let mut view = SettingsTrayView {
+                screen: Screen::Settings(Category::System),
+                ..SettingsTrayView::resting()
+            }
+            .with_caps(Some(caps));
+            view.confirm = Some(ConfirmView {
+                question: Question::Restart,
+                answer: answer.clone(),
+            });
+            run.paint(
+                FrameKind::Fresh,
+                &mut state,
+                |state| Some(&mut state.tree),
+                |state, renderer, frame| {
+                    render_settings_tray(renderer, viewport, state, &view, &intl, frame)
+                },
+            );
+        }
+    });
+}
+
 /// Each step of a slow drag repaints the whole track, and the replays between steps
 /// repaint only the track, so the old thumb is always inside it.
 #[test]
@@ -321,7 +364,10 @@ fn a_slow_slider_drag_repaints_only_the_track() {
 fn moving_damage_on_the_tray_paints_as_a_full_paint_does() {
     let intl = bmc_intl::formatter(bmc_intl::Language::default());
     let viewport = OverlayViewport::rectangular(BMM101.0, BMM101.1);
-    let _ = assert_moving_damage_matches_full_paint(BMM101, icons::register_icons, |icons| {
+    let register = |renderer: &mut dyn Renderer| {
+        icons::register_icons(renderer, TrayLayout::from_viewport(viewport))
+    };
+    let _ = assert_moving_damage_matches_full_paint(BMM101, register, |icons| {
         tray_tree(&view(FIRST_IP, 50, None), viewport, *icons, &intl, None)
     });
 }
