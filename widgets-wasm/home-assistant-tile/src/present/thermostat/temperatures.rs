@@ -23,7 +23,7 @@
 use bmc_wasm_sdk::*;
 use home_assistant::Entity;
 use home_assistant::domain::temperature::{self, Unit};
-use home_assistant::format::{trimmed_decimals, with_unit};
+use home_assistant::format::with_unit;
 
 use super::target::Step;
 
@@ -38,17 +38,12 @@ pub struct Temperatures {
 }
 
 impl Temperatures {
-    /// `entity`'s, in `unit`; none while the unit is on its way, so no temperature shows and nothing steps.
+    /// `entity`'s, in `unit`; none while the unit is on its way, or with a step too fine to take,
+    /// so no temperature shows and nothing steps.
     pub(super) fn of(entity: &Entity, unit: Option<Unit>) -> Option<Self> {
         let unit = unit?;
-        let size = temperature::target_step(entity, unit);
-        Some(Self {
-            unit,
-            step: Step {
-                size,
-                decimals: trimmed_decimals(size, f64::DIGITS),
-            },
-        })
+        let step = Step::new(temperature::target_step(entity, unit))?;
+        Some(Self { unit, step })
     }
 
     pub(super) fn text(&self, value: f64, decimals: u32) -> String {
@@ -57,7 +52,7 @@ impl Temperatures {
 
     /// The places a target is shown and sent with: as many as its step has.
     pub(super) fn decimals(&self) -> u32 {
-        self.step.decimals
+        self.step.decimals()
     }
 
     /// The places a range is held and sent with: at least as many as Home Assistant reports,

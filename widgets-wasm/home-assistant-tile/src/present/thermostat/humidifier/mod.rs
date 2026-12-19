@@ -40,8 +40,6 @@ use crate::view::style::{Accent, Icon};
 use crate::view::touches::Touches;
 
 const PERCENT: &str = "%";
-/// A target humidity in whole percent, as Home Assistant takes it and the library steps it.
-const TARGET_DECIMALS: u32 = 0;
 /// The frontend's colour for a humidifier that is on, a dehumidifier too.
 const ON_ACCENT: Accent = Accent::Blue;
 
@@ -62,7 +60,8 @@ pub struct State {
     pub action: Option<Action>,
     pub current: Option<f64>,
     pub target: Option<f64>,
-    pub step: f64,
+    /// None for a step too fine to take, so nothing steps.
+    pub step: Option<Step>,
     pub bounds: Bounds,
     pub mode: Option<Mode>,
     pub modes: Vec<Mode>,
@@ -77,7 +76,7 @@ impl State {
             action: humidifier::action(entity),
             current: humidifier::current_humidity(entity),
             target: humidifier::target_humidity(entity),
-            step: humidifier::target_step(entity),
+            step: Step::new(humidifier::target_step(entity)),
             bounds: humidifier::bounds(entity),
             mode: humidifier::mode(entity),
             modes: humidifier::modes(entity),
@@ -208,16 +207,11 @@ fn target(state: &State, position: Position, pending: &Pending) -> Target {
         Position::Off => return Target::Shows(position.text().to_owned()),
         Position::Unknown => return Target::Shows(EMDASH.to_owned()),
     }
-    let steps = Steps::shown(
-        pending,
-        state.target,
-        Step {
-            size: state.step,
-            decimals: TARGET_DECIMALS,
-        },
-        state.bounds,
-        |value| with_unit(format_number!(value, TARGET_DECIMALS), Some(PERCENT)),
-    );
+    let steps = state.step.and_then(|step| {
+        Steps::shown(pending, state.target, step, state.bounds, |value| {
+            with_unit(format_number!(value, step.decimals()), Some(PERCENT))
+        })
+    });
     steps.map_or_else(|| Target::Shows(EMDASH.to_owned()), Target::Steps)
 }
 

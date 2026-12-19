@@ -22,6 +22,7 @@
 
 use home_assistant::ServiceCall;
 use home_assistant::domain::Bounds;
+use home_assistant::format::trimmed_decimals;
 
 use super::TARGET;
 use crate::interaction::pending::{Pending, Request, Timing};
@@ -34,8 +35,8 @@ const COUNTED_DECIMALS: u32 = 3;
 /// How far a target moves at a time, and the places it is shown and sent with.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Step {
-    pub size: f64,
-    pub decimals: u32,
+    size: f64,
+    decimals: u32,
 }
 
 /// Which way − or + moves a target.
@@ -46,6 +47,17 @@ pub(super) enum Direction {
 }
 
 impl Step {
+    /// A step of `size`, with as many places as it has;
+    /// none for a size that is not positive, or finer than the millionths a number is written to.
+    pub(super) fn new(size: f64) -> Option<Self> {
+        let decimals = trimmed_decimals(size, f64::DIGITS);
+        (size.is_finite() && rounded(size, decimals) > 0.0).then_some(Self { size, decimals })
+    }
+
+    pub(super) fn decimals(self) -> u32 {
+        self.decimals
+    }
+
     /// The multiple of the step next to `from` in `direction`,
     /// so a target set elsewhere between two steps gets back on them without skipping one.
     pub(super) fn next(self, from: f64, direction: Direction) -> f64 {
@@ -56,7 +68,7 @@ impl Step {
         )]
         let (at, size) = (
             (from * scale).round() as i64,
-            ((self.size * scale).round() as i64).max(1),
+            (self.size * scale).round() as i64,
         );
         let multiple = match direction {
             Direction::Up => (at.div_euclid(size) + 1) * size,
@@ -246,15 +258,15 @@ mod tests {
                 max: Some(44.0)
             }
         );
-        let whole = Step {
-            size: 1.0,
-            decimals: 0,
-        };
-        assert_eq!(stepped(44.7, whole, Direction::Up, crossed), 45.0);
+        assert_eq!(stepped(44.7, step(1.0), Direction::Up, crossed), 45.0);
     }
 
-    fn next(from: f64, size: f64, decimals: u32) -> (f64, f64) {
-        let step = Step { size, decimals };
+    fn step(size: f64) -> Step {
+        Step::new(size).expect("BUG: a test steps by a positive size")
+    }
+
+    fn next(from: f64, size: f64) -> (f64, f64) {
+        let step = step(size);
         (
             step.next(from, Direction::Down),
             step.next(from, Direction::Up),
@@ -262,36 +274,53 @@ mod tests {
     }
 
     #[wasm_test]
+    fn a_step_takes_as_many_places_as_its_size_has() {
+        assert_eq!(step(5.0).decimals(), 0);
+        assert_eq!(step(0.5).decimals(), 1);
+        assert_eq!(step(0.25).decimals(), 2);
+    }
+
+    #[wasm_test]
+    fn no_step_is_made_of_a_size_that_could_not_move_a_target() {
+        for size in [0.0, -0.5, 0.000_000_1, f64::NAN, f64::INFINITY] {
+            assert_eq!(Step::new(size), None, "{size}");
+        }
+    }
+
+    #[wasm_test]
     fn a_value_between_steps_moves_to_the_next_multiple_either_way() {
-        assert_eq!(next(42.0, 5.0, 0), (40.0, 45.0));
-        assert_eq!(next(21.1, 0.5, 1), (21.0, 21.5));
+        assert_eq!(next(42.0, 5.0), (40.0, 45.0));
+        assert_eq!(next(21.1, 0.5), (21.0, 21.5));
     }
 
     #[wasm_test]
     fn a_value_on_a_step_moves_a_whole_step() {
-        assert_eq!(next(45.0, 5.0, 0), (40.0, 50.0));
-        assert_eq!(next(21.5, 0.5, 1), (21.0, 22.0));
-        assert_eq!(next(68.0, 0.25, 2), (67.75, 68.25));
+        assert_eq!(next(45.0, 5.0), (40.0, 50.0));
+        assert_eq!(next(21.5, 0.5), (21.0, 22.0));
+        assert_eq!(next(68.0, 0.25), (67.75, 68.25));
     }
 
     #[wasm_test]
     fn a_step_that_floats_cannot_hold_exactly_still_moves_one_place() {
-        assert_eq!(next(21.3, 0.1, 1), (21.2, 21.4));
-        assert_eq!(next(0.7, 0.1, 1), (0.6, 0.8));
+        assert_eq!(next(21.3, 0.1), (21.2, 21.4));
+        assert_eq!(next(0.7, 0.1), (0.6, 0.8));
     }
 
     #[wasm_test]
     fn a_value_below_zero_steps_the_same_way() {
-        assert_eq!(next(-2.3, 0.5, 1), (-2.5, -2.0));
-        assert_eq!(next(-2.5, 0.5, 1), (-3.0, -2.0));
+        assert_eq!(next(-2.3, 0.5), (-2.5, -2.0));
+        assert_eq!(next(-2.5, 0.5), (-3.0, -2.0));
+    }
+
+    #[wasm_test]
+    fn the_finest_step_still_moves_a_target() {
+        let finest = step(0.000_001);
+        assert_eq!(finest.next(21.0, Direction::Up), 21.000_001);
     }
 
     #[wasm_test]
     fn a_bound_off_the_step_stops_a_value_snapped_past_it() {
-        let step = Step {
-            size: 5.0,
-            decimals: 0,
-        };
+        let step = step(5.0);
         let bounds = Bounds {
             min: Some(37.0),
             max: Some(48.0),
