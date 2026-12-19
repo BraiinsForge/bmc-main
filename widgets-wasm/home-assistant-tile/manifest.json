@@ -1,7 +1,7 @@
 {
   "$schema": "../../bmc-widget-manifest/manifest.schema.json",
   "uid": "91931510-eace-44d9-85ea-30d8e097c437",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "name": "Home Assistant",
   "subname": "Tile",
   "description": "Show a Home Assistant entity and control it",
