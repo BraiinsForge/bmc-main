@@ -99,6 +99,11 @@
     "translation": "{ssid} 的密码不正确。",
     "description": "Error when connecting to a Wi-Fi network with a wrong password; ssid is the network's name"
   },
+  "0ViOu7TUpW": {
+    "source": "This alarm was changed in the web app while you were editing it.",
+    "translation": "您编辑期间，此闹钟已在网页应用中被更改。",
+    "description": "Asked when Save is tapped in the alarm editor after the alarm was changed in the web app since the editor opened, under the question; saving replaces that change"
+  },
   "0bkJP9Nd1C": {
     "source": "Until {time}",
     "translation": "直到 {time}",
@@ -113,6 +118,11 @@
     "source": "This language is not available on this device.",
     "translation": "此设备不提供该语言。",
     "description": "Error under the language picker when the chosen language is not on the device"
+  },
+  "1Mz8fvbMNZ": {
+    "source": "Mo",
+    "translation": "一",
+    "description": "Monday, shortened to fit a small round button and a row of seven day letters; two letters, or one character"
   },
   "1TqChrpE9v": {
     "source": "Cannot check for upgrade: package index fetch failed.",
@@ -139,10 +149,20 @@
     "translation": "{device_name} 将保留默认设置。您稍后可以在浏览器中更改。",
     "description": "Device-info setup, the text of the dialog that asks before finishing the setup with the settings the device has; device_name is the product name"
   },
+  "1zPq8QNmAQ": {
+    "source": "Discard changes?",
+    "translation": "放弃更改？",
+    "description": "Asked when the alarm editor is closed with changes not saved yet"
+  },
   "23LBHg/Pgh": {
     "source": "The device hit an internal error.",
     "translation": "设备发生内部错误。",
     "description": "Error for a failure that should never happen; the details are in the device's log"
+  },
+  "24cU4tZTuk": {
+    "source": "Save",
+    "translation": "保存",
+    "description": "Alarm editor, the button that saves the changes to an alarm"
   },
   "2D5xRkSeHq": {
     "source": "Verifying firmware",
@@ -153,6 +173,11 @@
     "source": "{label} {percent}%...",
     "translation": "{label} {percent}%…",
     "description": "Upgrade overlay title during a download; label is the phase title (e.g. Downloading firmware), percent a whole number"
+  },
+  "2afFIUI02s": {
+    "source": "Snoozed · in {duration}",
+    "translation": "贪睡中 · {duration}后响铃",
+    "description": "Settings tray, for a snoozed alarm: in its row in Settings › Alarms, under Alarms in Settings, on the main page's Alarms tile and in the alarm editor's header: how long until the snooze rings; duration is abbreviated such as 4m"
   },
   "2i5/kMtWOy": {
     "source": "Cannot check for upgrade: package upgrade plan failed.",
@@ -193,6 +218,16 @@
     "source": "on at {time}",
     "translation": "{time} 开启",
     "description": "Settings tray main page, after Night Mode's Off: when its schedule turns it on; time is such as 22:00"
+  },
+  "3arvN1+0Xn": {
+    "source": "Couldn't take the alarm off. Try again.",
+    "translation": "无法取消闹钟响铃，请重试。",
+    "description": "Asked before an alarm is deleted, in place of the question's explanation after deleting failed because the Deck could not stop the alarm from ringing"
+  },
+  "3iGrpBDfUZ": {
+    "source": "Adding took too long",
+    "translation": "添加超时",
+    "description": "Alarm editor on a new alarm, under the day chips after the Deck did not answer in time; the alarm was not added, and can be saved again"
   },
   "3quk+sAOTG": {
     "source": "{limit, plural, one {Widget package rejected: archive holds more than {limit} file or folder.} other {Widget package rejected: archive holds more than {limit} files and folders.}}",
@@ -244,6 +279,11 @@
     "translation": "正在构建软件包",
     "description": "Upgrade overlay title while the packages are built"
   },
+  "5fBIOLew5F": {
+    "source": "Sa",
+    "translation": "六",
+    "description": "Saturday, shortened to fit a small round button and a row of seven day letters; two letters, or one character"
+  },
   "5fIY5JPOR4": {
     "source": "Invalid timezone!",
     "translation": "时区无效！",
@@ -284,10 +324,20 @@
     "translation": "Wi-Fi 设置已在屏幕上打开",
     "description": "Settings tray main page in Wi-Fi setup mode, under the SETUP badge: the setup waits on the device's own screen, behind Settings"
   },
+  "6bnJYkdHsy": {
+    "source": "Delete alarm?",
+    "translation": "删除闹钟？",
+    "description": "Asked before an alarm is deleted from the alarm editor, the question"
+  },
   "6g85nAn7eL": {
     "source": "Package upgrade failed!",
     "translation": "软件包升级失败！",
     "description": "Error when an upgrade of the device's software packages did not finish"
+  },
+  "6lE/D5/Uxt": {
+    "source": "Su",
+    "translation": "日",
+    "description": "Sunday, shortened to fit a small round button and a row of seven day letters; two letters, or one character"
   },
   "6t/8ij3Sy+": {
     "source": "Choose your Wi-Fi",
@@ -298,6 +348,11 @@
     "source": "Same as item {position}!",
     "translation": "与第 {position} 项相同！",
     "description": "Error on a widget list row's field; position is the earlier row's number"
+  },
+  "7eLl7jEfOp": {
+    "source": "{page}/{count}",
+    "translation": "{page}/{count}",
+    "description": "Settings › Alarms, between the alarm list's up and down arrows: the page shown and how many there are, such as 2/3; page and count are whole numbers"
   },
   "7ggyx5LkEZ": {
     "source": "Failed to read the network settings!",
@@ -344,6 +399,16 @@
     "translation": "密码无效！",
     "description": "Error under the Wi-Fi password field when the password holds a character no password can"
   },
+  "8f2dPw2U2r": {
+    "source": "Couldn't add the alarm",
+    "translation": "无法添加闹钟",
+    "description": "Alarm editor on a new alarm, under the day chips after adding the alarm failed; the editor stays open"
+  },
+  "8q2D/7Y9BS": {
+    "source": "The new alarm won't be added.",
+    "translation": "将不会添加新闹钟。",
+    "description": "Asked when the alarm editor is closed on a new alarm that is not saved yet, under the question"
+  },
   "9552cBcduS": {
     "source": "Widget package rejected: \"{path}\" must be executable.",
     "translation": "小组件软件包被拒绝：“{path}”必须是可执行文件。",
@@ -359,20 +424,40 @@
     "translation": "请检查密码，并确认网络在范围内，然后重试。",
     "description": "Device-info Wi-Fi setup, the body of the dialog after the device tried to join a network and could not; it cannot tell a wrong password from a weak signal"
   },
+  "9BzWZx6Dd2": {
+    "source": "No alarms",
+    "translation": "暂无闹钟",
+    "description": "Settings tray, under Alarms in Settings and on the main page's Alarms tile when the Deck has no alarms"
+  },
   "9Jzi3MNKhb": {
     "source": "Hostname",
     "translation": "主机名",
     "description": "Settings tray, label of the device's host name"
+  },
+  "9N98hvEj3B": {
+    "source": "Alarms",
+    "translation": "闹钟",
+    "description": "Settings, the alarms category: its entry in the category list and its page's title"
   },
   "9Tuj5FXuUB": {
     "source": "Problem with connection",
     "translation": "连接出现问题",
     "description": "Device-info title when the boot connect got no address"
   },
+  "9UQSOTvJsr": {
+    "source": "Add one here or in the web app.",
+    "translation": "可在此处或网页应用中添加。",
+    "description": "Settings › Alarms, under No alarms in the middle of the empty page; the Add alarm button follows"
+  },
   "9UibXl5+5Q": {
     "source": "Continue",
     "translation": "继续",
     "description": "Device-info setup, the confirm button of the dialog titled \"Continue with defaults?\"; keep it short"
+  },
+  "A9GCc35KcO": {
+    "source": "Fr",
+    "translation": "五",
+    "description": "Friday, shortened to fit a small round button and a row of seven day letters; two letters, or one character"
   },
   "A9NSGYZlJ8": {
     "source": "Password for {network}",
@@ -383,6 +468,11 @@
     "source": "Continue with defaults",
     "translation": "使用默认设置继续",
     "description": "Device-info setup, a button on the settings step that finishes the setup on the device itself, keeping the settings it already has, instead of in a web browser; keep it short"
+  },
+  "BD5it9Z4Fq": {
+    "source": "{hours} {minutes}",
+    "translation": "{hours}{minutes}",
+    "description": "A span of hours and minutes, both abbreviated, such as 9h 30m; the order may change"
   },
   "BMkojZoTtL": {
     "source": "Settings",
@@ -414,10 +504,20 @@
     "translation": "设置屏幕亮度失败！",
     "description": "Error when the device could not apply the screen brightness setting"
   },
+  "D8KmcCKRA4": {
+    "source": "Couldn't delete the alarm. Try again.",
+    "translation": "无法删除闹钟，请重试。",
+    "description": "Asked before an alarm is deleted, in place of the question's explanation after deleting it failed"
+  },
   "D9c6K7VMVn": {
     "source": "Another scene is already being previewed.",
     "translation": "已有另一个场景正在预览。",
     "description": "Error when opening a scene's settings while another scene's are open"
+  },
+  "DE3WbD3ghD": {
+    "source": "Repeat",
+    "translation": "重复",
+    "description": "Alarm editor, the label over the day chips that pick the days the alarm rings on"
   },
   "DO+yTHletr": {
     "source": "Enter Wi-Fi details manually",
@@ -448,6 +548,11 @@
     "source": "Restarting the device…",
     "translation": "正在重启设备…",
     "description": "Settings tray notice title after the restart hold completed"
+  },
+  "EMSnOHa7GF": {
+    "source": "No alarms",
+    "translation": "暂无闹钟",
+    "description": "Settings › Alarms, the title in the middle of the page when the Deck has no alarms"
   },
   "EUUzbYRCy6": {
     "source": "Must be a timezone",
@@ -629,6 +734,16 @@
     "translation": "请选择贪睡时长",
     "description": "Error under an alarm's snooze duration field when nothing is chosen"
   },
+  "IlKnNRlgHr": {
+    "source": "Deleting…",
+    "translation": "正在删除…",
+    "description": "Asked before an alarm is deleted, the Delete button while the Deck deletes the alarm"
+  },
+  "IlM2PfpVIA": {
+    "source": "Loading alarms…",
+    "translation": "正在加载闹钟…",
+    "description": "Settings › Alarms, the disabled Add alarm button beside the title while the alarm list has not arrived"
+  },
   "IyPL5sYhJO": {
     "source": "Choose a transition effect",
     "translation": "请选择过渡效果",
@@ -673,6 +788,11 @@
     "source": "Use only letters, digits and hyphens, separated by dots",
     "translation": "只能使用字母、数字和连字符，并以点分隔",
     "description": "Error under the device's hostname field"
+  },
+  "KQQlEuBM8b": {
+    "source": "Saving took too long",
+    "translation": "保存超时",
+    "description": "Alarm editor, under the day chips after the Deck did not answer the save in time; the changes are kept and may still have been saved"
   },
   "L/dnAG21CY": {
     "source": "Failed to set the night mode screen-off timeout!",
@@ -739,6 +859,11 @@
     "translation": "第 {line} 行：“]”后只能跟“:port”。",
     "description": "Error under an account's allowed hosts list; line is the entry's line number, port is written as it must be typed"
   },
+  "N17JZny0fk": {
+    "source": "Couldn't store the change. Try again.",
+    "translation": "无法存储更改，请重试。",
+    "description": "Asked before an alarm is deleted, in place of the question's explanation after deleting failed because the Deck could not store the change"
+  },
   "N2MV6RUHdn": {
     "source": "Scene not found!",
     "translation": "未找到场景！",
@@ -794,6 +919,16 @@
     "translation": "此小组件未安装。",
     "description": "Error when adding or editing a widget whose package is gone from the device"
   },
+  "P+UosMugNf": {
+    "source": "Tu",
+    "translation": "二",
+    "description": "Tuesday, shortened to fit a small round button and a row of seven day letters; two letters, or one character"
+  },
+  "P7ifJW994o": {
+    "source": "Rings in {duration}",
+    "translation": "{duration}后响铃",
+    "description": "Alarm editor, beside its title: how long until the alarm rings next, such as 9h 30m"
+  },
   "P8lT7FDrGZ": {
     "source": "Starting Wi-Fi setup…",
     "translation": "正在启动 Wi-Fi 设置…",
@@ -838,6 +973,16 @@
     "source": "Password",
     "translation": "密码",
     "description": "Device-info Wi-Fi setup, the label of the form's row for the password of the network typed in by hand"
+  },
+  "Q9b93rosF6": {
+    "source": "PM",
+    "translation": "下午",
+    "description": "Alarm editor on a 12-hour clock, the button that sets the time from noon"
+  },
+  "Q9wATYlpzS": {
+    "source": "{time} AM",
+    "translation": "上午 {time}",
+    "description": "A time of day before noon on a 12-hour clock; time is such as 7:00"
   },
   "QOg9GHpuiu": {
     "source": "Invalid time!",
@@ -1014,6 +1159,11 @@
     "translation": "记录待安装的小组件失败！",
     "description": "Error when the device could not save which widget it is about to install"
   },
+  "UOuMMNBfp3": {
+    "source": "Once",
+    "translation": "仅一次",
+    "description": "Settings › Alarms, in an alarm's row in place of the weekdays: the alarm rings only once"
+  },
   "UPbI9LCXjB": {
     "source": "Could not run the check, so this token is unverified.",
     "translation": "无法执行检查，因此无法验证此令牌。",
@@ -1049,6 +1199,11 @@
     "translation": "此设备不支持该过渡效果。",
     "description": "Error when saving widget cycling with a transition this firmware does not know"
   },
+  "VkC76W/AsH": {
+    "source": "The alarm stays as it was.",
+    "translation": "闹钟将保持原样。",
+    "description": "Asked when the alarm editor is closed with changes to an alarm not saved yet, under the question"
+  },
   "VmKfjKuzX9": {
     "source": "This operation is managed by Boser on this platform.",
     "translation": "此平台上的该操作由 Boser 管理。",
@@ -1063,6 +1218,11 @@
     "source": "Wi-Fi SSID",
     "translation": "Wi-Fi 名称",
     "description": "Device-info label above the name of the Wi-Fi network joined or offered"
+  },
+  "Vw0NUdhbaa": {
+    "source": "Th",
+    "translation": "四",
+    "description": "Thursday, shortened to fit a small round button and a row of seven day letters; two letters, or one character"
   },
   "WHbVPT51W7": {
     "source": "Your device is being set up...",
@@ -1118,6 +1278,11 @@
     "source": "Reconfigure Wi-Fi",
     "translation": "重新配置 Wi-Fi",
     "description": "Settings tray, label under the Wi-Fi reconfigure button"
+  },
+  "XFVePdRssJ": {
+    "source": "Deleting took too long. Try again.",
+    "translation": "删除超时，请重试。",
+    "description": "Asked before an alarm is deleted, in place of the question's explanation after the Deck did not answer in time; the alarm may still have been deleted"
   },
   "XQCX+MAgzp": {
     "source": "Line {line}: the \"[\" is never closed.",
@@ -1193,6 +1358,11 @@
     "source": "Network name",
     "translation": "网络名称",
     "description": "Device-info Wi-Fi setup, the label of the form's row for the name of the network typed in by hand"
+  },
+  "ZKF0OdZOc/": {
+    "source": "Couldn't store the alarm",
+    "translation": "无法存储闹钟",
+    "description": "Alarm editor, under the day chips after saving failed because the Deck could not store the alarm; the changes are kept"
   },
   "ZYsJqySQkU": {
     "source": "Failed to save the unit system!",
@@ -1284,6 +1454,11 @@
     "translation": "无法检查升级：软件包服务器配置不可用。",
     "description": "Error when checking for an upgrade and the list of package servers cannot be read"
   },
+  "bA+NA4ng2v": {
+    "source": "{time} PM",
+    "translation": "下午 {time}",
+    "description": "A time of day from noon on a 12-hour clock; time is such as 7:00"
+  },
   "bFKhQ/MiVz": {
     "source": "Downloading packages",
     "translation": "正在下载软件包",
@@ -1309,10 +1484,20 @@
     "translation": "屏幕上将打开 Wi-Fi 设置，您可以在那里选择其他网络。",
     "description": "Asked before Settings starts Wi-Fi setup, under the question"
   },
+  "bnaWI/VxIK": {
+    "source": "We",
+    "translation": "三",
+    "description": "Wednesday, shortened to fit a small round button and a row of seven day letters; two letters, or one character"
+  },
   "bnxAOQxJ+J": {
     "source": "Volume",
     "translation": "音量",
     "description": "Settings tray, label under the volume buttons"
+  },
+  "bvIlQkZ3aH": {
+    "source": "Delete",
+    "translation": "删除",
+    "description": "Asked before an alarm is deleted, the button that deletes it"
   },
   "c/ZzTaPXFD": {
     "source": "Wi-Fi setup is in progress.",
@@ -1419,6 +1604,11 @@
     "translation": "长按 {seconds, plural, other {{seconds} 秒}}",
     "description": "Settings tray, under a hold-to-confirm button: how long to hold it; seconds is a whole number"
   },
+  "dzJXETyuv7": {
+    "source": "All alarms off",
+    "translation": "闹钟均已关闭",
+    "description": "Settings tray, under Alarms in Settings and on the main page's Alarms tile when every alarm is turned off"
+  },
   "e1A6/LD3Kt": {
     "source": "Missing value!",
     "translation": "此项为必填项！",
@@ -1449,6 +1639,26 @@
     "translation": "{duration}后",
     "description": "Relative time label for a moment ahead; duration is 7m 30s or 7m"
   },
+  "f03m7Pn28N": {
+    "source": "Save",
+    "translation": "保存",
+    "description": "Asked when Save would replace a change made in the web app, the button that saves the alarm over that change"
+  },
+  "f20diK/WvG": {
+    "source": "Keep editing",
+    "translation": "继续编辑",
+    "description": "Asked when Save would replace a change made in the web app, the button that goes back to editing without saving"
+  },
+  "fEcHbt303Z": {
+    "source": "Next: {day, select, mon {Mon} tue {Tue} wed {Wed} thu {Thu} fri {Fri} sat {Sat} other {Sun}} {time}",
+    "translation": "下次：{day, select, mon {周一} tue {周二} wed {周三} thu {周四} fri {周五} sat {周六} other {周日}} {time}",
+    "description": "Settings tray, when the next alarm rings: under Alarms in Settings and on the main page's Alarms tile; day picks the weekday (other is Sunday), each branch the day's short name; time is a time of day such as 07:00 or 7:00 AM"
+  },
+  "fSLXeUo9lJ": {
+    "source": "Add alarm",
+    "translation": "添加闹钟",
+    "description": "Settings › Alarms, the button that opens the editor for a new alarm"
+  },
   "faJwJl6HJU": {
     "source": "Failed to get hostname!",
     "translation": "获取主机名失败！",
@@ -1459,10 +1669,25 @@
     "translation": "此值没有类型！",
     "description": "Error on a widget setting sent without saying what kind of value it is"
   },
+  "fmqKdDsidr": {
+    "source": "Edit alarm",
+    "translation": "编辑闹钟",
+    "description": "Alarm editor, its title while it changes an alarm that exists"
+  },
+  "fpE2RvGWx8": {
+    "source": "Adding…",
+    "translation": "正在添加…",
+    "description": "Alarm editor on a new alarm, the Add button while the Deck adds the alarm"
+  },
   "fzqEOaNvki": {
     "source": "{count, plural, one {The duration must be at least {count} second.} other {The duration must be at least {count} seconds.}}",
     "translation": "{count, plural, other {时长不得少于 {count} 秒。}}",
     "description": "Error when setting how long a scene shows; count is the fewest seconds allowed"
+  },
+  "gNG7kOZl4V": {
+    "source": "Couldn't save it",
+    "translation": "无法保存",
+    "description": "Settings › Alarms, in an alarm's row for a few seconds after its switch flipped back because the Deck could not store the change"
   },
   "gVSC85AlCJ": {
     "source": "Could not connect. Please try again.",
@@ -1504,6 +1729,11 @@
     "translation": "升级 ID 未知或已被使用。",
     "description": "Error when starting an upgrade offered earlier that is no longer on offer; id is short for identifier"
   },
+  "h1YPryGVlD": {
+    "source": "Cancel",
+    "translation": "取消",
+    "description": "Asked before an alarm is deleted, the button that keeps the alarm and goes back to editing it"
+  },
   "h62fKvG87I": {
     "source": "Account not found!",
     "translation": "未找到账户！",
@@ -1544,6 +1774,11 @@
     "translation": "显示或隐藏状态栏秒数失败！",
     "description": "Error when the device could not store whether its status bar clock shows seconds"
   },
+  "iAogaGq93G": {
+    "source": "Couldn't turn on",
+    "translation": "无法开启",
+    "description": "Settings › Alarms, in an alarm's row for a few seconds after the Deck failed to turn the alarm on"
+  },
   "iFHWZn2mVh": {
     "source": "Failed to detach the account from its widgets!",
     "translation": "解除账户与小组件的关联失败！",
@@ -1558,6 +1793,11 @@
     "source": "Must be a whole number",
     "translation": "必须是整数",
     "description": "Error under a whole-number widget setting"
+  },
+  "jFG6CBqTXb": {
+    "source": "Couldn't set the alarm to ring",
+    "translation": "无法设置闹钟响铃",
+    "description": "Alarm editor, under the day chips after saving failed because the Deck could not set the alarm to ring; the changes are kept"
   },
   "jWfTPPZy4b": {
     "source": "Failed to save the time format!",
@@ -1699,10 +1939,20 @@
     "translation": "播放铃声失败！",
     "description": "Error when the device could not play the sound chosen to preview"
   },
+  "mIxv+jSn8A": {
+    "source": "in {duration}",
+    "translation": "{duration}后",
+    "description": "Settings › Alarms, in an alarm's row: how long until it rings next; duration is abbreviated hours and minutes such as 9h 30m"
+  },
   "miWTwyBX3v": {
     "source": "Incorrect username or password!",
     "translation": "用户名或密码不正确！",
     "description": "Error on the login page when the password is wrong"
+  },
+  "mvUUcIhjT/": {
+    "source": "New alarm",
+    "translation": "新建闹钟",
+    "description": "Alarm editor, its title while it makes a new alarm"
   },
   "n+s424PJwT": {
     "source": "{package_name} {installed} is installed; uploading the older {uploaded} would downgrade it.",
@@ -1723,6 +1973,16 @@
     "source": "Rebooting",
     "translation": "正在重启",
     "description": "Upgrade overlay title while the device restarts into the upgrade"
+  },
+  "nQBiEek1ql": {
+    "source": "{days} {hours}",
+    "translation": "{days}{hours}",
+    "description": "A span of days and hours, both abbreviated, such as 1d 8h; the order may change"
+  },
+  "nRSS5SujIl": {
+    "source": "Saving…",
+    "translation": "正在保存…",
+    "description": "Alarm editor, the Save button while the Deck saves the alarm"
   },
   "nWIgEogReV": {
     "source": "Connect the Ethernet cable",
@@ -1768,6 +2028,11 @@
     "source": "{minutes, plural, one {Upload did not finish within {minutes} minute!} other {Upload did not finish within {minutes} minutes!}}",
     "translation": "{minutes, plural, other {上传未在 {minutes} 分钟内完成！}}",
     "description": "Error when a widget package upload took too long; minutes is how many minutes it may take"
+  },
+  "opEqDr0WRk": {
+    "source": "AM",
+    "translation": "上午",
+    "description": "Alarm editor on a 12-hour clock, the button that sets the time before noon"
   },
   "p0jlb76HNw": {
     "source": "Alarm not found!",
@@ -1819,6 +2084,11 @@
     "translation": "夜间模式：关",
     "description": "Settings tray, label under the night mode button while inactive"
   },
+  "pwQ+UZTplP": {
+    "source": "Couldn't save the alarm",
+    "translation": "无法保存闹钟",
+    "description": "Alarm editor, under the day chips after saving the alarm failed; the changes are kept"
+  },
   "q04io6RENt": {
     "source": "This account is of a different type!",
     "translation": "此账户类型不符！",
@@ -1838,6 +2108,11 @@
     "source": "Network name",
     "translation": "网络名称",
     "description": "Device-info Wi-Fi setup, the title over the on-screen keyboard, and the placeholder in its empty field, for the name of a network typed in by hand"
+  },
+  "qbH95oXq4g": {
+    "source": "Took too long",
+    "translation": "响应超时",
+    "description": "Settings › Alarms, in an alarm's row for a few seconds after its switch flipped back because the Deck did not answer in time"
   },
   "qiQbGTKfBS": {
     "source": "Widget package rejected: \"{name}\" is not a UTF-8 name.",
@@ -1939,6 +2214,11 @@
     "translation": "夜间模式：开",
     "description": "Settings tray, label under the night mode button while active"
   },
+  "tA3otcwhgK": {
+    "source": "Add",
+    "translation": "添加",
+    "description": "Alarm editor on a new alarm, the button that adds the alarm"
+  },
   "tEq+0NJm1u": {
     "source": "Boser refused the upgrade request as invalid.",
     "translation": "Boser 认为升级请求无效并已拒绝。",
@@ -1974,6 +2254,11 @@
     "translation": "正在准备更新",
     "description": "Upgrade overlay title before the upgrade reports its first phase"
   },
+  "uI+4Pmrkyz": {
+    "source": "Couldn't take it off",
+    "translation": "无法取消响铃",
+    "description": "Settings › Alarms, in an alarm's row for a few seconds after turning it off failed because the Deck could not stop it from ringing"
+  },
   "uXBrrdcdSV": {
     "source": "On",
     "translation": "开",
@@ -1988,6 +2273,11 @@
     "source": "Invalid network name!",
     "translation": "网络名称无效！",
     "description": "Error under the Wi-Fi network name field when the name holds a character no network name can"
+  },
+  "unHcRzXMYE": {
+    "source": "Discard",
+    "translation": "放弃",
+    "description": "Asked when the alarm editor is closed with changes not saved yet, the button that drops the changes and closes the editor"
   },
   "usdZzpBanc": {
     "source": "Widget package rejected: \"{path}\" is not the launcher wrapper the widget SDK generates.",
@@ -2064,6 +2354,16 @@
     "translation": "场景 ID 无效！",
     "description": "Error for a request naming a scene by a malformed ID"
   },
+  "xB5vW+DK4I": {
+    "source": "Save anyway?",
+    "translation": "仍要保存？",
+    "description": "Asked when Save is tapped in the alarm editor after the alarm was changed in the web app since the editor opened, the question"
+  },
+  "xC2vxQc6DV": {
+    "source": "Alarms",
+    "translation": "闹钟",
+    "description": "Settings tray main page, the title of the tile that opens the alarm list"
+  },
   "xCLk12kuRj": {
     "source": "Problem Occurred",
     "translation": "出现问题",
@@ -2089,6 +2389,16 @@
     "translation": "全屏小组件无法移动。",
     "description": "Error when changing the position of a full screen scene's widget"
   },
+  "xNekicRf08": {
+    "source": "This can't be undone.",
+    "translation": "此操作无法撤销。",
+    "description": "Asked before an alarm is deleted, under the question"
+  },
+  "xVRIE0Ki/r": {
+    "source": "Couldn't turn off",
+    "translation": "无法关闭",
+    "description": "Settings › Alarms, in an alarm's row for a few seconds after the Deck failed to turn the alarm off"
+  },
   "xYNABT+9uf": {
     "source": "Cannot check for upgrade: package upgrade cannot be realized.",
     "translation": "无法检查升级：软件包升级无法完成。",
@@ -2103,6 +2413,11 @@
     "source": "The setup then opens in its web browser",
     "translation": "随后将在其浏览器中打开设置",
     "description": "Device-info Wi-Fi setup, line under the headline: once the phone or computer joins the setup network, the setup opens in that phone's or computer's web browser"
+  },
+  "xyHLackvAc": {
+    "source": "Keep editing",
+    "translation": "继续编辑",
+    "description": "Asked when the alarm editor is closed with changes not saved yet, the button that goes back to editing"
   },
   "xyfII58PwR": {
     "source": "Login to continue",
@@ -2139,6 +2454,11 @@
     "translation": "必须是已上传的文件",
     "description": "Error under a picture widget setting that holds no upload"
   },
+  "yhM2gpvShi": {
+    "source": "Couldn't set it to ring",
+    "translation": "无法设置响铃",
+    "description": "Settings › Alarms, in an alarm's row for a few seconds after turning it on failed because the Deck could not set it to ring"
+  },
   "yxOMHDEIqG": {
     "source": "WPA / WPA2",
     "translation": "WPA / WPA2",
@@ -2153,6 +2473,11 @@
     "source": "This widget does not use this account!",
     "translation": "此小组件不使用此账户！",
     "description": "Error for an account given to a widget that has no use for it"
+  },
+  "zHDV+H43Fh": {
+    "source": "Rings once, in {duration}",
+    "translation": "仅响一次，{duration}后响铃",
+    "description": "Alarm editor, beside its title for an alarm on no day of the week, which rings once; duration is how long until then, such as 9h 30m"
   },
   "zIhiicJZST": {
     "source": "Cannot check for upgrade: package servers with the same priority offer different builds of \"{package}\". Check the package server configuration.",

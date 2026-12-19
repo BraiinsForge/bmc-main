@@ -43,6 +43,7 @@ fn overlay(t0: Instant) -> SettingsTrayOverlay {
     let mut overlay = SettingsTrayOverlay::new(None, t0);
     overlay.env = Box::new(NoNetworkEnv);
     overlay.on_capabilities(DECK_CAPS);
+    overlay.on_alarm_management_offered();
     overlay
 }
 
@@ -86,6 +87,102 @@ fn touches(held: Option<&str>, click: Option<&str>) -> TouchInput {
         strokes: Vec::new(),
         arrived: true,
     }
+}
+
+fn alarm() -> ListedAlarm {
+    ListedAlarm {
+        id: "a1".to_owned(),
+        hour: 7,
+        minute: 0,
+        days: crate::ui::settings::clock::Weekday::WEEKDAYS,
+        enabled: true,
+        next_ring: None,
+    }
+}
+
+#[test]
+fn the_alarm_list_reaches_the_view() {
+    let t0 = Instant::now();
+    let mut overlay = overlay(t0);
+    assert_eq!(overlay.view(t0, &english()).alarm_data.alarms, None);
+    overlay.on_alarms(&[alarm()]);
+    assert_eq!(
+        overlay.view(t0, &english()).alarm_data.alarms,
+        Some(vec![alarm()])
+    );
+}
+
+#[test]
+fn the_same_alarm_list_again_asks_for_no_repaint() {
+    let mut overlay = overlay(Instant::now());
+    overlay.on_alarms(&[alarm()]);
+    overlay.content_dirty = false;
+    overlay.on_alarms(&[alarm()]);
+    assert!(!overlay.content_dirty);
+}
+
+#[test]
+fn the_view_reads_the_injected_wall_clock() {
+    struct FixedClock;
+    impl Env for FixedClock {
+        fn snapshot_if_changed(&self, _seen: Option<SnapshotVersion>) -> Option<VersionedSnapshot> {
+            None
+        }
+
+        fn wall_clock(&self) -> SystemTime {
+            SystemTime::UNIX_EPOCH + Duration::from_hours(500_000)
+        }
+    }
+    let t0 = Instant::now();
+    let mut overlay = overlay(t0);
+    overlay.env = Box::new(FixedClock);
+    assert_eq!(
+        overlay.view(t0, &english()).alarm_data.now,
+        SystemTime::UNIX_EPOCH + Duration::from_hours(500_000)
+    );
+}
+
+#[test]
+fn the_12_hour_clock_reaches_the_view() {
+    let t0 = Instant::now();
+    let mut overlay = overlay(t0);
+    overlay.on_time_system(TimeSystem::Hour12);
+    assert_eq!(
+        overlay.view(t0, &english()).alarm_data.clock,
+        HourFormat::H12
+    );
+}
+
+#[test]
+fn an_open_editor_asks_bmc_when_its_draft_rings_and_shows_the_answer() {
+    let t0 = Instant::now();
+    let mut overlay = overlay(t0);
+    overlay.on_alarms(&[]);
+    let _ = overlay
+        .alarms
+        .on_touches(&touches(None, Some(crate::alarm_list::ADD_KEY)), &[], t0);
+    let _ = overlay.tick(t0);
+    let requests = overlay.drain_alarm_management_requests();
+    let [AlarmManagementRequest::QueryDraftRing { serial, .. }] = requests.as_slice() else {
+        panic!("expected one question about the draft, got {requests:?}");
+    };
+    let ring = Some(SystemTime::now() + Duration::from_hours(1));
+    overlay.on_draft_ring(DraftRing {
+        serial: *serial,
+        ring,
+    });
+    assert_eq!(overlay.view(t0, &english()).alarm_data.draft_ring, ring);
+}
+
+#[test]
+fn the_alarms_tile_opens_settings_on_alarms() {
+    let t0 = Instant::now();
+    let mut overlay = overlay(t0);
+    overlay.apply_input(
+        TrayInput::from_touches(&touches(None, Some(ui::main_page::ALARMS_KEY))),
+        t0,
+    );
+    assert_eq!(overlay.screen, Screen::Settings(Category::Alarms));
 }
 
 #[test]
@@ -172,6 +269,26 @@ fn night_mode_on_a_bmm_layout_shows_what_bmc_said() {
         vec![SettingsRequest::ToggleNightMode]
     );
     assert!(view.night_mode.is_some_and(|night| !night.active));
+}
+
+#[test]
+fn the_first_day_of_the_week_reaches_the_view() {
+    let t0 = Instant::now();
+    let mut overlay = overlay(t0);
+    overlay.on_first_day_of_week(bmc_system_overlay::Weekday::Sunday);
+    assert_eq!(
+        overlay.view(t0, &english()).alarm_data.first_day,
+        crate::ui::settings::clock::Weekday::Sunday
+    );
+}
+
+#[test]
+fn the_same_first_day_of_the_week_again_asks_for_no_repaint() {
+    let mut overlay = overlay(Instant::now());
+    overlay.on_first_day_of_week(bmc_system_overlay::Weekday::Sunday);
+    overlay.content_dirty = false;
+    overlay.on_first_day_of_week(bmc_system_overlay::Weekday::Sunday);
+    assert!(!overlay.content_dirty);
 }
 
 fn tap(overlay: &mut SettingsTrayOverlay, key: &str, now: Instant) {
@@ -417,6 +534,27 @@ fn a_dismiss_closes_the_question() {
     assert_eq!(question(&overlay, t0), None);
 }
 
+/// The tray on the Alarms page with the editor open on its one alarm.
+fn editing(t0: Instant) -> SettingsTrayOverlay {
+    let mut overlay = in_settings(t0);
+    overlay.on_alarms(&[alarm()]);
+    let _ = overlay.alarms.on_touches(
+        &touches(None, Some(&crate::alarm_list::row_key("a1"))),
+        &[alarm()],
+        t0,
+    );
+    assert!(overlay.view(t0, &english()).editor.is_some());
+    overlay
+}
+
+#[test]
+fn a_dismiss_drops_an_open_draft() {
+    let t0 = Instant::now();
+    let mut overlay = editing(t0);
+    overlay.begin_dismiss();
+    assert!(overlay.view(t0, &english()).editor.is_none());
+}
+
 #[test]
 fn an_alarm_closes_settings() {
     let mut overlay = in_settings(Instant::now());
@@ -425,8 +563,34 @@ fn an_alarm_closes_settings() {
 }
 
 #[test]
-fn settings_opens_on_network() {
+fn an_alarm_closes_the_alarm_editor() {
+    let t0 = Instant::now();
+    let mut overlay = editing(t0);
+    overlay.on_preempted(true);
+    assert!(overlay.view(t0, &english()).editor.is_none());
+}
+
+#[test]
+fn a_reveal_never_shows_an_editor_left_open() {
+    let t0 = Instant::now();
+    let mut overlay = editing(t0);
+    overlay.on_reveal();
+    assert!(overlay.view(t0, &english()).editor.is_none());
+}
+
+#[test]
+fn settings_opens_on_alarms() {
     let overlay = in_settings(Instant::now());
+    assert_eq!(overlay.screen, Screen::Settings(Category::Alarms));
+}
+
+#[test]
+fn settings_opens_on_network_where_there_are_no_alarms() {
+    let t0 = Instant::now();
+    let mut overlay = SettingsTrayOverlay::new(None, t0);
+    overlay.env = Box::new(NoNetworkEnv);
+    overlay.on_capabilities(DECK_CAPS);
+    nav(&mut overlay, Nav::OpenSettings, t0);
     assert_eq!(overlay.screen, Screen::Settings(Category::Network));
 }
 

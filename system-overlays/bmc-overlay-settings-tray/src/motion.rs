@@ -23,8 +23,8 @@ use std::time::{Duration, Instant};
 use bmc_forge_ui::motion::{Ripple, RippleSample};
 use bmc_system_overlay::TouchInput;
 
-use crate::ui;
 use crate::ui::settings::Category;
+use crate::{alarms, ui};
 
 /// The controls that answer a press with a ripple.
 pub(crate) fn ripples(key: &str) -> bool {
@@ -38,8 +38,10 @@ pub(crate) fn ripples(key: &str) -> bool {
             | ui::settings::confirm::CONFIRM_KEY
             | ui::settings::confirm::CANCEL_KEY
             | ui::NIGHT_MODE_KEY
+            | ui::main_page::ALARMS_KEY
             | ui::main_page::CONTINUE_SETUP_KEY
     ) || Category::from_key(key).is_some()
+        || alarms::Alarms::ripples(key)
 }
 
 /// The fixed point the library's motion values count their time from.

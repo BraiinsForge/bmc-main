@@ -23,6 +23,7 @@ use bmc_render::ui::{Node, SvgId, interaction_keys};
 use bmc_system_overlay::RestartDeclined;
 
 use super::RequestView;
+use super::alarms::{AlarmData, AlarmListView};
 use super::confirm::{CANCEL_KEY, CONFIRM_KEY, ConfirmView, Question};
 use super::system::{RESTART_KEY, RestartHint, SystemView};
 use super::{
@@ -39,12 +40,13 @@ fn network() -> NetworkPage<'static> {
     }
 }
 
-fn screen(category: Category, network: NetworkPage<'_>) -> Node {
-    screen_asking(category, network, None)
+fn screen(category: Category, alarms: bool, network: NetworkPage<'_>) -> Node {
+    screen_asking(category, alarms, network, None)
 }
 
 fn screen_asking(
     category: Category,
+    alarms: bool,
     network: NetworkPage<'_>,
     confirm: Option<&ConfirmView>,
 ) -> Node {
@@ -55,11 +57,14 @@ fn screen_asking(
         width: 1_280.0,
         height: 480.0,
         category,
-        categories: Category::offered(),
+        categories: Category::offered(alarms),
         icons: ForgeIcons::default(),
         press: None,
         network,
         product_name: Some("Braiins Deck"),
+        alarms: &AlarmData::default(),
+        alarm_list: &AlarmListView::default(),
+        editor: None,
         system: &SystemView::default(),
         confirm,
     }
@@ -69,20 +74,25 @@ fn screen_asking(
 /// The Settings page `question` belongs to, with it open at `answer`.
 fn asking(question: Question, answer: RequestView<Option<String>>) -> Node {
     let confirm = ConfirmView { question, answer };
-    screen_asking(question.category(), network(), Some(&confirm))
+    screen_asking(question.category(), true, network(), Some(&confirm))
 }
 
 #[test]
-fn the_column_lists_every_category() {
-    let keys = interaction_keys(&screen(Category::Network, network()));
-    for category in [Category::Network, Category::System] {
-        assert!(keys.iter().any(|key| key == category.key()), "{keys:?}");
+fn the_column_offers_alarms_only_where_the_compositor_lists_them() {
+    let with = interaction_keys(&screen(Category::Network, true, network()));
+    let without = interaction_keys(&screen(Category::Network, false, network()));
+    assert!(with.iter().any(|key| key == Category::Alarms.key()));
+    assert!(!without.iter().any(|key| key == Category::Alarms.key()));
+    for keys in [with, without] {
+        for category in [Category::Network, Category::System] {
+            assert!(keys.iter().any(|key| key == category.key()), "{keys:?}");
+        }
     }
 }
 
 #[test]
 fn the_page_is_titled_after_its_category() {
-    let tree = screen(Category::System, network());
+    let tree = screen(Category::System, true, network());
     let titles = texts(&tree);
     assert_eq!(
         titles.iter().filter(|text| *text == "System").count(),
@@ -93,7 +103,7 @@ fn the_page_is_titled_after_its_category() {
 
 #[test]
 fn the_network_page_names_the_network_and_the_addresses() {
-    let tree = screen(Category::Network, network());
+    let tree = screen(Category::Network, true, network());
     for text in ["Home", "192.168.1.42", "braiins-deck"] {
         assert!(shows(&tree, text), "{text} missing from {:?}", texts(&tree));
     }
@@ -103,6 +113,7 @@ fn the_network_page_names_the_network_and_the_addresses() {
 fn the_cable_names_itself_in_place_of_a_network() {
     let tree = screen(
         Category::Network,
+        true,
         NetworkPage {
             connection: Connection::Cable,
             ..network()
@@ -115,6 +126,7 @@ fn the_cable_names_itself_in_place_of_a_network() {
 fn no_network_reads_not_configured() {
     let tree = screen(
         Category::Network,
+        true,
         NetworkPage {
             connection: Connection::Wifi(None),
             ..network()
@@ -125,7 +137,7 @@ fn no_network_reads_not_configured() {
 
 #[test]
 fn the_reconfigure_row_answers_a_tap() {
-    let tree = screen(Category::Network, network());
+    let tree = screen(Category::Network, true, network());
     assert!(answers(&tree, RECONFIGURE_KEY));
 }
 
@@ -133,6 +145,7 @@ fn the_reconfigure_row_answers_a_tap() {
 fn a_deck_that_cannot_start_setup_says_so() {
     let tree = screen(
         Category::Network,
+        true,
         NetworkPage {
             hint: ReconfigureHint::Unavailable,
             ..network()
@@ -145,6 +158,7 @@ fn a_deck_that_cannot_start_setup_says_so() {
 fn running_setup_sends_the_owner_back_to_its_screen() {
     let tree = screen(
         Category::Network,
+        true,
         NetworkPage {
             hint: ReconfigureHint::SetupRunning,
             ..network()
@@ -161,11 +175,14 @@ fn system_page(system: &SystemView) -> Node {
         width: 1_280.0,
         height: 480.0,
         category: Category::System,
-        categories: Category::offered(),
+        categories: Category::offered(true),
         icons: ForgeIcons::default(),
         press: None,
         network: network(),
         product_name: Some("Braiins Deck"),
+        alarms: &AlarmData::default(),
+        alarm_list: &AlarmListView::default(),
+        editor: None,
         system,
         confirm: None,
     }
@@ -248,7 +265,7 @@ fn a_question_shows_only_over_its_own_page() {
         question: Question::Restart,
         answer: RequestView::Idle,
     };
-    let tree = screen_asking(Category::Network, network(), Some(&confirm));
+    let tree = screen_asking(Category::Network, true, network(), Some(&confirm));
     assert!(!answers(&tree, CONFIRM_KEY));
 }
 

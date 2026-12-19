@@ -103,6 +103,7 @@ fn main_tree(
         reason = "surface sizes are far below f32 mantissa precision"
     )]
     let (width, height) = (viewport.width as f32, viewport.height as f32);
+    let alarms_line = ui::settings::alarms::summary_of(intl, &view.alarm_data, &view.alarm_list);
     ui::main_page::MainPage {
         intl,
         theme,
@@ -120,6 +121,9 @@ fn main_tree(
                 pending: view.night_pending,
                 next_switch: night.until.as_deref(),
             }),
+        alarms: view.offers_alarms.then_some(ui::main_page::AlarmsTile {
+            detail: alarms_line.as_deref(),
+        }),
         connection: connection(view),
         ip: view.ip.as_deref(),
         hostname: view.hostname.as_deref(),
@@ -158,7 +162,7 @@ fn settings_tree(
         width,
         height,
         category,
-        categories: Category::offered(),
+        categories: Category::offered(view.offers_alarms),
         icons: icons.main.forge,
         press: view.press.as_ref(),
         network: NetworkPage {
@@ -172,6 +176,9 @@ fn settings_tree(
             },
         },
         product_name: view.product_name.as_deref(),
+        alarms: &view.alarm_data,
+        alarm_list: &view.alarm_list,
+        editor: view.editor.as_ref(),
         system: &SystemView {
             icons: icons.system,
             hint: if view.show_restart {

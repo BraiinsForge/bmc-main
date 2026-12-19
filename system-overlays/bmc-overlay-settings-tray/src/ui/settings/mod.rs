@@ -21,6 +21,8 @@
 //! The Deck's Settings app: a header, the category column on the left
 //! and the selected category's page beside it.
 
+pub mod alarms;
+pub mod clock;
 pub mod confirm;
 mod network;
 pub mod system;
@@ -73,21 +75,28 @@ pub enum Screen {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Category {
+    Alarms,
     Network,
     System,
 }
 
 impl Category {
-    /// The categories, in the column's order.
+    /// The categories a compositor offers, in the column's order:
+    /// Alarms only where it lists alarms.
     #[must_use]
-    pub fn offered() -> &'static [Self] {
-        &[Self::Network, Self::System]
+    pub fn offered(alarms: bool) -> &'static [Self] {
+        if alarms {
+            &[Self::Alarms, Self::Network, Self::System]
+        } else {
+            &[Self::Network, Self::System]
+        }
     }
 
     /// The touch key of the category's entry in the column.
     #[must_use]
     pub fn key(self) -> &'static str {
         match self {
+            Self::Alarms => "settings_alarms",
             Self::Network => "settings_network",
             Self::System => "settings_system",
         }
@@ -95,14 +104,18 @@ impl Category {
 
     #[must_use]
     pub fn from_key(key: &str) -> Option<Self> {
-        Self::offered()
-            .iter()
-            .copied()
+        [Self::Alarms, Self::Network, Self::System]
+            .into_iter()
             .find(|category| category.key() == key)
     }
 
     fn title(self, intl: &Intl) -> String {
         match self {
+            Self::Alarms => format_message!(
+                intl,
+                default_message: "Alarms",
+                description: "Settings, the alarms category: its entry in the category list and its page's title",
+            ),
             Self::Network => format_message!(
                 intl,
                 default_message: "Network",
@@ -120,9 +133,14 @@ impl Category {
 /// The library's icons the tray draws, as the renderer registered them.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ForgeIcons {
+    pub add: Option<SvgId>,
+    pub alarm: Option<SvgId>,
     pub back: Option<SvgId>,
+    pub chevron_down: Option<SvgId>,
+    pub chevron_up: Option<SvgId>,
     pub close: Option<SvgId>,
     pub cog: Option<SvgId>,
+    pub delete: Option<SvgId>,
     pub ethernet: Option<SvgId>,
     pub tag: Option<SvgId>,
     pub web: Option<SvgId>,
@@ -143,6 +161,10 @@ pub struct SettingsScreen<'a> {
     pub press: Option<&'a PressedControl>,
     pub network: NetworkPage<'a>,
     pub product_name: Option<&'a str>,
+    pub alarms: &'a alarms::AlarmData,
+    pub alarm_list: &'a alarms::AlarmListView,
+    /// The alarm editor, while it is open over the alarm list.
+    pub editor: Option<&'a alarms::editor::EditorView>,
     pub system: &'a system::SystemView,
     /// The question open over the page, if it asks about this one.
     pub confirm: Option<&'a confirm::ConfirmView>,
@@ -151,6 +173,9 @@ pub struct SettingsScreen<'a> {
 impl SettingsScreen<'_> {
     #[must_use]
     pub fn view(&self) -> Node {
+        if let (Category::Alarms, Some(editor)) = (self.category, self.editor) {
+            return alarms::editor::page(self, editor);
+        }
         let column_width = category_item::WIDTH;
         let pane_width = self.width - 2.0 * SCREEN_MARGIN - column_width - SCREEN_MARGIN;
         let page = col(
@@ -219,6 +244,10 @@ impl SettingsScreen<'_> {
     /// The selected category's title and Close, over the pane.
     fn pane_bar(&self, width: f32) -> Node {
         let title = self.category.title(self.intl);
+        let action = match self.category {
+            Category::Alarms => alarms::header_action(self),
+            Category::Network | Category::System => None,
+        };
         row(
             props!(width: width),
             [
@@ -226,7 +255,7 @@ impl SettingsScreen<'_> {
                 HeaderBar {
                     back: None,
                     title: &title,
-                    action: None,
+                    action: action.as_ref().map(|action| action.button(self)),
                     close: IconButton {
                         icon: self.icons.close,
                         availability: Availability::Enabled,
@@ -268,6 +297,7 @@ impl SettingsScreen<'_> {
 
     fn category_icon(&self, category: Category) -> Option<SvgId> {
         match category {
+            Category::Alarms => self.icons.alarm,
             Category::Network => self.icons.wifi,
             Category::System => self.icons.cog,
         }
@@ -276,6 +306,7 @@ impl SettingsScreen<'_> {
     /// The line under a category's title in the column.
     fn summary(&self, category: Category) -> Option<String> {
         match category {
+            Category::Alarms => alarms::summary(self),
             Category::Network => Some(self.network.connection.name(self.intl)),
             Category::System => None,
         }
@@ -283,6 +314,7 @@ impl SettingsScreen<'_> {
 
     fn pane(&self, width: f32) -> Node {
         match self.category {
+            Category::Alarms => alarms::page(self, width),
             Category::Network => self.network.view(self, width),
             Category::System => system::page(self, width),
         }

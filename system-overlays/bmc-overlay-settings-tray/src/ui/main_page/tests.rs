@@ -21,7 +21,10 @@
 use bmc_forge_ui::{Theme, Toggle};
 use bmc_render::ui::Node;
 
-use super::{CONTINUE_SETUP_KEY, MainIcons, MainPage, NightTile, QR_SIZE, VOLUME_SLIDER_KEY};
+use super::{
+    ALARMS_KEY, AlarmsTile, CONTINUE_SETUP_KEY, MainIcons, MainPage, NightTile, QR_SIZE,
+    VOLUME_SLIDER_KEY,
+};
 use crate::ui::settings::Connection;
 use crate::ui::test_support::{answers, children, english, shows, texts};
 use crate::ui::{BRIGHTNESS_SLIDER_KEY, CLOSE_KEY, NIGHT_MODE_KEY};
@@ -47,6 +50,9 @@ fn page(edit: impl FnOnce(&mut MainPage<'_>)) -> Node {
         brightness: Some(70),
         dragging: None,
         night: Some(night(Toggle::On, false)),
+        alarms: Some(AlarmsTile {
+            detail: Some("Next: Tue 07:00"),
+        }),
         connection: Connection::Wifi(Some("Home")),
         ip: Some("192.168.1.42"),
         hostname: Some("braiins-deck"),
@@ -63,6 +69,7 @@ fn every_control_answers_a_touch() {
         VOLUME_SLIDER_KEY,
         BRIGHTNESS_SLIDER_KEY,
         NIGHT_MODE_KEY,
+        ALARMS_KEY,
         crate::ui::settings::OPEN_KEY,
         CLOSE_KEY,
     ] {
@@ -82,6 +89,12 @@ fn restart_and_reconfigure_live_in_settings_not_here() {
 fn a_deck_without_sound_draws_no_volume_slider() {
     let tree = page(|page| page.volume = None);
     assert!(!answers(&tree, VOLUME_SLIDER_KEY));
+}
+
+#[test]
+fn a_compositor_without_alarms_draws_no_alarms_tile() {
+    let tree = page(|page| page.alarms = None);
+    assert!(!answers(&tree, ALARMS_KEY));
 }
 
 #[test]

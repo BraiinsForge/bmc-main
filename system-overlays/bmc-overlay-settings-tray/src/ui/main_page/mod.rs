@@ -30,7 +30,8 @@ use bmc_forge_ui::slider::Grip;
 use bmc_forge_ui::spacing::{BLOCK_GAP, SCREEN_MARGIN};
 use bmc_forge_ui::toggle_tile::{Status, TileFeedback};
 use bmc_forge_ui::{
-    Availability, IconButton, PillButton, QrCard, Slider, Theme, Toggle, ToggleTile, TypeRole,
+    Availability, IconButton, NavTile, PillButton, QrCard, Slider, Theme, Toggle, ToggleTile,
+    TypeRole,
 };
 use bmc_intl::{Intl, format_message};
 use bmc_render::ui::{CrossAlign, FontWeight, Node, Span, SvgId, TextStyle, col, props, row, text};
@@ -42,6 +43,8 @@ use crate::ui::parts::{line, setup_badge_label};
 
 /// The volume slider's touch key.
 pub const VOLUME_SLIDER_KEY: &str = "volume_slider";
+/// The Alarms tile, which opens Settings on its alarms.
+pub const ALARMS_KEY: &str = "main_alarms";
 /// The button that closes the tray onto a running Wi-Fi setup.
 pub const CONTINUE_SETUP_KEY: &str = "main_continue_setup";
 
@@ -87,11 +90,19 @@ pub struct NightTile<'a> {
     pub next_switch: Option<&'a str>,
 }
 
+/// The tile that opens the alarm list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AlarmsTile<'a> {
+    /// The second line, such as when the next alarm rings.
+    pub detail: Option<&'a str>,
+}
+
 /// The icons the main page draws.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct MainIcons {
     pub forge: ForgeIcons,
     pub brightness: Option<SvgId>,
+    pub chevron: Option<SvgId>,
     pub night: Option<SvgId>,
     pub volume: Option<SvgId>,
 }
@@ -111,6 +122,8 @@ pub struct MainPage<'a> {
     /// The slider under the finger.
     pub dragging: Option<MainSlider>,
     pub night: Option<NightTile<'a>>,
+    /// `None` on a device without alarms.
+    pub alarms: Option<AlarmsTile<'a>>,
     pub connection: Connection<'a>,
     pub ip: Option<&'a str>,
     pub hostname: Option<&'a str>,
@@ -201,6 +214,25 @@ impl MainPage<'_> {
                         ..TileFeedback::default()
                     },
                     key: NIGHT_MODE_KEY,
+                    width: CELL_WIDTH,
+                }
+                .view(self.theme),
+            );
+        }
+        let alarms_title = format_message!(
+            self.intl,
+            default_message: "Alarms",
+            description: "Settings tray main page, the title of the tile that opens the alarm list",
+        );
+        if let Some(alarms) = self.alarms {
+            tiles.push(
+                NavTile {
+                    icon: self.icons.forge.alarm,
+                    chevron: self.icons.chevron,
+                    title: &alarms_title,
+                    supporting: alarms.detail,
+                    ripple: self.ripple(ALARMS_KEY),
+                    key: ALARMS_KEY,
                     width: CELL_WIDTH,
                 }
                 .view(self.theme),

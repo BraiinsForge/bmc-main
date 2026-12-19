@@ -42,6 +42,7 @@ use bmc_overlay_device_info::{
     TextEntry, TextFrame, Typing, Uplinks, WifiTap, render_device_info, render_text_entry,
 };
 use bmc_overlay_offline::{Connectivity, OfflineView, Status, decide, render_offline};
+use bmc_overlay_settings_tray::ui::settings::clock::HourFormat;
 use bmc_overlay_settings_tray::ui::{
     Action, BRIGHTNESS_UP_KEY, Hold, Phase, Status as TrayStatus, TrayLayout,
 };
@@ -51,9 +52,10 @@ use bmc_overlay_settings_tray::{
 use bmc_overlay_upgrade::{Surface, SurfaceTier, UpgradeRenderState, UpgradeView, render_upgrade};
 use bmc_platform::{HardwareProfile, Product};
 use bmc_system_overlay::{
-    AccessPoint, DeclineReason, DisplayShape, DownloadProgress, FrameKind, Language, Layering,
-    NextFrame, OverlayFrame, OverlayViewport, RestartDeclined, SettingsCaps, UpgradeKind,
-    UpgradePhase, WifiConnectDeclineReason, WifiConnectDeclined, WifiNetworkId, WifiSecurity,
+    AccessPoint, AlarmNextRing, Days, DeclineReason, DisplayShape, DownloadProgress, FrameKind,
+    Language, Layering, ListedAlarm, NextFrame, OverlayFrame, OverlayViewport, RestartDeclined,
+    RingKind, SettingsCaps, UpgradeKind, UpgradePhase, Weekday, WifiConnectDeclineReason,
+    WifiConnectDeclined, WifiNetworkId, WifiSecurity,
 };
 
 scene_meta! { title: "Overlays" }
@@ -148,6 +150,7 @@ fn tray_view(stage: TrayStage, caps: SettingsCaps) -> SettingsTrayView {
     };
     let board = HardwareProfile::for_product(stage.product).capabilities();
     view.cable.parks_setup_ap = board.cable_parks_setup_ap();
+    view.offers_alarms = board.alarm_supported;
     view.with_caps(Some(caps))
 }
 
@@ -596,6 +599,7 @@ render_states!(
     TRAY_OFFLINE,
     TRAY_CABLE,
     TRAY_CABLE_SETUP,
+    TRAY_SETTINGS_ALARMS,
     TRAY_SETTINGS_NETWORK,
     TRAY_SETTINGS_NETWORK_ASKING,
     TRAY_SETTINGS_NETWORK_STARTING,
@@ -609,6 +613,26 @@ render_states!(
     TRAY_SETTINGS_SYSTEM_RESTARTING,
     TRAY_SETTINGS_SYSTEM_DECLINED,
     TRAY_SETTINGS_SYSTEM_FAILED,
+    TRAY_ALARMS_EMPTY,
+    TRAY_ALARMS_THREE,
+    TRAY_ALARMS_PAGE_1,
+    TRAY_ALARMS_PAGE_2,
+    TRAY_ALARMS_LOADING,
+    TRAY_ALARMS_SWITCH_FAILED,
+    TRAY_ALARMS_SWITCH_FAILED_12_HOUR,
+    TRAY_ALARMS_12_HOUR,
+    TRAY_ALARMS_SNOOZED,
+    TRAY_ALARM_EDITOR_NEW,
+    TRAY_ALARM_EDITOR_EXISTING,
+    TRAY_ALARM_EDITOR_HOLDING,
+    TRAY_ALARM_EDITOR_WHEEL_ROLL,
+    TRAY_ALARM_EDITOR_12H,
+    TRAY_ALARM_EDITOR_SAVING,
+    TRAY_ALARM_EDITOR_FAILED,
+    TRAY_ALARM_EDITOR_CONFIRM,
+    TRAY_ALARM_EDITOR_DISCARD,
+    TRAY_ALARM_EDITOR_OVERWRITE,
+    TRAY_ALARM_EDITOR_SNOOZED,
 );
 
 #[expect(
@@ -1510,7 +1534,7 @@ fn settings_page(
     view
 }
 
-/// One card for each Settings page and its states, the Network and System questions among them.
+/// One card for each Settings page and its states: the Network and System questions and the alarm list's.
 #[expect(
     clippy::too_many_lines,
     reason = "a flat catalogue: one card per state, which reads worse split \
@@ -1518,10 +1542,21 @@ fn settings_page(
 )]
 fn settings_cards(stage: TrayStage, caps: SettingsCaps) -> Vec<TrayCard> {
     use bmc_overlay_settings_tray::ui::settings::RequestView;
+    use bmc_overlay_settings_tray::ui::settings::alarms::{AlarmData, Failure, RefusedSwitch};
     use bmc_overlay_settings_tray::ui::settings::confirm::{ConfirmView, Question};
     use bmc_overlay_settings_tray::ui::settings::system::RestartHint;
     use bmc_overlay_settings_tray::ui::settings::{Category, ReconfigureHint};
     let on = |category| settings_page(stage, caps, category);
+    let alarms = |list: Option<Vec<ListedAlarm>>, edit: fn(&mut SettingsTrayView)| {
+        let mut view = on(Category::Alarms);
+        view.alarm_data = AlarmData {
+            alarms: list,
+            now: alarm_cards_now(),
+            ..AlarmData::default()
+        };
+        edit(&mut view);
+        view
+    };
     let network = |edit: fn(&mut SettingsTrayView)| {
         let mut view = on(Category::Network);
         edit(&mut view);
@@ -1533,6 +1568,11 @@ fn settings_cards(stage: TrayStage, caps: SettingsCaps) -> Vec<TrayCard> {
         view
     };
     vec![
+        (
+            "Settings › Alarms, before the list arrives",
+            on(Category::Alarms),
+            &TRAY_SETTINGS_ALARMS,
+        ),
         (
             "Settings › Network",
             network(|_| {}),
@@ -1634,7 +1674,388 @@ fn settings_cards(stage: TrayStage, caps: SettingsCaps) -> Vec<TrayCard> {
             system(|view| view.restart = RestartHint::Failed),
             &TRAY_SETTINGS_SYSTEM_FAILED,
         ),
+        (
+            "Settings › Alarms, none",
+            alarms(Some(Vec::new()), |_| {}),
+            &TRAY_ALARMS_EMPTY,
+        ),
+        (
+            "Settings › Alarms, three",
+            alarms(Some(three_alarms()), |_| {}),
+            &TRAY_ALARMS_THREE,
+        ),
+        (
+            "Settings › Alarms, seven on page 1",
+            alarms(Some(seven_alarms()), |_| {}),
+            &TRAY_ALARMS_PAGE_1,
+        ),
+        (
+            "Settings › Alarms, seven on page 2",
+            alarms(Some(seven_alarms()), |view| view.alarm_list.page = 1),
+            &TRAY_ALARMS_PAGE_2,
+        ),
+        (
+            "Settings › Alarms, waiting for the list",
+            alarms(None, |view| view.alarm_list.skeleton = true),
+            &TRAY_ALARMS_LOADING,
+        ),
+        (
+            "Settings › Alarms, a switch failed",
+            alarms(Some(seven_alarms()), |view| {
+                view.alarm_list.refused = vec![RefusedSwitch {
+                    id: "workday".to_owned(),
+                    enabled: false,
+                    failure: Failure::NotScheduled,
+                }];
+            }),
+            &TRAY_ALARMS_SWITCH_FAILED,
+        ),
+        (
+            "Settings › Alarms, switches failed on a 12-hour clock",
+            alarms(Some(three_alarms()), |view| {
+                view.alarm_data.clock = HourFormat::H12;
+                view.alarm_list.refused = vec![
+                    RefusedSwitch {
+                        id: "workday".to_owned(),
+                        enabled: false,
+                        failure: Failure::NotScheduled,
+                    },
+                    RefusedSwitch {
+                        id: "weekend".to_owned(),
+                        enabled: true,
+                        failure: Failure::NotScheduled,
+                    },
+                ];
+            }),
+            &TRAY_ALARMS_SWITCH_FAILED_12_HOUR,
+        ),
+        (
+            "Settings › Alarms, 12-hour clock",
+            alarms(Some(three_alarms()), |view| {
+                view.alarm_data.clock = HourFormat::H12;
+            }),
+            &TRAY_ALARMS_12_HOUR,
+        ),
+        (
+            "Settings › Alarms, one snoozed",
+            alarms(Some(three_alarms_one_snoozed()), |_| {}),
+            &TRAY_ALARMS_SNOOZED,
+        ),
     ]
+}
+
+/// `page` with the alarm editor open over it, at the moment the alarm cards are drawn for.
+fn with_alarm_editor(
+    page: &SettingsTrayView,
+    clock: HourFormat,
+    editor: bmc_overlay_settings_tray::ui::settings::alarms::editor::EditorView,
+) -> SettingsTrayView {
+    use bmc_overlay_settings_tray::ui::settings::alarms::AlarmData;
+    use bmc_system_overlay::ListedAlarm;
+
+    let alarm = |id: &str, hour, minute, days| ListedAlarm {
+        id: id.to_owned(),
+        hour,
+        minute,
+        days,
+        enabled: true,
+        next_ring: None,
+    };
+    let now = alarm_cards_now();
+    let mut view = page.clone();
+    view.alarm_data = AlarmData {
+        alarms: Some(vec![
+            alarm("a1", 6, 30, ALARM_WEEKDAYS),
+            alarm("a2", 8, 0, ALARM_WEEKENDS),
+        ]),
+        clock,
+        draft_ring: Some(draft_ring_at(now, editor.draft)),
+        now,
+        ..AlarmData::default()
+    };
+    view.editor = Some(editor);
+    view
+}
+
+const ALARM_WEEKDAYS: Days = bmc_overlay_settings_tray::ui::settings::clock::Weekday::WEEKDAYS;
+const ALARM_WEEKENDS: Days = bmc_overlay_settings_tray::ui::settings::clock::Weekday::WEEKENDS;
+
+#[expect(
+    clippy::too_many_lines,
+    reason = "a flat catalogue: one card per editor state, which reads worse split \
+              across helpers than listed in one place"
+)]
+fn alarm_editor_cards(alarms_page: &SettingsTrayView) -> Vec<TrayCard> {
+    use bmc_forge_ui::time_wheel::{Arrow, Roll, Step, StepField};
+    use bmc_overlay_settings_tray::Draft;
+    use bmc_overlay_settings_tray::ui::settings::RequestView;
+    use bmc_overlay_settings_tray::ui::settings::alarms::Failure;
+    use bmc_overlay_settings_tray::ui::settings::alarms::editor::{
+        EditorKind, EditorView, QuestionView,
+    };
+
+    let morning = Draft {
+        hour: 6,
+        minute: 30,
+        days: ALARM_WEEKDAYS,
+    };
+    let editing = |clock, editor| with_alarm_editor(alarms_page, clock, editor);
+    let existing = EditorView {
+        kind: EditorKind::Existing,
+        draft: morning,
+        next_ring: None,
+        save: RequestView::Idle,
+        question: None,
+        pressed: None,
+        roll: None,
+    };
+    vec![
+        (
+            "Settings › Alarms, a new alarm",
+            editing(
+                HourFormat::H24,
+                EditorView {
+                    kind: EditorKind::New,
+                    draft: Draft {
+                        hour: 7,
+                        minute: 0,
+                        days: Days::empty(),
+                    },
+                    ..existing.clone()
+                },
+            ),
+            &TRAY_ALARM_EDITOR_NEW,
+        ),
+        (
+            "Settings › Alarms, editing an alarm",
+            editing(HourFormat::H24, existing.clone()),
+            &TRAY_ALARM_EDITOR_EXISTING,
+        ),
+        (
+            "Settings › Alarms, holding the minute's up arrow",
+            editing(
+                HourFormat::H24,
+                EditorView {
+                    pressed: Some(Arrow {
+                        field: StepField::Minute,
+                        step: Step::Up,
+                    }),
+                    ..existing.clone()
+                },
+            ),
+            &TRAY_ALARM_EDITOR_HOLDING,
+        ),
+        (
+            "Settings › Alarms, the minute wheel between two rows",
+            editing(
+                HourFormat::H24,
+                EditorView {
+                    roll: Some(Roll {
+                        field: StepField::Minute,
+                        offset: 30.0,
+                    }),
+                    ..existing.clone()
+                },
+            ),
+            &TRAY_ALARM_EDITOR_WHEEL_ROLL,
+        ),
+        (
+            "Settings › Alarms, editing on a 12-hour clock",
+            editing(HourFormat::H12, existing.clone()),
+            &TRAY_ALARM_EDITOR_12H,
+        ),
+        (
+            "Settings › Alarms, saving",
+            editing(
+                HourFormat::H24,
+                EditorView {
+                    save: RequestView::Pending,
+                    ..existing.clone()
+                },
+            ),
+            &TRAY_ALARM_EDITOR_SAVING,
+        ),
+        (
+            "Settings › Alarms, the save failed",
+            editing(
+                HourFormat::H24,
+                EditorView {
+                    save: RequestView::Failed(Failure::NotSaved),
+                    ..existing.clone()
+                },
+            ),
+            &TRAY_ALARM_EDITOR_FAILED,
+        ),
+        (
+            "Settings › Alarms, confirming a delete",
+            editing(
+                HourFormat::H24,
+                EditorView {
+                    question: Some(QuestionView::Delete(RequestView::Idle)),
+                    ..existing.clone()
+                },
+            ),
+            &TRAY_ALARM_EDITOR_CONFIRM,
+        ),
+        (
+            "Settings › Alarms, closing with changes",
+            editing(
+                HourFormat::H24,
+                EditorView {
+                    draft: Draft {
+                        minute: 45,
+                        ..morning
+                    },
+                    question: Some(QuestionView::Discard),
+                    ..existing.clone()
+                },
+            ),
+            &TRAY_ALARM_EDITOR_DISCARD,
+        ),
+        (
+            "Settings › Alarms, saving over a change from the web app",
+            editing(
+                HourFormat::H24,
+                EditorView {
+                    draft: Draft {
+                        minute: 45,
+                        ..morning
+                    },
+                    question: Some(QuestionView::Overwrite),
+                    ..existing.clone()
+                },
+            ),
+            &TRAY_ALARM_EDITOR_OVERWRITE,
+        ),
+        (
+            "Settings › Alarms, editing a snoozed alarm",
+            editing(
+                HourFormat::H24,
+                EditorView {
+                    next_ring: three_alarms_one_snoozed()[0].next_ring,
+                    ..existing
+                },
+            ),
+            &TRAY_ALARM_EDITOR_SNOOZED,
+        ),
+    ]
+}
+
+/// When `draft` would ring after `now`, as bmc would answer on a device whose clock reads UTC.
+fn draft_ring_at(
+    now: std::time::SystemTime,
+    draft: bmc_overlay_settings_tray::Draft,
+) -> std::time::SystemTime {
+    const DAY: u64 = 24 * 60 * 60;
+    // 1 January 1970 was a Thursday, the fourth day of a week from Monday.
+    const EPOCH_WEEKDAY: u64 = 3;
+    let week = [
+        Days::Monday,
+        Days::Tuesday,
+        Days::Wednesday,
+        Days::Thursday,
+        Days::Friday,
+        Days::Saturday,
+        Days::Sunday,
+    ];
+    let now_secs = now
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("BUG: the cards are drawn after 1970")
+        .as_secs();
+    let today = now_secs.div_euclid(DAY);
+    let time_of_day = u64::from(draft.hour) * 3_600 + u64::from(draft.minute) * 60;
+    let day = (today..=today + 7)
+        .find(|day| {
+            let rings_that_day = draft.days.is_empty()
+                || usize::try_from((day + EPOCH_WEEKDAY) % 7)
+                    .is_ok_and(|weekday| draft.days.contains(week[weekday]));
+            rings_that_day && day * DAY + time_of_day > now_secs
+        })
+        .expect("BUG: an alarm rings within a week");
+    std::time::UNIX_EPOCH + std::time::Duration::from_secs(day * DAY + time_of_day)
+}
+
+/// The moment the alarm cards are drawn for: Monday 21:00.
+fn alarm_cards_now() -> std::time::SystemTime {
+    const NOW_UNIX: u64 = 1_765_227_600;
+    std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(NOW_UNIX)
+}
+
+/// An alarm that rings next on `next`'s weekday, its minutes from now, or that is off with no `next`.
+fn sample_alarm(
+    id: &str,
+    (hour, minute): (u32, u32),
+    days: Days,
+    next: Option<(Weekday, u64)>,
+) -> ListedAlarm {
+    ListedAlarm {
+        id: id.to_owned(),
+        hour,
+        minute,
+        days,
+        enabled: next.is_some(),
+        next_ring: next.map(|(weekday, in_minutes)| AlarmNextRing {
+            utc: alarm_cards_now() + std::time::Duration::from_secs(in_minutes * 60),
+            weekday,
+            kind: RingKind::Scheduled,
+        }),
+    }
+}
+
+/// One on weekdays, one once, and one off.
+fn three_alarms() -> Vec<ListedAlarm> {
+    vec![
+        sample_alarm(
+            "workday",
+            (6, 30),
+            ALARM_WEEKDAYS,
+            Some((Weekday::Tuesday, 570)),
+        ),
+        sample_alarm(
+            "dentist",
+            (8, 15),
+            Days::empty(),
+            Some((Weekday::Tuesday, 675)),
+        ),
+        sample_alarm("weekend", (9, 0), ALARM_WEEKENDS, None),
+    ]
+}
+
+fn seven_alarms() -> Vec<ListedAlarm> {
+    let mut alarms = three_alarms();
+    alarms.extend([
+        sample_alarm(
+            "gym",
+            (7, 0),
+            Days::Monday | Days::Wednesday | Days::Friday,
+            Some((Weekday::Wednesday, 2_040)),
+        ),
+        sample_alarm("nap", (14, 0), Days::Sunday, None),
+        sample_alarm(
+            "pills",
+            (20, 0),
+            Days::all(),
+            Some((Weekday::Tuesday, 1_380)),
+        ),
+        sample_alarm(
+            "early",
+            (5, 0),
+            Days::Thursday,
+            Some((Weekday::Thursday, 3_360)),
+        ),
+    ]);
+    alarms
+}
+
+/// The three alarms, the weekday one snoozed this morning: it rings again in 4 minutes.
+fn three_alarms_one_snoozed() -> Vec<ListedAlarm> {
+    let mut alarms = three_alarms();
+    alarms[0].next_ring = Some(AlarmNextRing {
+        utc: alarm_cards_now() + std::time::Duration::from_mins(4),
+        weekday: Weekday::Monday,
+        kind: RingKind::Snoozed,
+    });
+    alarms
 }
 
 /// The stage's capabilities, each with a knob that starts at what the stage has.
@@ -1652,8 +2073,8 @@ fn caps_knobs(ctx: &mut SceneCtx, stage: TrayStage) -> SettingsCaps {
     }
 }
 
-/// The Settings pages in their states. A scene apart from the main page's:
-/// both in one column outgrow the texture a capture renders into.
+/// The Settings pages in their states. A scene apart from the main page's and the alarm editor's:
+/// all three in one column outgrow the texture a capture renders into.
 fn settings_screens(ctx: &mut SceneCtx, ui: &mut Ui, stage: TrayStage) {
     let flat = ctx.toggle("Flat backdrop", false).get();
     let caps = caps_knobs(ctx, stage);
@@ -1665,6 +2086,13 @@ fn settings_screens(ctx: &mut SceneCtx, ui: &mut Ui, stage: TrayStage) {
         "Settings",
         &settings_cards(stage, caps),
     );
+}
+
+fn alarm_editor_screens(ctx: &mut SceneCtx, ui: &mut Ui, stage: TrayStage) {
+    use bmc_overlay_settings_tray::ui::settings::Category;
+    let flat = ctx.toggle("Flat backdrop", false).get();
+    let cards = alarm_editor_cards(&settings_page(stage, stage.caps, Category::Alarms));
+    tray_cards(ctx, ui, stage, flat, "Alarm editor", &cards);
 }
 
 fn tray_cards(
@@ -2135,7 +2563,7 @@ mod upgrade_bmm101 {
 mod settings_tray_bmc100 {
     use bmc_gallery::prelude::{SceneCtx, Ui, scene, scene_meta};
 
-    use super::{BMC100_TRAY, settings_screens, settings_tray_screens};
+    use super::{BMC100_TRAY, alarm_editor_screens, settings_screens, settings_tray_screens};
 
     scene_meta! { title: "Overlays / Settings Tray / BMC100" }
 
@@ -2147,6 +2575,11 @@ mod settings_tray_bmc100 {
     #[scene("Settings")]
     fn settings(ctx: &mut SceneCtx, ui: &mut Ui) {
         settings_screens(ctx, ui, BMC100_TRAY);
+    }
+
+    #[scene("Alarm Editor")]
+    fn alarm_editor(ctx: &mut SceneCtx, ui: &mut Ui) {
+        alarm_editor_screens(ctx, ui, BMC100_TRAY);
     }
 }
 

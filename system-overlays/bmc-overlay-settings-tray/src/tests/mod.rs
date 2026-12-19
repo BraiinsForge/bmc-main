@@ -18,7 +18,7 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use bmc_intl::Intl;
 use bmc_system_overlay::{
@@ -33,10 +33,16 @@ const FRAME: Duration =
 
 /// No prober: `OsEnv` spawns the real one on first read, and a test ticking
 /// against it folds the machine's own address in about a second later.
+/// Its wall clock stands on a whole minute, so the countdowns' next redraw is a full minute away
+/// wherever the real clock is: a test started late in a minute saw that redraw come first.
 struct NoNetworkEnv;
 impl Env for NoNetworkEnv {
     fn snapshot_if_changed(&self, _seen: Option<SnapshotVersion>) -> Option<VersionedSnapshot> {
         None
+    }
+
+    fn wall_clock(&self) -> SystemTime {
+        SystemTime::UNIX_EPOCH + Duration::from_hours(400_000)
     }
 }
 

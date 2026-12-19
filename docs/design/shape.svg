@@ -19,7 +19,7 @@
 <text x="520" y="366" font-family="Braiins Deck Sans" font-size="18" font-weight="400" fill="#C8C8C8" text-anchor="start">where a list group's rows meet</text>
 <rect x="968" y="164" width="560" height="172" rx="28" fill="#262626"/>
 <text x="1008" y="216" font-family="Braiins Deck Sans" font-size="28" font-weight="700" fill="#F8F4F2" text-anchor="start">Delete alarm?</text>
-<text x="1008" y="252" font-family="Braiins Deck Sans" font-size="22" font-weight="400" fill="#C8C8C8" text-anchor="start">The 06:30 alarm will be removed.</text>
+<text x="1008" y="252" font-family="Braiins Deck Sans" font-size="22" font-weight="400" fill="#C8C8C8" text-anchor="start">This can't be undone.</text>
 <rect x="1288" y="272" width="104" height="48" rx="24" fill="#3D3D3D"/>
 <text x="1340" y="304" font-family="Braiins Deck Sans" font-size="22" font-weight="600" fill="#F8F4F2" text-anchor="middle">Cancel</text>
 <rect x="1404" y="272" width="104" height="48" rx="24" fill="#D3B997"/>

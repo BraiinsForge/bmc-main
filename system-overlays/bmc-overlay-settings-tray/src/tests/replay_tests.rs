@@ -99,6 +99,7 @@ fn the_frame_after_a_tap_on_settings_already_draws_settings() {
         sound: true,
         wifi_setup: true,
     });
+    overlay.on_alarm_management_offered();
     let viewport = OverlayViewport::rectangular(1_280, 480);
     let mut warm_up = ShapingRecorder::new(1_280.0, 480.0);
     let _ = overlay.render(&mut warm_up, viewport, &english(), FrameKind::Fresh);
@@ -115,7 +116,7 @@ fn the_frame_after_a_tap_on_settings_already_draws_settings() {
     overlay.on_touch(TouchEvent::Up { id: 0 });
     let mut frame = ShapingRecorder::new(1_280.0, 480.0);
     let _ = overlay.render(&mut frame, viewport, &english(), FrameKind::Fresh);
-    assert_eq!(overlay.screen, Screen::Settings(Category::Network));
+    assert_eq!(overlay.screen, Screen::Settings(Category::Alarms));
     assert!(
         frame
             .paragraphs

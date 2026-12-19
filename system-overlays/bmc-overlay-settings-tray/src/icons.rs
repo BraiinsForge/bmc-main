@@ -117,9 +117,14 @@ pub fn register_icons(renderer: &mut dyn Renderer, layout: TrayLayout) -> TrayIc
     match layout {
         TrayLayout::Deck => {
             let forge = ForgeIcons {
+                add: reg(&forge::PLUS),
+                alarm: reg(&forge::ALARM),
                 back: reg(&forge::ARROW_LEFT),
+                chevron_down: reg(&forge::CHEVRON_DOWN),
+                chevron_up: reg(&forge::CHEVRON_UP),
                 close: reg(&forge::CLOSE),
                 cog: reg(&forge::COG),
+                delete: reg(&forge::DELETE),
                 ethernet: reg(&forge::ETHERNET),
                 tag: reg(&forge::TAG_OUTLINE),
                 web: reg(&forge::WEB),
@@ -129,6 +134,7 @@ pub fn register_icons(renderer: &mut dyn Renderer, layout: TrayLayout) -> TrayIc
                 main: MainIcons {
                     forge,
                     brightness: reg(&forge::BRIGHTNESS),
+                    chevron: reg(&forge::CHEVRON_RIGHT),
                     night: reg(&forge::WEATHER_NIGHT),
                     volume: reg(&forge::VOLUME),
                 },
