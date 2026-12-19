@@ -116,10 +116,28 @@ pub enum Step {
 }
 
 /// A wheel between values: `offset` px up from its value, as far as the finger has rolled it.
+/// The wheel counts the whole rows in it by [`split_roll`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Roll {
     pub field: StepField,
     pub offset: f32,
+}
+
+/// A roll of `offset` px up: the whole rows it has passed, and what is left over.
+///
+/// Exactly half a row passes none, so splitting what is left over passes none again:
+/// a caller that keeps the whole rows itself and hands the wheel the rest
+/// selects the row the wheel draws.
+#[must_use]
+pub fn split_roll(offset: f32) -> (i32, f32) {
+    let rows = offset / ROW_PITCH;
+    let whole = (rows.abs() - 0.5).ceil().max(0.0).copysign(rows);
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "a roll of a few rows, saturating past i32"
+    )]
+    let whole_rows = whole as i32;
+    (whole_rows, offset - whole * ROW_PITCH)
 }
 
 /// The 12 h clock's AM and PM pills' words, as the locale writes them.
@@ -426,17 +444,11 @@ impl TimeWheel<'_> {
     /// How far `field`'s wheel has rolled: the whole rows it has passed,
     /// and what is left over, in px up from the row it stands on.
     fn rolled(&self, field: StepField) -> (i32, f32) {
-        let roll = self
-            .roll
-            .filter(|roll| roll.field == field)
-            .map_or(0.0, |roll| roll.offset);
-        let rows = (roll / ROW_PITCH).round();
-        #[expect(
-            clippy::cast_possible_truncation,
-            reason = "a roll of a few rows, saturating past i32"
-        )]
-        let whole_rows = rows as i32;
-        (whole_rows, roll - rows * ROW_PITCH)
+        split_roll(
+            self.roll
+                .filter(|roll| roll.field == field)
+                .map_or(0.0, |roll| roll.offset),
+        )
     }
 
     /// The value on the band: `field`'s value with the rows its wheel has rolled past.

@@ -22,7 +22,7 @@ use bmc_ui::{Color, Draw, Fill, Node, interaction_keys};
 
 use super::{
     Arrow, ArrowIcons, Clock, Period, Periods, ROW_PITCH, Roll, Step, StepField, Tap, TimeWheel,
-    WheelPart,
+    WheelPart, split_roll,
 };
 use crate::Theme;
 use crate::test_support::draws_of;
@@ -364,4 +364,34 @@ fn a_period_pill_moves_the_hour_into_its_half_of_the_day() {
 fn a_tap_on_a_wheel_itself_leaves_the_time() {
     let tap = Some(Tap::Once(WheelPart::Wheel(StepField::Hour)));
     assert_eq!(at(6, 30).selected(tap), (6, 30));
+}
+
+#[test]
+fn half_a_row_passes_no_row_either_way() {
+    let half = ROW_PITCH / 2.0;
+    assert_eq!(
+        (split_roll(half), split_roll(-half)),
+        ((0, half), (0, -half))
+    );
+}
+
+#[test]
+fn past_half_a_row_the_roll_passes_it() {
+    assert_eq!(
+        split_roll(ROW_PITCH / 2.0 + 1.0),
+        (1, 1.0 - ROW_PITCH / 2.0)
+    );
+}
+
+#[test]
+fn what_a_split_leaves_over_splits_into_no_row() {
+    for offset in [
+        -2.5 * ROW_PITCH,
+        -0.5 * ROW_PITCH,
+        0.7 * ROW_PITCH,
+        1.5 * ROW_PITCH,
+    ] {
+        let (_, rest) = split_roll(offset);
+        assert_eq!(split_roll(rest), (0, rest), "{offset}");
+    }
 }
