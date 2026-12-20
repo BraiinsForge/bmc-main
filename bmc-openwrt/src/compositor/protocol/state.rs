@@ -23,7 +23,8 @@
 use bmc::compositor::{InstanceId, WidgetConnectionMode, WidgetInstanceKey, WidgetRegistration};
 use bmc_widget_protocol::server::deck_widget_surface_v2::{self, DeckWidgetSurfaceV2};
 use bmc_widget_protocol::{
-    ActionPayload, LedRequestId, LedRequestStatus, SettingUpdate, WidgetInitialConfig,
+    ActionPayload, InstallableWidgetEntry, LedRequestId, LedRequestStatus, SettingUpdate,
+    WidgetInitialConfig, WidgetInstallStatus,
 };
 use smithay::reexports::wayland_server::Resource;
 use smithay::reexports::wayland_server::backend::{ClientId, ObjectId};
@@ -538,6 +539,46 @@ impl DeckWidgetProtocolState {
         surface.led_request_status(request_id, led_request_status_to_protocol(status));
     }
 
+    /// Emit `installable_widgets`, unless the surface predates the event.
+    pub fn emit_installable_widgets(
+        &self,
+        instance_id: &InstanceId,
+        widgets: &[InstallableWidgetEntry],
+    ) {
+        let Some(surface) = self.surface_since(
+            instance_id,
+            deck_widget_surface_v2::EVT_INSTALLABLE_WIDGETS_SINCE,
+        ) else {
+            return;
+        };
+        let json = serde_json::to_string(widgets)
+            .expect("BUG: an installable widget list always serializes");
+        if let Some(payload) = json_payload("installable_widgets", &json) {
+            surface.installable_widgets(payload.fd.as_fd(), payload.size);
+        }
+    }
+
+    /// Emit `widget_install_status`, unless the surface predates the event.
+    pub fn emit_widget_install_status(
+        &self,
+        instance_id: &InstanceId,
+        request_id: u32,
+        status: WidgetInstallStatus,
+    ) {
+        let Some(surface) = self.surface_since(
+            instance_id,
+            deck_widget_surface_v2::EVT_WIDGET_INSTALL_STATUS_SINCE,
+        ) else {
+            return;
+        };
+        surface.widget_install_status(request_id, widget_install_status_to_protocol(status));
+    }
+
+    fn surface_since(&self, instance_id: &InstanceId, since: u32) -> Option<&DeckWidgetSurfaceV2> {
+        let surface = self.widget(instance_id)?.protocol_surface.as_ref()?;
+        (surface.version() >= since).then_some(surface)
+    }
+
     pub fn broadcast_shutdown(&self) {
         for widget_data in self.widgets.values() {
             if let Some(ref surface) = widget_data.protocol_surface {
@@ -601,6 +642,22 @@ impl DeckWidgetProtocolState {
 impl Default for DeckWidgetProtocolState {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+fn widget_install_status_to_protocol(
+    status: WidgetInstallStatus,
+) -> deck_widget_surface_v2::WidgetInstallStatus {
+    use deck_widget_surface_v2::WidgetInstallStatus as P;
+    match status {
+        WidgetInstallStatus::Accepted => P::Accepted,
+        WidgetInstallStatus::Succeeded => P::Succeeded,
+        WidgetInstallStatus::Failed => P::Failed,
+        WidgetInstallStatus::NeedsFirmware => P::NeedsFirmware,
+        WidgetInstallStatus::Busy => P::Busy,
+        WidgetInstallStatus::Unavailable => P::Unavailable,
+        WidgetInstallStatus::Declined => P::Declined,
+        WidgetInstallStatus::Blocked => P::Blocked,
     }
 }
 

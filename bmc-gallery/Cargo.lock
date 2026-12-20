@@ -868,6 +868,7 @@ dependencies = [
  "bmc-intl-pseudo",
  "bmc-overlay-alarm",
  "bmc-overlay-device-info",
+ "bmc-overlay-install-confirm",
  "bmc-overlay-offline",
  "bmc-overlay-settings-tray",
  "bmc-overlay-upgrade",
@@ -1012,6 +1013,19 @@ dependencies = [
  "bmc-system-overlay",
  "tracing",
  "unicode-script",
+]
+
+[[package]]
+name = "bmc-overlay-install-confirm"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bmc-forge-ui",
+ "bmc-intl",
+ "bmc-render",
+ "bmc-system-overlay",
+ "tracing",
+ "unicode-segmentation",
 ]
 
 [[package]]
@@ -1172,6 +1186,7 @@ dependencies = [
  "deck-screen-edge-v1",
  "deck-settings-v1",
  "deck-upgrade-v1",
+ "deck-widget-confirm-v1",
  "deck-wifi-setup-v1",
  "glow 0.16.0",
  "ii-stopwatch",
@@ -2103,6 +2118,16 @@ name = "deck-upgrade-v1"
 version = "0.1.0"
 dependencies = [
  "bmc-intl-message",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-scanner",
+ "wayland-server",
+]
+
+[[package]]
+name = "deck-widget-confirm-v1"
+version = "0.1.0"
+dependencies = [
  "wayland-backend",
  "wayland-client",
  "wayland-scanner",

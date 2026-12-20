@@ -66,6 +66,7 @@ mod shared;
 mod upgrade_service;
 
 use logging::{RpcLog, log_refusal};
+pub(crate) use scene_management::SceneManagementService;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum ManagedRpcOwner {

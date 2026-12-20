@@ -325,6 +325,30 @@ where
                     bmc_widget_protocol::ActionPayload::StopLed { request_id },
                 );
             }
+            deck_widget_surface_v2::Request::ListInstallableWidgets => {
+                tracing::debug!("Widget {} list_installable_widgets", instance_id);
+                state.deck_widget_state().add_action(
+                    instance_id,
+                    bmc_widget_protocol::ActionPayload::ListInstallableWidgets {},
+                );
+            }
+            deck_widget_surface_v2::Request::InstallWidget {
+                request_id,
+                package,
+            } => {
+                tracing::info!(
+                    "Widget {} install_widget: req={request_id} package={package}",
+                    instance_id
+                );
+                let protocol_state = state.deck_widget_state();
+                protocol_state.add_action(
+                    instance_id,
+                    bmc_widget_protocol::ActionPayload::InstallWidget {
+                        request_id,
+                        package,
+                    },
+                );
+            }
             other => {
                 // `deck_widget_surface_v2::Request` is `#[non_exhaustive]`,
                 // so the compiler cannot guarantee exhaustiveness. Any

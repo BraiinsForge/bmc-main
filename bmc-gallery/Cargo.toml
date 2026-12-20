@@ -107,6 +107,7 @@ bmc-intl = { path = "../bmc-intl/core" }
 bmc-intl-pseudo = { path = "../bmc-intl/pseudo" }
 bmc-overlay-alarm = { path = "../system-overlays/bmc-overlay-alarm" }
 bmc-overlay-device-info = { path = "../system-overlays/bmc-overlay-device-info", features = ["scene"] }
+bmc-overlay-install-confirm = { path = "../system-overlays/bmc-overlay-install-confirm" }
 bmc-overlay-offline = { path = "../system-overlays/bmc-overlay-offline" }
 bmc-overlay-settings-tray = { path = "../system-overlays/bmc-overlay-settings-tray" }
 bmc-overlay-upgrade = { path = "../system-overlays/bmc-overlay-upgrade" }
@@ -163,6 +164,7 @@ ignored = [
     "bmc-forge-ui",
     "bmc-overlay-alarm",
     "bmc-overlay-device-info",
+    "bmc-overlay-install-confirm",
     "bmc-overlay-offline",
     "bmc-overlay-settings-tray",
     "bmc-overlay-upgrade",

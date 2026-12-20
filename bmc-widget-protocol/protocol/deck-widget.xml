@@ -5,7 +5,7 @@
     SPDX-License-Identifier: MIT
   </copyright>
 
-  <interface name="deck_widget_manager_v3" version="3">
+  <interface name="deck_widget_manager_v3" version="4">
     <description summary="keyed Deck widget manager">
       Global interface for creating a widget surface identified by its
       configured widget instance key.
@@ -38,7 +38,7 @@
     </enum>
   </interface>
 
-  <interface name="deck_widget_surface_v2" version="3">
+  <interface name="deck_widget_surface_v2" version="4">
     <description summary="Deck widget surface">
       Interface for a widget surface. On surface creation, the compositor
       emits initial configuration as a sequence of events, terminated by
@@ -143,6 +143,25 @@
         receive a `superseded` status under their original ids.
       </description>
       <arg name="request_id" type="uint" summary="widget request id to cancel, 0 for all of this widget's"/>
+    </request>
+
+    <request name="list_installable_widgets" since="4">
+      <description summary="ask for the widgets the catalogue offers">
+        Ask for the widget packages the device's signed catalogue offers, installed or not.
+        The compositor answers with one installable_widgets event.
+      </description>
+    </request>
+
+    <request name="install_widget" since="4">
+      <description summary="install a widget package from the catalogue">
+        Install the named package from the device's signed catalogue once the
+        person at the device allows it, leaving every installed package as it
+        is, and show it on a scene of its own.
+        A package only a newer firmware's catalogue carries is refused with needs_firmware.
+        Each step is reported in widget_install_status events under `request_id`.
+      </description>
+      <arg name="request_id" type="uint" summary="widget-chosen id echoed in widget_install_status"/>
+      <arg name="package" type="string" summary="catalogue package name"/>
     </request>
 
     <!-- Events (Compositor → Widget) -->
@@ -415,6 +434,25 @@
       <arg name="size" type="uint" summary="byte length of the JSON"/>
     </event>
 
+    <event name="installable_widgets" since="4">
+      <description summary="the widgets the catalogue offers">
+        Answer to list_installable_widgets,
+        in the sealed-memfd form the params event uses: a JSON array of
+        {"package", "name", "description", "category", "version", "installed"} objects.
+        An empty array when the catalogue cannot be read.
+      </description>
+      <arg name="fd" type="fd" summary="sealed memfd holding the JSON array"/>
+      <arg name="size" type="uint" summary="byte length of the JSON"/>
+    </event>
+
+    <event name="widget_install_status" since="4">
+      <description summary="progress of an install_widget request">
+        `request_id` echoes the value the widget supplied.
+      </description>
+      <arg name="request_id" type="uint" summary="echoed widget request id"/>
+      <arg name="status" type="uint" enum="widget_install_status"/>
+    </event>
+
     <!-- Touch input is handled via standard wl_seat/wl_touch rather than
          custom protocol events. The compositor performs hit-testing and
          surface-relative coordinate transformation, and sends wl_touch
@@ -529,6 +567,17 @@
     <enum name="presence">
       <entry name="absent" value="0"/>
       <entry name="present" value="1"/>
+    </enum>
+
+    <enum name="widget_install_status" since="4">
+      <entry name="accepted" value="0" summary="the install waits for the user's answer, then runs"/>
+      <entry name="succeeded" value="1" summary="the widget is installed"/>
+      <entry name="failed" value="2" summary="the install failed"/>
+      <entry name="needs_firmware" value="3" summary="refused: only a newer firmware's catalogue carries the package"/>
+      <entry name="busy" value="4" summary="refused: another prompt, upgrade or install is running"/>
+      <entry name="unavailable" value="5" summary="refused: the catalogue offers no such widget, or this device cannot install"/>
+      <entry name="declined" value="6" summary="the user refused the install, or did not answer in time"/>
+      <entry name="blocked" value="7" summary="refused: the user blocked this widget from asking, for an hour"/>
     </enum>
   </interface>
 </protocol>

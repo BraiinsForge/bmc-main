@@ -57,11 +57,12 @@ use crate::data::{Account, AccountId, SceneCycling, SceneCyclingTransition};
 use crate::led_coordinator::{Layer, LedCoordinatorHandle};
 use crate::scene;
 use crate::secret_store::SecretStoreHandle;
-use crate::web::grpc::intl::intl;
+use crate::web::grpc::intl::{intl, intl_from_headers};
 use crate::web::grpc::shared::{
     FieldViolations, bad_request, internal_error, missing_value, unchecked_field, violation_message,
 };
 use crate::widget::coordinator::{PendingWidgetRegistration, WidgetStopBatch};
+use crate::widget::install_confirm::Requester;
 use crate::widget::{Coordinator, WidgetRegistry};
 use held_files::require_held_files;
 
@@ -583,6 +584,35 @@ impl SceneManagementService {
             preview_scene_id,
             preview_released: Arc::new(Notify::new()),
         }
+    }
+
+    /// The app behind the configured widget `instance_id`, or `None` for an unknown instance.
+    pub(crate) async fn requester(&self, instance_id: &str) -> Option<Requester> {
+        let widget_id: Uuid = instance_id.parse().ok()?;
+        let widget_uid = self
+            .config_handle
+            .read()
+            .await
+            .scenes()
+            .values()
+            .flat_map(|scene| scene.widgets.values())
+            .find(|widget| widget.id.as_uuid() == widget_id)?
+            .widget_type_id;
+        let info = self.widget_registry.get(&widget_uid)?;
+        Some(Requester {
+            uid: widget_uid,
+            name: info.manifest.name.clone(),
+        })
+    }
+
+    /// Shows a just-installed widget on a fullscreen scene of its own, with its default params.
+    pub(crate) async fn place_installed_widget(
+        &self,
+        widget_uid: Uuid,
+    ) -> Result<String, ConnectError> {
+        let intl = intl_from_headers(&http::HeaderMap::new());
+        self.insert_fullscreen_scene(&intl, widget_uid, web::WidgetConfig::default())
+            .await
     }
 
     async fn insert_fullscreen_scene(
@@ -2389,6 +2419,7 @@ mod tests {
     mod held_files;
     mod moved_params;
     mod params_version;
+    mod placed_widget;
     mod refused_add;
     mod refused_update;
     mod reload_gate;

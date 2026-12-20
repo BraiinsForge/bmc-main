@@ -100,10 +100,11 @@ pub use bmc_shared_utils::temperature::TemperatureUnit;
 pub use bmc_shared_utils::unit_system::UnitSystem;
 pub use client::deck_widget_surface_v2::LifecycleState;
 pub use types::{
-    ActionPayload, CredentialSecrets, DeclaredSlot, DisplayInfo, DisplayShape, LED_REQUEST_ID_ALL,
-    LedEffect, LedRequestId, LedRequestStatus, LedScope, Localization, NextAlarm,
-    ParseWidgetInstanceKeyError, RgbColor, SecretsShapeError, SettingUpdate, Settings,
-    ViewportShape, WidgetInitialConfig, WidgetInstanceKey,
+    ActionPayload, CredentialSecrets, DeclaredSlot, DisplayInfo, DisplayShape,
+    InstallableWidgetEntry, LED_REQUEST_ID_ALL, LedEffect, LedRequestId, LedRequestStatus,
+    LedScope, Localization, NextAlarm, ParseWidgetInstanceKeyError, RgbColor, SecretsShapeError,
+    SettingUpdate, Settings, ViewportShape, WidgetInitialConfig, WidgetInstallStatus,
+    WidgetInstanceKey,
 };
 pub use wayland_client;
 

@@ -85,6 +85,7 @@ pub(crate) struct RecordingCompositor {
     next_registration_observer: Mutex<Option<RegistrationObserver>>,
     next_credential_error: Mutex<Option<CompositorError>>,
     next_parameter_error: Mutex<Option<CompositorError>>,
+    next_install_prompt_error: Mutex<Option<CompositorError>>,
     credential_update_attempts: AtomicUsize,
     shutdown_calls: AtomicUsize,
     report_ip_broadcasts: AtomicUsize,
@@ -95,6 +96,7 @@ pub(crate) struct RecordingCompositor {
     pub(crate) access_points: Mutex<Vec<Option<AccessPointInfo>>>,
     alarm_messages: Mutex<Vec<AlarmMessage>>,
     alarm_management: Mutex<Option<tokio::sync::mpsc::UnboundedSender<AlarmManagementCommand>>>,
+    pub(crate) install_prompts: Mutex<Vec<InstallPrompt>>,
 }
 
 impl RecordingCompositor {
@@ -343,6 +345,15 @@ impl RecordingCompositor {
             .lock()
             .expect("BUG: parameter failure lock must not be poisoned") = Some(
             CompositorError::SendError("injected parameter update failure".to_owned()),
+        );
+    }
+
+    pub(crate) fn fail_next_install_prompt(&self) {
+        *self
+            .next_install_prompt_error
+            .lock()
+            .expect("BUG: install prompt failure lock must not be poisoned") = Some(
+            CompositorError::SendError("injected install prompt failure".to_owned()),
         );
     }
 
@@ -671,6 +682,29 @@ impl Compositor for RecordingCompositor {
             .alarm_management
             .lock()
             .expect("BUG: recording compositor lock must not be poisoned") = Some(tx);
+        rx
+    }
+
+    fn ask_install_confirmation(&self, prompt: InstallPrompt) -> Result<(), CompositorError> {
+        if let Some(error) = self
+            .next_install_prompt_error
+            .lock()
+            .expect("BUG: install prompt failure lock must not be poisoned")
+            .take()
+        {
+            return Err(error);
+        }
+        self.install_prompts
+            .lock()
+            .expect("BUG: install prompt lock must not be poisoned")
+            .push(prompt);
+        Ok(())
+    }
+
+    fn install_confirm_receiver(
+        &self,
+    ) -> tokio::sync::mpsc::UnboundedReceiver<InstallConfirmAnswer> {
+        let (_tx, rx) = tokio::sync::mpsc::unbounded_channel();
         rx
     }
 

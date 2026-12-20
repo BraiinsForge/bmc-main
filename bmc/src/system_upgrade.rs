@@ -1002,6 +1002,108 @@ impl<T: FirmwareIndex, U: BmcManager> SystemUpgradeService<T, U> {
             .map_err(SystemUpgradeError::PackageCheckFailed)
     }
 
+    /// Every widget the catalogue offers, each with whether it is installed.
+    pub(crate) async fn list_catalogue_widgets(
+        &self,
+    ) -> Result<Vec<(crate::installable_widgets::InstallableWidget, bool)>, SystemUpgradeError>
+    {
+        let firmware = self.probe_firmware().await?;
+        self.catalogue_widgets(
+            firmware
+                .as_ref()
+                .map(|detail| detail.latest_release.version.as_str()),
+        )
+        .await
+    }
+
+    /// Every widget the running firmware's index offers: the one an install resolves against.
+    pub(crate) async fn list_running_catalogue_widgets(
+        &self,
+    ) -> Result<Vec<(crate::installable_widgets::InstallableWidget, bool)>, SystemUpgradeError>
+    {
+        self.catalogue_widgets(None).await
+    }
+
+    async fn catalogue_widgets(
+        &self,
+        firmware: Option<&str>,
+    ) -> Result<Vec<(crate::installable_widgets::InstallableWidget, bool)>, SystemUpgradeError>
+    {
+        let packages = self
+            .package_backend
+            .list_catalogue_packages(firmware)
+            .await
+            .map_err(SystemUpgradeError::PackageCheckFailed)?;
+        Ok(packages
+            .into_iter()
+            .filter_map(|catalogue| {
+                crate::installable_widgets::from_packages(vec![catalogue.package])
+                    .pop()
+                    .map(|widget| (widget, catalogue.installed))
+            })
+            .collect())
+    }
+
+    /// Adds a catalogue package built for the running firmware,
+    /// leaving every installed package as it is.
+    pub(crate) async fn install_catalogue_widget(
+        &self,
+        package: String,
+    ) -> Result<(), CatalogueChangeError> {
+        let backend = Arc::clone(&self.package_backend);
+        self.change_catalogue_widget(async move {
+            match backend
+                .install_packages(None, std::slice::from_ref(&package))
+                .await
+            {
+                Ok(()) => {
+                    info!(package, "Catalogue widget installed");
+                    Ok(())
+                }
+                Err(bmc_upgrade::packages::ApplyError::Resolve(error)) => {
+                    warn!(%error, package, "The running firmware's index lacks the package");
+                    Err(CatalogueChangeError::NotForThisFirmware)
+                }
+                Err(bmc_upgrade::packages::ApplyError::ProfileBusy) => {
+                    warn!(package, "Another writer kept the profile locked");
+                    Err(CatalogueChangeError::Busy)
+                }
+                Err(error) => {
+                    error!(
+                        error = &error as &dyn std::error::Error,
+                        package, "Catalogue widget install failed"
+                    );
+                    Err(CatalogueChangeError::Failed)
+                }
+            }
+        })
+        .await
+    }
+
+    /// Runs `change` under the run gate, like any other upgrade,
+    /// and makes the widget registry match the profile once it succeeds.
+    async fn change_catalogue_widget(
+        &self,
+        change: impl Future<Output = Result<(), CatalogueChangeError>> + Send + 'static,
+    ) -> Result<(), CatalogueChangeError> {
+        let Ok(gate) = Arc::clone(&self.run_gate).try_lock_owned() else {
+            return Err(CatalogueChangeError::Busy);
+        };
+        let lifecycle = Arc::clone(&self.widget_lifecycle);
+        // A task of its own, so a panic in the change still releases the gate and answers.
+        task::spawn(async move {
+            let _gate = gate;
+            change.await?;
+            lifecycle.refresh_widgets().await;
+            Ok(())
+        })
+        .await
+        .unwrap_or_else(|join| {
+            error!(error = %join, "Catalogue widget change task died");
+            Err(CatalogueChangeError::Failed)
+        })
+    }
+
     /// Installs an uploaded widget package while holding the run gate,
     /// so it never interleaves with a system upgrade.
     /// It reports no progress; the response carries the outcome.
@@ -1486,6 +1588,15 @@ impl SystemUpgradeState {
             | SystemUpgradeState::Failed => false,
         }
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CatalogueChangeError {
+    /// Another upgrade or install holds the profile.
+    Busy,
+    /// Only the index for a newer firmware carries the package.
+    NotForThisFirmware,
+    Failed,
 }
 
 #[derive(Debug, Error, Clone, PartialEq)]
@@ -2715,6 +2826,7 @@ mod tests {
         use tokio::sync::watch;
 
         mod boser_managed;
+        mod catalogue_widget;
         mod display_id;
         mod firmware_pause;
         mod widget_install;

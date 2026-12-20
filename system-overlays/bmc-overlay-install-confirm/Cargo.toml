@@ -1,0 +1,30 @@
+[package]
+name = "bmc-overlay-install-confirm"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+authors = ["Braiins Systems s.r.o."]
+description = "Full-screen prompt that lets the user allow or refuse a widget install"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "bmc-overlay-install-confirm"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+bmc-forge-ui.workspace = true
+bmc-intl.workspace = true
+bmc-render.workspace = true
+bmc-system-overlay.workspace = true
+tracing.workspace = true
+unicode-segmentation.workspace = true
+
+[dev-dependencies]
+bmc-render = { workspace = true, features = ["test-support"] }
+bmc-system-overlay = { workspace = true, features = ["test-support"] }
+
+[lints]
+workspace = true

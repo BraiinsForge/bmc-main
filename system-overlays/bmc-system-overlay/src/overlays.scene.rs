@@ -31,6 +31,7 @@ use std::net::Ipv4Addr;
 use std::thread::LocalKey;
 use std::time::{Duration, Instant};
 
+use bmc_forge_ui::Toggle;
 use bmc_gallery::prelude::*;
 
 use bmc_overlay_alarm::{AlarmRenderState, AlarmView, RingMotion, render_alarm};
@@ -41,6 +42,7 @@ use bmc_overlay_device_info::{
     LanguageSwitch, Link, ManualScreen, ManualWifi, SetupFinish, SetupMode, SetupSkip, SetupWays,
     TextEntry, TextFrame, Typing, Uplinks, WifiTap, render_device_info, render_text_entry,
 };
+use bmc_overlay_install_confirm::{Prompt, build_prompt_tree};
 use bmc_overlay_offline::{Connectivity, OfflineView, Status, decide, render_offline};
 use bmc_overlay_settings_tray::ui::settings::clock::HourFormat;
 use bmc_overlay_settings_tray::ui::{
@@ -53,9 +55,9 @@ use bmc_overlay_upgrade::{Surface, SurfaceTier, UpgradeRenderState, UpgradeView,
 use bmc_platform::{HardwareProfile, Product};
 use bmc_system_overlay::{
     AccessPoint, AlarmNextRing, Days, DeclineReason, DisplayShape, DownloadProgress, FrameKind,
-    Language, Layering, ListedAlarm, NextFrame, OverlayFrame, OverlayViewport, RestartDeclined,
-    RingKind, SettingsCaps, UpgradeKind, UpgradePhase, Weekday, WifiConnectDeclineReason,
-    WifiConnectDeclined, WifiNetworkId, WifiSecurity,
+    InstallOrigin, Language, Layering, ListedAlarm, NextFrame, OverlayFrame, OverlayViewport,
+    RestartDeclined, RingKind, SettingsCaps, TreeUi, UpgradeKind, UpgradePhase, Weekday,
+    WifiConnectDeclineReason, WifiConnectDeclined, WifiNetworkId, WifiSecurity,
 };
 
 scene_meta! { title: "Overlays" }
@@ -493,6 +495,83 @@ fn alarm_cell(
         // The rings run off a clock of their own, so this never comes to rest.
         true
     })
+}
+
+thread_local! {
+    static INSTALL_CONFIRM: RefCell<TreeUi> = RefCell::new(TreeUi::new(Instant::now()));
+}
+
+const INSTALL_FILLS: [&str; 3] = ["empty", "half", "full"];
+const INSTALL_PANELS: [&str; 2] = ["Deck", "BMM101"];
+/// bmc's answer deadline, which the prompt's Cancel fill spans.
+const INSTALL_SPAN: Duration = Duration::from_secs(10);
+
+#[scene]
+fn install_confirm(ctx: &mut SceneCtx, ui: &mut Ui) {
+    let flat = ctx.toggle("Flat backdrop", false).get();
+    let origin = if ctx.toggle("Package file", false).get() {
+        InstallOrigin::PackageFile
+    } else {
+        InstallOrigin::Catalogue
+    };
+    let offer_block = ctx.toggle("Offer block", false).get();
+    let block = Toggle::from(ctx.toggle("Block on", false).get());
+    let (name, requester) = if ctx.toggle("Long names", false).get() {
+        (
+            "Weather Forecast and Radar with Hourly Detail Plus",
+            "The Community Widget Exchange for Deck Owners 2026",
+        )
+    } else {
+        ("Weather", "App Store")
+    };
+    let fill = ctx.select("Fill", &INSTALL_FILLS, 0).get();
+    let panel = match INSTALL_PANELS[ctx.select("Panel", &INSTALL_PANELS, 0).get()] {
+        "BMM101" => (BMM101_TRAY.viewport.width, BMM101_TRAY.viewport.height),
+        _ => (DISPLAY_W, DISPLAY_H),
+    };
+
+    ui.heading("Install confirmation");
+    ui.label(
+        "a widget asks to install another one, from the catalogue or a package file; \
+         a repeated ask offers to block the widget",
+    );
+    ctx.custom_stage(
+        ui,
+        panel,
+        Box::new(move |r, _interaction, w, h, _delta| {
+            draw_backdrop(r, w, h, flat);
+            #[expect(
+                clippy::cast_possible_truncation,
+                clippy::cast_sign_loss,
+                reason = "a stage hands its cell a size in whole positive logical pixels"
+            )]
+            let viewport = OverlayViewport::rectangular(w as u32, h as u32);
+            let now = Instant::now();
+            #[expect(clippy::cast_precision_loss, reason = "the knob's index is 0 to 2")]
+            let left = INSTALL_SPAN.mul_f32(1.0 - fill as f32 / 2.0);
+            let prompt = Prompt {
+                request_id: 1,
+                name: name.to_owned(),
+                origin,
+                requester: requester.to_owned(),
+                deadline: now + left,
+                span: INSTALL_SPAN,
+                offer_block,
+            };
+            let intl = intl();
+            let frame = OverlayFrame {
+                kind: FrameKind::Fresh,
+                layering: Layering::Unlayered,
+                now,
+            };
+            INSTALL_CONFIRM.with_borrow_mut(|tree| {
+                let _ = tree.render(frame, viewport.size(), r, &intl, || {
+                    build_prompt_tree(&prompt, block, viewport, &intl, now)
+                });
+            });
+            false
+        }),
+    );
 }
 
 render_states!(

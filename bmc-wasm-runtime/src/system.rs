@@ -57,7 +57,7 @@
 
 use bmc_wasm_protocol::system::{
     DateFormat, NumberFormat, Snapshot, SystemFieldKind, TemperatureUnit, TimeFormat, UnitSystem,
-    Weekday,
+    Weekday, WidgetInstallView,
 };
 use bmc_wasm_protocol::versioned_snapshot::WireEncode;
 
@@ -85,6 +85,11 @@ pub struct SystemSnapshot {
     /// the derived bool reaches widgets.
     #[serde(default)]
     pub night_mode: bool,
+    /// The catalogue's widgets as JSON, once the widget asked.
+    #[serde(default)]
+    pub installable_widgets: Option<String>,
+    #[serde(default)]
+    pub widget_install: Option<WidgetInstallView>,
 }
 
 /// Operator-controlled settings affecting widget rendering.
@@ -180,6 +185,21 @@ pub fn encode(snapshot: &SystemSnapshot) -> Vec<u8> {
     out.push(u8::from(snapshot.night_mode));
     count += 1;
 
+    if let Some(json) = &snapshot.installable_widgets {
+        push_kind(&mut out, SystemFieldKind::InstallableWidgets);
+        let len = u32::try_from(json.len()).expect("BUG: a widget list fits in u32");
+        out.extend_from_slice(&len.to_le_bytes());
+        out.extend_from_slice(json.as_bytes());
+        count += 1;
+    }
+
+    if let Some(install) = snapshot.widget_install {
+        push_kind(&mut out, SystemFieldKind::WidgetInstall);
+        out.extend_from_slice(&install.request_id.to_le_bytes());
+        out.push(install.status as u8);
+        count += 1;
+    }
+
     out[0..4].copy_from_slice(&count.to_le_bytes());
     out
 }
@@ -209,6 +229,8 @@ impl From<&Snapshot> for SystemSnapshot {
                 name: next.name.to_owned(),
             }),
             night_mode: snapshot.night_mode().unwrap_or_default(),
+            installable_widgets: snapshot.installable_widgets().map(str::to_owned),
+            widget_install: snapshot.widget_install(),
         }
     }
 }
@@ -252,6 +274,12 @@ fn estimate_size(snapshot: &SystemSnapshot) -> usize {
     if let Some(next) = &snapshot.next_alarm {
         total += 8 + 2 + next.name.len();
     }
+    if let Some(json) = &snapshot.installable_widgets {
+        total += 1 + 4 + json.len();
+    }
+    if snapshot.widget_install.is_some() {
+        total += 1 + 4 + 1;
+    }
     total
 }
 
@@ -275,6 +303,8 @@ mod tests {
                 name: "Wake up".into(),
             }),
             night_mode: true,
+            installable_widgets: None,
+            widget_install: None,
         }
     }
 
@@ -353,6 +383,8 @@ mod tests {
             settings: SystemSettings::default(),
             next_alarm: None,
             night_mode: false,
+            installable_widgets: None,
+            widget_install: None,
         };
         let bytes = encode(&snap);
         // Trailing layout: NextAlarm + 0 (None), then NightMode + 0 (inactive).
@@ -368,10 +400,26 @@ mod tests {
             settings: SystemSettings::default(),
             next_alarm: None,
             night_mode: true,
+            installable_widgets: None,
+            widget_install: None,
         };
         let bytes = encode(&snap);
         assert_eq!(bytes[bytes.len() - 2], SystemFieldKind::NightMode as u8);
         assert_eq!(bytes[bytes.len() - 1], 1);
+    }
+
+    #[test]
+    fn install_fields_round_trip_through_the_wire() {
+        let snap = SystemSnapshot {
+            installable_widgets: Some(r#"[{"package":"weather"}]"#.to_owned()),
+            widget_install: Some(WidgetInstallView {
+                request_id: 3,
+                status: bmc_wasm_protocol::system::WidgetInstallStatus::Accepted,
+            }),
+            ..sample()
+        };
+        let decoded = SystemSnapshot::from(&Snapshot::from_bytes(encode(&snap)));
+        assert_eq!(decoded, snap);
     }
 
     /// Walk the encoded stream and return the single-byte payload
@@ -408,6 +456,9 @@ mod tests {
                                 as usize;
                         1 + 8 + 2 + name_len
                     }
+                }
+                SystemFieldKind::InstallableWidgets | SystemFieldKind::WidgetInstall => {
+                    panic!("BUG: the tests encode no install fields, found {entry_kind:?}")
                 }
             };
         }
@@ -560,6 +611,8 @@ mod tests {
                 name: name.into(),
             }),
             night_mode,
+            installable_widgets: None,
+            widget_install: None,
         };
         // The two-valued fields take the patterns 001, 010, 100 and 011 across the three,
         // apart from each other and from the nonzero bytes `night_mode` would misread as true.
@@ -636,6 +689,8 @@ mod tests {
             settings: SystemSettings::default(),
             next_alarm: None,
             night_mode: false,
+            installable_widgets: None,
+            widget_install: None,
         };
         let bytes = encode(&snap);
         let decoded = Snapshot::from_bytes(bytes);
@@ -679,6 +734,8 @@ mod tests {
                 name,
             }),
             night_mode: false,
+            installable_widgets: None,
+            widget_install: None,
         };
         let decoded = Snapshot::from_bytes(encode(&snap));
         let next = decoded
@@ -705,6 +762,8 @@ mod tests {
             settings: sample().settings,
             next_alarm: None,
             night_mode: false,
+            installable_widgets: None,
+            widget_install: None,
         };
         let json = serde_json::to_value(&original).expect("BUG: serialize");
         let parsed: SystemSnapshot = serde_json::from_value(json).expect("BUG: deserialize");

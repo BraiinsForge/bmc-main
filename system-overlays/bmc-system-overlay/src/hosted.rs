@@ -205,6 +205,11 @@ impl HostedOverlay {
                 None => {}
             }
         }
+        if self.overlay.uses_install_confirm()
+            && let Some(event) = self.client.take_install_confirm_event()
+        {
+            event.deliver(&mut *self.overlay);
+        }
         if self.overlay.uses_device_info() {
             if let Some((state, boot_flow_delivered)) = self.client.take_device_state() {
                 self.overlay.on_device_state(state, boot_flow_delivered);
@@ -708,6 +713,19 @@ impl HostedOverlay {
         for req in self.overlay.drain_alarm_management_requests() {
             if let Err(e) = self.client.send_alarm_management_request(req) {
                 tracing::warn!("alarm management request failed: {e}");
+            }
+        }
+    }
+
+    /// Forward the user's answers to install prompts. No-op unless the overlay
+    /// opted into `deck_widget_confirm_v1`.
+    pub fn forward_install_confirm_requests(&mut self) {
+        if !self.overlay.uses_install_confirm() {
+            return;
+        }
+        for req in self.overlay.drain_install_confirm_requests() {
+            if let Err(e) = self.client.send_install_confirm_request(req) {
+                tracing::warn!("install confirmation answer failed: {e}");
             }
         }
     }

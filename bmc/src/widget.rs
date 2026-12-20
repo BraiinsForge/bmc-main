@@ -25,12 +25,14 @@ pub mod action_handler;
 mod capture;
 pub(crate) mod coordinator;
 mod discovery;
+pub(crate) mod install_confirm;
 mod led_state;
 mod manager;
 pub(crate) mod params_migration;
 mod registry;
 mod signals;
 mod spawner;
+pub(crate) mod store;
 
 pub use coordinator::Coordinator;
 pub(crate) use coordinator::UpgradeWidgetLifecycle;

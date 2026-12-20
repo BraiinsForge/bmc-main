@@ -417,6 +417,7 @@ pub mod poll;
 pub mod profile;
 #[cfg(target_arch = "wasm32")]
 pub mod slot;
+pub mod store;
 pub mod switcher;
 pub mod system;
 // Snapshot-cache machinery is wasm32-only (consumed by the wasm-target public API)

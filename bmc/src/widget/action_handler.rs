@@ -29,6 +29,7 @@ use tokio::time::sleep_until;
 use tracing::{info, warn};
 
 use super::led_state::LedSceneManager;
+use super::store::WidgetStore;
 use crate::backlight::MIN_BRIGHTNESS_PCT;
 use crate::compositor::{
     ActiveScene, Compositor, DeclineReason, SettingUpdate, SettingsCommand, WidgetAction,
@@ -71,6 +72,7 @@ pub(crate) fn spawn_action_handler<T, U>(
     system_manager: SystemManager<U>,
     manager: std::sync::Arc<T>,
     compositor: std::sync::Arc<dyn Compositor>,
+    store: Box<dyn WidgetStore>,
 ) where
     T: BmcManager,
     U: crate::backlight::DisplayBacklightDriver,
@@ -121,7 +123,7 @@ pub(crate) fn spawn_action_handler<T, U>(
                     let Some(action) = action else {
                         break;
                     };
-                    dispatch_widget_action(action, &sound_tx, &mut led);
+                    dispatch_widget_action(action, &sound_tx, &mut led, store.as_ref());
                 }
                 cmd = settings_rx.recv() => {
                     let Some(cmd) = cmd else {
@@ -287,6 +289,7 @@ fn dispatch_widget_action(
     action: WidgetAction,
     sound_tx: &mpsc::UnboundedSender<SoundCommand>,
     led: &mut LedSceneManager,
+    store: &dyn WidgetStore,
 ) {
     info!(widget = %action.instance_id, "handling widget action");
     match action.payload {
@@ -323,6 +326,11 @@ fn dispatch_widget_action(
             scope,
         ),
         ActionPayload::StopLed { request_id } => led.on_stop(&action.instance_id, request_id),
+        ActionPayload::ListInstallableWidgets {} => store.list(action.instance_id),
+        ActionPayload::InstallWidget {
+            request_id,
+            package,
+        } => store.install(action.instance_id, request_id, package),
     }
 }
 

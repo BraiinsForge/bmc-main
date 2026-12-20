@@ -47,13 +47,14 @@ pub use icon::register_icon;
 pub use overlay::{
     AccessPoint, AlarmEvent, AlarmManagementRequest, AlarmNextRing, AlarmOutcome, AlarmRequest,
     AlarmResult, Days, DeclineReason, DeviceInfoRequest, DeviceState, DownloadProgress, DraftRing,
-    FrameKind, InputRegion, LayerConfig, ListedAlarm, LocalizationRequest, NextFrame,
-    OverlayViewport, PlatformCaps, RenderOutcome, RestartDeclined, RingKind, SURFACE_LAYERING,
-    ScreenEdge, SettingsCaps, SettingsRequest, SetupStep, SystemOverlay, TickOutcome, TimeSystem,
-    TouchEvent, TreeFrameProfile, UpgradeKind, UpgradePhase, UpgradeSnapshot, UpgradeState,
-    UpgradeUpdate, Weekday, WifiConnectDeclineReason, WifiConnectDeclined, WifiJoinAnswer,
-    WifiJoinTicket, WifiNetworkId, WifiScanEntry, WifiSecurity, WifiSetupRequest,
-    begin_surface_frame, paint_surface_frame,
+    FrameKind, InputRegion, InstallConfirmEvent, InstallConfirmRequest, InstallOrigin,
+    InstallRequested, LayerConfig, ListedAlarm, LocalizationRequest, NextFrame, OverlayViewport,
+    PlatformCaps, RenderOutcome, RestartDeclined, RingKind, SURFACE_LAYERING, ScreenEdge,
+    SettingsCaps, SettingsRequest, SetupStep, SystemOverlay, TickOutcome, TimeSystem, TouchEvent,
+    TreeFrameProfile, UpgradeKind, UpgradePhase, UpgradeSnapshot, UpgradeState, UpgradeUpdate,
+    Weekday, WifiConnectDeclineReason, WifiConnectDeclined, WifiJoinAnswer, WifiJoinTicket,
+    WifiNetworkId, WifiScanEntry, WifiSecurity, WifiSetupRequest, begin_surface_frame,
+    paint_surface_frame,
 };
 pub use standalone::run_standalone;
 pub use surface::{LayerSurfaceClient, TouchStamp, TouchStampKind};

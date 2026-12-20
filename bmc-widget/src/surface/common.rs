@@ -294,6 +294,19 @@ pub enum WidgetEvent {
     Lifecycle(bmc_widget_protocol::LifecycleState),
     /// Automatic scene cycling will transition this widget on-screen soon.
     TransitionIncoming,
+    Store(StoreReply),
+}
+
+/// The device's answer to a widget store request.
+#[derive(Debug, Clone)]
+pub enum StoreReply {
+    /// Answer to an `ActionPayload::ListInstallableWidgets` request.
+    Catalogue(Vec<bmc_widget_protocol::InstallableWidgetEntry>),
+    /// Progress of an `ActionPayload::InstallWidget` request.
+    Status {
+        request_id: u32,
+        status: bmc_widget_protocol::WidgetInstallStatus,
+    },
 }
 
 /// Common interface for widget surface clients.

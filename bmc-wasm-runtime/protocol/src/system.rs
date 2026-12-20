@@ -57,6 +57,8 @@
 //!                       if present, i64 LE fire_at_utc_ms + u16 LE
 //!                       name_len + utf-8 bytes
 //!     NightMode       → u8 active (0 = inactive, 1 = active)
+//!     InstallableWidgets → u32 len, utf-8 JSON array
+//!     WidgetInstall   → u32 request_id, u8 WidgetInstallStatus wire tag
 //! ```
 
 /// Per-field discriminator tagging each entry in the `system` wire snapshot.
@@ -80,6 +82,8 @@ pub enum SystemFieldKind {
     UnitSystem = 6,
     NextAlarm = 7,
     NightMode = 8,
+    InstallableWidgets = 9,
+    WidgetInstall = 10,
 }
 
 impl TryFrom<u8> for SystemFieldKind {
@@ -98,9 +102,59 @@ impl TryFrom<u8> for SystemFieldKind {
             6 => Ok(Self::UnitSystem),
             7 => Ok(Self::NextAlarm),
             8 => Ok(Self::NightMode),
+            9 => Ok(Self::InstallableWidgets),
+            10 => Ok(Self::WidgetInstall),
             _ => Err(tag),
         }
     }
+}
+
+/// Progress of a widget install the widget asked for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+#[repr(u8)]
+pub enum WidgetInstallStatus {
+    /// The install waits for the user's answer, then runs.
+    Accepted = 0,
+    Succeeded = 1,
+    Failed = 2,
+    /// Refused: only a newer firmware's catalogue carries the package.
+    NeedsFirmware = 3,
+    /// Refused: another prompt, upgrade or install is running.
+    Busy = 4,
+    /// Refused: the catalogue offers no such widget, or the device cannot install.
+    Unavailable = 5,
+    /// The user refused the install, or did not answer in time.
+    Declined = 6,
+    /// Refused: the user blocked this widget from asking, for an hour.
+    Blocked = 7,
+}
+
+impl TryFrom<u8> for WidgetInstallStatus {
+    type Error = u8;
+
+    fn try_from(tag: u8) -> Result<Self, Self::Error> {
+        match tag {
+            0 => Ok(Self::Accepted),
+            1 => Ok(Self::Succeeded),
+            2 => Ok(Self::Failed),
+            3 => Ok(Self::NeedsFirmware),
+            4 => Ok(Self::Busy),
+            5 => Ok(Self::Unavailable),
+            6 => Ok(Self::Declined),
+            7 => Ok(Self::Blocked),
+            _ => Err(tag),
+        }
+    }
+}
+
+/// The latest status of a widget install, under the id the install returned.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+pub struct WidgetInstallView {
+    pub request_id: u32,
+    pub status: WidgetInstallStatus,
 }
 
 /// 12-hour vs 24-hour clock display.
@@ -454,6 +508,23 @@ impl Snapshot {
         })
     }
 
+    /// The catalogue's widgets, once the widget has asked for them: a JSON array of
+    /// `{"package", "name", "description", "category", "version", "installed"}`.
+    #[must_use]
+    pub fn installable_widgets(&self) -> Option<&str> {
+        let payload = self.find(SystemFieldKind::InstallableWidgets)?;
+        let len = u32::from_le_bytes(*payload.first_chunk::<4>()?) as usize;
+        core::str::from_utf8(payload.get(4..4 + len)?).ok()
+    }
+
+    #[must_use]
+    pub fn widget_install(&self) -> Option<WidgetInstallView> {
+        let payload = self.find(SystemFieldKind::WidgetInstall)?;
+        let request_id = u32::from_le_bytes(*payload.first_chunk::<4>()?);
+        let status = WidgetInstallStatus::try_from(*payload.get(4)?).ok()?;
+        Some(WidgetInstallView { request_id, status })
+    }
+
     /// Walk the buffer looking for the entry tagged with `kind`.
     /// Returns the slice starting at the entry's payload
     /// (i.e. immediately after the kind byte).
@@ -509,6 +580,11 @@ fn entry_payload_len(bytes: &[u8], offset: usize, kind: SystemFieldKind) -> Opti
             }
             _ => None,
         },
+        SystemFieldKind::InstallableWidgets => {
+            let len = u32::from_le_bytes(*bytes.get(offset..)?.first_chunk::<4>()?) as usize;
+            4_usize.checked_add(len)
+        }
+        SystemFieldKind::WidgetInstall => Some(4 + 1),
     }
 }
 
@@ -628,6 +704,25 @@ impl SnapshotBuilder {
     }
 
     #[must_use]
+    pub fn installable_widgets(mut self, json: &str) -> Self {
+        self.count += 1;
+        self.out.push(SystemFieldKind::InstallableWidgets as u8);
+        let len = u32::try_from(json.len()).expect("BUG: a widget list fits in u32");
+        self.out.extend_from_slice(&len.to_le_bytes());
+        self.out.extend_from_slice(json.as_bytes());
+        self
+    }
+
+    #[must_use]
+    pub fn widget_install(mut self, request_id: u32, status: WidgetInstallStatus) -> Self {
+        self.count += 1;
+        self.out.push(SystemFieldKind::WidgetInstall as u8);
+        self.out.extend_from_slice(&request_id.to_le_bytes());
+        self.out.push(status as u8);
+        self
+    }
+
+    #[must_use]
     pub fn build(self) -> Snapshot {
         Snapshot::from_bytes(self.build_bytes())
     }
@@ -657,6 +752,8 @@ mod tests {
             (6, SystemFieldKind::UnitSystem),
             (7, SystemFieldKind::NextAlarm),
             (8, SystemFieldKind::NightMode),
+            (9, SystemFieldKind::InstallableWidgets),
+            (10, SystemFieldKind::WidgetInstall),
         ];
         for (tag, variant) in expected {
             assert_eq!(
@@ -666,7 +763,7 @@ mod tests {
             );
             assert_eq!(variant as u8, tag);
         }
-        assert_eq!(SystemFieldKind::try_from(9), Err(9));
+        assert_eq!(SystemFieldKind::try_from(11), Err(11));
         assert_eq!(SystemFieldKind::try_from(255), Err(255));
     }
 
@@ -932,5 +1029,59 @@ mod tests {
         // removes its payload byte, so the accessor yields None.
         assert_eq!(s.timezone(), Some("Europe/Bratislava"));
         assert_eq!(s.time_format(), None);
+    }
+
+    #[test]
+    fn install_fields_read_back_after_the_older_fields() {
+        let s = SnapshotBuilder::new()
+            .night_mode(true)
+            .installable_widgets(r#"[{"package":"weather"}]"#)
+            .widget_install(7, WidgetInstallStatus::NeedsFirmware)
+            .build();
+        assert_eq!(s.installable_widgets(), Some(r#"[{"package":"weather"}]"#));
+        assert_eq!(
+            s.widget_install(),
+            Some(WidgetInstallView {
+                request_id: 7,
+                status: WidgetInstallStatus::NeedsFirmware,
+            })
+        );
+    }
+
+    #[test]
+    fn every_install_status_reads_back_from_its_tag() {
+        use WidgetInstallStatus as S;
+        for status in [
+            S::Accepted,
+            S::Succeeded,
+            S::Failed,
+            S::NeedsFirmware,
+            S::Busy,
+            S::Unavailable,
+            S::Declined,
+            S::Blocked,
+        ] {
+            assert_eq!(S::try_from(status as u8), Ok(status));
+        }
+    }
+
+    #[test]
+    fn blocked_round_trips_through_the_wire() {
+        assert_eq!(
+            WidgetInstallStatus::try_from(7),
+            Ok(WidgetInstallStatus::Blocked)
+        );
+        assert_eq!(WidgetInstallStatus::try_from(8), Err(8));
+    }
+
+    #[test]
+    fn an_unknown_install_status_reads_as_absent() {
+        let mut bytes = SnapshotBuilder::new()
+            .widget_install(7, WidgetInstallStatus::Busy)
+            .build_bytes();
+        *bytes
+            .last_mut()
+            .expect("BUG: the entry ends in its status byte") = 200;
+        assert_eq!(Snapshot::from_bytes(bytes).widget_install(), None);
     }
 }

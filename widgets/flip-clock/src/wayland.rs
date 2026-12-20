@@ -291,6 +291,7 @@ impl RenderLoopState {
                 | WidgetEvent::CredentialsUpdate(_)
                 | WidgetEvent::SecretsUpdate(_)
                 | WidgetEvent::FilesUpdate(_)
+                | WidgetEvent::Store(_)
                 | WidgetEvent::Shutdown
                 | WidgetEvent::TransitionIncoming
                 | WidgetEvent::TouchDown { .. }

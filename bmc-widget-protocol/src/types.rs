@@ -534,6 +534,37 @@ pub enum ActionPayload {
         /// just that request.
         request_id: LedRequestId,
     },
+    ListInstallableWidgets {},
+    InstallWidget {
+        request_id: u32,
+        package: String,
+    },
+}
+
+/// Progress of an `InstallWidget` request, as the compositor reports it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WidgetInstallStatus {
+    Accepted,
+    Succeeded,
+    Failed,
+    NeedsFirmware,
+    Busy,
+    Unavailable,
+    Declined,
+    /// Refused: the user blocked this widget from asking, for an hour.
+    Blocked,
+}
+
+/// One entry of the `installable_widgets` event's JSON array.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InstallableWidgetEntry {
+    pub package: String,
+    pub name: String,
+    pub description: String,
+    pub category: String,
+    pub version: String,
+    pub installed: bool,
 }
 
 #[cfg(test)]

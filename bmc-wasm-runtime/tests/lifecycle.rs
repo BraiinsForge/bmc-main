@@ -998,7 +998,7 @@ fn protocol_version_constant_matches_fixture_assumption() {
     let (major, minor, patch) = WasmWidgetRuntime::host_protocol_version();
     let packed = u64::from(major) | (u64::from(minor) << 16) | (u64::from(patch) << 32);
     assert_eq!(
-        packed, 786_432,
+        packed, 851_968,
         "host protocol version drifted to ({major}, {minor}, {patch}); \
          bumping `PROTOCOL_VERSION` means updating this pinned literal."
     );
@@ -1227,6 +1227,8 @@ fn sample_system_snapshot() -> SystemSnapshot {
             name: "Wake up".into(),
         }),
         night_mode: false,
+        installable_widgets: None,
+        widget_install: None,
     }
 }
 

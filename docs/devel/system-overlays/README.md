@@ -1,9 +1,9 @@
 # System Overlays
 
 System overlays are privileged, full-screen-or-corner UI surfaces that live *outside* the scene-widget model: WiFi setup
-progress, an offline indicator, a swipe-from-top quick-settings panel, a full-screen firing-alarm screen,
-upgrade-progress surfaces, and later notifications. They are `wlr-layer-shell` clients, not `deck_widget` widgets, and
-they stack above the active scene.
+progress, an offline indicator, a swipe-from-top quick-settings panel, a full-screen firing-alarm screen, an install
+confirmation prompt, upgrade-progress surfaces, and later notifications. They are `wlr-layer-shell` clients, not
+`deck_widget` widgets, and they stack above the active scene.
 
 The protocol rationale — why these are layer-shell surfaces rather than widgets, and why two small Wayland extensions
 are vendored — is recorded in
@@ -94,6 +94,8 @@ The overlay crates are grouped under the top-level `system-overlays/` folder, mi
   the mining-status pickaxe.
 - `system-overlays/bmc-overlay-settings-tray` — swipe-from-top quick-settings panel.
 - `system-overlays/bmc-overlay-alarm` — full-screen firing-alarm screen (Stop / Snooze).
+- `system-overlays/bmc-overlay-install-confirm` — full-screen prompt that allows or refuses a widget install a widget
+  asked for (Cancel / Install).
 - `system-overlays/bmc-overlay-upgrade` — upgrade progress: a full-screen firmware blocker and a passive package surface
   (a corner card, or the whole display where one will not fit), two `SystemOverlay` impls from one crate.
 - `system-overlays/layer-shell-test-client` — a standalone layer-shell client used to exercise the compositor support
@@ -109,6 +111,7 @@ the compositor free of a dependency into the overlay folder:
   finishing the setup from the device (`deck_device_info_v1`).
 - `deck-alarm-v1` — firing-alarm ring/stop signalling and dismiss/snooze return path (`deck_alarm_v1`).
 - `deck-alarm-management-v1` — listing, adding, changing and deleting the device's alarms (`deck_alarm_management_v1`).
+- `deck-widget-confirm-v1` — the install prompt and the user's answer (`deck_widget_confirm_v1`).
 - `deck-upgrade-v1` — one-way upgrade-progress snapshots (`deck_upgrade_v1`).
 - `deck-platform-v1` — the hardware platform's capability set, product name, display, system version and packages
   version, sent on bind, the packages version again whenever a package upgrade installs another (`deck_platform_v1`).
@@ -130,6 +133,8 @@ compositor IPC:
 - **Settings tray** (`bmc-overlay-settings-tray`): `Overlay`, full-screen, full input, `Top` edge. IPC:
   `deck_settings_v1`, `deck_alarm_management_v1`, `deck_platform_v1`.
 - **Alarm** (`bmc-overlay-alarm`): `Top`, full-screen, full input. IPC: `deck_alarm_v1`.
+- **Install confirmation** (`bmc-overlay-install-confirm`): `Top`, full-screen, full input, below the alarm. IPC:
+  `deck_widget_confirm_v1`.
 - **Upgrade (fw)** (`bmc-overlay-upgrade`): `Top`, full-screen, full input. IPC: `deck_upgrade_v1`.
 - **Upgrade (pkg)** (`bmc-overlay-upgrade`): `Bottom`, bottom-right card (full-screen under 400 px), no input. IPC:
   `deck_upgrade_v1`.
@@ -149,8 +154,8 @@ overlay such as the alarm or the firmware blocker maps below it). Their behavior
 Hosted overlays are gated twice:
 
 - **Compile time** — each is an optional dependency behind a Cargo feature on `bmc-wasm-host` (`overlay-offline`,
-  `overlay-device-info`, `overlay-settings-tray`, `overlay-alarm`, `overlay-upgrade`), all on by `default`. Dropping a
-  feature removes the crate from the build entirely.
+  `overlay-device-info`, `overlay-settings-tray`, `overlay-alarm`, `overlay-install-confirm`, `overlay-upgrade`), all on
+  by `default`. Dropping a feature removes the crate from the build entirely.
 - **Runtime** — each compiled-in overlay maps to an env var `BMC_OVERLAY_<NAME>` (name uppercased, `-`→`_`, e.g.
   `BMC_OVERLAY_SETTINGS_TRAY`). Overlays are default-on; a value of `0`/`false`/`off` (case-insensitive) skips one — it
   is logged and never connected. Unknown values keep it on.

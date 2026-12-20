@@ -1,17 +1,17 @@
 # Overlay Protocols
 
 System overlays use small Wayland protocols beyond `wlr-layer-shell`, each its own crate at the workspace root
-(`deck-screen-edge-v1/`, `deck-settings-v1/`, `deck-device-info-v1/`, `deck-alarm-v1/`, `deck-upgrade-v1/`,
-`deck-platform-v1/`, `deck-wifi-setup-v1/`, `deck-alarm-management-v1/`, `deck-localization-v1/`) beside
-`bmc-widget-protocol`. They are shared between the compositor and the overlay framework, so they do not live under
-`system-overlays/`. Each crate carries the `.xml` and generates both server and client bindings with `wayland_scanner`
-(`generate_server_code!` / `generate_client_code!`), matching the `bmc-widget-protocol` convention.
+(`deck-screen-edge-v1/`, `deck-settings-v1/`, `deck-device-info-v1/`, `deck-alarm-v1/`, `deck-widget-confirm-v1/`,
+`deck-upgrade-v1/`, `deck-platform-v1/`, `deck-wifi-setup-v1/`, `deck-alarm-management-v1/`, `deck-localization-v1/`)
+beside `bmc-widget-protocol`. They are shared between the compositor and the overlay framework, so they do not live
+under `system-overlays/`. Each crate carries the `.xml` and generates both server and client bindings with
+`wayland_scanner` (`generate_server_code!` / `generate_client_code!`), matching the `bmc-widget-protocol` convention.
 
-The first two are forks with deliberately renamed interfaces. The device-info, alarm, alarm management, upgrade,
-platform, localization and Wi-Fi setup protocols are Deck-owned. The `deck_` prefix follows the `deck_widget` precedent
-of not impersonating someone else's protocol: the contracts differ from their upstreams, so keeping the upstream
-interface names would mislead the next reader into assuming upstream semantics. The compositor-side dispatch for each is
-in [`compositor-integration.md`](compositor-integration.md); the client-side binding is in
+The first two are forks with deliberately renamed interfaces. The device-info, alarm, alarm management, install
+confirmation, upgrade, platform, localization and Wi-Fi setup protocols are Deck-owned. The `deck_` prefix follows the
+`deck_widget` precedent of not impersonating someone else's protocol: the contracts differ from their upstreams, so
+keeping the upstream interface names would mislead the next reader into assuming upstream semantics. The compositor-side
+dispatch for each is in [`compositor-integration.md`](compositor-integration.md); the client-side binding is in
 [`framework.md`](framework.md).
 
 ## `deck_screen_edge_v1`
@@ -202,6 +202,46 @@ controller acts. bmc's `AlarmEvent`s are translated the other way into `alarm_ri
 the configured limit — and the limit is *also* enforced in the controller, so the overlay's hidden button is UI, not the
 sole guard. The compositor tracks a `ringing` flag and the set of bound overlay resources to drive its no-overlay/crash
 fallback ([`compositor-integration.md`](compositor-integration.md)).
+
+## `deck_widget_confirm_v1`
+
+New for the install confirmation overlay (`bmc-overlay-install-confirm`). A widget may ask bmc to install another widget
+from the signed catalogue, but only the person at the device can allow it: bmc asks through this protocol and installs
+nothing until the overlay answers `accept`.
+
+### `deck_widget_confirm_v1` (version 1)
+
+Requests:
+
+- `destroy` — Destructor.
+- `accept(request_id: uint)` — The user allowed the install the prompt names.
+- `decline(request_id: uint)` — The user refused it.
+- `decline_and_block(request_id: uint)` — The user refused it and blocked the requester's next requests for a while.
+  Sent only for a prompt that offered it.
+
+Events:
+
+- `install_requested(request_id: uint, name: string, version: string, origin: origin, requester: string, timeout_ms: uint, span_ms: uint, offer_block: uint)`
+  — Show the prompt. `requester` names the widget that asks, `timeout_ms` is how long the prompt has before it counts as
+  declined, `span_ms` is its whole deadline, and `offer_block` is `1` when the overlay may answer `decline_and_block`. A
+  newly bound overlay receives the standing prompt at once, its `timeout_ms` counting only the time left and its
+  `span_ms` unchanged. `origin` is `catalogue` for the signed widget catalogue and `package_file` for a package file the
+  requesting widget supplied, whose name and version are whatever its author wrote; an overlay shows an origin it does
+  not know as `package_file`.
+- `install_withdrawn(request_id: uint)` — The prompt ended without this overlay's answer: it timed out, or another
+  overlay answered. The overlay unmaps.
+
+**The blocklist.** bmc owns it and keeps it in memory, so a restart clears it. It keys on the requesting widget's uid,
+so a block covers every instance of the app. A prompt unanswered for `timeout_ms` or refused with `decline` blocks
+nothing; the next request prompts at once. A prompt shown within 60 seconds of the same widget's previous refusal sets
+`offer_block`, and `decline_and_block` then blocks the widget for an hour: only the user blocks a widget, never bmc on
+its own. A blocked widget's install ends as `blocked` and shows no prompt.
+
+**Why a widget cannot answer its own prompt.** A wasm widget has no Wayland connection of its own: `bmc-wasm-host` owns
+its surface and hands it only the store imports, which can ask but not answer. The compositor does not restrict which
+client binds the global, as with every `deck_*` protocol, so the trust rests on that boundary. An answer naming a prompt
+that no longer stands is dropped, and a prompt raised with no overlay bound is declined at once, since nobody could
+allow it.
 
 ## `deck_upgrade_v1`
 

@@ -137,7 +137,7 @@ impl PackageBackend for ScriptedBackend {
 }
 
 #[derive(Debug, Default)]
-struct RefreshCounter(std::sync::atomic::AtomicUsize);
+pub(super) struct RefreshCounter(pub(super) std::sync::atomic::AtomicUsize);
 
 #[async_trait::async_trait]
 impl WidgetLifecycle for RefreshCounter {
@@ -152,8 +152,8 @@ impl WidgetLifecycle for RefreshCounter {
     }
 }
 
-async fn service_with(
-    backend: Arc<ScriptedBackend>,
+pub(super) async fn service_with(
+    backend: Arc<dyn PackageBackend>,
     lifecycle: Arc<RefreshCounter>,
 ) -> (
     SystemUpgradeService<StubFirmwareIndex, StubManager>,

@@ -77,6 +77,12 @@ fn overlay_specs() -> Vec<OverlaySpec> {
     );
     register_overlay!(
         specs,
+        "overlay-install-confirm",
+        "install-confirm",
+        Box::new(bmc_overlay_install_confirm::InstallConfirmOverlay::default())
+    );
+    register_overlay!(
+        specs,
         "overlay-alarm",
         "alarm",
         Box::new(bmc_overlay_alarm::AlarmOverlay::default())
@@ -113,7 +119,8 @@ fn overlay_specs() -> Vec<OverlaySpec> {
 /// is logged and skipped, never fatal to the host.
 pub fn build_overlays(egl: &EglContext) -> Vec<HostedOverlay> {
     // Layer rank controls cross-layer stacking. Within Top, firmware registers
-    // before alarm so a firing alarm is painted above the upgrade blocker; the
+    // before the install prompt and both before alarm, so a firing alarm is
+    // painted above the upgrade blocker and the prompt; the
     // package card uses Bottom and therefore remains above the Background
     // offline indicator.
     let mut overlays = Vec::new();
@@ -277,6 +284,7 @@ mod tests {
     #[cfg(all(
         feature = "overlay-alarm",
         feature = "overlay-device-info",
+        feature = "overlay-install-confirm",
         feature = "overlay-offline",
         feature = "overlay-settings-tray",
         feature = "overlay-upgrade"
@@ -289,6 +297,7 @@ mod tests {
             names,
             [
                 "upgrade-firmware",
+                "install-confirm",
                 "alarm",
                 "upgrade-packages",
                 "offline",

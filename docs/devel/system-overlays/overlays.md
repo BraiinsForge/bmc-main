@@ -459,6 +459,29 @@ The compositor keeps a **no-overlay / crash fallback**: if an alarm rings with n
 dies mid-ring), it auto-dismisses after a short grace, and any touch dismisses it immediately. That watchdog lives in
 [`compositor-integration.md`](compositor-integration.md).
 
+## Install confirmation (`bmc-overlay-install-confirm`)
+
+The full-screen prompt that asks the person at the device to allow a widget install another widget asked for: a dialog
+titled **Install {name}?** with **Cancel** and **Install**. bmc installs nothing until it reads **Install** back, so
+this screen is what stands between a widget and a change to the device's software.
+
+`Layer::Top`, full input region, registered after the firmware blocker and before the alarm: a ringing alarm covers the
+prompt, and the prompt covers the blocker. `uses_install_confirm()` is `true`.
+
+- **`on_install_requested(InstallRequested)`** maps the prompt. A second request replaces the first; bmc withdraws one
+  before asking the next. For `InstallOrigin::PackageFile` the text adds that the widget does not come from the widget
+  catalogue.
+- The prompt has a deadline, `timeout_ms` from the event. The overlay shows it only as a fill growing across the
+  **Cancel** button over the event's `span_ms`; when it ends, bmc withdraws the prompt and counts it as unanswered. That
+  blocks nothing; it only makes the requester's next prompt within a minute offer the switch below.
+- When `offer_block` is set, a switch, off by default, reads "Don't let {requester} ask again for an hour". **Cancel**
+  with it on queues `InstallConfirmRequest::DeclineAndBlock`; bmc ignores that answer to a prompt that did not offer it.
+- A tap on **Install** or **Cancel** queues `InstallConfirmRequest::Accept` or `Decline` for that `request_id` and
+  unmaps at once. A tap beside the dialog does nothing.
+- **`on_install_withdrawn(request_id)`** unmaps a prompt that ended without this overlay's answer.
+- For half a second after the prompt appears it ignores touches, along with the rest of any gesture begun meanwhile. A
+  widget chooses when to ask, so without the guard it could time the prompt under a tap it coaxed the user into.
+
 ## Upgrade progress (`bmc-overlay-upgrade`)
 
 On-device feedback for a running upgrade: the current stage, a progress bar while one is meaningful, and a terminal

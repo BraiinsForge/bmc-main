@@ -690,6 +690,110 @@ scene = "bmc_gallery::overlays::Alarm"
 frames = 2
 
 [[shot]]
+name = "install-confirm"
+scene = "bmc_gallery::overlays::Install Confirm"
+frames = 2
+
+[[shot]]
+name = "install-confirm-package-file"
+scene = "bmc_gallery::overlays::Install Confirm"
+frames = 2
+
+[shot.knobs]
+"Package file" = true
+
+[[shot]]
+name = "install-confirm-half-run"
+scene = "bmc_gallery::overlays::Install Confirm"
+frames = 2
+
+[shot.knobs]
+Fill = "half"
+
+[[shot]]
+name = "install-confirm-offer-block"
+scene = "bmc_gallery::overlays::Install Confirm"
+frames = 2
+
+[shot.knobs]
+"Offer block" = true
+Fill = "half"
+
+[[shot]]
+name = "install-confirm-block-on-timed-out"
+scene = "bmc_gallery::overlays::Install Confirm"
+frames = 2
+
+[shot.knobs]
+"Offer block" = true
+"Block on" = true
+Fill = "full"
+
+[[shot]]
+name = "install-confirm-bmm101"
+scene = "bmc_gallery::overlays::Install Confirm"
+frames = 2
+
+[shot.knobs]
+Panel = "BMM101"
+Fill = "half"
+
+[[shot]]
+name = "install-confirm-offer-block-bmm101"
+scene = "bmc_gallery::overlays::Install Confirm"
+frames = 2
+
+[shot.knobs]
+"Offer block" = true
+"Block on" = true
+Panel = "BMM101"
+Fill = "half"
+
+[[shot]]
+name = "install-confirm-long-names-bmm101"
+scene = "bmc_gallery::overlays::Install Confirm"
+frames = 2
+
+[shot.knobs]
+"Package file" = true
+"Offer block" = true
+"Long names" = true
+Panel = "BMM101"
+Fill = "half"
+
+[[shot]]
+name = "install-confirm-package-file-bmm101"
+scene = "bmc_gallery::overlays::Install Confirm"
+frames = 2
+
+[shot.knobs]
+"Package file" = true
+Panel = "BMM101"
+Fill = "half"
+
+[[shot]]
+name = "install-confirm-long-names-no-block-bmm101"
+scene = "bmc_gallery::overlays::Install Confirm"
+frames = 2
+
+[shot.knobs]
+"Package file" = true
+"Long names" = true
+Panel = "BMM101"
+Fill = "half"
+
+[[shot]]
+name = "install-confirm-long-names"
+scene = "bmc_gallery::overlays::Install Confirm"
+frames = 2
+
+[shot.knobs]
+"Package file" = true
+"Offer block" = true
+"Long names" = true
+Fill = "half"
+
+[[shot]]
 name = "upgrade-bmc100"
 scene = "bmc_gallery::overlays::upgrade_bmc100::Upgrade Progress"
 frames = 2

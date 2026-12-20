@@ -794,6 +794,11 @@
     "translation": "[Şȧȧṽīƞɠ ŧǿǿǿǿķ ŧǿǿǿǿ ŀǿǿƞɠ]",
     "description": "Alarm editor, under the day chips after the Deck did not answer the save in time; the changes are kept and may still have been saved"
   },
+  "L+NysxzbVA": {
+    "source": "Cancel",
+    "translation": "[Ƈȧȧƞƈḗḗŀ]",
+    "description": "Install confirmation screen, the button that refuses the install; keep it short"
+  },
   "L/dnAG21CY": {
     "source": "Failed to set the night mode screen-off timeout!",
     "translation": "[Ƒȧȧīŀḗḗḓ ŧǿǿ şḗḗŧ ŧħḗḗ ƞīɠħŧ ḿǿǿḓḗḗ şƈřḗḗḗḗƞ-ǿǿƒƒ ŧīḿḗḗǿǿŭŭŧ!]",
@@ -1864,6 +1869,11 @@
     "translation": "[Ḓǿǿẇƞŀǿǿȧȧḓīƞɠ]",
     "description": "Upgrade overlay, short title before a percentage on a small display: downloading"
   },
+  "kmlPohhBOz": {
+    "source": "Install",
+    "translation": "[Īƞşŧȧȧŀŀ]",
+    "description": "Install confirmation screen, the button that allows the install; keep it short"
+  },
   "ku2YHFZK7u": {
     "source": "Try again",
     "translation": "[Ŧřẏ ȧȧɠȧȧīƞ]",
@@ -1964,6 +1974,11 @@
     "translation": "[Ƞǿǿ Ẇī-Ƒī ƞḗḗŧẇǿǿřķ ƞȧȧḿḗḗḓ {ssid} ẇȧȧş ƒǿǿŭŭƞḓ.]",
     "description": "Error when connecting to a Wi-Fi network that is not in range; ssid is the network's name"
   },
+  "n1yUB09zCm": {
+    "source": "{requester} asks to install {name} from a package file it supplied. It does not come from the widget catalogue.",
+    "translation": "[{requester} ȧȧşķş ŧǿǿ īƞşŧȧȧŀŀ {name} ƒřǿǿḿ ȧȧ ƥȧȧƈķȧȧɠḗḗ ƒīŀḗḗ īŧ şŭŭƥƥŀīḗḗḓ. Īŧ ḓǿǿḗḗş ƞǿǿŧ ƈǿǿḿḗḗ ƒřǿǿḿ ŧħḗḗ ẇīḓɠḗḗŧ ƈȧȧŧȧȧŀǿǿɠŭŭḗḗ.]",
+    "description": "Install confirmation screen, the text of the dialog titled \"Install {name}?\" when the widget to install comes from a file the asking widget supplied rather than the official catalogue; requester is the name of the widget that asks, name the name of the widget to install"
+  },
   "n80ajtea7K": {
     "source": "WEP Shared",
     "translation": "[ẆḖƤ Şħȧȧřḗḗḓ]",
@@ -1973,6 +1988,11 @@
     "source": "Rebooting",
     "translation": "[Řḗḗƀǿǿǿǿŧīƞɠ]",
     "description": "Upgrade overlay title while the device restarts into the upgrade"
+  },
+  "nArXhwi2gc": {
+    "source": "Don't let {requester} ask again for an hour",
+    "translation": "[Ḓǿǿƞ'ŧ ŀḗḗŧ {requester} ȧȧşķ ȧȧɠȧȧīƞ ƒǿǿř ȧȧƞ ħǿǿŭŭř]",
+    "description": "Install confirmation screen, the label beside a switch under the dialog's text; turned on, Cancel also stops the widget that asked from asking to install anything for an hour; requester is that widget's name"
   },
   "nQBiEek1ql": {
     "source": "{days} {hours}",
@@ -2249,6 +2269,11 @@
     "translation": "[ẆƤȦ2]",
     "description": "Device-info Wi-Fi setup, a security type; WPA2 is a product name"
   },
+  "tx++GkkR8R": {
+    "source": "Install {name}?",
+    "translation": "[Īƞşŧȧȧŀŀ {name}?]",
+    "description": "Install confirmation screen, the title of the dialog asking whether to install a widget another widget asked for; name is the widget's name"
+  },
   "uDS7/RsopS": {
     "source": "Preparing update",
     "translation": "[Ƥřḗḗƥȧȧřīƞɠ ŭŭƥḓȧȧŧḗḗ]",
@@ -2323,6 +2348,11 @@
     "source": "Choose a timezone",
     "translation": "[Ƈħǿǿǿǿşḗḗ ȧȧ ŧīḿḗḗẑǿǿƞḗḗ]",
     "description": "Error under the timezone field when nothing valid is chosen"
+  },
+  "wGkub5smq8": {
+    "source": "{requester} asks to install {name} from the widget catalogue.",
+    "translation": "[{requester} ȧȧşķş ŧǿǿ īƞşŧȧȧŀŀ {name} ƒřǿǿḿ ŧħḗḗ ẇīḓɠḗḗŧ ƈȧȧŧȧȧŀǿǿɠŭŭḗḗ.]",
+    "description": "Install confirmation screen, the text of the dialog titled \"Install {name}?\"; requester is the name of the widget that asks, name the name of the widget to install"
   },
   "wLynwWDo18": {
     "source": "Restart",

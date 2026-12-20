@@ -328,6 +328,9 @@ pub struct RuntimeConfig {
     /// into a `LedRequest` published through this channel. `None` = LED
     /// control unavailable.
     pub led_request_sender: Option<std::sync::mpsc::Sender<crate::led_request::LedRequest>>,
+    /// Bounded sender for the widget's catalogue requests. `None` = no store.
+    pub store_request_sender:
+        Option<std::sync::mpsc::SyncSender<crate::store_request::StoreRequest>>,
     /// Frame poll cadence (ms) capping the effective host wake while host-side
     /// animations are active, so a widget's `request_frame_after(longer)`
     /// (e.g. a 1Hz clock tick) does not starve cached-tree animation replays.
@@ -381,6 +384,7 @@ impl Default for RuntimeConfig {
             mesh_msaa_samples: 0,
             rng_seed: None,
             led_request_sender: None,
+            store_request_sender: None,
             animation_frame_delay_ms: bmc_render::animation::DEFAULT_ANIMATION_FRAME_DELAY_MS,
             params: std::collections::BTreeMap::new(),
             credentials: CredentialView::default(),
@@ -1053,6 +1057,7 @@ impl WasmWidgetRuntime {
             image_decode_lock_path,
             rng_seed,
             led_request_sender,
+            store_request_sender,
             animation_frame_delay_ms,
             params,
             credentials,
@@ -1104,6 +1109,7 @@ impl WasmWidgetRuntime {
         state.record_events = record_events;
         state.rng_state = rng_seed;
         state.led_request_sender = led_request_sender;
+        state.store_request_sender = store_request_sender;
         state.frame_schedule.animation_frame_delay_ms = animation_frame_delay_ms;
         // Stage the initial snapshots before `init` runs so the guest's
         // first `params::current()` / `system::current()` calls observe

@@ -312,6 +312,22 @@ pub enum AlarmRequest {
     Snooze,
 }
 
+/// An answer an overlay sends over `deck_widget_confirm_v1`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InstallConfirmRequest {
+    Accept {
+        request_id: u32,
+    },
+    Decline {
+        request_id: u32,
+    },
+    /// Decline and refuse the requester's next requests for a while;
+    /// only for a prompt that offered it.
+    DeclineAndBlock {
+        request_id: u32,
+    },
+}
+
 /// A request an overlay wants to send over `deck_device_info_v1`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DeviceInfoRequest {
@@ -605,6 +621,48 @@ pub enum AlarmEvent {
         snooze_allowed: bool,
     },
     Stop,
+}
+
+/// Where a package to install comes from, as `deck_widget_confirm_v1` reports it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InstallOrigin {
+    /// The device's signed widget catalogue.
+    Catalogue,
+    /// A widget package file the requesting widget supplied.
+    PackageFile,
+}
+
+/// A widget's request to install a package, as the overlay shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InstallRequested {
+    pub request_id: u32,
+    pub name: String,
+    pub version: String,
+    pub origin: InstallOrigin,
+    /// Display name of the widget that asks.
+    pub requester: String,
+    /// How long the prompt has left before it counts as declined.
+    pub timeout: Duration,
+    /// The prompt's whole deadline, which `timeout` counts down from.
+    pub span: Duration,
+    /// Whether to offer [`InstallConfirmRequest::DeclineAndBlock`].
+    pub offer_block: bool,
+}
+
+/// An incoming `deck_widget_confirm_v1` event, kept in one latest-wins slot like [`AlarmEvent`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InstallConfirmEvent {
+    Requested(InstallRequested),
+    Withdrawn { request_id: u32 },
+}
+
+impl InstallConfirmEvent {
+    pub(crate) fn deliver(self, overlay: &mut dyn SystemOverlay) {
+        match self {
+            Self::Requested(prompt) => overlay.on_install_requested(prompt),
+            Self::Withdrawn { request_id } => overlay.on_install_withdrawn(request_id),
+        }
+    }
 }
 
 /// Device lifecycle state reported over `deck_device_info_v1`; mirrors bmc's
@@ -1328,6 +1386,23 @@ pub trait SystemOverlay {
     /// Drain alarm control requests the overlay wants to send this pass. Called
     /// after `tick`. Default: none.
     fn drain_alarm_requests(&mut self) -> Vec<AlarmRequest> {
+        Vec::new()
+    }
+
+    /// Whether this overlay binds `deck_widget_confirm_v1`. `false` (default)
+    /// means the framework neither binds it nor delivers its events.
+    fn uses_install_confirm(&self) -> bool {
+        false
+    }
+
+    /// A widget asks to install a package; show the prompt until it is answered or withdrawn.
+    fn on_install_requested(&mut self, _prompt: InstallRequested) {}
+
+    /// The prompt `request_id` ended without this overlay's answer.
+    fn on_install_withdrawn(&mut self, _request_id: u32) {}
+
+    /// Drain the answers the user gave this pass. Called after `tick`. Default: none.
+    fn drain_install_confirm_requests(&mut self) -> Vec<InstallConfirmRequest> {
         Vec::new()
     }
 

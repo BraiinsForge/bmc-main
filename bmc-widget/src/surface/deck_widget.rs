@@ -51,7 +51,7 @@ use super::common::{
     invalidate_cached_wl_buffers, poll_dispatch, record_released_buffer, submit_buffer_to_surface,
     unregister_wl_buffer_slot,
 };
-use super::{WidgetEvent, WidgetSurface};
+use super::{StoreReply, WidgetEvent, WidgetSurface};
 
 /// How long [`DeckWidgetSurfaceClient::connect`] waits for the compositor
 /// to finish emitting the initial configure batch before giving up. A
@@ -93,6 +93,13 @@ pub enum DeckWidgetEvent {
     Lifecycle(bmc_widget_protocol::LifecycleState),
     /// Automatic scene cycling will transition this widget on-screen soon.
     TransitionIncoming,
+    /// Answer to an `ActionPayload::ListInstallableWidgets` request.
+    InstallableWidgets(Vec<bmc_widget_protocol::InstallableWidgetEntry>),
+    /// Progress of an `ActionPayload::InstallWidget` request.
+    WidgetInstallStatus {
+        request_id: u32,
+        status: bmc_widget_protocol::WidgetInstallStatus,
+    },
 }
 
 impl From<DeckWidgetEvent> for WidgetEvent {
@@ -110,6 +117,12 @@ impl From<DeckWidgetEvent> for WidgetEvent {
             DeckWidgetEvent::TouchCancel => Self::TouchCancel,
             DeckWidgetEvent::Lifecycle(s) => Self::Lifecycle(s),
             DeckWidgetEvent::TransitionIncoming => Self::TransitionIncoming,
+            DeckWidgetEvent::InstallableWidgets(widgets) => {
+                Self::Store(StoreReply::Catalogue(widgets))
+            }
+            DeckWidgetEvent::WidgetInstallStatus { request_id, status } => {
+                Self::Store(StoreReply::Status { request_id, status })
+            }
         }
     }
 }
@@ -763,6 +776,21 @@ impl DeckWidgetSurfaceClient {
                 to_protocol::led_scope(*scope),
             ),
             ActionPayload::StopLed { request_id } => surface.stop_led(*request_id),
+            ActionPayload::ListInstallableWidgets {} => {
+                if surface.version() < deck_widget_surface_v2::REQ_LIST_INSTALLABLE_WIDGETS_SINCE {
+                    return Ok(());
+                }
+                surface.list_installable_widgets();
+            }
+            ActionPayload::InstallWidget {
+                request_id,
+                package,
+            } => {
+                if surface.version() < deck_widget_surface_v2::REQ_INSTALL_WIDGET_SINCE {
+                    return Ok(());
+                }
+                surface.install_widget(*request_id, package.clone());
+            }
         }
         self.conn.flush().context("Wayland flush after action")?;
         Ok(())
@@ -879,8 +907,8 @@ impl Dispatch<wl_registry::WlRegistry, ()> for DeckWidgetSurfaceState {
                     state.compositor = Some(compositor);
                 }
                 "deck_widget_manager_v3" => {
-                    // Version 3 adds the `files` event.
-                    let version = version.min(3);
+                    // Version 3 adds the `files` event, version 4 the widget store.
+                    let version = version.min(4);
                     let widget_manager =
                         registry.bind::<DeckWidgetManagerV3, _, _>(name, version, qh, ());
                     tracing::debug!("Bound deck_widget_manager_v3 v{version}");
@@ -1120,6 +1148,26 @@ impl Dispatch<DeckWidgetSurfaceV2, ()> for DeckWidgetSurfaceState {
             deck_widget_surface_v2::Event::Files { fd, size } => {
                 if let Some(json) = read_payload(fd, size, "files") {
                     apply_files_json(state, &json);
+                }
+            }
+            deck_widget_surface_v2::Event::InstallableWidgets { fd, size } => {
+                let Some(json) = read_payload(fd, size, "installable_widgets") else {
+                    return;
+                };
+                match serde_json::from_str(&json) {
+                    Ok(widgets) => state
+                        .pending_events
+                        .push(DeckWidgetEvent::InstallableWidgets(widgets)),
+                    Err(error) => {
+                        tracing::warn!(%error, "installable_widgets is not a widget list");
+                    }
+                }
+            }
+            deck_widget_surface_v2::Event::WidgetInstallStatus { request_id, status } => {
+                if let Some(status) = from_protocol::widget_install_status(status) {
+                    state
+                        .pending_events
+                        .push(DeckWidgetEvent::WidgetInstallStatus { request_id, status });
                 }
             }
             _ => {}

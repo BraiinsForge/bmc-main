@@ -1140,13 +1140,36 @@ where
             )
         };
 
+        let reply_tx = compositor.request_status_sender();
+        let widget_store: Box<dyn crate::widget::store::WidgetStore> =
+            if hardware_capabilities.boser_managed {
+                Box::new(crate::widget::store::NoWidgetStore::new(reply_tx.clone()))
+            } else {
+                Box::new(crate::widget::store::UpgradeWidgetStore::new(
+                    system_upgrade_service.clone(),
+                    crate::web::SceneManagementService::new(
+                        widget_registry.clone(),
+                        config_handle.clone(),
+                        secret_store.clone(),
+                        widget_coordinator.clone(),
+                        hardware_capabilities,
+                        led_coordinator.clone(),
+                        Arc::clone(&upload_store),
+                    ),
+                    crate::widget::install_confirm::InstallConfirm::new(
+                        compositor.clone(),
+                        compositor.install_confirm_receiver(),
+                    ),
+                    reply_tx.clone(),
+                ))
+            };
         crate::widget::action_handler::spawn_action_handler(
             crate::widget::action_handler::CompositorIo {
                 action_rx: compositor.action_receiver(),
                 settings_rx: compositor.settings_receiver(),
                 active_scene_rx: compositor.active_scene_watch(),
                 connected_widgets_rx: compositor.connected_widgets_watch(),
-                status_tx: compositor.request_status_sender(),
+                status_tx: reply_tx,
                 night_mode_active_rx: system_manager.subscribe_night_mode(),
                 upgrade_state_rx: state_service.subscribe(),
             },
@@ -1157,6 +1180,7 @@ where
             system_manager.clone(),
             manager.clone(),
             compositor.clone(),
+            widget_store,
         );
 
         if let Some(alarms) = alarm_backend.controller() {

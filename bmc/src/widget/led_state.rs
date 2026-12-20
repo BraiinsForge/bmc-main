@@ -614,7 +614,9 @@ mod tests {
         fn drain_statuses(&mut self) -> Vec<LedRequestStatusEvent> {
             let mut statuses = Vec::new();
             while let Ok(reply) = self.status_rx.try_recv() {
-                let WidgetReply::LedRequestStatus(status) = reply;
+                let WidgetReply::LedRequestStatus(status) = reply else {
+                    panic!("BUG: the LED manager sends only LED statuses, got {reply:?}");
+                };
                 statuses.push(status);
             }
             statuses
