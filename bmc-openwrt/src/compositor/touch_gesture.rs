@@ -366,7 +366,9 @@ impl GestureState {
             && dx.abs() <= self.config.tap_max_movement
             && dy <= self.config.tap_max_movement
         {
-            tracing::info!(
+            // Positions stay at trace: the on-screen keyboard has a fixed layout,
+            // so a shipped log would spell out what was typed, passwords included.
+            tracing::trace!(
                 "Tap detected at ({:.1}, {:.1})",
                 self.current.x,
                 self.current.y
