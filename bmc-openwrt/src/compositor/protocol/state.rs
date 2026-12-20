@@ -73,6 +73,9 @@ pub struct DeckWidgetProtocolState {
     pending_actions: Vec<(InstanceId, ActionPayload)>,
     newly_connected: Vec<InstanceId>,
     newly_disconnected: Vec<InstanceId>,
+    /// Each widget's package file install still waiting for its last status, by request id.
+    /// A widget gets one at a time, so a burst of requests cannot fill memory with archives.
+    file_installs: HashMap<InstanceId, u32>,
 }
 
 /// Abstraction over the Wayland server surface used by `emit_initial_state_into`.
@@ -174,7 +177,40 @@ impl DeckWidgetProtocolState {
             pending_actions: Vec::new(),
             newly_connected: Vec::new(),
             newly_disconnected: Vec::new(),
+            file_installs: HashMap::new(),
         }
+    }
+
+    /// Whether `request_id` names the package file install `instance_id` has under way.
+    /// Another request under that id would end it early with its own last status.
+    pub fn is_file_install(&self, instance_id: &InstanceId, request_id: u32) -> bool {
+        self.file_installs.get(instance_id) == Some(&request_id)
+    }
+
+    /// Note bmc's `status` for `request_id`, which frees the widget for its next
+    /// package file once its file install has its last status.
+    /// The compositor's own refusals never come through here,
+    /// so a widget cannot free the slot by reusing the id.
+    pub fn note_install_status(
+        &mut self,
+        instance_id: &InstanceId,
+        request_id: u32,
+        status: WidgetInstallStatus,
+    ) {
+        if status != WidgetInstallStatus::Accepted && self.is_file_install(instance_id, request_id)
+        {
+            self.file_installs.remove(instance_id);
+        }
+    }
+
+    /// Whether `instance_id` may start the package file install `request_id`;
+    /// `false` while another of its own is under way.
+    pub fn begin_file_install(&mut self, instance_id: &InstanceId, request_id: u32) -> bool {
+        if self.file_installs.contains_key(instance_id) {
+            return false;
+        }
+        self.file_installs.insert(instance_id.clone(), request_id);
+        true
     }
 
     pub fn register_retained_widget(&mut self, registration: WidgetRegistration) {
@@ -336,8 +372,18 @@ impl DeckWidgetProtocolState {
     }
 
     fn purge_attachment_events(&mut self, instance_id: &InstanceId) {
+        let mut purged_file_install = false;
         self.pending_actions
-            .retain(|(queued_instance_id, _)| queued_instance_id != instance_id);
+            .retain(|(queued_instance_id, payload)| {
+                let purged = queued_instance_id == instance_id;
+                purged_file_install |=
+                    purged && matches!(payload, ActionPayload::InstallWidgetFile { .. });
+                !purged
+            });
+        // bmc never sees a purged install, so no last status would free the widget's next one.
+        if purged_file_install {
+            self.file_installs.remove(instance_id);
+        }
         self.newly_connected
             .retain(|queued_instance_id| queued_instance_id != instance_id);
         self.newly_disconnected
@@ -1604,5 +1650,91 @@ mod tests {
         state.update_widget_credentials(test_instance_key(), view.clone(), secrets.clone());
 
         assert!(!state.update_widget_credentials(test_instance_key(), view, secrets));
+    }
+}
+
+#[cfg(test)]
+mod file_install_tests {
+    use super::*;
+
+    fn widget() -> InstanceId {
+        "widget-1".to_owned()
+    }
+
+    #[test]
+    fn a_second_package_file_waits_for_the_first() {
+        let mut state = DeckWidgetProtocolState::new();
+        assert!(state.begin_file_install(&widget(), 1));
+
+        assert!(
+            !state.begin_file_install(&widget(), 2),
+            "a burst of requests must not queue archive after archive"
+        );
+    }
+
+    #[test]
+    fn the_last_status_of_a_package_file_frees_the_next() {
+        let mut state = DeckWidgetProtocolState::new();
+        state.begin_file_install(&widget(), 1);
+
+        state.note_install_status(&widget(), 1, WidgetInstallStatus::Accepted);
+        assert!(
+            !state.begin_file_install(&widget(), 2),
+            "accepted is not the end"
+        );
+
+        state.note_install_status(&widget(), 1, WidgetInstallStatus::Declined);
+        assert!(state.begin_file_install(&widget(), 3));
+    }
+
+    #[test]
+    fn a_package_file_purged_before_bmc_saw_it_frees_the_next() {
+        let mut state = DeckWidgetProtocolState::new();
+        state.begin_file_install(&widget(), 1);
+        state.add_action(
+            widget(),
+            ActionPayload::InstallWidgetFile {
+                request_id: 1,
+                package: bmc_widget_protocol::PackageFile(b"nar".to_vec()),
+            },
+        );
+
+        state.purge_attachment_events(&widget());
+
+        assert!(
+            state.begin_file_install(&widget(), 2),
+            "a reconnected widget must not read busy forever"
+        );
+    }
+
+    #[test]
+    fn a_package_file_bmc_already_has_stays_under_way_past_a_detach() {
+        let mut state = DeckWidgetProtocolState::new();
+        state.begin_file_install(&widget(), 1);
+
+        state.purge_attachment_events(&widget());
+
+        assert!(!state.begin_file_install(&widget(), 2));
+    }
+
+    #[test]
+    fn blocked_round_trips_through_the_wire() {
+        assert_eq!(
+            widget_install_status_to_protocol(WidgetInstallStatus::Blocked) as u32,
+            7
+        );
+    }
+
+    #[test]
+    fn a_refusal_the_compositor_sends_frees_nothing() {
+        let mut state = DeckWidgetProtocolState::new();
+        state.begin_file_install(&widget(), 1);
+
+        state.emit_widget_install_status(&widget(), 1, WidgetInstallStatus::Busy);
+
+        assert!(
+            !state.begin_file_install(&widget(), 2),
+            "a widget reusing its file's id must not free the slot"
+        );
     }
 }

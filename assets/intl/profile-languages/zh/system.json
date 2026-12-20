@@ -84,6 +84,11 @@
     "translation": "重启设备？",
     "description": "Settings tray notice title while the restart button is held"
   },
+  "/v4AZ72mDI": {
+    "source": "{package_name} is installed already.",
+    "translation": "{package_name} 已安装。",
+    "description": "Error when a widget asked to install a package the device already has; package_name is its name"
+  },
   "0/a3gsKAgV": {
     "source": "Initial Setup",
     "translation": "初始设置",
@@ -2383,6 +2388,11 @@
     "source": "Invalid scene ID!",
     "translation": "场景 ID 无效！",
     "description": "Error for a request naming a scene by a malformed ID"
+  },
+  "x9J9zK7kyz": {
+    "source": "The install was not allowed on the device.",
+    "translation": "此次安装未在设备上获得允许。",
+    "description": "Error when the person at the device refused a widget install, or did not answer"
   },
   "xB5vW+DK4I": {
     "source": "Save anyway?",

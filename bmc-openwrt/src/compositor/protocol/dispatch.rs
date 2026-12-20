@@ -46,6 +46,23 @@ fn rgb_from_protocol(
     Some(bmc_widget_protocol::RgbColor { r, g, b })
 }
 
+/// The package archive in `fd`, refused unread past [`bmc_widget_protocol::MAX_PACKAGE_FILE_BYTES`].
+fn read_package_file(
+    fd: std::os::fd::OwnedFd,
+    size: u32,
+) -> std::io::Result<bmc_widget_protocol::PackageFile> {
+    if size > bmc_widget_protocol::MAX_PACKAGE_FILE_BYTES {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!(
+                "a {size}-byte package file is over the {} bytes one request may carry",
+                bmc_widget_protocol::MAX_PACKAGE_FILE_BYTES
+            ),
+        ));
+    }
+    bmc_widget_protocol::read_fd(fd, size).map(bmc_widget_protocol::PackageFile)
+}
+
 #[derive(Debug)]
 pub struct WidgetManagerUserData;
 
@@ -341,6 +358,15 @@ where
                     instance_id
                 );
                 let protocol_state = state.deck_widget_state();
+                if protocol_state.is_file_install(&instance_id, request_id) {
+                    tracing::warn!("refused {instance_id} reusing its package file's request id");
+                    protocol_state.emit_widget_install_status(
+                        &instance_id,
+                        request_id,
+                        bmc_widget_protocol::WidgetInstallStatus::Busy,
+                    );
+                    return;
+                }
                 protocol_state.add_action(
                     instance_id,
                     bmc_widget_protocol::ActionPayload::InstallWidget {
@@ -348,6 +374,48 @@ where
                         package,
                     },
                 );
+            }
+            deck_widget_surface_v2::Request::InstallWidgetFile {
+                request_id,
+                fd,
+                size,
+            } => {
+                tracing::info!(
+                    "Widget {} install_widget_file: req={request_id} size={size}",
+                    instance_id
+                );
+                let protocol_state = state.deck_widget_state();
+                if !protocol_state.begin_file_install(&instance_id, request_id) {
+                    tracing::warn!("refused a second package file from {instance_id} unread");
+                    protocol_state.emit_widget_install_status(
+                        &instance_id,
+                        request_id,
+                        bmc_widget_protocol::WidgetInstallStatus::Busy,
+                    );
+                    return;
+                }
+                match read_package_file(fd, size) {
+                    Ok(package) => protocol_state.add_action(
+                        instance_id,
+                        bmc_widget_protocol::ActionPayload::InstallWidgetFile {
+                            request_id,
+                            package,
+                        },
+                    ),
+                    Err(error) => {
+                        tracing::warn!(%error, "refused widget package file from {instance_id}");
+                        protocol_state.note_install_status(
+                            &instance_id,
+                            request_id,
+                            bmc_widget_protocol::WidgetInstallStatus::Unavailable,
+                        );
+                        protocol_state.emit_widget_install_status(
+                            &instance_id,
+                            request_id,
+                            bmc_widget_protocol::WidgetInstallStatus::Unavailable,
+                        );
+                    }
+                }
             }
             other => {
                 // `deck_widget_surface_v2::Request` is `#[non_exhaustive]`,
@@ -382,4 +450,35 @@ where
 {
     display
         .create_global::<D, DeckWidgetManagerV3, ()>(DeckWidgetManagerV3::interface().version, ());
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write as _;
+
+    use super::*;
+
+    fn file_holding(bytes: &[u8]) -> std::os::fd::OwnedFd {
+        let mut file = tempfile::tempfile().expect("BUG: a temp file opens");
+        file.write_all(bytes)
+            .expect("BUG: the temp file takes the bytes");
+        file.into()
+    }
+
+    #[test]
+    fn a_package_file_reads_back_whole() {
+        let package = read_package_file(file_holding(b"nar"), 3).expect("BUG: the size matches");
+
+        assert_eq!(package, bmc_widget_protocol::PackageFile(b"nar".to_vec()));
+    }
+
+    #[test]
+    fn a_package_file_over_the_cap_is_refused_unread() {
+        let over = bmc_widget_protocol::MAX_PACKAGE_FILE_BYTES + 1;
+
+        assert!(
+            read_package_file(file_holding(b"nar"), over).is_err(),
+            "the compositor must not allocate what a widget announces"
+        );
+    }
 }

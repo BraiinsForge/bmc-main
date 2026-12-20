@@ -164,6 +164,22 @@
       <arg name="package" type="string" summary="catalogue package name"/>
     </request>
 
+    <request name="install_widget_file" since="4">
+      <description summary="install a widget package file the widget supplies">
+        Install the widget package archive in `fd` once the person at the device
+        allows it, and show it on a scene of its own.
+        The prompt names the package as its own manifest does and says it does not
+        come from the catalogue.
+        A package that is installed already is refused with unavailable:
+        a widget may add a widget, never replace one.
+        `size` above 16 MiB, or an fd holding another size, is refused with unavailable.
+        Each step is reported in widget_install_status events under `request_id`.
+      </description>
+      <arg name="request_id" type="uint" summary="widget-chosen id echoed in widget_install_status"/>
+      <arg name="fd" type="fd" summary="sealed memfd holding the package archive (NAR)"/>
+      <arg name="size" type="uint" summary="byte length of the archive"/>
+    </request>
+
     <!-- Events (Compositor → Widget) -->
 
     <event name="configure">

@@ -24,6 +24,8 @@
 //! so a list or a status fires `on_system_update`.
 
 use anyhow::Result;
+use bmc_wasm_protocol::FetchRequestId;
+use bmc_widget_protocol::{MAX_PACKAGE_FILE_BYTES, PackageFile};
 use wasmi::{Caller, Linker};
 
 use crate::host_api::HostState;
@@ -44,6 +46,7 @@ pub(super) fn register(linker: &mut Linker<HostState>) -> Result<()> {
         },
     )?;
     linker.func_wrap("env", "host_store_install", install)?;
+    linker.func_wrap("env", "host_store_install_fetched", install_fetched)?;
     Ok(())
 }
 
@@ -65,6 +68,51 @@ fn install(mut caller: Caller<'_, HostState>, package_ptr: u32, package_len: u32
         StoreRequest::Install {
             request_id,
             package,
+        },
+    ) {
+        request_id
+    } else {
+        0
+    }
+}
+
+/// Asks to install the package archive the fetch `fetch_request_id` kept on the host,
+/// taking the body as a decode does: the id, or 0 when refused.
+fn install_fetched(mut caller: Caller<'_, HostState>, fetch_request_id: u32) -> u32 {
+    if !forbid_unload(&mut caller, "host_store_install_fetched") {
+        return 0;
+    }
+    let Some(fetch_request_id) = FetchRequestId::from_wire(fetch_request_id) else {
+        return 0;
+    };
+    let state = caller.data_mut();
+    if state.store_request_sender.is_none() {
+        return 0;
+    }
+    let Some(body) = state.active_fetch_bodies.remove(&fetch_request_id) else {
+        tracing::warn!("host_store_install_fetched refused: no kept body for the fetch");
+        return 0;
+    };
+    let package = match body.into_bytes() {
+        Ok(package) => package,
+        Err(error) => {
+            tracing::warn!(%error, "host_store_install_fetched refused: the body could not be read");
+            return 0;
+        }
+    };
+    if u32::try_from(package.len()).map_or(true, |len| len > MAX_PACKAGE_FILE_BYTES) {
+        tracing::warn!(
+            bytes = package.len(),
+            "host_store_install_fetched refused: over the package file cap"
+        );
+        return 0;
+    }
+    let request_id = next_request_id(state);
+    if send(
+        state,
+        StoreRequest::InstallFile {
+            request_id,
+            package: PackageFile(package),
         },
     ) {
         request_id

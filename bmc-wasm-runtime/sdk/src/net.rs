@@ -285,10 +285,6 @@ impl Drop for Fetch {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ResponseBodyDelivery {
     Guest,
-    #[cfg_attr(
-        all(not(target_arch = "wasm32"), not(test)),
-        expect(dead_code, reason = "off-target no request reaches the host")
-    )]
     Host,
 }
 
@@ -421,13 +417,12 @@ impl<'a> FetchRequest<'a> {
         self
     }
 
-    /// Keep the response body in host memory and expose a callback-scoped reference.
+    /// Keep the response body in host memory and expose a callback-scoped reference
+    /// as [`FetchResponse::body_ref`], for a body the widget hands on rather than reads,
+    /// such as a package for [`crate::store::install_fetched`].
+    /// A host that cannot keep it delivers the body to the guest instead.
     #[must_use]
-    #[cfg_attr(
-        all(not(target_arch = "wasm32"), not(test)),
-        expect(dead_code, reason = "off-target no request reaches the host")
-    )]
-    pub(crate) fn host_body(mut self) -> Self {
+    pub fn host_body(mut self) -> Self {
         self.body_delivery = ResponseBodyDelivery::Host;
         self
     }

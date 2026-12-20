@@ -28,5 +28,13 @@ pub const MAX_STORE_PACKAGE_NAME_BYTES: u32 = 128;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StoreRequest {
     ListInstallable,
-    Install { request_id: u32, package: String },
+    Install {
+        request_id: u32,
+        package: String,
+    },
+    /// A widget package archive a fetch brought in.
+    InstallFile {
+        request_id: u32,
+        package: bmc_widget_protocol::PackageFile,
+    },
 }

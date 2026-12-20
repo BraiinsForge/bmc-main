@@ -206,6 +206,7 @@ async fn handle<S: SessionManager, I: WidgetPackageInstaller>(
     let upload = WidgetUpload {
         nar: deadline_archive(body),
         announced_bytes,
+        confirm: None,
     };
     match uploads.installer.install(upload).await {
         Ok(installed) => Json(Installed::from(installed)).into_response(),
@@ -221,7 +222,9 @@ fn status_of(error: &WidgetInstallError) -> StatusCode {
         }
         WidgetInstallError::Downgrade { .. }
         | WidgetInstallError::FolderTaken { .. }
-        | WidgetInstallError::UidTaken { .. } => StatusCode::CONFLICT,
+        | WidgetInstallError::UidTaken { .. }
+        | WidgetInstallError::AlreadyInstalled { .. } => StatusCode::CONFLICT,
+        WidgetInstallError::NotConfirmed => StatusCode::FORBIDDEN,
         WidgetInstallError::UploadStalled => StatusCode::REQUEST_TIMEOUT,
         WidgetInstallError::ProfileBusy => StatusCode::SERVICE_UNAVAILABLE,
         WidgetInstallError::Install(bmc_nix::upgrade::InstallError::NotEnoughSpace { .. }) => {

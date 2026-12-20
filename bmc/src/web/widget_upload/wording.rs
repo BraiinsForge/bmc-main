@@ -88,6 +88,17 @@ pub(super) fn install_failure(intl: &Intl, error: &WidgetInstallError) -> String
                 installed: installed.display().to_string(),
             },
         ),
+        WidgetInstallError::AlreadyInstalled { package_name } => format_message!(
+            intl,
+            default_message: "{package_name} is installed already.",
+            description: "Error when a widget asked to install a package the device already has; package_name is its name",
+            values: { package_name: shown(package_name) },
+        ),
+        WidgetInstallError::NotConfirmed => format_message!(
+            intl,
+            default_message: "The install was not allowed on the device.",
+            description: "Error when the person at the device refused a widget install, or did not answer",
+        ),
         WidgetInstallError::UploadStalled => format_message!(
             intl,
             default_message: "{minutes, plural, one {Upload did not finish within {minutes} minute!} other {Upload did not finish within {minutes} minutes!}}",

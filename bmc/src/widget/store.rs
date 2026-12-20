@@ -21,7 +21,9 @@
 //! Lets a widget browse the signed catalogue and, once the user allows it, install from it.
 
 use bmc_upgrade::firmware::FirmwareIndex;
-use bmc_widget_protocol::{InstallableWidgetEntry, WidgetInstallStatus};
+use bmc_upgrade::packages::{InstalledWidget, WidgetInstallError};
+use bmc_upgrade::widget_package::WidgetUpload;
+use bmc_widget_protocol::{InstallableWidgetEntry, PackageFile, WidgetInstallStatus};
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex as StdMutex};
 
@@ -42,6 +44,9 @@ pub(crate) trait WidgetStore: Send + Sync {
 
     /// Answers with `WidgetReply::WidgetInstallStatus` replies under `request_id`.
     fn install(&self, instance_id: InstanceId, request_id: u32, package: String);
+
+    /// Answers like [`WidgetStore::install`].
+    fn install_file(&self, instance_id: InstanceId, request_id: u32, package: PackageFile);
 }
 
 pub(crate) struct UpgradeWidgetStore<T: FirmwareIndex, U: BmcManager> {
@@ -99,8 +104,9 @@ impl<T: FirmwareIndex, U: BmcManager> WidgetStore for UpgradeWidgetStore<T, U> {
     }
 
     fn install(&self, instance_id: InstanceId, request_id: u32, package: String) {
-        let Some(running) = self.running.start(&instance_id, Errand::Install) else {
-            return reporter(&self.reply_tx, &instance_id, request_id)(WidgetInstallStatus::Busy);
+        let Some(running) = start_install(&self.running, &self.reply_tx, &instance_id, request_id)
+        else {
+            return;
         };
         let service = self.service.clone();
         let scenes = self.scenes.clone();
@@ -135,6 +141,49 @@ impl<T: FirmwareIndex, U: BmcManager> WidgetStore for UpgradeWidgetStore<T, U> {
             report(status);
         });
     }
+
+    fn install_file(&self, instance_id: InstanceId, request_id: u32, package: PackageFile) {
+        let Some(running) = start_install(&self.running, &self.reply_tx, &instance_id, request_id)
+        else {
+            return;
+        };
+        let service = self.service.clone();
+        let scenes = self.scenes.clone();
+        let confirm = Arc::clone(&self.confirm);
+        let reply_tx = self.reply_tx.clone();
+        tokio::spawn(async move {
+            let _running = running;
+            let report = reporter(&reply_tx, &instance_id, request_id);
+            info!(widget = %instance_id, bytes = package.0.len(), "widget asked to install a package file");
+            let requester = scenes.requester(&instance_id).await;
+            let turn = match take_turn(&confirm, requester) {
+                Ok(turn) => turn,
+                Err(refused) => return report(refused),
+            };
+            report(WidgetInstallStatus::Accepted);
+            let upload = WidgetUpload {
+                announced_bytes: u64::try_from(package.0.len()).ok(),
+                nar: Box::pin(std::io::Cursor::new(package.0)),
+                confirm: Some(Box::new(move |preview| {
+                    Box::pin(async move {
+                        turn.ask(
+                            preview.display_name,
+                            preview.version,
+                            InstallOrigin::PackageFile,
+                        )
+                        .await
+                        .then_some(())
+                        .ok_or(WidgetInstallError::NotConfirmed)
+                    })
+                })),
+            };
+            let installed = service.install_widget_package(upload).await;
+            if let Ok(installed) = &installed {
+                place(&scenes, &installed.uid.to_string()).await;
+            }
+            report(file_install_status(&installed));
+        });
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -144,7 +193,7 @@ enum Errand {
 }
 
 /// The errands each widget instance has running, one of each kind at most,
-/// so a widget calling in a loop cannot pile up catalogue reads.
+/// so a widget calling in a loop cannot pile up catalogue reads or installs.
 #[derive(Debug, Default)]
 struct Errands(Arc<StdMutex<HashSet<(InstanceId, Errand)>>>);
 
@@ -176,6 +225,21 @@ impl Drop for RunningErrand {
             .expect("BUG: running errands lock poisoned")
             .remove(&self.key);
     }
+}
+
+/// Holds the instance's one install, catalogue or package file, until the guard drops,
+/// or answers `request_id` busy while another runs.
+fn start_install(
+    running: &Errands,
+    reply_tx: &mpsc::UnboundedSender<WidgetReply>,
+    instance_id: &InstanceId,
+    request_id: u32,
+) -> Option<RunningErrand> {
+    let started = running.start(instance_id, Errand::Install);
+    if started.is_none() {
+        reporter(reply_tx, instance_id, request_id)(WidgetInstallStatus::Busy);
+    }
+    started
 }
 
 /// The prompt's turn for `requester`, or why the request is refused.
@@ -281,6 +345,32 @@ async fn place(scenes: &SceneManagementService, uid: &str) {
     }
 }
 
+fn file_install_status(
+    installed: &Result<InstalledWidget, WidgetInstallError>,
+) -> WidgetInstallStatus {
+    match installed {
+        Ok(_) => WidgetInstallStatus::Succeeded,
+        Err(WidgetInstallError::NotConfirmed) => WidgetInstallStatus::Declined,
+        Err(WidgetInstallError::ProfileBusy) => WidgetInstallStatus::Busy,
+        Err(
+            WidgetInstallError::AlreadyInstalled { .. }
+            | WidgetInstallError::Rejected(_)
+            | WidgetInstallError::Downgrade { .. }
+            | WidgetInstallError::FolderTaken { .. }
+            | WidgetInstallError::UidTaken { .. },
+        ) => WidgetInstallStatus::Unavailable,
+        Err(
+            WidgetInstallError::UploadStalled
+            | WidgetInstallError::UploadAborted
+            | WidgetInstallError::ReadProfile(_)
+            | WidgetInstallError::Staging(_)
+            | WidgetInstallError::Store(_)
+            | WidgetInstallError::Install(_)
+            | WidgetInstallError::Failed(_),
+        ) => WidgetInstallStatus::Failed,
+    }
+}
+
 fn install_status(installed: Result<(), CatalogueChangeError>) -> WidgetInstallStatus {
     match installed {
         Ok(()) => WidgetInstallStatus::Succeeded,
@@ -345,6 +435,10 @@ impl WidgetStore for NoWidgetStore {
     fn install(&self, instance_id: InstanceId, request_id: u32, _package: String) {
         self.refuse(instance_id, request_id);
     }
+
+    fn install_file(&self, instance_id: InstanceId, request_id: u32, _package: PackageFile) {
+        self.refuse(instance_id, request_id);
+    }
 }
 
 fn send(reply_tx: &mpsc::UnboundedSender<WidgetReply>, reply: WidgetReply) {
@@ -363,6 +457,26 @@ mod tests {
         assert_eq!(
             install_status(Err(CatalogueChangeError::NotForThisFirmware)),
             WidgetInstallStatus::NeedsFirmware
+        );
+    }
+
+    #[test]
+    fn a_package_file_the_user_refused_reads_as_declined() {
+        assert_eq!(
+            file_install_status(&Err(WidgetInstallError::NotConfirmed)),
+            WidgetInstallStatus::Declined
+        );
+    }
+
+    #[test]
+    fn a_package_file_of_an_installed_widget_is_refused_not_failed() {
+        let installed = Err(WidgetInstallError::AlreadyInstalled {
+            package_name: "widget-weather".to_owned(),
+        });
+
+        assert_eq!(
+            file_install_status(&installed),
+            WidgetInstallStatus::Unavailable
         );
     }
 
@@ -419,6 +533,24 @@ mod tests {
                     .start(&"app-store-2".to_owned(), Errand::Install)
                     .is_some()
         );
+    }
+
+    #[test]
+    fn an_install_running_turns_the_next_one_away_busy() {
+        let errands = Errands::default();
+        let (reply_tx, mut replies) = mpsc::unbounded_channel();
+        let instance = "app-store-1".to_owned();
+        let _running = start_install(&errands, &reply_tx, &instance, 1);
+
+        assert!(start_install(&errands, &reply_tx, &instance, 2).is_none());
+        assert!(matches!(
+            replies.try_recv(),
+            Ok(WidgetReply::WidgetInstallStatus {
+                request_id: 2,
+                status: WidgetInstallStatus::Busy,
+                ..
+            })
+        ));
     }
 
     #[tokio::test]

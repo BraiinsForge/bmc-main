@@ -90,7 +90,7 @@ mod json_fd;
 mod types;
 
 pub use frame_pacing::{BMC_FRAME_PACING_ENV, FramePacing};
-pub use json_fd::read_json_fd;
+pub use json_fd::{read_fd, read_json_fd};
 
 // Re-export common types for convenience
 pub use bmc_shared_time::time::{DateFormat, TimeSystem, WeekDay};
@@ -102,9 +102,9 @@ pub use client::deck_widget_surface_v2::LifecycleState;
 pub use types::{
     ActionPayload, CredentialSecrets, DeclaredSlot, DisplayInfo, DisplayShape,
     InstallableWidgetEntry, LED_REQUEST_ID_ALL, LedEffect, LedRequestId, LedRequestStatus,
-    LedScope, Localization, NextAlarm, ParseWidgetInstanceKeyError, RgbColor, SecretsShapeError,
-    SettingUpdate, Settings, ViewportShape, WidgetInitialConfig, WidgetInstallStatus,
-    WidgetInstanceKey,
+    LedScope, Localization, MAX_PACKAGE_FILE_BYTES, NextAlarm, PackageFile,
+    ParseWidgetInstanceKeyError, RgbColor, SecretsShapeError, SettingUpdate, Settings,
+    ViewportShape, WidgetInitialConfig, WidgetInstallStatus, WidgetInstanceKey,
 };
 pub use wayland_client;
 

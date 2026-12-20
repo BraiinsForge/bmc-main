@@ -331,6 +331,10 @@ fn dispatch_widget_action(
             request_id,
             package,
         } => store.install(action.instance_id, request_id, package),
+        ActionPayload::InstallWidgetFile {
+            request_id,
+            package,
+        } => store.install_file(action.instance_id, request_id, package),
     }
 }
 

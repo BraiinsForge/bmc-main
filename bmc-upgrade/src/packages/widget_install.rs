@@ -18,15 +18,17 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex as StdMutex};
 
 use bmc_nix::store::{AddToStoreError, required_with_headroom};
 use nix_archive::nar;
 
 use super::{PackageUpgrader, WidgetInstallError, WidgetInstallOutcome};
 use crate::widget_package::{
-    ArchiveStream, MAX_ARCHIVE_BYTES, MAX_ARCHIVE_ENTRIES, WASM_PROTOCOL_MAJOR, WidgetPackage,
-    WidgetPackageError, limit_archive,
+    ArchiveStream, ConfirmUpload, MAX_ARCHIVE_BYTES, MAX_ARCHIVE_ENTRIES, UploadPreview,
+    WASM_PROTOCOL_MAJOR, WidgetPackage, WidgetPackageError, limit_archive,
 };
 
 pub(super) fn install_outcome(
@@ -79,6 +81,16 @@ fn refuse_downgrade(profile_dir: &Path, package: &WidgetPackage) -> Result<(), W
     Ok(())
 }
 
+fn refuse_installed(profile_dir: &Path, package: &WidgetPackage) -> Result<(), WidgetInstallError> {
+    let installed = bmc_nix::manifest::read_base_manifest(profile_dir)
+        .map_err(WidgetInstallError::ReadProfile)?;
+    let package_name = package.package_name();
+    if installed.packages.contains_key(&package_name) {
+        return Err(WidgetInstallError::AlreadyInstalled { package_name });
+    }
+    Ok(())
+}
+
 fn refuse_folder_clash(
     profile_dir: &Path,
     package: &WidgetPackage,
@@ -119,26 +131,36 @@ pub(super) struct StagedUpload {
 
 impl<N: bmc_nix::store::StoreOperations> PackageUpgrader<N> {
     /// Save the upload under `staging`, unpack it if it fits and check it,
-    /// then lock the profile and add it to the store.
+    /// ask `confirm` about it, then lock the profile and add it to the store.
     pub(super) async fn add_upload(
         &self,
         staging: &Path,
         nar: ArchiveStream,
+        confirm: Option<ConfirmUpload>,
+        space: &mut SpaceClaim,
     ) -> Result<StagedUpload, WidgetInstallError> {
         let saved = SavedUpload::save(staging, nar).await?;
         // The tree lands once in staging and once more in the store.
-        self.refuse_unless_free(saved.unpacked_bytes().saturating_mul(2))?;
+        self.claim_space(space, saved.unpacked_bytes().saturating_mul(2))?;
         let unpacked = saved.unpack().await?;
         let checked = unpacked.clone();
         let package = blocking(move || WidgetPackage::from_dir(&checked, WASM_PROTOCOL_MAJOR))
             .await
             .map_err(package_error)?;
+        let asked = confirm.is_some();
+        if let Some(confirm) = confirm {
+            // A refusal the lock would find anyway is not put to the user.
+            refuse_installed(&self.config.profile_dir, &package)?;
+            refuse_folder_clash(&self.config.profile_dir, &package)?;
+            refuse_uid_clash(&self.config.profile_dir, &package)?;
+            confirm(UploadPreview::of(&package)).await?;
+        }
 
         // The store path is named after the directory added, so the name
         // matches what the index-built package would have.
         let tree = staging.join(format!("bmc-{}", package.package_name()));
         std::fs::rename(&unpacked, &tree).map_err(WidgetInstallError::Staging)?;
-        let (lock, generations_before) = self.lock_for_install(&package).await?;
+        let (lock, generations_before) = self.lock_for_install(&package, asked).await?;
         let store_path = self
             .nix
             .add_to_store(&tree)
@@ -158,9 +180,12 @@ impl<N: bmc_nix::store::StoreOperations> PackageUpgrader<N> {
     /// The installed widgets and the floor are read under the lock the build
     /// holds, so another writer's install meanwhile can neither slip past
     /// the checks nor be mistaken for this one's generation.
+    /// An `asked` upload is checked again for an installed package,
+    /// which another writer may have added while the user answered.
     async fn lock_for_install(
         &self,
         package: &WidgetPackage,
+        asked: bool,
     ) -> Result<(bmc_nix::profile::ProfileLock, Option<usize>), WidgetInstallError> {
         let lock = bmc_nix::profile::lock_profile_with_timeout(
             &self.config.profile_dir,
@@ -169,6 +194,9 @@ impl<N: bmc_nix::store::StoreOperations> PackageUpgrader<N> {
         .await
         .map_err(|error| WidgetInstallError::Install(bmc_nix::upgrade::InstallError::Lock(error)))?
         .ok_or(WidgetInstallError::ProfileBusy)?;
+        if asked {
+            refuse_installed(&self.config.profile_dir, package)?;
+        }
         refuse_downgrade(&self.config.profile_dir, package)?;
         refuse_folder_clash(&self.config.profile_dir, package)?;
         refuse_uid_clash(&self.config.profile_dir, package)?;
@@ -180,20 +208,36 @@ impl<N: bmc_nix::store::StoreOperations> PackageUpgrader<N> {
     /// Refuse an upload the filesystem cannot hold before any of it is staged:
     /// the archive lands once unpacked in staging and once more in the store,
     /// and an unannounced size is taken to be the cap.
+    /// The space is claimed until the install ends,
+    /// so installs that overlap cannot each count the same free bytes.
     pub(super) fn refuse_unless_it_fits(
         &self,
         announced_bytes: Option<u64>,
-    ) -> Result<(), WidgetInstallError> {
+    ) -> Result<SpaceClaim, WidgetInstallError> {
         let announced = announced_bytes.unwrap_or(MAX_ARCHIVE_BYTES);
-        self.refuse_unless_free(announced.saturating_mul(2))
+        let mut space = SpaceClaim {
+            claims: Arc::clone(&self.space_claims),
+            bytes: 0,
+        };
+        self.claim_space(&mut space, announced.saturating_mul(2))?;
+        Ok(space)
     }
 
-    fn refuse_unless_free(&self, unpacked_bytes: u64) -> Result<(), WidgetInstallError> {
+    /// Resize `space` to `unpacked_bytes`, refused unless the filesystem holds it
+    /// beside what the other running installs claimed.
+    fn claim_space(
+        &self,
+        space: &mut SpaceClaim,
+        unpacked_bytes: u64,
+    ) -> Result<(), WidgetInstallError> {
         let required_bytes = required_with_headroom(unpacked_bytes);
+        let mut claimed = space.claims.lock().expect("BUG: space claims poisoned");
+        let others = claimed.saturating_sub(space.bytes);
         let free_bytes = self
             .nix
             .store_free_bytes(&self.config.profile_dir)
-            .map_err(WidgetInstallError::Staging)?;
+            .map_err(WidgetInstallError::Staging)?
+            .saturating_sub(others);
         if free_bytes < required_bytes {
             return Err(WidgetInstallError::Install(
                 bmc_nix::upgrade::InstallError::NotEnoughSpace {
@@ -203,7 +247,123 @@ impl<N: bmc_nix::store::StoreOperations> PackageUpgrader<N> {
                 },
             ));
         }
+        *claimed = others.saturating_add(unpacked_bytes);
+        space.bytes = unpacked_bytes;
         Ok(())
+    }
+}
+
+/// Bytes an install may still write to the filesystem, held until it drops.
+#[derive(Debug)]
+pub(super) struct SpaceClaim {
+    claims: Arc<StdMutex<u64>>,
+    bytes: u64,
+}
+
+impl Drop for SpaceClaim {
+    fn drop(&mut self) {
+        let mut claimed = self.claims.lock().expect("BUG: space claims poisoned");
+        *claimed = claimed.saturating_sub(self.bytes);
+    }
+}
+
+/// Where uploads are staged, each in a directory of its own.
+/// Installs overlap while the user answers one,
+/// so a sweep removes only what no running install holds.
+#[derive(Debug)]
+pub struct StagingArea {
+    root: PathBuf,
+    held: Arc<StdMutex<HashSet<PathBuf>>>,
+}
+
+impl StagingArea {
+    #[must_use]
+    pub fn new(root: PathBuf) -> Self {
+        Self {
+            root,
+            held: Arc::default(),
+        }
+    }
+
+    /// Remove the leftovers, so a space check counts what they took as free.
+    pub async fn sweep(&self) -> std::io::Result<()> {
+        let root = self.root.clone();
+        let held = Arc::clone(&self.held);
+        blocking(move || sweep(&root, &held.lock().expect("BUG: staging lock poisoned"))).await
+    }
+
+    /// A fresh directory, held until it drops, after sweeping the leftovers.
+    pub async fn claim(&self) -> std::io::Result<StagingDir> {
+        let root = self.root.clone();
+        let held = Arc::clone(&self.held);
+        blocking(move || {
+            let mut holding = held.lock().expect("BUG: staging lock poisoned");
+            sweep(&root, &holding)?;
+            std::fs::create_dir_all(&root)?;
+            let dir = tempfile::tempdir_in(&root)?;
+            holding.insert(dir.path().to_owned());
+            drop(holding);
+            Ok(StagingDir {
+                dir: Some(dir),
+                held,
+            })
+        })
+        .await
+    }
+}
+
+fn sweep(root: &Path, holding: &HashSet<PathBuf>) -> std::io::Result<()> {
+    let entries = match std::fs::read_dir(root) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        entries => entries?,
+    };
+    for entry in entries {
+        let entry = entry?;
+        if !holding.contains(&entry.path()) {
+            remove_entry(&entry)?;
+        }
+    }
+    Ok(())
+}
+
+fn remove_entry(entry: &std::fs::DirEntry) -> std::io::Result<()> {
+    if entry.file_type()?.is_dir() {
+        std::fs::remove_dir_all(entry.path())
+    } else {
+        std::fs::remove_file(entry.path())
+    }
+}
+
+/// An install's staging directory, removed on drop.
+#[derive(Debug)]
+pub struct StagingDir {
+    dir: Option<tempfile::TempDir>,
+    held: Arc<StdMutex<HashSet<PathBuf>>>,
+}
+
+impl StagingDir {
+    #[must_use]
+    pub fn path(&self) -> &Path {
+        self.dir
+            .as_ref()
+            .expect("BUG: the directory is only taken on drop")
+            .path()
+    }
+}
+
+impl Drop for StagingDir {
+    fn drop(&mut self) {
+        let dir = self
+            .dir
+            .take()
+            .expect("BUG: the directory is only taken on drop");
+        let path = dir.path().to_owned();
+        // Released only once removed, so no sweep races the removal.
+        drop(dir);
+        self.held
+            .lock()
+            .expect("BUG: staging lock poisoned")
+            .remove(&path);
     }
 }
 

@@ -35,7 +35,7 @@ pub use bmc_upgrade_types::{
 
 mod widget_install;
 
-pub use widget_install::{SavedUpload, package_error};
+pub use widget_install::{SavedUpload, StagingArea, StagingDir, package_error};
 use widget_install::{StagedUpload, blocking, install_outcome};
 
 /// Package-index fetches run under the upgrade run gate: a hung index
@@ -223,6 +223,7 @@ pub enum WidgetInstallOutcome {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InstalledWidget {
     pub package_name: String,
+    pub uid: uuid::Uuid,
     pub display_name: String,
     pub version: String,
     pub outcome: WidgetInstallOutcome,
@@ -276,6 +277,10 @@ pub enum WidgetInstallError {
     Store(#[source] StoreCommandError),
     #[error("installing the widget package failed: {0}")]
     Install(#[source] bmc_nix::upgrade::InstallError),
+    #[error("{} is installed; only the web app may replace it", shown(.package_name))]
+    AlreadyInstalled { package_name: String },
+    #[error("the install was not allowed")]
+    NotConfirmed,
     #[error("{0}")]
     Failed(String),
 }
@@ -379,6 +384,9 @@ pub struct PackageUpgrader<N = bmc_nix::store::Nix> {
     /// (transient error keeps offering, unsubstitutable paths fail the probe).
     nix: N,
     profile_lock_timeout: Duration,
+    staging: widget_install::StagingArea,
+    /// What running widget installs may still write, summed.
+    space_claims: Arc<std::sync::Mutex<u64>>,
 }
 
 impl PackageUpgrader {
@@ -395,6 +403,8 @@ impl<N> PackageUpgrader<N> {
             .build()
             .expect("BUG: client builder failed");
         Self {
+            staging: widget_install::StagingArea::new(config.staging_dir.clone()),
+            space_claims: Arc::default(),
             config,
             client,
             nix,
@@ -739,20 +749,19 @@ impl<N: bmc_nix::store::StoreOperations> PackageBackend for PackageUpgrader<N> {
         &self,
         upload: WidgetUpload,
     ) -> Result<InstalledWidget, WidgetInstallError> {
-        // Calls never overlap, so anything staged is left over
-        // from an install a power cut or kill interrupted.
-        let leftover = self.config.staging_dir.clone();
-        match blocking(move || std::fs::remove_dir_all(leftover)).await {
-            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-                return Err(WidgetInstallError::Staging(error));
-            }
-            Ok(()) | Err(_) => {}
-        }
-        self.refuse_unless_it_fits(upload.announced_bytes)?;
-        std::fs::create_dir_all(&self.config.staging_dir).map_err(WidgetInstallError::Staging)?;
-        let staging =
-            tempfile::tempdir_in(&self.config.staging_dir).map_err(WidgetInstallError::Staging)?;
-        let added = self.add_upload(staging.path(), upload.nar).await;
+        self.staging
+            .sweep()
+            .await
+            .map_err(WidgetInstallError::Staging)?;
+        let mut space = self.refuse_unless_it_fits(upload.announced_bytes)?;
+        let staging = self
+            .staging
+            .claim()
+            .await
+            .map_err(WidgetInstallError::Staging)?;
+        let added = self
+            .add_upload(staging.path(), upload.nar, upload.confirm, &mut space)
+            .await;
         blocking(move || drop(staging)).await;
         let StagedUpload {
             package,
@@ -813,6 +822,7 @@ impl<N: bmc_nix::store::StoreOperations> PackageBackend for PackageUpgrader<N> {
         info!(package = package_name, version = %package.manifest().version, ?outcome, "widget package installed");
         Ok(InstalledWidget {
             package_name,
+            uid: package.manifest().uid,
             display_name: package.manifest().name.clone(),
             version: package.manifest().version.to_string(),
             outcome,

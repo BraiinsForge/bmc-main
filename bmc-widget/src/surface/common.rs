@@ -302,7 +302,7 @@ pub enum WidgetEvent {
 pub enum StoreReply {
     /// Answer to an `ActionPayload::ListInstallableWidgets` request.
     Catalogue(Vec<bmc_widget_protocol::InstallableWidgetEntry>),
-    /// Progress of an `ActionPayload::InstallWidget` request.
+    /// Progress of an `ActionPayload::InstallWidget` or `InstallWidgetFile` request.
     Status {
         request_id: u32,
         status: bmc_widget_protocol::WidgetInstallStatus,

@@ -2998,6 +2998,7 @@ fn process_protocol_events(state: &mut AppState) {
                 tracing::info!(
                     "Widget {instance_id} widget_install_status: req={request_id} status={status:?}"
                 );
+                widgets.note_install_status(&instance_id, request_id, status);
                 widgets.emit_widget_install_status(&instance_id, request_id, status);
             }
         }

@@ -95,7 +95,7 @@ pub enum DeckWidgetEvent {
     TransitionIncoming,
     /// Answer to an `ActionPayload::ListInstallableWidgets` request.
     InstallableWidgets(Vec<bmc_widget_protocol::InstallableWidgetEntry>),
-    /// Progress of an `ActionPayload::InstallWidget` request.
+    /// Progress of an `ActionPayload::InstallWidget` or `InstallWidgetFile` request.
     WidgetInstallStatus {
         request_id: u32,
         status: bmc_widget_protocol::WidgetInstallStatus,
@@ -791,6 +791,17 @@ impl DeckWidgetSurfaceClient {
                 }
                 surface.install_widget(*request_id, package.clone());
             }
+            ActionPayload::InstallWidgetFile {
+                request_id,
+                package,
+            } => {
+                use std::os::fd::AsFd as _;
+                if surface.version() < deck_widget_surface_v2::REQ_INSTALL_WIDGET_FILE_SINCE {
+                    return Ok(());
+                }
+                let (fd, size) = sealed_package_file(&package.0)?;
+                surface.install_widget_file(*request_id, fd.as_fd(), size);
+            }
         }
         self.conn.flush().context("Wayland flush after action")?;
         Ok(())
@@ -1373,6 +1384,28 @@ impl Dispatch<wl_touch::WlTouch, ()> for DeckWidgetSurfaceState {
             }
         }
     }
+}
+
+/// `bytes` in a memfd sealed against change, so the compositor can trust its size.
+fn sealed_package_file(bytes: &[u8]) -> Result<(std::os::fd::OwnedFd, u32)> {
+    use rustix::fs::{MemfdFlags, SealFlags, fcntl_add_seals, memfd_create};
+    use std::io::Write as _;
+
+    let size = u32::try_from(bytes.len()).context("package file too large for the wire")?;
+    let mut file = std::fs::File::from(
+        memfd_create(
+            "widget-package",
+            MemfdFlags::CLOEXEC | MemfdFlags::ALLOW_SEALING,
+        )
+        .context("memfd for a package file")?,
+    );
+    file.write_all(bytes).context("write the package file")?;
+    fcntl_add_seals(
+        &file,
+        SealFlags::SHRINK | SealFlags::GROW | SealFlags::WRITE | SealFlags::SEAL,
+    )
+    .context("seal the package file")?;
+    Ok((file.into(), size))
 }
 
 #[cfg(test)]

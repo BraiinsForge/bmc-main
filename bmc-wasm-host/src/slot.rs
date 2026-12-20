@@ -1342,6 +1342,13 @@ fn store_request_to_action(req: StoreRequest) -> ActionPayload {
             request_id,
             package,
         },
+        StoreRequest::InstallFile {
+            request_id,
+            package,
+        } => ActionPayload::InstallWidgetFile {
+            request_id,
+            package,
+        },
     }
 }
 

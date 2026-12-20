@@ -1276,6 +1276,7 @@ dependencies = [
  "gbm",
  "glow 0.16.0",
  "libc",
+ "rustix 0.38.44",
  "serde_json",
  "smithay",
  "thiserror 1.0.69",

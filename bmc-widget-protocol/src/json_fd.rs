@@ -25,11 +25,18 @@ use std::os::unix::fs::FileExt;
 
 /// Read the UTF-8 JSON behind a `deck_widget_surface_v2` payload fd,
 /// which must hold exactly `size` bytes.
+pub fn read_json_fd(fd: OwnedFd, size: u32) -> io::Result<String> {
+    let bytes = read_fd(fd, size)?;
+    String::from_utf8(bytes).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+}
+
+/// Read the bytes behind a `deck_widget_surface_v2` payload fd,
+/// which must hold exactly `size` bytes.
 ///
 /// The fd shares the sender's open file description,
 /// and the sender's write left its offset at the end,
 /// so the read is positional from offset 0.
-pub fn read_json_fd(fd: OwnedFd, size: u32) -> io::Result<String> {
+pub fn read_fd(fd: OwnedFd, size: u32) -> io::Result<Vec<u8>> {
     let file = File::from(fd);
     let actual = file.metadata()?.len();
     if actual != u64::from(size) {
@@ -41,5 +48,5 @@ pub fn read_json_fd(fd: OwnedFd, size: u32) -> io::Result<String> {
     let len = usize::try_from(size).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
     let mut bytes = vec![0; len];
     file.read_exact_at(&mut bytes, 0)?;
-    String::from_utf8(bytes).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+    Ok(bytes)
 }

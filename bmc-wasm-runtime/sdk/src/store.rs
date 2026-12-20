@@ -18,7 +18,8 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
-//! Browse the device's signed widget catalogue and install its widgets.
+//! Browse the device's signed widget catalogue and install its widgets,
+//! or install a widget package file the widget fetched.
 //!
 //! The device asks its user before each install, and one prompt shows at a time.
 //! A request ends in one of these refusals:
@@ -70,6 +71,19 @@ pub fn install(package: &str) -> Option<u32> {
     (request_id != 0).then_some(request_id)
 }
 
+/// Install the widget package archive a fetch kept on the host
+/// with [`crate::net::FetchRequest::host_body`], from within that fetch's callback.
+/// The device shows the user the package's own name and says it is not from the catalogue;
+/// a package that is installed already is refused.
+/// Returns the id [`latest_install`] reports under,
+/// `None` when the host has no store or refuses the body.
+#[cfg(target_arch = "wasm32")]
+#[must_use]
+pub fn install_fetched(body: &crate::net::FetchBodyRef<'_>) -> Option<u32> {
+    let request_id = unsafe { wasm::host_store_install_fetched(body.request_id_wire()) };
+    (request_id != 0).then_some(request_id)
+}
+
 /// The catalogue from the latest answer, `None` until one arrives.
 #[must_use]
 pub fn installable() -> Option<Vec<InstallableWidget>> {
@@ -112,6 +126,7 @@ mod wasm {
     unsafe extern "C" {
         pub(super) fn host_store_list() -> u32;
         pub(super) fn host_store_install(package_ptr: *const u8, package_len: u32) -> u32;
+        pub(super) fn host_store_install_fetched(fetch_request_id: u32) -> u32;
     }
 }
 

@@ -52,6 +52,7 @@ use reqwest::Client;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::LazyLock;
+use std::sync::Mutex as StdMutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 use thiserror::Error;
@@ -1106,19 +1107,45 @@ impl<T: FirmwareIndex, U: BmcManager> SystemUpgradeService<T, U> {
 
     /// Installs an uploaded widget package while holding the run gate,
     /// so it never interleaves with a system upgrade.
+    /// An upload that asks the user takes the gate only once allowed,
+    /// so a prompt nobody answers holds off no upgrade.
     /// It reports no progress; the response carries the outcome.
     pub(crate) async fn install_widget_package(
         &self,
-        upload: bmc_upgrade::widget_package::WidgetUpload,
+        mut upload: bmc_upgrade::widget_package::WidgetUpload,
     ) -> Result<InstalledWidget, WidgetInstallError> {
-        let Ok(gate) = Arc::clone(&self.run_gate).try_lock_owned() else {
-            return Err(WidgetInstallError::ProfileBusy);
-        };
+        let held = Arc::new(StdMutex::new(None));
+        match upload.confirm.take() {
+            None => {
+                let gate = Arc::clone(&self.run_gate)
+                    .try_lock_owned()
+                    .map_err(|_| WidgetInstallError::ProfileBusy)?;
+                *held.lock().expect("BUG: run gate slot poisoned") = Some(gate);
+            }
+            Some(confirm) => {
+                // Nobody is asked about an install that would only find the gate held.
+                if self.run_gate.try_lock().is_err() {
+                    return Err(WidgetInstallError::ProfileBusy);
+                }
+                let run_gate = Arc::clone(&self.run_gate);
+                let slot = Arc::clone(&held);
+                upload.confirm = Some(Box::new(move |preview| {
+                    Box::pin(async move {
+                        confirm(preview).await?;
+                        let gate = run_gate
+                            .try_lock_owned()
+                            .map_err(|_| WidgetInstallError::ProfileBusy)?;
+                        *slot.lock().expect("BUG: run gate slot poisoned") = Some(gate);
+                        Ok(())
+                    })
+                }));
+            }
+        }
         // The request future dies with the client's connection; a half-done
         // activation must not die with it, so the install runs detached.
         let service = self.clone();
         task::spawn(async move {
-            let _gate = gate;
+            let _gate = held;
             service.run_widget_install(upload).await
         })
         .await
@@ -1141,8 +1168,12 @@ impl<T: FirmwareIndex, U: BmcManager> SystemUpgradeService<T, U> {
                 WidgetInstallError::Rejected(_)
                 | WidgetInstallError::Downgrade { .. }
                 | WidgetInstallError::FolderTaken { .. }
-                | WidgetInstallError::UidTaken { .. } => {
+                | WidgetInstallError::UidTaken { .. }
+                | WidgetInstallError::AlreadyInstalled { .. } => {
                     warn!(error = %err, "Widget package refused");
+                }
+                WidgetInstallError::NotConfirmed => {
+                    info!("Widget package install not allowed on the device");
                 }
                 WidgetInstallError::UploadStalled => {
                     warn!(error = %err, "Widget package upload stalled");
