@@ -585,6 +585,82 @@ impl SceneManagementService {
         }
     }
 
+    async fn insert_fullscreen_scene(
+        &self,
+        intl: &Intl,
+        widget_uid: Uuid,
+        config: web::WidgetConfig,
+    ) -> Result<String, ConnectError> {
+        let _edit = self.begin_scene_edit(intl).await?;
+        let info = self
+            .widget_registry
+            .get(&widget_uid)
+            .ok_or_else(|| widget_not_installed(intl))?;
+        let manifest = &info.manifest;
+
+        let platform = PlatformDescriptor::from(&self.capabilities);
+        if !self
+            .widget_registry
+            .supports_viewport(&widget_uid, &platform.fullscreen)
+        {
+            return Err(widget_lacks_size(intl, widget_uid));
+        }
+
+        let params = config.params.into_option().unwrap_or_default();
+        let typed_params = validate_widget_params(intl, manifest, &params, ValidateMode::Add)
+            .map_err(|violations| bad_request_status(intl, violations))?;
+        let requested_bindings = config
+            .credential_bindings
+            .into_option()
+            .unwrap_or_default()
+            .bindings;
+
+        let mut scene = scene::Scene::fullscreen(widget_uid, typed_params);
+        for widget in scene.widgets.values_mut() {
+            stamp_widget_viewport_shape_from_caps(widget, &self.capabilities);
+            widget.params_version = Some(manifest.version.clone());
+        }
+        let scene_id = scene.id.to_string();
+
+        let scene_key = scene.id;
+
+        let registrations;
+        {
+            let preview = self.preview_scene_id.lock().await;
+            let mut config = self.config_handle.write().await;
+            Self::require_widget_capacity(intl, &config, *preview, scene.widgets.len())?;
+            let accounts = self.secret_store.read().await;
+            let typed_bindings = validate_credential_bindings(
+                intl,
+                manifest,
+                &requested_bindings,
+                accounts.accounts(),
+            )
+            .map_err(|violations| bad_request_status(intl, violations))?;
+            for widget in scene.widgets.values_mut() {
+                widget.credential_bindings = typed_bindings.clone();
+            }
+            for widget in scene.widgets.values() {
+                require_held_files(intl, manifest, &widget.params, None, &self.upload_store)?;
+            }
+            config.scenes_mut().insert(scene.id, scene);
+            Self::save_config(intl, &mut config).await?;
+            registrations = self.coordinator.enqueue_configured_scene_registrations(
+                &config,
+                accounts.accounts(),
+                scene_key,
+            );
+        }
+
+        for registration in registrations {
+            self.coordinator
+                .finish_widget_registration(&self.config_handle, scene_key, registration)
+                .await;
+        }
+        self.refresh_compositor_scenes().await;
+        Ok(scene_id)
+    }
+
     /// Returns once `scene_id` is not being previewed, or after [`PREVIEW_RELEASE_WAIT`].
     /// Holds no lock while waiting, as the release itself needs `preview_scene_id`.
     async fn wait_for_preview_release(&self, scene_id: scene::SceneId) {
@@ -1682,75 +1758,9 @@ impl GrpcSceneManagementService for SceneManagementService {
         let intl = intl(&ctx);
         let ParsedAddFullscreenShape { config, widget_uid } =
             parse_add_fullscreen_shape(&intl, request.to_owned_message())?;
-
-        let _edit = self.begin_scene_edit(&intl).await?;
-        let info = self
-            .widget_registry
-            .get(&widget_uid)
-            .ok_or_else(|| widget_not_installed(&intl))?;
-        let manifest = &info.manifest;
-
-        let platform = PlatformDescriptor::from(&self.capabilities);
-        if !self
-            .widget_registry
-            .supports_viewport(&widget_uid, &platform.fullscreen)
-        {
-            return Err(widget_lacks_size(&intl, widget_uid));
-        }
-
-        let params = config.params.into_option().unwrap_or_default();
-        let typed_params = validate_widget_params(&intl, manifest, &params, ValidateMode::Add)
-            .map_err(|violations| bad_request_status(&intl, violations))?;
-        let requested_bindings = config
-            .credential_bindings
-            .into_option()
-            .unwrap_or_default()
-            .bindings;
-
-        let mut scene = scene::Scene::fullscreen(widget_uid, typed_params);
-        for widget in scene.widgets.values_mut() {
-            stamp_widget_viewport_shape_from_caps(widget, &self.capabilities);
-            widget.params_version = Some(manifest.version.clone());
-        }
-        let scene_id = scene.id.to_string();
-
-        let scene_key = scene.id;
-
-        let registrations;
-        {
-            let preview = self.preview_scene_id.lock().await;
-            let mut config = self.config_handle.write().await;
-            Self::require_widget_capacity(&intl, &config, *preview, scene.widgets.len())?;
-            let accounts = self.secret_store.read().await;
-            let typed_bindings = validate_credential_bindings(
-                &intl,
-                manifest,
-                &requested_bindings,
-                accounts.accounts(),
-            )
-            .map_err(|violations| bad_request_status(&intl, violations))?;
-            for widget in scene.widgets.values_mut() {
-                widget.credential_bindings = typed_bindings.clone();
-            }
-            for widget in scene.widgets.values() {
-                require_held_files(&intl, manifest, &widget.params, None, &self.upload_store)?;
-            }
-            config.scenes_mut().insert(scene.id, scene);
-            Self::save_config(&intl, &mut config).await?;
-            registrations = self.coordinator.enqueue_configured_scene_registrations(
-                &config,
-                accounts.accounts(),
-                scene_key,
-            );
-        }
-
-        for registration in registrations {
-            self.coordinator
-                .finish_widget_registration(&self.config_handle, scene_key, registration)
-                .await;
-        }
-        self.refresh_compositor_scenes().await;
-
+        let scene_id = self
+            .insert_fullscreen_scene(&intl, widget_uid, config)
+            .await?;
         Response::ok(StringValue {
             value: scene_id,
             ..Default::default()

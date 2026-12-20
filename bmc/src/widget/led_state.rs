@@ -30,7 +30,7 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 use tracing::warn;
 
-use crate::compositor::{InstanceId, LedRequestStatusEvent};
+use crate::compositor::{InstanceId, LedRequestStatusEvent, WidgetReply};
 use crate::config::WidgetSceneMap;
 use crate::led_coordinator::{Layer, LedCoordinatorHandle};
 use crate::scene::SceneId;
@@ -71,7 +71,7 @@ struct SceneEffectState {
 
 pub(crate) struct LedSceneManager {
     coordinator: LedCoordinatorHandle,
-    status_tx: mpsc::UnboundedSender<LedRequestStatusEvent>,
+    status_tx: mpsc::UnboundedSender<WidgetReply>,
     widget_to_scene: HashMap<InstanceId, SceneId>,
     active_scene: Option<SceneId>,
     scenes: HashMap<SceneId, SceneEffectState>,
@@ -86,7 +86,7 @@ pub(crate) struct LedSceneManager {
 impl LedSceneManager {
     pub(crate) fn new(
         coordinator: LedCoordinatorHandle,
-        status_tx: mpsc::UnboundedSender<LedRequestStatusEvent>,
+        status_tx: mpsc::UnboundedSender<WidgetReply>,
     ) -> Self {
         Self {
             coordinator,
@@ -416,11 +416,11 @@ impl LedSceneManager {
     fn emit(&self, instance_id: InstanceId, request_id: LedRequestId, status: LedRequestStatus) {
         if self
             .status_tx
-            .send(LedRequestStatusEvent {
+            .send(WidgetReply::LedRequestStatus(LedRequestStatusEvent {
                 instance_id,
                 request_id,
                 status,
-            })
+            }))
             .is_err()
         {
             warn!("led status receiver gone; dropping status update");
@@ -585,7 +585,7 @@ mod tests {
 
     struct Harness {
         manager: LedSceneManager,
-        status_rx: mpsc::UnboundedReceiver<LedRequestStatusEvent>,
+        status_rx: mpsc::UnboundedReceiver<WidgetReply>,
         _led_cmd_rx: mpsc::Receiver<bmc_led::data::LedCommand>,
         _runtime: tokio::runtime::Runtime,
     }
@@ -613,7 +613,8 @@ mod tests {
 
         fn drain_statuses(&mut self) -> Vec<LedRequestStatusEvent> {
             let mut statuses = Vec::new();
-            while let Ok(status) = self.status_rx.try_recv() {
+            while let Ok(reply) = self.status_rx.try_recv() {
+                let WidgetReply::LedRequestStatus(status) = reply;
                 statuses.push(status);
             }
             statuses

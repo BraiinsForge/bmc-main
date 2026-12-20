@@ -687,6 +687,9 @@ fn spawn_packages_run(
                     bmc_upgrade::packages::ApplyError::Failed(message) => {
                         SystemUpgradeError::PackageUpgradeFailed(message)
                     }
+                    busy @ bmc_upgrade::packages::ApplyError::ProfileBusy => {
+                        SystemUpgradeError::PackageUpgradeFailed(busy.to_string())
+                    }
                 };
                 _ = tx.send(UpgradeRunState::Failed(failure));
             }

@@ -31,8 +31,8 @@ use tracing::{info, warn};
 use super::led_state::LedSceneManager;
 use crate::backlight::MIN_BRIGHTNESS_PCT;
 use crate::compositor::{
-    ActiveScene, Compositor, DeclineReason, LedRequestStatusEvent, SettingUpdate, SettingsCommand,
-    WidgetAction,
+    ActiveScene, Compositor, DeclineReason, SettingUpdate, SettingsCommand, WidgetAction,
+    WidgetReply,
 };
 use crate::config::LanguageSave;
 use crate::led_coordinator::LedCoordinatorHandle;
@@ -47,7 +47,7 @@ pub(crate) struct CompositorIo {
     pub settings_rx: mpsc::UnboundedReceiver<SettingsCommand>,
     pub active_scene_rx: watch::Receiver<Option<ActiveScene>>,
     pub connected_widgets_rx: watch::Receiver<BTreeSet<crate::compositor::InstanceId>>,
-    pub status_tx: mpsc::UnboundedSender<LedRequestStatusEvent>,
+    pub status_tx: mpsc::UnboundedSender<WidgetReply>,
     pub night_mode_active_rx: watch::Receiver<bool>,
     pub upgrade_state_rx: watch::Receiver<Option<SystemUpgradeState>>,
 }

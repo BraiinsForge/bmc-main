@@ -28,9 +28,9 @@ use std::path::PathBuf;
 use bmc::compositor::{
     ActiveScene, AlarmCommand, AlarmManagementCommand, Compositor, CompositorError,
     CompositorEvent, CompositorReceipt, CredentialSecrets, CredentialUpdateReceipt,
-    DeviceInfoCommand, HardwareCapabilities, InstanceId, LedRequestStatusEvent, SceneCycling,
-    SceneLayout, SettingUpdate, SettingsCommand, UpgradeRunSnapshot, WidgetAction,
-    WidgetConnectionMode, WidgetInstanceKey, WidgetRegistration, WifiSetupCommand,
+    DeviceInfoCommand, HardwareCapabilities, InstanceId, SceneCycling, SceneLayout, SettingUpdate,
+    SettingsCommand, UpgradeRunSnapshot, WidgetAction, WidgetConnectionMode, WidgetInstanceKey,
+    WidgetRegistration, WidgetReply, WifiSetupCommand,
 };
 use bmc_platform::{HardwareProfile, Product};
 use tokio::sync::{broadcast, mpsc, watch};
@@ -106,7 +106,7 @@ pub struct MockCompositor {
     wifi_setup_rx: std::sync::Mutex<Option<mpsc::UnboundedReceiver<WifiSetupCommand>>>,
     device_info_rx: std::sync::Mutex<Option<mpsc::UnboundedReceiver<DeviceInfoCommand>>>,
     event_tx: broadcast::Sender<CompositorEvent>,
-    status_tx: mpsc::UnboundedSender<LedRequestStatusEvent>,
+    status_tx: mpsc::UnboundedSender<WidgetReply>,
     active_scene_tx: watch::Sender<Option<ActiveScene>>,
     connected_widgets_tx: watch::Sender<BTreeSet<InstanceId>>,
     product: Product,
@@ -125,15 +125,10 @@ impl MockCompositor {
         let (_wifi_setup_tx, wifi_setup_rx) = mpsc::unbounded_channel();
         let (_device_info_tx, device_info_rx) = mpsc::unbounded_channel();
         let (event_tx, _) = broadcast::channel(64);
-        let (status_tx, mut status_rx) = mpsc::unbounded_channel::<LedRequestStatusEvent>();
+        let (status_tx, mut status_rx) = mpsc::unbounded_channel::<WidgetReply>();
         tokio::spawn(async move {
-            while let Some(status) = status_rx.recv().await {
-                tracing::info!(
-                    "MockCompositor: led_request_status widget={} req={} status={:?}",
-                    status.instance_id,
-                    status.request_id,
-                    status.status
-                );
+            while let Some(reply) = status_rx.recv().await {
+                tracing::info!("MockCompositor: widget reply {reply:?}");
             }
         });
         let (active_scene_tx, _) = watch::channel(None);
@@ -431,7 +426,7 @@ impl Compositor for MockCompositor {
             .expect("BUG: device_info_receiver already taken")
     }
 
-    fn request_status_sender(&self) -> mpsc::UnboundedSender<LedRequestStatusEvent> {
+    fn request_status_sender(&self) -> mpsc::UnboundedSender<WidgetReply> {
         self.status_tx.clone()
     }
 

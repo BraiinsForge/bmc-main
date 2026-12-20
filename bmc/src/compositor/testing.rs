@@ -684,7 +684,7 @@ impl Compositor for RecordingCompositor {
         rx
     }
 
-    fn request_status_sender(&self) -> tokio::sync::mpsc::UnboundedSender<LedRequestStatusEvent> {
+    fn request_status_sender(&self) -> tokio::sync::mpsc::UnboundedSender<WidgetReply> {
         let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
         tx
     }

@@ -301,6 +301,13 @@ pub struct LedRequestStatusEvent {
     pub status: LedRequestStatus,
 }
 
+/// A reply flowing back to the widget that made a request: bmc emits,
+/// the compositor relays it as an event on that widget's surface.
+#[derive(Debug, Clone)]
+pub enum WidgetReply {
+    LedRequestStatus(LedRequestStatusEvent),
+}
+
 /// Latest active-scene snapshot, delivered over a `watch` channel so a
 /// consumer always sees current truth instead of a lossy event stream.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -852,10 +859,10 @@ pub trait Compositor: Send + Sync {
     /// the device-info overlay sends over `deck_device_info_v1`.
     fn device_info_receiver(&self) -> mpsc::UnboundedReceiver<DeviceInfoCommand>;
 
-    /// Get a sender for LED request status updates flowing back to the
-    /// originating widget. The compositor owns the receiver and emits
-    /// `led_request_status` events on the matching widget surface.
-    fn request_status_sender(&self) -> mpsc::UnboundedSender<LedRequestStatusEvent>;
+    /// Get a sender for replies flowing back to the originating widget.
+    /// The compositor owns the receiver and emits each reply as an event
+    /// on the matching widget surface.
+    fn request_status_sender(&self) -> mpsc::UnboundedSender<WidgetReply>;
 
     /// This stream carries screen activity only;
     /// scene and connection state use watch receivers.

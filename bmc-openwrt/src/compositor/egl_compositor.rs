@@ -42,9 +42,9 @@ use super::{
 use bmc::compositor::{
     AccessPointInfo, ActiveScene, AlarmCommand, AlarmListItem, AlarmManagementCommand,
     AlarmOutcome, AlarmTicket, Compositor, CompositorError, CompositorEvent, DeclineReason,
-    DeviceInfoCommand, InstanceId, LedRequestStatusEvent, SceneLayout, SettingsCommand,
-    SetupProgress, WidgetAction, WidgetInstanceKey, WidgetRegistration, WifiJoinAnswer, WifiJoinId,
-    WifiScanAnswer, WifiSetupCommand,
+    DeviceInfoCommand, InstanceId, SceneLayout, SettingsCommand, SetupProgress, WidgetAction,
+    WidgetInstanceKey, WidgetRegistration, WidgetReply, WifiJoinAnswer, WifiJoinId, WifiScanAnswer,
+    WifiSetupCommand,
 };
 use bmc::manager::BmcState;
 use bmc_platform::TouchTransform;
@@ -250,8 +250,8 @@ pub struct EglCompositor {
     /// `status_rx` is taken into the compositor thread on
     /// [`Self::start`]; `status_tx` is cloned out via
     /// [`Self::request_status_sender`].
-    status_tx: mpsc::UnboundedSender<LedRequestStatusEvent>,
-    status_rx: Mutex<Option<mpsc::UnboundedReceiver<LedRequestStatusEvent>>>,
+    status_tx: mpsc::UnboundedSender<WidgetReply>,
+    status_rx: Mutex<Option<mpsc::UnboundedReceiver<WidgetReply>>>,
     /// Latest active scene; consumers subscribe via [`Self::active_scene_watch`].
     active_scene_tx: watch::Sender<Option<ActiveScene>>,
     /// Currently connected widgets; consumers subscribe via
@@ -419,7 +419,7 @@ impl EglCompositor {
         alarm_management_tx: mpsc::UnboundedSender<AlarmManagementCommand>,
         wifi_setup_tx: mpsc::UnboundedSender<WifiSetupCommand>,
         device_info_tx: mpsc::UnboundedSender<DeviceInfoCommand>,
-        status_rx: mpsc::UnboundedReceiver<LedRequestStatusEvent>,
+        status_rx: mpsc::UnboundedReceiver<WidgetReply>,
         active_scene_tx: watch::Sender<Option<ActiveScene>>,
         connected_widgets_tx: watch::Sender<BTreeSet<InstanceId>>,
         runtime: &tokio::runtime::Handle,
@@ -1118,7 +1118,7 @@ struct AppState {
     alarm_management_tx: mpsc::UnboundedSender<AlarmManagementCommand>,
     wifi_setup_tx: mpsc::UnboundedSender<WifiSetupCommand>,
     device_info_tx: mpsc::UnboundedSender<DeviceInfoCommand>,
-    status_rx: mpsc::UnboundedReceiver<LedRequestStatusEvent>,
+    status_rx: mpsc::UnboundedReceiver<WidgetReply>,
     /// Latest active scene, published to consumers via a `watch` channel.
     active_scene_tx: watch::Sender<Option<ActiveScene>>,
     /// Connected-widget set, published to consumers via a `watch` channel.
@@ -2950,18 +2950,23 @@ fn process_protocol_events(state: &mut AppState) {
     // unconditional), so delivery is bounded to one tick; the channel is
     // unbounded, so nothing is dropped while queued. If the tick ever becomes
     // conditional, give this channel its own wake source instead.
-    while let Ok(status) = state.status_rx.try_recv() {
-        tracing::debug!(
-            "Widget {} led_request_status: req={} status={:?}",
-            status.instance_id,
-            status.request_id,
-            status.status
-        );
-        state.compositor.deck_widget_state.emit_led_request_status(
-            &status.instance_id,
-            status.request_id,
-            status.status,
-        );
+    while let Ok(reply) = state.status_rx.try_recv() {
+        let widgets = &mut state.compositor.deck_widget_state;
+        match reply {
+            WidgetReply::LedRequestStatus(status) => {
+                tracing::debug!(
+                    "Widget {} led_request_status: req={} status={:?}",
+                    status.instance_id,
+                    status.request_id,
+                    status.status
+                );
+                widgets.emit_led_request_status(
+                    &status.instance_id,
+                    status.request_id,
+                    status.status,
+                );
+            }
+        }
     }
 }
 
@@ -3408,7 +3413,7 @@ impl Compositor for EglCompositor {
             .expect("BUG: device_info_receiver already taken")
     }
 
-    fn request_status_sender(&self) -> mpsc::UnboundedSender<LedRequestStatusEvent> {
+    fn request_status_sender(&self) -> mpsc::UnboundedSender<WidgetReply> {
         self.status_tx.clone()
     }
 

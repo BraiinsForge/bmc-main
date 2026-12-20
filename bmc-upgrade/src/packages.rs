@@ -194,8 +194,17 @@ pub enum ApplyError {
     Resolve(#[source] PackageProbeError),
     #[error("installing packages failed")]
     Install(#[source] bmc_nix::upgrade::InstallError),
+    #[error("another package change kept the profile locked")]
+    ProfileBusy,
     #[error("{0}")]
     Failed(String),
+}
+
+/// A package the index offers, installed or not.
+#[derive(Clone, Debug)]
+pub struct CataloguePackage {
+    pub package: InstallablePackage,
+    pub installed: bool,
 }
 
 /// How an uploaded widget package ended up in the profile.
@@ -320,6 +329,32 @@ pub trait PackageBackend: Send + Sync + std::fmt::Debug + 'static {
         &self,
         firmware: Option<&str>,
     ) -> Result<Vec<InstallablePackage>, PackageProbeError>;
+    /// Every package the index for `firmware` offers, each with whether it is installed.
+    /// A backend that cannot read the profile lists each one as not installed.
+    async fn list_catalogue_packages(
+        &self,
+        firmware: Option<&str>,
+    ) -> Result<Vec<CataloguePackage>, PackageProbeError> {
+        Ok(self
+            .list_installable_packages(firmware)
+            .await?
+            .into_iter()
+            .map(|package| CataloguePackage {
+                package,
+                installed: false,
+            })
+            .collect())
+    }
+    /// Add `install` from the index for `firmware`, leaving every installed package as it is.
+    async fn install_packages(
+        &self,
+        _firmware: Option<&str>,
+        _install: &[String],
+    ) -> Result<(), ApplyError> {
+        Err(ApplyError::Failed(
+            "this backend installs only through an upgrade".to_owned(),
+        ))
+    }
     /// Validate an uploaded widget archive and install it into the profile.
     /// A rejected or failed upload leaves the profile as it was,
     /// unless undoing a failed activation fails as well.
@@ -365,6 +400,52 @@ impl<N> PackageUpgrader<N> {
             nix,
             profile_lock_timeout: PROFILE_LOCK_TIMEOUT,
         }
+    }
+
+    /// Adds whichever of `add` the profile lacks, leaving installed packages as they are.
+    /// The profile is read under the change's own lock,
+    /// so a package another writer installed meanwhile is skipped, not replaced.
+    /// Passing no merged index is what keeps the rest:
+    /// with one, every installed package would move to the index's build too.
+    async fn add_packages(&self, add: &[bmc_nix::types::ResolvedPackage]) -> Result<(), ApplyError>
+    where
+        N: bmc_nix::store::StoreOperations,
+    {
+        let lock = bmc_nix::profile::lock_profile_with_timeout(
+            &self.config.profile_dir,
+            self.profile_lock_timeout,
+        )
+        .await
+        .map_err(|error| ApplyError::Install(bmc_nix::upgrade::InstallError::Lock(error)))?
+        .ok_or(ApplyError::ProfileBusy)?;
+        let installed = bmc_nix::manifest::read_base_manifest(&self.config.profile_dir)
+            .map_err(|error| ApplyError::Install(error.into()))?;
+        let missing: Vec<_> = add
+            .iter()
+            .filter(|package| !installed.packages.contains_key(&package.name))
+            .cloned()
+            .collect();
+        if missing.is_empty() {
+            return Ok(());
+        }
+        bmc_nix::upgrade::apply_locked_profile_change(
+            &lock,
+            &self.nix,
+            &self.config.profile_dir,
+            Some(installed),
+            None,
+            &missing,
+            bmc_nix::manifest::DowngradePolicy::KeepInstalled,
+            &[],
+            bmc_nix::upgrade::ActivationMode::Activate,
+            None,
+            None,
+            &self.config.hooks_dir,
+            self.config.hooks_override_path.as_deref(),
+        )
+        .await
+        .map(|_| ())
+        .map_err(ApplyError::Install)
     }
 
     /// Fetch merged indexes and the current manifest, falling back to the latest manifest.
@@ -618,6 +699,35 @@ impl<N: bmc_nix::store::StoreOperations> PackageBackend for PackageUpgrader<N> {
         let (merged, base) = self.fetch_index_and_manifest(firmware).await?;
         let installed = base.packages.keys().cloned().collect();
         Ok(installable_packages_from(&merged, &installed))
+    }
+
+    async fn list_catalogue_packages(
+        &self,
+        firmware: Option<&str>,
+    ) -> Result<Vec<CataloguePackage>, PackageProbeError> {
+        let (merged, base) = self.fetch_index_and_manifest(firmware).await?;
+        Ok(
+            installable_packages_from(&merged, &std::collections::BTreeSet::new())
+                .into_iter()
+                .map(|package| CataloguePackage {
+                    installed: base.packages.contains_key(&package.name),
+                    package,
+                })
+                .collect(),
+        )
+    }
+
+    async fn install_packages(
+        &self,
+        firmware: Option<&str>,
+        install: &[String],
+    ) -> Result<(), ApplyError> {
+        let (merged, _) = self
+            .fetch_index_and_manifest(firmware)
+            .await
+            .map_err(|error| ApplyError::Failed(error.to_string()))?;
+        let installs = resolve_installs(&merged, install).map_err(ApplyError::Resolve)?;
+        self.add_packages(&installs).await
     }
 
     fn store_free_bytes(&self) -> std::io::Result<u64> {
