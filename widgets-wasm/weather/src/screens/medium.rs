@@ -31,22 +31,9 @@ const HOUR_STYLE: HourStyle = HourStyle {
     icon: 52.0,
     gap: 6.0,
     temperature_size: 32,
+    temperature_width: 66.0,
     temp_weight: FontWeight::REGULAR,
 };
-
-/// Five three-digit Fahrenheit hours would crowd the strip at full size.
-const FAHRENHEIT_TEMPERATURE_SCALE: f32 = 0.875;
-
-fn hour_style() -> HourStyle {
-    if system::current().temperature_unit() == Some(system::TemperatureUnit::Fahrenheit) {
-        HourStyle {
-            temperature_size: scale_font(HOUR_STYLE.temperature_size, FAHRENHEIT_TEMPERATURE_SCALE),
-            ..HOUR_STYLE
-        }
-    } else {
-        HOUR_STYLE
-    }
-}
 
 fn current_left(current: Option<&crate::model::Current>) -> Node {
     let mut stack: Vec<Node> = Vec::new();
@@ -81,7 +68,7 @@ pub fn medium(
     _size: WidgetSize,
 ) -> Node {
     let tz = display::select_tz(params.time_zone, &weather.location.timezone);
-    let style = hour_style();
+    let style = HOUR_STYLE.for_temperature_unit();
 
     let hour_cells: Vec<Node> = weather
         .hourly
@@ -116,7 +103,7 @@ mod tests {
     use bmc_wasm_sdk::system::{self, SnapshotBuilder, TemperatureUnit};
     use bmc_wasm_sdk::wasm_test;
 
-    use super::{HOUR_STYLE, hour_style};
+    use super::HOUR_STYLE;
 
     fn install(unit: TemperatureUnit) {
         system::set_current(SnapshotBuilder::new().temperature_unit(unit).build());
@@ -125,8 +112,11 @@ mod tests {
     #[wasm_test]
     fn fahrenheit_shrinks_the_hourly_temperatures_to_seven_eighths() {
         install(TemperatureUnit::Fahrenheit);
-        assert_eq!(hour_style().temperature_size, 28);
+        assert_eq!(HOUR_STYLE.for_temperature_unit().temperature_size, 28);
         install(TemperatureUnit::Celsius);
-        assert_eq!(hour_style().temperature_size, HOUR_STYLE.temperature_size);
+        assert_eq!(
+            HOUR_STYLE.for_temperature_unit().temperature_size,
+            HOUR_STYLE.temperature_size
+        );
     }
 }

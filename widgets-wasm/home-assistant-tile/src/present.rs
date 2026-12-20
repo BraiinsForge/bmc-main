@@ -202,6 +202,16 @@ pub fn group_of(entity_id: Option<&str>) -> Result<Group, Problem> {
         .ok_or(Problem::UnsupportedDomain)
 }
 
+/// Whether a system update rewrites the tile's
+/// figures: a new language or number style.
+///
+/// Its words are English, and the host
+/// re-words its relative times itself.
+#[must_use]
+pub fn figures_restyled(previous: &system::Snapshot, current: &system::Snapshot) -> bool {
+    previous.language() != current.language() || previous.number_style() != current.number_style()
+}
+
 /// The skeleton of the tile `group` draws, while its entity is on its way.
 #[must_use]
 pub fn loading(group: Group, name: &str, room: Room) -> Card {
@@ -613,6 +623,30 @@ mod tests {
 
     fn request() -> Request {
         Request::no_value(Slot::new("press"), ServiceCall::new("button", "press"))
+    }
+
+    #[wasm_test]
+    fn a_new_language_or_number_style_restyles_the_figures() {
+        let in_language = |tag| system::SnapshotBuilder::new().language(tag);
+        let before = in_language("en-GB").build();
+
+        assert!(figures_restyled(&before, &in_language("cs").build()));
+        assert!(figures_restyled(
+            &before,
+            &in_language("en-GB")
+                .number_style(system::NumberStyle::FollowLanguage)
+                .build()
+        ));
+    }
+
+    #[wasm_test]
+    fn a_new_timezone_leaves_the_figures_as_written() {
+        let snapshot = || system::SnapshotBuilder::new().language("en-GB");
+
+        assert!(!figures_restyled(
+            &snapshot().timezone("UTC").build(),
+            &snapshot().timezone("Europe/Prague").build()
+        ));
     }
 
     /// A display with nothing but its icon to tell.

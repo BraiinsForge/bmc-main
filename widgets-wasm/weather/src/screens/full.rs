@@ -34,6 +34,7 @@ const HOUR_STYLE: HourStyle = HourStyle {
     icon: 40.0,
     gap: 8.0,
     temperature_size: 32,
+    temperature_width: 70.0,
     temp_weight: FontWeight::REGULAR,
 };
 
@@ -46,7 +47,7 @@ fn sun_item(svg: &'static Svg, at: Option<SystemTime>, tz: Option<&Tz>) -> Node 
         props!(cross_align: CrossAlign::Center, gap: 8.0),
         [
             common::glyph(svg, 28.0, TEXT_SECONDARY),
-            common::time_with_meridiem(at, tz, 32, 20, FontWeight::REGULAR),
+            common::clock_reading(at, tz, 32, 20, FontWeight::REGULAR),
         ],
     )
 }
@@ -136,6 +137,7 @@ pub fn full(
     _size: WidgetSize,
 ) -> Node {
     let tz = display::select_tz(params.time_zone, &weather.location.timezone);
+    let hour_style = HOUR_STYLE.for_temperature_unit();
 
     let strip: Vec<Node> = weather
         .hourly
@@ -145,7 +147,7 @@ pub fn full(
                 .iter()
                 .skip(h.start_index)
                 .take(9)
-                .map(|e| common::hour_cell(e, tz.as_ref(), HOUR_STYLE))
+                .map(|e| common::hour_cell(e, tz.as_ref(), hour_style))
                 .collect()
         })
         .unwrap_or_default();
@@ -187,12 +189,20 @@ pub fn full(
             .collect();
         let right = rows.split_off(rows.len().min(4));
         let left = rows;
+        // The days spread down to the bottom padding, so the panel's spare height
+        // falls between them rather than under the last.
+        let days = |rows| {
+            col(
+                props!(flex: 1.0, gap: 12.0, justify_content: Justify::SpaceBetween),
+                rows,
+            )
+        };
         row(
-            props!(gap: 24.0),
+            props!(flex: 1.0, gap: 24.0),
             [
-                col(props!(flex: 1.0, gap: 12.0), left),
+                days(left),
                 col(props!(width: 1.0, background: BORDER), []),
-                col(props!(flex: 1.0, gap: 12.0), right),
+                days(right),
             ],
         )
     } else {

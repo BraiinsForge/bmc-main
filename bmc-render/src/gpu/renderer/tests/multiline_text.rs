@@ -51,6 +51,7 @@ pub(super) fn span(text: &str, color: Option<Color>) -> Span {
         italic: false,
         underline: false,
         strikethrough: false,
+        text_transform: None,
     }
 }
 

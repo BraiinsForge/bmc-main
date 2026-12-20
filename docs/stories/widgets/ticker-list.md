@@ -39,17 +39,18 @@ fetched independently so one bad symbol never blanks the others.
 
 > As a user, I want to see at a glance which of my instruments are up and which are down.
 
-- The change badge is always signed and carries one decimal, for example `+5.3%` or `-2.8%`, measured from the opening
-  price of the selected period to the latest price.
-- A change that reads `+` is green and one that reads `-` is red, so a loss too small to show as `-0.1%` stays green;
-  the sparkline and its fill take the same colour.
+- The change badge carries one decimal and a rise its plus, for example `+5.3%` or `-2.8%`, measured from the opening
+  price of the selected period to the latest price. A change that rounds to zero has no sign: `0.0%`.
+- A change written without a minus is green and one with a minus is red, so a loss too small to show as `-0.1%` stays
+  green; the sparkline and its fill take the same colour.
 - The sparkline traces the price across the whole selected period within its row.
 - The sparklines line up down the list: each starts where the widest price leaves room, not against its own row's price.
   At `full` each column lines up on its own.
 - The price is formatted with as many decimals as its magnitude warrants — none at 1000 and above, two at 1 and above,
   and progressively more for small values.
 - Currency pairs made of two fiat currencies below a rate of 1000 use five decimals, or three when quoted in JPY.
-- Number grouping and the decimal separator follow the device localization setting.
+- The digits and the percent are written as the device writes numbers: in the language's own form under *Follow the
+  language*, else in the chosen number format, with the percent placed as the language places it.
 
 ### Choose the time period
 
@@ -93,7 +94,7 @@ fetched independently so one bad symbol never blanks the others.
 - *Symbols* and *Time Period* are manifest-driven widget parameters, configurable from the web UI. A device upgraded
   from 0.1.x keeps its eight *Symbol N* values: the package's params migrator turns them into rows in order, dropping
   empty and repeated slots and splitting `EUR-USD` into a base and a quote.
-- The manifest subscribes to the device `localization` setting. The percentage change is deliberately not localized.
+- The manifest subscribes to the device `localization` setting. A change of language or number format redraws the list.
 - Price data comes from `https://nexus.braiinsforge.com/api/v1/data/prices/`; each row polls every 300 seconds with a 15
   second per-request timeout, sized above the Nexus cold long-poll. A response that cannot be parsed is retried after 10
   seconds; a 400, 404, or 503 uses the normal 300-second cadence.

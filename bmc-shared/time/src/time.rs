@@ -25,7 +25,7 @@ use core::fmt;
 use serde::{Deserialize, Serialize, Serializer};
 use serde_with::DeserializeFromStr;
 use std::str::FromStr;
-use strum_macros::{Display, EnumString};
+use strum_macros::{Display, EnumCount, EnumIter, EnumString};
 
 use crate::timezone_variant::{TIMEZONE_BY_IANA, TIMEZONE_VARIANTS};
 
@@ -33,7 +33,17 @@ const DEFAULT_CHRONO: chrono_tz::Tz = chrono_tz::Etc::GMT;
 const DEFAULT_POSIX: &str = "GMT0";
 
 #[derive(
-    Copy, EnumString, Display, Debug, Default, Serialize, Deserialize, Clone, PartialEq, Eq,
+    Copy,
+    EnumCount,
+    EnumString,
+    Display,
+    Debug,
+    Default,
+    Serialize,
+    Deserialize,
+    Clone,
+    PartialEq,
+    Eq,
 )]
 pub enum TimeSystem {
     #[strum(serialize = "%I:%M")]
@@ -255,7 +265,7 @@ impl fmt::Display for Offset {
     }
 }
 
-#[derive(Copy, Clone, Debug, Serialize, Deserialize, Default, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, Serialize, Deserialize, Default, PartialEq, Eq, EnumIter)]
 #[repr(u8)]
 pub enum DateFormat {
     #[default]
@@ -298,6 +308,23 @@ impl DateFormat {
             DateFormat::YyyyMmDdDot => "%Y.%m.%d",   // 2025.08.15
             DateFormat::YyyyMmDdDash => "%Y-%m-%d",  // 2025-08-15
         }
+    }
+}
+
+/// How the owner lays dates out: in one fixed layout,
+/// or as the device language writes them.
+///
+/// Stored as a single name: `FollowLanguage`, or a fixed layout's own.
+#[derive(Copy, Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum DateLayout {
+    FollowLanguage,
+    #[serde(untagged)]
+    Fixed(DateFormat),
+}
+
+impl Default for DateLayout {
+    fn default() -> Self {
+        Self::Fixed(DateFormat::default())
     }
 }
 

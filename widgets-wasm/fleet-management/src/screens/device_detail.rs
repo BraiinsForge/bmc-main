@@ -21,6 +21,8 @@
 //! One miner's read-only telemetry as a stat-tile grid,
 //! opened by tapping a device's row.
 
+use core::time::Duration;
+
 use bmc_wasm_sdk::types::{ElectricPower, Hashrate, MiningEfficiency, Temperature};
 use bmc_wasm_sdk::*;
 
@@ -29,8 +31,9 @@ use crate::screens::icons;
 use crate::screens::parts::{
     BACK_CHIP, BORDER, CARD_BG, Crumb, FRAME_H, FRAME_W, GAP, LABEL, LABEL_FONT, METRIC_ICON, PAD,
     TITLE_FONT, UNAVAILABLE, VALUE_FONT, back_button, breadcrumb, icon, scaled_area_chart,
-    si_parts_or_dash, status_glyph,
+    status_glyph,
 };
+use crate::screens::reading::{self, Reading, value_row};
 use crate::summary::DeviceStatus;
 use crate::telemetry::DeviceTemp;
 use crate::view::{CrumbTarget, crumb_click_id};
@@ -61,7 +64,7 @@ pub struct DeviceDetailData {
     pub nominal_hashrate: Option<Hashrate>,
     pub power: Option<ElectricPower>,
     pub efficiency: Option<MiningEfficiency>,
-    pub uptime_hours: Option<u64>,
+    pub uptime: Option<Duration>,
     pub temperature: Option<DeviceTemp>,
 }
 
@@ -81,8 +84,7 @@ pub fn device_detail_view(d: &DeviceDetailData) -> Node {
                             state_tile(d.state),
                             chart_tile(
                                 "Hashrate",
-                                &d.hashrate
-                                    .map_or_else(|| UNAVAILABLE.to_owned(), |h| h.format_si(3)),
+                                &reading::hashrate(d.hashrate).text(),
                                 scaled_area_chart(
                                     &d.hashrate_series,
                                     d.window,
@@ -99,25 +101,13 @@ pub fn device_detail_view(d: &DeviceDetailData) -> Node {
                     row(
                         props!(gap: GAP, flex: 1.0),
                         [
-                            {
-                                let (v, u) =
-                                    si_parts_or_dash(d.power.map(|p| p.format_si_parts(3)));
-                                metric_tile("Power", &icons::STAT_POWER, &v, &u)
-                            },
+                            metric_tile("Power", &icons::STAT_POWER, &reading::power(d.power)),
                             metric_tile(
                                 "Efficiency",
                                 &icons::STAT_EFFICIENCY,
-                                &d.efficiency
-                                    .map_or_else(|| UNAVAILABLE.to_owned(), |e| e.format_value(2)),
-                                d.efficiency.map_or("", |_| MiningEfficiency::UNIT),
+                                &reading::efficiency(d.efficiency, 2),
                             ),
-                            metric_tile(
-                                "Uptime",
-                                &icons::STAT_TIME,
-                                &d.uptime_hours
-                                    .map_or_else(|| UNAVAILABLE.to_owned(), |h| fmt!("{h}")),
-                                d.uptime_hours.map_or("", |_| "Hrs"),
-                            ),
+                            metric_tile("Uptime", &icons::STAT_TIME, &reading::uptime(d.uptime)),
                             temp_tile(d.temperature),
                         ],
                     ),
@@ -174,21 +164,8 @@ fn label_row(label: &str, svg: &Svg) -> Node {
     )
 }
 
-fn value_row(value: &str, unit: &str) -> Node {
-    row(
-        props!(gap: 8.0, cross_align: CrossAlign::Center),
-        [
-            text(
-                value,
-                style!(size: VALUE_FONT, weight: FontWeight::SEMIBOLD, color: WHITE),
-            ),
-            text(unit, style!(size: LABEL_FONT, color: LABEL)),
-        ],
-    )
-}
-
-fn metric_tile(label: &str, svg: &Svg, value: &str, unit: &str) -> Node {
-    tile(vec![label_row(label, svg), value_row(value, unit)])
+fn metric_tile(label: &str, svg: &Svg, value: &Reading) -> Node {
+    tile(vec![label_row(label, svg), value_row(value)])
 }
 
 // IP over MAC, both at label size;
@@ -237,12 +214,12 @@ pub(crate) fn nominal_ths(nominal: Option<Hashrate>) -> Option<f32> {
 }
 
 // Nominal is a static nameplate, so it shows as a value, not a time chart.
-// Shown even for an unreachable device — it is a spec, not a live reading.
+// Shown even for an unreachable device
+// — it is a spec, not a live reading.
 fn nominal_tile(nominal: Option<Hashrate>) -> Node {
-    let (v, u) = si_parts_or_dash(nominal.map(|n| n.format_si_parts(3)));
     tile(vec![
         text("Nominal Hashrate", style!(size: LABEL_FONT, color: LABEL)),
-        value_row(&v, &u),
+        value_row(&reading::hashrate(nominal)),
     ])
 }
 
@@ -274,11 +251,11 @@ fn temp_tile(temp: Option<DeviceTemp>) -> Node {
     match temp {
         None => tile(vec![
             label_row("Temp", &icons::STAT_TEMP),
-            value_row(UNAVAILABLE, ""),
+            value_row(&reading::temperature(None)),
         ]),
         Some(DeviceTemp::Single(t)) => tile(vec![
             label_row("Temp", &icons::STAT_TEMP),
-            value_row(&t.format_value(0), "°C"),
+            value_row(&reading::temperature(Some(t))),
         ]),
         Some(DeviceTemp::Spread { min, avg, max }) => tile(vec![
             row(
@@ -304,5 +281,5 @@ fn temp_head(label: &str) -> Node {
 }
 
 fn temp_value(t: Temperature) -> Node {
-    value_row(&t.format_value(0), "°C")
+    value_row(&reading::temperature(Some(t)))
 }

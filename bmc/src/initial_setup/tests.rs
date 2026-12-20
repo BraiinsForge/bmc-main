@@ -74,8 +74,11 @@ impl Device {
     async fn with(manager: StubManager, platform: BosPlatform) -> Self {
         let dir = tempfile::tempdir().expect("BUG: test tempdir creation must succeed");
         let config_path = dir.path().join("config.json");
-        let (mut config, _accounts) =
-            ConfigHandle::init(config_path.clone(), 50, 50, 50, 50, platform.product()).await;
+        let (mut config, _accounts) = ConfigHandle::init(
+            config_path.clone(),
+            crate::config::ConfigDefaults::for_tests(platform.product()),
+        )
+        .await;
         config.set_time_system(TimeSystem::Hour12);
         config.set_temperature_unit(TemperatureUnit::Fahrenheit);
         config.set_unit_system(UnitSystem::Imperial);
@@ -544,8 +547,8 @@ fn miner_setup() -> MinerSetupParams {
             timezone: Timezone::default(),
             system_password: None,
             time_system: TimeSystem::default(),
-            date_format: DateFormat::default(),
-            number_format: NumberFormat::default(),
+            date_format: DateLayout::default(),
+            number_format: NumberStyle::default(),
             data_collection: false,
             temperature_unit: TemperatureUnit::default(),
             unit_system: UnitSystem::default(),

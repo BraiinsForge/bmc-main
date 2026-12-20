@@ -20,6 +20,7 @@
 // the grant above.
 
 use crate::data::{Account, AccountId, SceneCycling};
+use crate::i18n::Languages;
 use crate::{
     alarm::{AlarmData, AlarmId},
     scene::{Scene, SceneId, SceneKind, WidgetPlacement, deserialize_scenes, serialize_scenes},
@@ -27,8 +28,8 @@ use crate::{
 };
 use anyhow::{Context, Result, bail};
 use bmc_intl::Language;
-use bmc_shared_time::time::{DateFormat, TimeSystem, WeekDay};
-use bmc_shared_utils::number_format::NumberFormat;
+use bmc_shared_time::time::{DateFormat, DateLayout, TimeSystem, WeekDay};
+use bmc_shared_utils::number_format::NumberStyle;
 use bmc_shared_utils::temperature::TemperatureUnit;
 use bmc_shared_utils::unit_system::UnitSystem;
 use bmc_upgrade::autoupgrade::AutoUpgradeConfig;
@@ -182,6 +183,7 @@ pub struct Config {
     scenes: IndexMap<SceneId, Scene>,
     #[serde(skip_serializing_if = "Option::is_none")]
     scene_cycling: Option<SceneCycling>,
+    /// Held by [`ConfigHandle`] while the device runs, and written back on each save.
     #[serde(skip_serializing_if = "Option::is_none")]
     localization: Option<LocalizationConfig>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -223,24 +225,15 @@ impl Config {
         self.scene_cycling = Some(config);
     }
 
-    pub fn localization_config(&self) -> LocalizationConfig {
-        self.localization.clone().unwrap_or_default()
+    /// The section as read from the file, absent where the file has none.
+    #[cfg(test)]
+    pub(crate) fn localization(&self) -> Option<&LocalizationConfig> {
+        self.localization.as_ref()
     }
 
-    pub fn set_time_system(&mut self, time_system: TimeSystem) {
-        self.localization.get_or_insert_default().time_system = time_system;
-    }
-
-    pub fn set_number_format(&mut self, number_format: NumberFormat) {
-        self.localization.get_or_insert_default().number_format = number_format;
-    }
-
-    pub fn set_date_format(&mut self, date_format: DateFormat) {
-        self.localization.get_or_insert_default().date_format = date_format;
-    }
-
-    pub fn set_language(&mut self, language: Language) {
-        self.localization.get_or_insert_default().language = language;
+    #[cfg(test)]
+    pub(crate) fn localization_mut(&mut self) -> Option<&mut LocalizationConfig> {
+        self.localization.as_mut()
     }
 
     pub fn data_collection(&self) -> bool {
@@ -249,24 +242,6 @@ impl Config {
 
     pub fn set_data_collection(&mut self, data_collection: bool) {
         self.data_collection = Some(data_collection);
-    }
-
-    pub fn set_first_day_of_week(&mut self, day: WeekDay) {
-        self.localization.get_or_insert_default().first_day_of_week = day;
-    }
-
-    pub fn set_temperature_unit(&mut self, temperature_unit: TemperatureUnit) {
-        self.localization.get_or_insert_default().temperature_unit = temperature_unit;
-    }
-
-    pub fn set_unit_system(&mut self, unit_system: UnitSystem) {
-        self.localization.get_or_insert_default().unit_system = unit_system;
-    }
-
-    pub fn show_seconds_in_status_bar(&mut self, show: bool) {
-        self.localization
-            .get_or_insert_default()
-            .show_seconds_in_status_bar = show;
     }
 
     pub fn led_enabled(&self) -> bool {
@@ -486,11 +461,11 @@ impl Config {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
-#[serde(from = "RawLocalizationConfig")]
+#[serde(from = "StoredLocalizationConfig", into = "StoredLocalizationConfig")]
 pub struct LocalizationConfig {
     pub time_system: TimeSystem,
-    pub number_format: NumberFormat,
-    pub date_format: DateFormat,
+    pub number_format: NumberStyle,
+    pub date_format: DateLayout,
     pub first_day_of_week: WeekDay,
     pub show_seconds_in_status_bar: bool,
     pub temperature_unit: TemperatureUnit,
@@ -499,11 +474,11 @@ pub struct LocalizationConfig {
 }
 
 /// [`LocalizationConfig`] as stored, before a section without a language is given one.
-#[derive(Deserialize)]
-struct RawLocalizationConfig {
+#[derive(Serialize, Deserialize)]
+struct StoredLocalizationConfig {
     time_system: TimeSystem,
-    number_format: NumberFormat,
-    date_format: DateFormat,
+    number_format: NumberStyle,
+    date_format: DateLayout,
     first_day_of_week: WeekDay,
     show_seconds_in_status_bar: bool,
     temperature_unit: TemperatureUnit,
@@ -513,27 +488,92 @@ struct RawLocalizationConfig {
     language: Option<Language>,
 }
 
-impl From<RawLocalizationConfig> for LocalizationConfig {
+impl From<StoredLocalizationConfig> for LocalizationConfig {
     /// A section from a BMC application without the setting speaks the English its dates imply,
     /// settled here so a later change of its date layout cannot move the language.
-    fn from(raw: RawLocalizationConfig) -> Self {
+    fn from(stored: StoredLocalizationConfig) -> Self {
         Self {
-            time_system: raw.time_system,
-            number_format: raw.number_format,
-            date_format: raw.date_format,
-            first_day_of_week: raw.first_day_of_week,
-            show_seconds_in_status_bar: raw.show_seconds_in_status_bar,
-            temperature_unit: raw.temperature_unit,
-            unit_system: raw.unit_system,
-            language: raw.language.unwrap_or_else(|| english_for(raw.date_format)),
+            time_system: stored.time_system,
+            number_format: stored.number_format,
+            date_format: stored.date_format,
+            first_day_of_week: stored.first_day_of_week,
+            show_seconds_in_status_bar: stored.show_seconds_in_status_bar,
+            temperature_unit: stored.temperature_unit,
+            unit_system: stored.unit_system,
+            language: stored
+                .language
+                .unwrap_or_else(|| english_for(stored.date_format)),
+        }
+    }
+}
+
+impl From<LocalizationConfig> for StoredLocalizationConfig {
+    fn from(config: LocalizationConfig) -> Self {
+        Self {
+            time_system: config.time_system,
+            number_format: config.number_format,
+            date_format: config.date_format,
+            first_day_of_week: config.first_day_of_week,
+            show_seconds_in_status_bar: config.show_seconds_in_status_bar,
+            temperature_unit: config.temperature_unit,
+            unit_system: config.unit_system,
+            language: Some(config.language),
         }
     }
 }
 
 impl LocalizationConfig {
+    /// A device never configured writes dates and numbers
+    /// as its language does once it offers languages.
+    #[must_use]
+    pub fn for_new_device(languages: Languages) -> Self {
+        match languages {
+            Languages::Offered => Self {
+                date_format: DateLayout::FollowLanguage,
+                number_format: NumberStyle::FollowLanguage,
+                ..Self::default()
+            },
+            Languages::Off => Self::default(),
+        }
+    }
+
     #[must_use]
     pub fn language(&self) -> Language {
         self.language
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_language(&mut self, language: Language) {
+        self.language = language;
+    }
+
+    /// The date layout and number format in effect.
+    /// Without the languages there is none to follow,
+    /// so Follow writes the defaults, as before the languages.
+    #[must_use]
+    pub fn formats(&self, languages: Languages) -> (DateLayout, NumberStyle) {
+        if languages == Languages::Offered {
+            return (self.date_format, self.number_format);
+        }
+        let date_format = match self.date_format {
+            DateLayout::FollowLanguage => DateLayout::default(),
+            fixed @ DateLayout::Fixed(_) => fixed,
+        };
+        let number_format = match self.number_format {
+            NumberStyle::FollowLanguage => NumberStyle::default(),
+            fixed @ NumberStyle::Fixed(_) => fixed,
+        };
+        (date_format, number_format)
+    }
+
+    /// The language the display speaks: the stored one while `offered` lists it,
+    /// else the default, and [`Language::WITHOUT_LANGUAGES`] while none are offered.
+    #[must_use]
+    pub fn spoken_language(&self, offered: Option<&[Language]>) -> Language {
+        match offered {
+            Some(offered) => crate::i18n::listed(offered, self.language).unwrap_or_default(),
+            None => Language::WITHOUT_LANGUAGES,
+        }
     }
 }
 
@@ -554,8 +594,8 @@ fn deserialize_language<'de, D: serde::Deserializer<'de>>(
 
 /// The English a device upgraded from a BMC application without the setting speaks:
 /// American where it wrote dates as M/D/YYYY, British for every other layout.
-fn english_for(date_format: DateFormat) -> Language {
-    if date_format == DateFormat::MDYyyySlash {
+fn english_for(date_format: DateLayout) -> Language {
+    if date_format == DateLayout::Fixed(DateFormat::MDYyyySlash) {
         Language::EN_US
     } else {
         Language::EN_GB
@@ -571,11 +611,39 @@ pub enum LanguageSave {
     AlreadyInEffect,
 }
 
+/// What a setting the config does not hold falls back to.
+#[derive(Clone, Copy, Debug)]
+pub struct ConfigDefaults {
+    pub brightness_pct: u8,
+    pub night_mode_brightness_pct: u8,
+    pub sound_volume_pct: u8,
+    pub night_mode_sound_volume_pct: u8,
+    pub product: bmc_platform::Product,
+    /// Decides a new device's localization.
+    pub languages: Languages,
+}
+
+#[cfg(test)]
+impl ConfigDefaults {
+    pub(crate) fn for_tests(product: bmc_platform::Product) -> Self {
+        Self {
+            brightness_pct: 50,
+            night_mode_brightness_pct: 50,
+            sound_volume_pct: 50,
+            night_mode_sound_volume_pct: 50,
+            product,
+            languages: Languages::Off,
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 #[expect(clippy::struct_excessive_bools)]
 pub struct ConfigHandle {
     path: PathBuf,
     config: Config,
+    /// Taken from the file at init, or decided for a new device there.
+    localization: LocalizationConfig,
     config_notify: ConfigNotify,
     /// Set when boot migrated a legacy config in memory but has not yet
     /// written it back. The migrated config is persisted only on the
@@ -652,16 +720,20 @@ impl ConfigHandle {
 
     pub async fn init(
         path: PathBuf,
-        default_brightness_pct: u8,
-        default_night_mode_brightness_pct: u8,
-        default_sound_volume_pct: u8,
-        default_night_mode_sound_volume_pct: u8,
-        product: bmc_platform::Product,
+        defaults: ConfigDefaults,
     ) -> (Self, IndexMap<AccountId, Account>) {
-        // On first boot after an upgrade this migrates a legacy config *in memory*
-        // (it is persisted on the first genuine change, not here) and,
-        // for an already-current config, is a cheap no-op. See `crate::config_migration`.
-        let (config, migrated, extracted) = match Self::load_and_validate(&path).await {
+        let ConfigDefaults {
+            brightness_pct: default_brightness_pct,
+            night_mode_brightness_pct: default_night_mode_brightness_pct,
+            sound_volume_pct: default_sound_volume_pct,
+            night_mode_sound_volume_pct: default_night_mode_sound_volume_pct,
+            product,
+            languages,
+        } = defaults;
+        // On first boot after an upgrade this migrates a legacy config *in memory* (it is persisted
+        // on the first genuine change, not here) and, for an already-current config, is a cheap no-op.
+        // See `crate::config_migration`.
+        let (mut config, migrated, extracted) = match Self::load_and_validate(&path).await {
             Ok(parts) => parts,
             Err(err) => {
                 warn!(?err, "Failed to load or migrate config");
@@ -672,10 +744,15 @@ impl ConfigHandle {
                 )
             }
         };
+        let localization = config
+            .localization
+            .take()
+            .unwrap_or_else(|| LocalizationConfig::for_new_device(languages));
 
         let handle = Self {
             path,
             config,
+            localization,
             config_notify: ConfigNotify::new(),
             migrated,
             localization_dirty: false,
@@ -744,7 +821,7 @@ impl ConfigHandle {
 
         if self.localization_dirty {
             self.config_notify
-                .localization_changed(self.localization_config());
+                .localization_changed(self.localization.clone());
             self.localization_dirty = false;
         }
 
@@ -778,28 +855,34 @@ impl ConfigHandle {
             self.migrated = false;
         }
 
+        self.config.localization = Some(self.localization.clone());
         self.config.save(&self.path).await?;
 
         Ok(())
     }
 
+    #[must_use]
+    pub fn localization_config(&self) -> &LocalizationConfig {
+        &self.localization
+    }
+
     pub fn set_time_system(&mut self, time_system: TimeSystem) {
-        self.config.set_time_system(time_system);
+        self.localization.time_system = time_system;
         self.localization_dirty = true;
     }
 
-    pub fn set_number_format(&mut self, number_format: NumberFormat) {
-        self.config.set_number_format(number_format);
+    pub fn set_number_format(&mut self, number_format: NumberStyle) {
+        self.localization.number_format = number_format;
         self.localization_dirty = true;
     }
 
-    pub fn set_date_format(&mut self, date_format: DateFormat) {
-        self.config.set_date_format(date_format);
+    pub fn set_date_format(&mut self, date_format: DateLayout) {
+        self.localization.date_format = date_format;
         self.localization_dirty = true;
     }
 
     pub fn set_language(&mut self, language: Language) {
-        self.config.set_language(language);
+        self.localization.language = language;
         self.localization_dirty = true;
     }
 
@@ -814,18 +897,23 @@ impl ConfigHandle {
     }
 
     pub fn set_first_day_of_week(&mut self, day: WeekDay) {
-        self.config.set_first_day_of_week(day);
+        self.localization.first_day_of_week = day;
         self.localization_dirty = true;
     }
 
     pub fn set_temperature_unit(&mut self, temperature_unit: TemperatureUnit) {
-        self.config.set_temperature_unit(temperature_unit);
+        self.localization.temperature_unit = temperature_unit;
         self.localization_dirty = true;
     }
 
     pub fn set_unit_system(&mut self, unit_system: UnitSystem) {
-        self.config.set_unit_system(unit_system);
+        self.localization.unit_system = unit_system;
         self.localization_dirty = true;
+    }
+
+    /// Announces no change: only the web settings read it back.
+    pub fn show_seconds_in_status_bar(&mut self, show: bool) {
+        self.localization.show_seconds_in_status_bar = show;
     }
 
     pub fn set_brightness(&mut self, brightness_pct: u8) {
@@ -1028,6 +1116,39 @@ fn params_map(entries: &[(&str, ParamValue)]) -> Result<BTreeMap<ParamKey, Param
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bmc_shared_utils::number_format::NumberFormat;
+
+    #[test]
+    fn without_the_languages_follow_writes_todays_defaults_and_a_chosen_format_stands() {
+        let follows = LocalizationConfig {
+            date_format: DateLayout::FollowLanguage,
+            number_format: NumberStyle::FollowLanguage,
+            language: Language::EN_US,
+            ..LocalizationConfig::default()
+        };
+        assert_eq!(
+            follows.formats(Languages::Offered),
+            (DateLayout::FollowLanguage, NumberStyle::FollowLanguage)
+        );
+        assert_eq!(
+            follows.formats(Languages::Off),
+            (
+                DateLayout::Fixed(DateFormat::DdMmYyyyDot),
+                NumberStyle::Fixed(NumberFormat::SpaceGroupCommaDecimal)
+            )
+        );
+
+        let fixed = (
+            DateLayout::Fixed(DateFormat::MDYyyySlash),
+            NumberStyle::Fixed(NumberFormat::DotGroupCommaDecimal),
+        );
+        let chosen = LocalizationConfig {
+            date_format: fixed.0,
+            number_format: fixed.1,
+            ..follows
+        };
+        assert_eq!(chosen.formats(Languages::Off), fixed);
+    }
 
     #[test]
     fn bmc100_platform_default_constructs_without_panic() {
@@ -1059,9 +1180,115 @@ mod tests {
     async fn fresh_handle() -> (tempfile::TempDir, ConfigHandle) {
         let tmp = tempfile::tempdir().expect("BUG: tempdir creation must succeed in tests");
         let path = tmp.path().join("bmc-config.json");
-        let (handle, _) =
-            ConfigHandle::init(path, 50, 50, 50, 50, bmc_platform::Product::Bmc100).await;
+        let (handle, _) = ConfigHandle::init(
+            path,
+            ConfigDefaults::for_tests(bmc_platform::Product::Bmc100),
+        )
+        .await;
         (tmp, handle)
+    }
+
+    #[tokio::test]
+    async fn a_new_device_follows_the_language_only_once_it_offers_languages() {
+        for (languages, formats) in [
+            (
+                Languages::Offered,
+                (DateLayout::FollowLanguage, NumberStyle::FollowLanguage),
+            ),
+            (
+                Languages::Off,
+                (
+                    DateLayout::Fixed(DateFormat::DdMmYyyyDot),
+                    NumberStyle::Fixed(NumberFormat::SpaceGroupCommaDecimal),
+                ),
+            ),
+        ] {
+            let tmp = tempfile::tempdir().expect("BUG: tempdir creation must succeed in tests");
+            let defaults = ConfigDefaults {
+                languages,
+                ..ConfigDefaults::for_tests(bmc_platform::Product::Bmc100)
+            };
+            let (handle, _) =
+                ConfigHandle::init(tmp.path().join("bmc-config.json"), defaults).await;
+
+            let localization = handle.localization_config();
+            assert_eq!(
+                (localization.date_format, localization.number_format),
+                formats,
+                "{languages:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_new_devices_first_save_stores_the_localization_init_decided() {
+        let tmp = tempfile::tempdir().expect("BUG: tempdir creation must succeed in tests");
+        let path = tmp.path().join("bmc-config.json");
+        let defaults = ConfigDefaults {
+            languages: Languages::Offered,
+            ..ConfigDefaults::for_tests(bmc_platform::Product::Bmc100)
+        };
+        let (mut handle, _) = ConfigHandle::init(path.clone(), defaults).await;
+        handle.set_brightness(70);
+        handle
+            .save()
+            .await
+            .expect("BUG: a temp dir takes the config");
+
+        let stored: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(&path).expect("BUG: the save wrote the file"),
+        )
+        .expect("BUG: the saved config is JSON");
+        assert_eq!(
+            (
+                &stored["localization"]["date_format"],
+                &stored["localization"]["number_format"]
+            ),
+            (
+                &serde_json::json!("FollowLanguage"),
+                &serde_json::json!("FollowLanguage")
+            ),
+            "the file holds the new device's Follow, not the fixed formats"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_stored_localization_survives_a_boot_offering_languages() {
+        let tmp = tempfile::tempdir().expect("BUG: tempdir creation must succeed in tests");
+        let path = tmp.path().join("bmc-config.json");
+        let (mut handle, _) = ConfigHandle::init(
+            path.clone(),
+            ConfigDefaults::for_tests(bmc_platform::Product::Bmc100),
+        )
+        .await;
+        handle.set_date_format(DateLayout::Fixed(DateFormat::MDYyyySlash));
+        handle.set_number_format(NumberStyle::Fixed(NumberFormat::DotGroupCommaDecimal));
+        handle.set_time_system(TimeSystem::Hour12);
+        handle
+            .save()
+            .await
+            .expect("BUG: a temp dir takes the config");
+
+        let defaults = ConfigDefaults {
+            languages: Languages::Offered,
+            ..ConfigDefaults::for_tests(bmc_platform::Product::Bmc100)
+        };
+        let (booted, _) = ConfigHandle::init(path, defaults).await;
+
+        let localization = booted.localization_config();
+        assert_eq!(
+            (
+                localization.date_format,
+                localization.number_format,
+                localization.time_system
+            ),
+            (
+                DateLayout::Fixed(DateFormat::MDYyyySlash),
+                NumberStyle::Fixed(NumberFormat::DotGroupCommaDecimal),
+                TimeSystem::Hour12
+            ),
+            "the owner's choices, not a new device's Follow"
+        );
     }
 
     /// Regression guard for the `localization_dirty` cohort — every
@@ -1133,8 +1360,11 @@ mod tests {
 
         let dir = tempdir().expect("BUG: tempdir");
         let path = dir.path().join("config.json");
-        let (mut handle, _) =
-            ConfigHandle::init(path, 80, 30, 80, 30, bmc_platform::Product::Bmc100).await;
+        let (mut handle, _) = ConfigHandle::init(
+            path,
+            ConfigDefaults::for_tests(bmc_platform::Product::Bmc100),
+        )
+        .await;
 
         let mut rx = handle.subscribe_scenes_change();
 
@@ -1155,8 +1385,11 @@ mod tests {
 
         let dir = tempdir().expect("BUG: tempdir");
         let path = dir.path().join("config.json");
-        let (mut handle, _) =
-            ConfigHandle::init(path, 80, 30, 80, 30, bmc_platform::Product::Bmc100).await;
+        let (mut handle, _) = ConfigHandle::init(
+            path,
+            ConfigDefaults::for_tests(bmc_platform::Product::Bmc100),
+        )
+        .await;
 
         let mut rx = handle.subscribe_scenes_change();
         handle.save().await.expect("BUG: save must succeed");
@@ -1250,8 +1483,11 @@ mod tests {
             .await
             .expect("BUG: seed legacy file");
 
-        let (mut handle, _) =
-            ConfigHandle::init(path.clone(), 50, 50, 50, 50, bmc_platform::Product::Bmc100).await;
+        let (mut handle, _) = ConfigHandle::init(
+            path.clone(),
+            ConfigDefaults::for_tests(bmc_platform::Product::Bmc100),
+        )
+        .await;
         // Migrated in memory: the running config is the current schema.
         assert_eq!(handle.config.version, CONFIG_VERSION);
         assert_eq!(handle.config.scenes().len(), 1);
@@ -1309,8 +1545,11 @@ mod tests {
             .await
             .expect("BUG: seed newer file");
 
-        let (handle, _) =
-            ConfigHandle::init(path.clone(), 50, 50, 50, 50, bmc_platform::Product::Bmc100).await;
+        let (handle, _) = ConfigHandle::init(
+            path.clone(),
+            ConfigDefaults::for_tests(bmc_platform::Product::Bmc100),
+        )
+        .await;
         assert_eq!(
             handle.config.version, CONFIG_VERSION,
             "runs on a current-schema default"
@@ -1342,8 +1581,11 @@ mod tests {
         let path = dir.path().join("bmc").join("config.json");
         assert!(!path.exists(), "precondition: config must not exist yet");
 
-        let (handle, _) =
-            ConfigHandle::init(path.clone(), 50, 50, 50, 50, bmc_platform::Product::Bmc100).await;
+        let (handle, _) = ConfigHandle::init(
+            path.clone(),
+            ConfigDefaults::for_tests(bmc_platform::Product::Bmc100),
+        )
+        .await;
         assert_eq!(handle.config.version, CONFIG_VERSION);
 
         let on_disk = fs::read_to_string(&path)

@@ -39,12 +39,14 @@ fn install_languages() {
     .expect("BUG: a writable temporary directory");
     let profile = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../assets/intl/profile-languages");
-    // A pack without CLDR data is refused, as its text could not format.
-    std::fs::copy(
-        profile.join("zh/cldr.postcard"),
-        flagless.path().join("cs/cldr.postcard"),
-    )
-    .expect("BUG: the profile's zh pack carries a CLDR blob");
+    // A pack brings its CLDR data and the list of its markers, or it is refused.
+    for file in ["cldr.postcard", "cldr.markers"] {
+        std::fs::copy(
+            profile.join("zh").join(file),
+            flagless.path().join("cs").join(file),
+        )
+        .expect("BUG: the profile's zh pack carries its CLDR blob and marker list");
+    }
 
     // Only the facts, read here and now, so the directory can go once they are.
     let (translations, report) =

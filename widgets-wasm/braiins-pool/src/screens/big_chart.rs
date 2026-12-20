@@ -23,6 +23,7 @@
 //! carry the margins — while the header lines sit in a padded block above it;
 //! BMM101's sits inside the padding.
 
+use bmc_wasm_sdk::figure::Affixed;
 use bmc_wasm_sdk::types::SiPrefix;
 use bmc_wasm_sdk::*;
 
@@ -42,9 +43,6 @@ pub struct BigChartViewData {
     pub bind_hint: parts::BindHint,
     pub worker_states: bool,
     pub data: PoolData,
-    /// Time labels under the chart, as (fraction of the span, text);
-    /// only the Fullscreen layout draws them.
-    pub x_labels: Vec<(f32, String)>,
 }
 
 /// The header line's height in every frame's vertical budget.
@@ -59,13 +57,13 @@ const BMM101_HERO_H: f32 = 26.0;
 
 /// Glyph counts the loading bars stand in for, one per line's own strings.
 mod chars {
-    /// "5m HR (PH/s): 349,8"
-    pub const HERO_PAIR: f32 = 19.0;
+    /// "5m HR: 349,8 PH/s"
+    pub const HERO_PAIR: f32 = 17.0;
     /// "Active Workers: 2 495"
     pub const WORKERS_PAIR: f32 = 21.0;
-    /// "500,0 Ph/s"
+    /// "500,0 PH/s"
     pub const COMPACT_HERO: f32 = 10.0;
-    /// "500,0 Ph/s · 2 495 Workers"
+    /// "500,0 PH/s · 2 495 Workers"
     pub const COMPACT_FULL: f32 = 26.0;
 }
 
@@ -142,7 +140,7 @@ fn small(view: &BigChartViewData) -> Node {
     )
 }
 
-/// Compact one-line header — title left, `X Ph/s · N Workers` right.
+/// Compact one-line header — title left, `X PH/s · N Workers` right.
 fn medium(view: &BigChartViewData) -> Node {
     let header_block = HEADER_H + 2.0 * space::PADDING;
     let chart_h = view.height - header_block - space::GAP;
@@ -295,6 +293,11 @@ fn chart(
         .worker_states
         .then(|| view.data.workers_history.as_option())
         .flatten();
+    let x_labels = if spec.x_band.is_some() {
+        plot::time_axis(history)
+    } else {
+        plot::XLabels::default()
+    };
     let markers = if spec.marker_size.is_some() {
         payout_markers(view, history)
     } else {
@@ -306,7 +309,7 @@ fn chart(
         width,
         height,
         spec,
-        &view.x_labels,
+        &x_labels,
         &markers,
     )
 }
@@ -345,11 +348,11 @@ fn payout_markers(
         .unwrap_or_default()
 }
 
-/// The hashrate hero on its own line: "5m HR (PH/s): 349.8".
+/// The hashrate hero on its own line: "5m HR: 349.8 PH/s".
 fn hashrate_hero(data: &PoolData, size: u32) -> Node {
     match hero_hashrate(data) {
-        Some((label, value)) => parts::stat_pair(&label, &value, color::HASHRATE_VALUE, size),
-        None => parts::placeholder(
+        Some(written) => parts::stat_figure("5m HR: ", &written, color::HASHRATE_VALUE, size),
+        None => parts::unwritten(
             &data.hashrate_5m,
             parts::absent(parts::callout::HASHRATE, size),
             parts::skeleton(chars::HERO_PAIR, size),
@@ -362,7 +365,7 @@ fn workers_pair(view: &BigChartViewData, size: u32) -> Node {
     match view.data.workers.as_option() {
         Some(workers) => parts::stat_pair(
             "Active Workers: ",
-            &format_number!(workers.active, 0),
+            &parts::count(workers.active),
             color::WORKERS,
             size,
         ),
@@ -384,7 +387,7 @@ fn legend(view: &BigChartViewData) -> Node {
     row(props!(gap: 16.0, cross_align: CrossAlign::Center), cells)
 }
 
-/// The Medium frame's right-aligned hero run: `349.8 Ph/s · 2395 Workers`.
+/// The Medium frame's right-aligned hero run: `349.8 PH/s · 2 395 Workers`.
 fn compact_hero(view: &BigChartViewData) -> Node {
     // The run's spans share one paragraph, and a paragraph cannot hold
     // a skeleton node mid-line — while either source is pending,
@@ -393,8 +396,8 @@ fn compact_hero(view: &BigChartViewData) -> Node {
     let workers_pending = view.worker_states
         && view.data.workers.as_option().is_none()
         && !view.data.workers.failed();
-    let Some(hashrate) = view.data.hashrate_5m.as_option() else {
-        return parts::placeholder(
+    let Some(hashrate) = hero_hashrate(&view.data) else {
+        return parts::unwritten(
             &view.data.hashrate_5m,
             parts::absent(parts::callout::HASHRATE, font::BODY),
             parts::skeleton(
@@ -410,16 +413,13 @@ fn compact_hero(view: &BigChartViewData) -> Node {
     if workers_pending {
         return parts::skeleton(chars::COMPACT_FULL, font::BODY);
     }
-    let mut spans = Vec::new();
-    let (value, unit) = hashrate.format_si_parts(4);
-    spans.push(parts::value_span(&value, color::HASHRATE_VALUE));
-    spans.push(span(fmt!(" {unit}"), ()));
+    let mut spans = parts::figure_value_spans(&hashrate, color::HASHRATE_VALUE);
     if view.worker_states
         && let Some(workers) = view.data.workers.as_option()
     {
         spans.push(span(" · ", style!(color: color::SEPARATOR)));
         spans.push(parts::value_span(
-            &format_number!(workers.active, 0),
+            &parts::count(workers.active),
             color::WORKERS,
         ));
         spans.push(span(
@@ -434,21 +434,15 @@ fn compact_hero(view: &BigChartViewData) -> Node {
     parts::text_run(spans, font::BODY)
 }
 
-/// The hashrate hero as (label, value): the label names the SI unit the
-/// value is scaled to, so the pair never drifts apart.
-fn hero_hashrate(data: &PoolData) -> Option<(String, String)> {
-    data.hashrate_5m.as_option().map(|hashrate| {
-        let (value, unit) = hashrate.format_si_parts(4);
-        (fmt!("5m HR ({unit}): "), value)
-    })
+fn hero_hashrate(data: &PoolData) -> Option<Affixed> {
+    parts::hashrate_figure(&data.hashrate_5m)
 }
 
 /// The prefix of the unit the hero names, so the chart's ticks can count in it.
 fn hero_prefix(data: &PoolData) -> Option<SiPrefix> {
     data.hashrate_5m
         .as_option()
-        .copied()
-        .and_then(plot::si_prefix)
+        .map(|hashrate| hashrate.si_prefix(parts::HASHRATE_DIGITS))
 }
 
 #[cfg(test)]
@@ -458,7 +452,7 @@ mod tests {
 
     use super::*;
     use crate::screens::fixtures;
-    use crate::screens::tree::texts;
+    use crate::screens::tree::{chart_texts, texts};
 
     #[wasm_test]
     fn the_bmm101_frame_reads_top_down_as_designed() {
@@ -470,7 +464,7 @@ mod tests {
                 "(".to_owned(),
                 "user.braiins".to_owned(),
                 ")".to_owned(),
-                "5m HR (PH/s): 500,0".to_owned(),
+                format!("5m HR: 500,0{NBSP}PH/s"),
                 format!("Active Workers: 1{NBSP}628"),
             ]
         );
@@ -502,13 +496,31 @@ mod tests {
     }
 
     #[wasm_test]
+    fn only_the_fullscreen_chart_writes_time_marks() {
+        system::set_current(
+            system::SnapshotBuilder::new()
+                .timezone("UTC")
+                .time_format(system::TimeFormat::Hour24)
+                .build(),
+        );
+        let time_marks = |bucket| {
+            let view = fixtures::sample_big_chart(bucket, true, 5.0);
+            chart_texts(&big_chart_view(&view))
+                .expect("BUG: every bound frame with history draws a chart")
+                .into_iter()
+                .filter(|text| text.contains(':'))
+                .count()
+        };
+
+        assert_eq!(time_marks(SizeBucket::Full), plot::TIME_AXIS_MARKS);
+        assert_eq!(time_marks(SizeBucket::Large), 0);
+    }
+
+    #[wasm_test]
     fn the_bmm101_frame_drops_the_workers_with_worker_states_off() {
         let view = fixtures::sample_big_chart(SizeBucket::Bmm101, false, 5.0);
         let texts = texts(&big_chart_view(&view));
-        assert_eq!(
-            texts.last().map(String::as_str),
-            Some("5m HR (PH/s): 500,0")
-        );
+        assert_eq!(texts.last(), Some(&format!("5m HR: 500,0{NBSP}PH/s")));
     }
 
     #[wasm_test]

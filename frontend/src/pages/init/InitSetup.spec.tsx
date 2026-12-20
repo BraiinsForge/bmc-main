@@ -31,11 +31,12 @@ import { mocks } from '@/proto/transport';
 import { store } from '@/store';
 import type { ServiceMocks } from '@/lib/proto';
 import { proto, timezones } from '@/mocks';
-import { deckCapabilities } from '@/pages/workspace/Display/capabilities.fixture';
+import { deckCapabilities, deckSystemWire } from '@/pages/workspace/Display/capabilities.fixture';
 import type { Capabilities } from '@/lib/system';
 
-// `mocks.service` wants every method typed; at runtime it only registers what we
-// pass. This lets us register a typed subset.
+// `mocks.service` wants every method typed;
+// at runtime it only registers what we pass.
+// This lets us register a typed subset.
 type AnyService = Parameters<typeof mocks.service>[0];
 function registerMocks<S extends AnyService>(service: S, methods: Partial<ServiceMocks<S>>): void {
     mocks.service(service, methods as ServiceMocks<S>);
@@ -81,6 +82,16 @@ function stubReplace(): ReturnType<typeof rstest.fn> {
     return replace;
 }
 
+/**
+ * Boots the store as a device whose languages
+ * are on, or as one without them.
+ */
+function bootOffering(i18n: boolean): void {
+    Object.assign(window, { SYSTEM: { ...deckSystemWire(), i18n } });
+    store.boot();
+    Reflect.deleteProperty(window, 'SYSTEM');
+}
+
 function renderPage() {
     return render(
         <HelmetProvider>
@@ -95,6 +106,7 @@ function renderPage() {
 
 afterEach(() => {
     cleanup();
+    bootOffering(false);
     mocks.clear();
     rstest.restoreAllMocks();
     Object.defineProperty(window, 'location', { configurable: true, value: REAL_LOCATION });
@@ -137,6 +149,64 @@ describe('InitSetup', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Save and Continue' }));
 
         await waitFor(() => expect(load).toHaveBeenCalledTimes(1));
+    });
+
+    test('a setup can have dates follow the language', async () => {
+        let received: pb.SettingsRequest | undefined;
+        installMocks(deck, ({ req }) => {
+            received = req;
+            return {};
+        });
+        rstest.spyOn(store, 'loadFormats').mockResolvedValue();
+        bootOffering(true);
+        renderPage();
+
+        fireEvent.click(await screen.findByText('DD.MM.YYYY'));
+        fireEvent.click(await screen.findByText('Follow the language'));
+        fireEvent.click(screen.getByRole('button', { name: 'Save and Continue' }));
+
+        await waitFor(() => expect(received).toBeDefined());
+        expect(received?.dateFormat).toBe(pb.DateFormat.FOLLOW_LANGUAGE);
+    });
+
+    test('a setup can have numbers follow the language', async () => {
+        let received: pb.SettingsRequest | undefined;
+        installMocks(deck, ({ req }) => {
+            received = req;
+            return {};
+        });
+        rstest.spyOn(store, 'loadFormats').mockResolvedValue();
+        bootOffering(true);
+        renderPage();
+
+        fireEvent.click(await screen.findByText('1 234 567,89'));
+        fireEvent.click(await screen.findByText('Follow the language'));
+        fireEvent.click(screen.getByRole('button', { name: 'Save and Continue' }));
+
+        await waitFor(() => expect(received).toBeDefined());
+        expect(received?.numberFormat).toBe(pb.NumberFormat.FOLLOW_LANGUAGE);
+    });
+
+    test('a setup without the languages offers no layout that follows them', async () => {
+        installMocks(deck, () => ({}));
+        rstest.spyOn(store, 'loadFormats').mockResolvedValue();
+        renderPage();
+
+        fireEvent.click(await screen.findByText('DD.MM.YYYY'));
+
+        expect(await screen.findByText('M/D/YYYY')).toBeDefined();
+        expect(screen.queryByText('Follow the language')).toBeNull();
+    });
+
+    test('a setup without the languages offers no number format that follows them', async () => {
+        installMocks(deck, () => ({}));
+        rstest.spyOn(store, 'loadFormats').mockResolvedValue();
+        renderPage();
+
+        fireEvent.click(await screen.findByText('1 234 567,89'));
+
+        expect(await screen.findByText('1,234,567.89')).toBeDefined();
+        expect(screen.queryByText('Follow the language')).toBeNull();
     });
 
     test('saving a miner sends the pool and network and leaves for the site root', async () => {

@@ -20,6 +20,7 @@
 
 //! The upcoming race weekend: where it is run, and when.
 
+use bmc_wasm_sdk::prelude::*;
 use bmc_wasm_sdk::types::Length;
 use bmc_wasm_sdk::*;
 
@@ -151,16 +152,12 @@ fn third(bucket: SizeBucket) -> f32 {
 }
 
 fn count(value: Option<u16>) -> Option<String> {
-    value.map(|value| fmt!("{}", value))
+    value.and_then(parts::count)
 }
 
 /// A distance in the operator's own units — kilometres, or miles.
-fn distance(value: Option<Length>, decimals: u32) -> Option<String> {
-    value.map(|value| value.format(decimals))
-}
-
-fn session_time(at: Option<LocalDateTime>) -> Option<String> {
-    at.map(|at| fmt!("{} {}", at.weekday_short(), parts::clock(at)))
+fn distance(value: Option<Length>, decimals: usize) -> Option<String> {
+    value.and_then(|value| value.figure(decimals).format_text())
 }
 
 fn info_row(label: &str, value: Option<&str>, layout: Layout) -> Node {
@@ -196,7 +193,7 @@ fn schedule_rows(race: &NextRace, layout: Layout) -> Vec<Node> {
     if let (Schedule::DatedSessions, Some(start)) = (layout.schedule, race.date_start) {
         rows.push(info_row(
             "Date",
-            Some(&parts::date_range(start, race.date_end)),
+            parts::date_range(start, race.date_end).as_deref(),
             layout,
         ));
     }
@@ -204,7 +201,7 @@ fn schedule_rows(race: &NextRace, layout: Layout) -> Vec<Node> {
     for session in &race.sessions {
         rows.push(parts::stat_row(
             &session.name,
-            session_time(session.starts_at).as_deref(),
+            session.starts_at.and_then(parts::session_when).as_deref(),
             layout.info_font,
             layout.labels,
             Yields::Label,
@@ -277,7 +274,7 @@ fn track_map(race: &NextRace, bucket: SizeBucket) -> Node {
 fn header(race: &NextRace, bucket: SizeBucket, layout: Layout) -> Node {
     let dates = race
         .date_start
-        .map(|start| parts::date_range(start, race.date_end));
+        .and_then(|start| parts::date_range(start, race.date_end));
     let content = match bucket {
         SizeBucket::Full | SizeBucket::Large | SizeBucket::Bmm101 => vec![
             parts::title("Next Race", bucket),

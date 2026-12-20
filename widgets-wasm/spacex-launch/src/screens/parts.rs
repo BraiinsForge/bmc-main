@@ -21,7 +21,6 @@
 //! Reusable layout pieces: the label/value tables and the rocket panel.
 
 use bmc_wasm_sdk::*;
-use std::time::Duration;
 
 use crate::model::LaunchData;
 
@@ -58,10 +57,6 @@ impl RowStyle {
     }
 }
 
-/// From here out the countdown drops its seconds,
-/// so three digits of days still fit the narrowest table.
-const SECONDS_UNDER: Duration = Duration::from_hours(100 * 24);
-
 /// The countdown to the net time, and the status beside it.
 /// Computed per render, so the timer keeps ticking between nexus refreshes;
 /// once the net time passes, the status reads `Launched`.
@@ -72,10 +67,28 @@ pub(super) fn countdown(data: &LaunchData, now_secs: i64) -> (String, &str) {
     } else {
         "Launched"
     };
-    let with_seconds = u64::try_from(remaining).is_ok_and(|secs| secs < SECONDS_UNDER.as_secs());
-    // One line: a countdown broken between its units misreads.
-    let countdown = typography::unbroken(format_duration(remaining, with_seconds));
-    (countdown, status)
+    (launch_clock(remaining), status)
+}
+
+/// The time left as a launch countdown writes it, in no language:
+/// `T-30:01:54:05` in days, hours, minutes and seconds, `T-0` once it is up.
+/// Every field takes at least two digits, so `T-00:20:…` does not read as `T-0`.
+/// All four always show, as a three-field `T-120:05:30` would read as hours, minutes and seconds.
+fn launch_clock(remaining_secs: i64) -> String {
+    if remaining_secs <= 0 {
+        return String::from("T-0");
+    }
+    let mut out = String::from("T-");
+    format::push_pad2(&mut out, remaining_secs.div_euclid(86_400));
+    for part in [
+        remaining_secs.rem_euclid(86_400).div_euclid(3_600),
+        remaining_secs.rem_euclid(3_600).div_euclid(60),
+        remaining_secs.rem_euclid(60),
+    ] {
+        out.push(':');
+        format::push_pad2(&mut out, part);
+    }
+    out
 }
 
 fn table_row(label: &str, value: &str, style: RowStyle) -> Node {

@@ -64,11 +64,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("BUG: tempdir");
         let (handle, _) = ConfigHandle::init(
             dir.path().join("config.json"),
-            80,
-            30,
-            80,
-            30,
-            bmc_platform::Product::Bmc100,
+            crate::config::ConfigDefaults::for_tests(bmc_platform::Product::Bmc100),
         )
         .await;
         let (scene_id, widget_id) = handle

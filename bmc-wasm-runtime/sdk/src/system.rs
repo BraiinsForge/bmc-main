@@ -31,11 +31,12 @@
 //! lifecycle hook fires on system-snapshot changes (sibling of `on_params_update`
 //! for the system channel); diff `current()` vs `previous()` inside the hook
 //! to react only to fields whose value actually changed.
+//! The device language is one of them: [`Snapshot::language`].
 
 // `SystemFieldKind` stays out: it tags the wire entries, which only the reader walks.
 pub use bmc_wasm_protocol::system::{
-    DateFormat, NextAlarmView, NumberFormat, Snapshot, SnapshotBuilder, TemperatureUnit,
-    TimeFormat, UnitSystem, Weekday,
+    DateFormat, DateLayout, NextAlarmView, NumberFormat, NumberStyle, Snapshot, SnapshotBuilder,
+    TemperatureUnit, TimeFormat, UnitSystem, Weekday,
 };
 
 // `FromHostBytes` lets the generic snapshot cache construct `Snapshot`

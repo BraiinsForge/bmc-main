@@ -18,10 +18,9 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
-use bmc_wasm_sdk::types::{Hashrate, SiPrefix};
+use bmc_wasm_sdk::types::{Availability, Hashrate, SiPrefix};
 use bmc_wasm_sdk::ufmt;
 use mining::hashboards::JsonLookup;
-use units::availability::Availability;
 
 use crate::model::{
     BitcoinData, DayHistory, DifficultyStats, Freshness, HashrateStats, PriceStats, Resource,
@@ -53,7 +52,7 @@ fn finite_before_scaling(
     (value * multiplier).is_finite().then_some(value)
 }
 
-// Quoted in EH/s; `format_si` rescales it to H/s, which has to stay finite too.
+// Quoted in EH/s; `figure_si` rescales it to H/s, which has to stay finite too.
 fn finite_network_hashrate(json: &(impl JsonLookup + ?Sized), path: &str) -> Option<Hashrate> {
     let rate = Hashrate::from_si(finite(json, path)?, SiPrefix::Exa);
     rate.as_si(SiPrefix::One).is_finite().then_some(rate)
@@ -99,7 +98,7 @@ pub fn parse(
 ) -> Option<Freshness> {
     let freshness = freshness(json, received_at_secs)?;
     match resource {
-        Resource::Info => parse_info(json, data, parse_date)?,
+        Resource::Info => parse_info(json, data, parse_date, freshness.payload_unix_secs)?,
         Resource::History => parse_history(json, data)?,
     }
     Some(freshness)
@@ -109,7 +108,13 @@ fn parse_info(
     json: &(impl JsonLookup + ?Sized),
     data: &mut BitcoinData,
     parse_date: &impl Fn(&str) -> Option<i64>,
+    payload_unix_secs: Option<i64>,
 ) -> Option<()> {
+    let epoch_block = unsigned(json, "/data/blocks_this_epoch")?;
+    let epoch_block_time_secs = unsigned(json, "/data/epoch_block_time")?;
+    let epoch_secs = epoch_block
+        .checked_mul(epoch_block_time_secs)
+        .and_then(|secs| i64::try_from(secs).ok());
     let price_stats = PriceStats {
         price: Some(finite(json, "/data/btc_price")?),
         change_24h_percent: Some(finite(json, "/data/btc_price_change_24h")?),
@@ -126,8 +131,11 @@ fn parse_info(
             json.str("/data/estimated_adjustment_date")
                 .and_then(|value| parse_date(&value))?,
         ),
-        epoch_block: Some(unsigned(json, "/data/blocks_this_epoch")?),
-        epoch_block_time_secs: Some(unsigned(json, "/data/epoch_block_time")?),
+        epoch_block: Some(epoch_block),
+        epoch_block_time_secs: Some(epoch_block_time_secs),
+        previous_adjustment_at: payload_unix_secs
+            .zip(epoch_secs)
+            .and_then(|(made, epoch)| made.checked_sub(epoch)),
     };
     let hashrate_stats = HashrateStats {
         current: Some(finite_network_hashrate(json, "/data/network_hashrate")?),
@@ -279,6 +287,11 @@ mod tests {
             .expect("BUG: complete Nexus info was stored");
         assert_eq!(stats.previous_adjustment_percent, Some(-2.81));
         assert_eq!(stats.estimated_adjustment_percent, Some(10.4));
+        assert_eq!(
+            stats.previous_adjustment_at,
+            Some(988 - 1_293 * 559),
+            "the epoch counted back from when the payload was made, not when it arrived"
+        );
         assert_eq!(data.blocks_24h, Availability::Available(151));
     }
 

@@ -248,3 +248,137 @@ frames = 24
 
 [shot.knobs]
 Size = "BMM101"
+
+# Figures and dates following the language at each size, in Chinese,
+# which the profile ships, and in Basque, a test pack
+# that writes figures unlike the profile's languages.
+
+[[shot]]
+name = "healthy-full-zh"
+scene = "bmc_gallery::halving_countdown::Healthy"
+frames = 24
+
+[shot.knobs]
+Size = "Fullscreen"
+Numbers = "Follow the language"
+Dates = "Follow the language"
+
+[shot.globals]
+Language = "zh"
+
+[[shot]]
+name = "healthy-large-zh"
+scene = "bmc_gallery::halving_countdown::Healthy"
+frames = 24
+
+[shot.knobs]
+Size = "Large"
+Numbers = "Follow the language"
+Dates = "Follow the language"
+
+[shot.globals]
+Language = "zh"
+
+[[shot]]
+name = "healthy-medium-zh"
+scene = "bmc_gallery::halving_countdown::Healthy"
+frames = 24
+
+[shot.knobs]
+Size = "Medium"
+Numbers = "Follow the language"
+Dates = "Follow the language"
+
+[shot.globals]
+Language = "zh"
+
+[[shot]]
+name = "healthy-small-zh"
+scene = "bmc_gallery::halving_countdown::Healthy"
+frames = 24
+
+[shot.knobs]
+Size = "Small"
+Numbers = "Follow the language"
+Dates = "Follow the language"
+
+[shot.globals]
+Language = "zh"
+
+[[shot]]
+name = "healthy-bmm101-zh"
+scene = "bmc_gallery::halving_countdown::Healthy"
+frames = 24
+
+[shot.knobs]
+Size = "BMM101"
+Numbers = "Follow the language"
+Dates = "Follow the language"
+
+[shot.globals]
+Language = "zh"
+
+[[shot]]
+name = "healthy-full-eu"
+scene = "bmc_gallery::halving_countdown::Healthy"
+frames = 24
+
+[shot.knobs]
+Size = "Fullscreen"
+Numbers = "Follow the language"
+Dates = "Follow the language"
+
+[shot.globals]
+Language = "eu"
+
+[[shot]]
+name = "healthy-large-eu"
+scene = "bmc_gallery::halving_countdown::Healthy"
+frames = 24
+
+[shot.knobs]
+Size = "Large"
+Numbers = "Follow the language"
+Dates = "Follow the language"
+
+[shot.globals]
+Language = "eu"
+
+[[shot]]
+name = "healthy-medium-eu"
+scene = "bmc_gallery::halving_countdown::Healthy"
+frames = 24
+
+[shot.knobs]
+Size = "Medium"
+Numbers = "Follow the language"
+Dates = "Follow the language"
+
+[shot.globals]
+Language = "eu"
+
+[[shot]]
+name = "healthy-small-eu"
+scene = "bmc_gallery::halving_countdown::Healthy"
+frames = 24
+
+[shot.knobs]
+Size = "Small"
+Numbers = "Follow the language"
+Dates = "Follow the language"
+
+[shot.globals]
+Language = "eu"
+
+[[shot]]
+name = "healthy-bmm101-eu"
+scene = "bmc_gallery::halving_countdown::Healthy"
+frames = 24
+
+[shot.knobs]
+Size = "BMM101"
+Numbers = "Follow the language"
+Dates = "Follow the language"
+
+[shot.globals]
+Language = "eu"

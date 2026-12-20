@@ -18,6 +18,6 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
-pub mod availability;
-pub mod format;
-pub mod units;
+//! What the clock widgets' faces share.
+
+pub mod alarm;

@@ -28,11 +28,15 @@ use crate::history::{ChartPoint, ChartWindow};
 use crate::screens::icons;
 use crate::screens::parts::{
     BORDER, CARD_BG, CountSlot, CountStyle, FRAME_H, FRAME_W, GAP, LABEL, LABEL_FONT, METRIC_ICON,
-    PAD, UNAVAILABLE, VALUE_FONT, auth_failures, header, icon, scaled_area_chart, si_parts_or_dash,
-    status_count_font, status_counts,
+    PAD, VALUE_FONT, auth_failures, header, icon, scaled_area_chart, status_count_font,
+    status_counts,
 };
+use crate::screens::reading::{self, Reading, value_row};
 
 const STATUS_ICON: f32 = 32.0;
+/// Four grouped digits in each of the three counts,
+/// `8,888`, still clear the card's edges.
+const STATUS_STEPPED_FONT: u32 = 24;
 const ROW_H: f32 = 184.0;
 const STATUS_W: f32 = 405.0;
 const CHART_W: f32 = 819.0;
@@ -72,17 +76,11 @@ fn grid(data: &DashboardViewData) -> Node {
             row(
                 props!(gap: GAP),
                 [
-                    {
-                        let (v, u) = si_parts_or_dash(data.power.map(|p| p.format_si_parts(3)));
-                        metric_tile("Power", &icons::STAT_POWER, &v, &u)
-                    },
+                    metric_tile("Power", &icons::STAT_POWER, &reading::power(data.power)),
                     metric_tile(
                         "Efficiency",
                         &icons::STAT_EFFICIENCY,
-                        &data
-                            .efficiency
-                            .map_or_else(|| UNAVAILABLE.to_owned(), |e| e.format_value(2)),
-                        data.efficiency.map_or("", |_| MiningEfficiency::UNIT),
+                        &reading::efficiency(data.efficiency, 2),
                     ),
                     temp_tile(data),
                 ],
@@ -114,7 +112,13 @@ fn fleet_status(data: &DashboardViewData) -> Node {
             data.off,
             CountStyle {
                 icon: STATUS_ICON,
-                font: status_count_font(data.ok, data.degraded, data.off, VALUE_FONT, 32),
+                font: status_count_font(
+                    data.ok,
+                    data.degraded,
+                    data.off,
+                    VALUE_FONT,
+                    STATUS_STEPPED_FONT,
+                ),
                 weight: FontWeight::SEMIBOLD,
                 slot: CountSlot::Fit,
                 gap: 6.0,
@@ -148,8 +152,7 @@ fn hashrate(data: &DashboardViewData) -> Node {
     draws.push(Draw::text(
         CHART_W / 2.0,
         ROW_H / 2.0 + 12.0,
-        data.hashrate
-            .map_or_else(|| UNAVAILABLE.to_owned(), |h| h.format_si(3)),
+        reading::hashrate(data.hashrate).text(),
         style!(size: VALUE_FONT, weight: FontWeight::SEMIBOLD, color: WHITE, align: TextAlign::Center, valign: VerticalAlign::Center),
     ));
     col(
@@ -161,7 +164,7 @@ fn hashrate(data: &DashboardViewData) -> Node {
     )
 }
 
-fn metric_tile(label: &str, svg: &Svg, value: &str, unit: &str) -> Node {
+fn metric_tile(label: &str, svg: &Svg, value: &Reading) -> Node {
     card(
         TILE_W,
         vec![
@@ -172,7 +175,7 @@ fn metric_tile(label: &str, svg: &Svg, value: &str, unit: &str) -> Node {
                     icon(svg, METRIC_ICON, LABEL),
                 ],
             ),
-            value_row(value, unit),
+            value_row(value),
         ],
     )
 }
@@ -188,9 +191,9 @@ fn temp_tile(data: &DashboardViewData) -> Node {
             row(
                 props!(gap: 24.0),
                 [
-                    temp_value(data.temp_avg),
-                    temp_value(data.temp_min),
-                    temp_value(data.temp_max),
+                    value_row(&reading::temperature(data.temp_avg)),
+                    value_row(&reading::temperature(data.temp_min)),
+                    value_row(&reading::temperature(data.temp_max)),
                 ],
             ),
         ],
@@ -203,26 +206,6 @@ fn temp_head(label: &str) -> Node {
         [
             text(label, style!(size: LABEL_FONT, color: LABEL)),
             icon(&icons::STAT_TEMP, METRIC_ICON, LABEL),
-        ],
-    )
-}
-
-fn temp_value(temp: Option<Temperature>) -> Node {
-    temp.map_or_else(
-        || value_row(UNAVAILABLE, ""),
-        |t| value_row(&t.format_value(0), "°C"),
-    )
-}
-
-fn value_row(value: &str, unit: &str) -> Node {
-    row(
-        props!(gap: 8.0, cross_align: CrossAlign::Center),
-        [
-            text(
-                value,
-                style!(size: VALUE_FONT, weight: FontWeight::SEMIBOLD, color: WHITE),
-            ),
-            text(unit, style!(size: LABEL_FONT, color: LABEL)),
         ],
     )
 }

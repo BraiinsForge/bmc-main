@@ -16,7 +16,7 @@ Add the widget once per miner to watch several at a time.
 - The widget leads with a Bitcoin band: the 24-hour price change and the current BTC price. The change reads green when
   up and red when down.
 - Below the band a field grid shows hashrate, power consumption, block height, the estimated and previous difficulty
-  adjustments, epoch progress, miner uptime, the fee share over the last 144 blocks, and hashvalue (SAT/TH/day).
+  adjustments, epoch progress, miner uptime, the fee share over the last 144 blocks, and hashvalue (sat/TH/d).
 - The band carries a small sparkline of the last day's price between the change and the price itself.
 
 ### See it on the Mini Miner

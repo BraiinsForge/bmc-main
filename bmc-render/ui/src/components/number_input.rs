@@ -27,7 +27,7 @@
 use ufmt::uwrite;
 
 use crate::colors::{GRAY_40, GRAY_50, GRAY_60, GRAY_80, GRAY_90, RED_50, WHITE, YELLOW_30};
-use crate::components::text::{StyleResult, text};
+use crate::components::text::{SpanOverrides, StyleResult, text};
 use crate::nodes::{ButtonSize, ButtonStyle};
 use crate::props;
 use crate::svg::{ICON_MINUS, ICON_PLUS, ICON_WARN_ALT, ICON_WARN_FILLED};
@@ -85,7 +85,7 @@ pub fn number_input(key: &str, value: i32, p: &NumberInputProps) -> Node {
                     ..Default::default()
                 },
                 PropsData::default(),
-                None,
+                SpanOverrides::default(),
             ),
         ));
     }
@@ -127,7 +127,7 @@ pub fn number_input(key: &str, value: i32, p: &NumberInputProps) -> Node {
                     inset_left: 12.0,
                     ..Default::default()
                 },
-                None,
+                SpanOverrides::default(),
             ),
         ),
         spacer(1.0),
@@ -192,7 +192,7 @@ pub fn number_input(key: &str, value: i32, p: &NumberInputProps) -> Node {
                     ..Default::default()
                 },
                 PropsData::default(),
-                None,
+                SpanOverrides::default(),
             ),
         ));
     }

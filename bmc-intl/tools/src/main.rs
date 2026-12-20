@@ -32,8 +32,10 @@
 //!  - intl bump-formatjs
 //!
 //! A *surface* is a source tree whose message sites are one extraction,
-//! with a translator file in each of the firmware's language packs (`assets/intl/profile-languages/<key>/`):
-//! `system.json` for `host`, every crate that can declare copy, and `web.json` for `web`, the web app.
+//! with a translator file in each of the BMC application's language packs
+//! (`assets/intl/profile-languages/<key>/`): `system.json` for `host`,
+//! every crate that can declare copy, and `web.json` for `web`, the web app.
+//!
 //! The device reads the packs at run time, so the translator file is the only artifact.
 //!
 //! `formatjs` is the CLI `nix/intl/formatjs-cli.nix` builds, on PATH in the dev shell.
@@ -123,13 +125,19 @@ enum Command {
         /// The file to write, such as `assets/intl/profile-languages/zh/units.postcard`.
         out: PathBuf,
     },
+    /// Write the table `CldrUnit` is built from:
+    /// every unit English's patterns place a number by in the pinned cldr-json.
+    CldrUnitEnum {
+        /// The file to write, `bmc-intl/figure/src/cldr_units.rs`.
+        out: PathBuf,
+    },
     /// Print unit patterns as JSON, to review what they hold.
     ShowUnits {
         /// A language with a profile pack, such as `zh`, else a pack's directory or a units file.
         pack: PathBuf,
     },
     /// Move ICU4X to another minor: the workspace's requirements and every locked ICU4X crate,
-    /// `icu4x-datagen`, and the CLDR release the datagen of that minor is tested against.
+    /// `icu4x-datagen`, and the CLDR and Unicode releases the datagen of that minor is tested against.
     ///
     /// The blobs cut from them change with it; `just intl::bump-icu4x` writes them again after.
     BumpIcu4x {
@@ -161,6 +169,7 @@ fn main() -> ExitCode {
             since,
         } => untranslated::run(surfaces, since.as_deref(), &repo),
         Command::CldrUnits { language, out } => cldr::cut(language, out),
+        Command::CldrUnitEnum { out } => cldr::unit_enum(out),
         Command::ShowUnits { pack } => cldr::show(pack, &repo),
         Command::BumpIcu4x { minor } => bump::icu4x(minor, &repo),
         Command::BumpFormatjs { version } => bump::formatjs(version, &repo),
@@ -209,6 +218,7 @@ mod tests {
                 "verify",
                 "untranslated",
                 "cldr-units",
+                "cldr-unit-enum",
                 "show-units",
                 "bump-icu4x",
                 "bump-formatjs"

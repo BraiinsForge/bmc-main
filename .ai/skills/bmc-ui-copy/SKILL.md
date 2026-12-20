@@ -88,6 +88,14 @@ Numbers, dates and durations are formatted with the device's preference-aware he
 values; the ICU `{n, number}` and `{d, date}` styles are not used. The Rust runtime prints a plain integer argument
 ungrouped (`{millis}` with `1234` is `1234`), and so does the web for a simple argument.
 
+### Figures in widgets
+
+- A rate in money — dollars per petahash and day, satoshis per terahash and day — is one composed unit: `Unit::Measure`,
+  the currency code an own part placed like `digital-bit`, per its divisors, as `Hashvalue::figure` builds it. It reads
+  `56.20 USD/PH/d`, never the money parted from what it is per (`USD 56.20/PH/d`).
+- Before choosing how to build a figure, look for an SDK type that already writes that kind of value (`Money`,
+  `Hashrate`, `Hashvalue`, `Ratio`…) and copy its construction.
+
 ## ICU traps the gates refuse
 
 - `#` in a plural or selectordinal branch is the count through the locale's number formatter, grouped ("1,234"). Write
@@ -103,14 +111,16 @@ ungrouped (`{millis}` with `1234` is `1234`), and so does the web for a simple a
 ## The round trip
 
 1. Declare or change the message in code.
-2. `just intl::extract [host|web]` rewrites the surface's translator file in every firmware pack,
+2. `just intl::extract [host|web]` rewrites the surface's translator file in every shipped pack,
    `assets/intl/profile-languages/<key>/system.json` for the host and `web.json` for the web: new entries with
    `"translation": null`, gone entries dropped, `source` and `description` refreshed. Ids of untouched messages survive.
    A language is added by adding its pack: the directory named by `bmc_intl::pack_language` (`zh` for Simplified
    Chinese, never `zh-Hans`; the load report names the spelling when it skips another), its CLDR data from
-   `just intl::pack-data <dir>`, and empty translator files. A regional pack (`zh-SG`) holds every entry, as `extract`
-   writes it, but fills only what differs from its parent (`zh`): a `null` there shows the parent's text. Its CLDR data,
-   unit patterns, name and flags are its own. `extract` also writes the `en-XA` pseudo-locale's pack in
+   `just intl::pack-data <dir>`, and empty translator files. `pack-data` also writes `LICENSE-unicode`, the notice the
+   CLDR data ships with, and `cldr.markers`, which names that data so that a device can refuse a pack lacking some,
+   while the flag's licence goes in a `LICENSE` of the pack's own. A regional pack (`zh-SG`) holds every entry, as
+   `extract` writes it, but fills only what differs from its parent (`zh`): a `null` there shows the parent's text. Its
+   CLDR data, unit patterns, name and flags are its own. `extract` also writes the `en-XA` pseudo-locale's pack in
    `assets/intl/pseudo/en-XA/` whole, every entry respelled. Its CLDR data is English's, which `just intl::cldr-data`
    copies in.
 3. Fill the `null`s. Reuse the terms the files already use; leave product names as they are; match the register of

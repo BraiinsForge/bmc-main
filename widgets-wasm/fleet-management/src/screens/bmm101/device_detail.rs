@@ -21,7 +21,6 @@
 //! One miner on BMM101: address, state, hashrate trend and efficiency as a 2×2 grid.
 //! Nominal hashrate, power, uptime and temperature stay Deck-only.
 
-use bmc_wasm_sdk::types::MiningEfficiency;
 use bmc_wasm_sdk::*;
 
 use crate::screens::bmm101::{
@@ -31,6 +30,7 @@ use crate::screens::device_detail::{DeviceDetailData, nominal_ths};
 use crate::screens::parts::{
     BORDER, CARD_BG, LABEL, UNAVAILABLE, icon, scaled_area_chart, status_glyph,
 };
+use crate::screens::reading;
 use crate::summary::DeviceStatus;
 
 const STATE_ICON: f32 = 22.0;
@@ -40,9 +40,6 @@ pub fn device_detail_view(m: Bmm101, d: &DeviceDetailData) -> Node {
     let gap = m.px(TILE_GAP);
     let tile_w = (m.body_width() - gap) / 2.0;
     let tile_h = (m.body_height() - gap) / 2.0;
-    let efficiency = d
-        .efficiency
-        .map_or_else(|| UNAVAILABLE.to_owned(), |e| e.format_value(2));
     frame(
         m,
         back_header(m, &fmt!("{} - {}", d.model, d.hostname), None),
@@ -66,11 +63,7 @@ pub fn device_detail_view(m: Bmm101, d: &DeviceDetailData) -> Node {
                             tile_h,
                             vec![
                                 tile_label(m, "Efficiency"),
-                                value_row(
-                                    m,
-                                    &efficiency,
-                                    d.efficiency.map_or("", |_| MiningEfficiency::UNIT),
-                                ),
+                                value_row(m, &reading::efficiency(d.efficiency, 2)),
                             ],
                         ),
                     ],
@@ -144,8 +137,7 @@ fn hashrate_tile(m: Bmm101, w: f32, h: f32, d: &DeviceDetailData) -> Node {
     draws.push(Draw::text(
         chart_w / 2.0,
         chart_h * 0.64,
-        d.hashrate
-            .map_or_else(|| UNAVAILABLE.to_owned(), |h| h.format_si(3)),
+        reading::hashrate(d.hashrate).text(),
         style!(size: m.font(VALUE_FONT), weight: FontWeight::SEMIBOLD, color: WHITE, align: TextAlign::Center, valign: VerticalAlign::Center),
     ));
     col(

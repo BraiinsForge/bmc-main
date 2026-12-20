@@ -18,7 +18,16 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
+use bmc_wasm_protocol::date_text::{
+    DateShape, NameWidth, TimePiece, TimePrecision, decode_time_parts,
+};
+use bmc_wasm_protocol::figure::{
+    Affixed, Figure, ListText, UnitList, decode_affixed, decode_list_text, encode_figure,
+    encode_unit_list,
+};
+
 use super::{FormatTextProvider, FormatZoneOffsetProvider};
+use crate::calendar::{CalendarDate, LocalDateTime};
 use crate::tz::Tz;
 
 #[link(wasm_import_module = "env")]
@@ -46,6 +55,60 @@ unsafe extern "C" {
         out_ptr: *mut u8,
         out_len: u32,
     ) -> i32;
+    fn host_format_date_by_shape(
+        year: u32,
+        month: u32,
+        day: u32,
+        shape: u32,
+        width: u32,
+        out_ptr: *mut u8,
+        out_len: u32,
+    ) -> i32;
+    fn host_format_date_range(
+        start_year: u32,
+        start_month: u32,
+        start_day: u32,
+        end_year: u32,
+        end_month: u32,
+        end_day: u32,
+        shape: u32,
+        width: u32,
+        out_ptr: *mut u8,
+        out_len: u32,
+    ) -> i32;
+    fn host_format_time_parts(
+        hour: u32,
+        minute: u32,
+        second: u32,
+        precision: u32,
+        out_ptr: *mut u8,
+        out_len: u32,
+    ) -> i32;
+    fn host_format_date_time(
+        year: u32,
+        month: u32,
+        day: u32,
+        hour: u32,
+        minute: u32,
+        second: u32,
+        shape: u32,
+        width: u32,
+        precision: u32,
+        out_ptr: *mut u8,
+        out_len: u32,
+    ) -> i32;
+    fn host_format_figure(
+        figure_ptr: *const u8,
+        figure_len: u32,
+        out_ptr: *mut u8,
+        out_len: u32,
+    ) -> i32;
+    fn host_format_unit_list(
+        units_ptr: *const u8,
+        units_len: u32,
+        out_ptr: *mut u8,
+        out_len: u32,
+    ) -> i32;
     /// Resolve `(tz_name, unix_secs)` to the UTC offset in seconds.
     /// Returns `i32::MIN` when the name is not in the supported timezone list.
     fn host_resolve_tz(name_ptr: *const u8, name_len: u32, unix_secs: i64) -> i32;
@@ -62,6 +125,10 @@ fn read_host_buf(buf: &[u8; 64], len: i32) -> String {
     };
     String::from_utf8_lossy(&buf[..len.min(buf.len())]).into_owned()
 }
+
+/// Fits most dates and figures in one host call,
+/// and a longer one costs a second.
+const READ_HINT: usize = 64;
 
 pub(super) struct Host;
 
@@ -122,6 +189,110 @@ impl FormatTextProvider for Host {
             )
         };
         read_host_buf(&buf, len)
+    }
+
+    fn date(date: CalendarDate, shape: DateShape, width: NameWidth) -> Option<String> {
+        crate::read_host_string(READ_HINT, |out_ptr, out_len| unsafe {
+            host_format_date_by_shape(
+                u32::from(date.year),
+                u32::from(date.month),
+                u32::from(date.day),
+                shape as u32,
+                width as u32,
+                out_ptr,
+                out_len,
+            )
+        })
+    }
+
+    fn date_range(
+        start: CalendarDate,
+        end: CalendarDate,
+        shape: DateShape,
+        width: NameWidth,
+    ) -> Option<String> {
+        crate::read_host_string(READ_HINT, |out_ptr, out_len| unsafe {
+            host_format_date_range(
+                u32::from(start.year),
+                u32::from(start.month),
+                u32::from(start.day),
+                u32::from(end.year),
+                u32::from(end.month),
+                u32::from(end.day),
+                shape as u32,
+                width as u32,
+                out_ptr,
+                out_len,
+            )
+        })
+    }
+
+    fn time_parts(
+        hour: u8,
+        minute: u8,
+        second: u8,
+        precision: TimePrecision,
+    ) -> Option<Vec<TimePiece>> {
+        let bytes = crate::read_host_bytes(READ_HINT, |out_ptr, out_len| unsafe {
+            host_format_time_parts(
+                u32::from(hour),
+                u32::from(minute),
+                u32::from(second),
+                precision as u32,
+                out_ptr,
+                out_len,
+            )
+        })?;
+        decode_time_parts(&bytes)
+    }
+
+    fn date_time(
+        at: LocalDateTime,
+        shape: DateShape,
+        width: NameWidth,
+        precision: TimePrecision,
+    ) -> Option<String> {
+        crate::read_host_string(READ_HINT, |out_ptr, out_len| unsafe {
+            host_format_date_time(
+                u32::from(at.year),
+                u32::from(at.month),
+                u32::from(at.day),
+                u32::from(at.hour),
+                u32::from(at.minute),
+                u32::from(at.second),
+                shape as u32,
+                width as u32,
+                precision as u32,
+                out_ptr,
+                out_len,
+            )
+        })
+    }
+
+    fn figure(figure: &Figure) -> Option<Affixed> {
+        let asked = encode_figure(figure)?;
+        let bytes = crate::read_host_bytes(READ_HINT, |out_ptr, out_len| unsafe {
+            host_format_figure(
+                asked.as_ptr(),
+                crate::ffi_u32(asked.len()),
+                out_ptr,
+                out_len,
+            )
+        })?;
+        decode_affixed(&bytes)
+    }
+
+    fn unit_list(units: &UnitList) -> Option<ListText> {
+        let asked = encode_unit_list(units)?;
+        let bytes = crate::read_host_bytes(READ_HINT, |out_ptr, out_len| unsafe {
+            host_format_unit_list(
+                asked.as_ptr(),
+                crate::ffi_u32(asked.len()),
+                out_ptr,
+                out_len,
+            )
+        })?;
+        decode_list_text(&bytes)
     }
 }
 

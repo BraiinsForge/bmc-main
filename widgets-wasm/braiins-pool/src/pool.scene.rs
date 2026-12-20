@@ -49,6 +49,29 @@ fn only_size(ctx: &mut SceneCtx) -> Option<usize> {
     ctx.select("Size", &labels, 0).get().checked_sub(1)
 }
 
+/// [`stages`] for the frames the Size knob picks.
+fn size_stages<Build: FnOnce() -> Node>(
+    ctx: &mut SceneCtx,
+    ui: &mut Ui,
+    view: impl FnMut(SizeBucket, f32, f32) -> Build,
+) {
+    let only = only_size(ctx);
+    stages(ctx, ui, only, view);
+}
+
+/// [`size_stages`] with the system settings,
+/// for screens that write times or figures.
+fn settings_stages<Build: FnOnce() -> Node>(
+    ctx: &mut SceneCtx,
+    ui: &mut Ui,
+    view: impl FnMut(SizeBucket, f32, f32) -> Build,
+) {
+    // Ahead of the settings group, which everything after it joins.
+    let only = only_size(ctx);
+    system_settings(ctx);
+    stages(ctx, ui, only, view);
+}
+
 /// Each device frame on its own stage, its size handed to the callback:
 /// these screens bake chart geometry into canvas draw lists at build time,
 /// so a view's own width and height have to be the stage's.
@@ -57,12 +80,12 @@ fn only_size(ctx: &mut SceneCtx) -> Option<usize> {
 /// run inside the stage where the asset registrars are live:
 /// these screens draw SVG icons, and building above the stage
 /// registers them against nothing.
-fn size_stages<Build: FnOnce() -> Node>(
+fn stages<Build: FnOnce() -> Node>(
     ctx: &mut SceneCtx,
     ui: &mut Ui,
+    only: Option<usize>,
     mut view: impl FnMut(SizeBucket, f32, f32) -> Build,
 ) {
-    let only = only_size(ctx);
     ctx.wrapping_flow(
         ui,
         viewports()
@@ -101,7 +124,7 @@ fn bind_url_knob(ctx: &mut SceneCtx) -> String {
 fn overview(ctx: &mut SceneCtx, ui: &mut Ui) {
     let worker_states = ctx.toggle("Worker states", true).get();
     let spread = spread_knob(ctx);
-    size_stages(ctx, ui, |bucket, width, height| {
+    settings_stages(ctx, ui, |bucket, width, height| {
         let view = OverviewViewData {
             width,
             height,
@@ -111,15 +134,29 @@ fn overview(ctx: &mut SceneCtx, ui: &mut Ui) {
     });
 }
 
+/// The span in seconds the chart's history is stretched to.
+/// Past a day the time axis turns from times of day to dates.
+fn window_knob(ctx: &mut SceneCtx) -> i64 {
+    const WINDOWS: [(&str, i64); 2] = [
+        ("12 hours", fixtures::HISTORY_SECS),
+        ("7 days", 7 * 24 * 3_600),
+    ];
+    let labels = WINDOWS.map(|(label, _)| label);
+    WINDOWS[ctx.select("Window", &labels, 0).get()].1
+}
+
 #[scene]
 fn big_chart(ctx: &mut SceneCtx, ui: &mut Ui) {
     let worker_states = ctx.toggle("Worker states", true).get();
     let spread = spread_knob(ctx);
-    size_stages(ctx, ui, |bucket, width, height| {
+    let window = window_knob(ctx);
+    settings_stages(ctx, ui, |bucket, width, height| {
+        let data = fixtures::stretched(fixtures::sample_data(spread), window);
         let view = BigChartViewData {
             width,
             height,
-            ..fixtures::sample_big_chart(bucket, worker_states, spread)
+            worker_states,
+            ..fixtures::big_chart_with(bucket, data)
         };
         move || big_chart::big_chart_view(&view)
     });
@@ -215,7 +252,7 @@ fn big_chart_loading(ctx: &mut SceneCtx, ui: &mut Ui) {
 
 #[scene]
 fn big_chart_empty(ctx: &mut SceneCtx, ui: &mut Ui) {
-    size_stages(ctx, ui, |bucket, width, height| {
+    settings_stages(ctx, ui, |bucket, width, height| {
         let view = BigChartViewData {
             width,
             height,

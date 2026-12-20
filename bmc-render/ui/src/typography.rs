@@ -20,8 +20,9 @@
 
 //! The typographic characters a widget sets, by name rather than by escape.
 //!
-//! `NBSP` and `DEGREE` double as what the host's number and temperature
-//! formatting emit, which `bmc_shared_utils::typography` names on its side.
+//! `NBSP`, `ENDASH` and `DEGREE` double as what the host's number,
+//! date and temperature formatting emit,
+//! which `bmc_shared_utils::typography` names on its side.
 //! One definition cannot serve both: the SDK takes shared-utils on native
 //! targets only, so formato never lands in a widget binary.
 

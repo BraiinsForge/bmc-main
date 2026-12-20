@@ -37,6 +37,7 @@ fn modal_tree_with_body_text(text: &str) -> Node {
                 italic: false,
                 underline: false,
                 strikethrough: false,
+                text_transform: None,
             }],
         }];
     }

@@ -21,6 +21,8 @@
 //! The Overview (Data) screen: one thin layout per design size, composing
 //! the shared fragments.
 
+use bmc_wasm_sdk::prelude::*;
+use bmc_wasm_sdk::types::{BitcoinAmount, Currency, CurrencyDisplay, Money};
 use bmc_wasm_sdk::*;
 
 use crate::model::{PoolData, SizeBucket};
@@ -72,16 +74,17 @@ mod budget {
     /// pads and gaps) and its tiles row (label/value/sub with theirs).
     pub const L_PAYOUT: f32 = 104.0;
     pub const L_TILES: f32 = 124.0;
-    /// The Medium frame's three columns, sized to their runs, not their
-    /// content. Each run has a bound — an SI-scaled mantissa beside its unit;
-    /// a sign and eight decimals of bitcoin; a count that condenses past four
-    /// digits — so no column can borrow width off its neighbour and wrap it,
+    /// The Medium frame's three columns, sized to their runs, not their content.
+    /// Each run has a bound: an SI-scaled mantissa beside its unit,
+    /// eight decimals of bitcoin with its sign and the gap a language parts them by,
+    /// and a count that condenses past four digits,
+    /// so no column can borrow width off its neighbour and wrap it,
     /// which is what a longer reward did to the hashrate label.
     ///
     /// The hashrate width is a cap, not a fixed size: the column flexes up
     /// to it, and gives back the 2 px the band's 620 px design width lacks.
-    pub const M_HASHRATE_W: f32 = 190.0;
-    pub const M_REWARD_W: f32 = 208.0;
+    pub const M_HASHRATE_W: f32 = 174.0;
+    pub const M_REWARD_W: f32 = 224.0;
     pub const M_WORKERS_W: f32 = 160.0;
 }
 
@@ -173,15 +176,13 @@ fn bmm101(view: &OverviewViewData) -> Node {
 
 /// The hashrate between its label and 5m sub, centered in what the header leaves.
 fn narrow_hero(view: &OverviewViewData, label_size: u32, sub_size: u32) -> Node {
-    let scaled = hashrate_strings(&view.data);
-    let slot = parts::Slot::scaled(
-        scaled
-            .as_ref()
-            .map(|(value, unit)| (value.as_str(), unit.as_str())),
+    let written = parts::hashrate_figure(&view.data.hashrate_5m);
+    let slot = parts::Slot::new(
+        written.as_ref().map(parts::Shown::Figure),
         &view.data.hashrate_5m,
     );
     let hero = match slot {
-        parts::Slot::Value { value, unit } => parts::hero_value(value, unit, label_size),
+        parts::Slot::Value(value) => parts::hero_value(value, label_size),
         parts::Slot::Loading => parts::skeleton_value(chars::HASHRATE, font::HERO),
         parts::Slot::Unavailable => {
             parts::absent_value(parts::callout::UNAVAILABLE, font::HERO, label_size)
@@ -280,7 +281,15 @@ fn large(view: &OverviewViewData) -> Node {
         ),
     ];
     rows.push(match view.data.hashrate_history.as_option() {
-        Some(history) => plot::line_chart(history, None, content_w, spark_h, &SPARKLINE, &[], &[]),
+        Some(history) => plot::line_chart(
+            history,
+            None,
+            content_w,
+            spark_h,
+            &SPARKLINE,
+            &plot::XLabels::default(),
+            &[],
+        ),
         None => parts::placeholder(
             &view.data.hashrate_history,
             parts::absent_block(content_w, spark_h, parts::callout::HISTORY, font::BODY),
@@ -352,7 +361,7 @@ fn full(view: &OverviewViewData) -> Node {
             main_w,
             chart_h,
             &spec,
-            &[],
+            &plot::XLabels::default(),
             &[],
         ));
     } else {
@@ -387,24 +396,22 @@ fn full(view: &OverviewViewData) -> Node {
 /// The SI unit rides with the value, so the title holds still as the scale moves.
 const HASHRATE_LABEL: &str = "Hashrate";
 
-/// The hashrate as (value, SI unit), absent until the source answers.
-fn hashrate_strings(data: &PoolData) -> Option<(String, String)> {
-    data.hashrate_5m
-        .as_option()
-        .map(|hashrate| hashrate.format_si_parts(4))
+/// A bitcoin amount behind its sign, down to the satoshi: "₿0.17046800".
+fn bitcoin(amount: BitcoinAmount) -> Option<String> {
+    Money::from(amount)
+        .figure(CurrencyDisplay::Symbol, Currency::Bitcoin.decimals())
+        .format_text()
 }
 
 /// The hashrate stat block, dot-led in the layouts that pair it with the
 /// chart's own legend colour.
 fn hashrate_block(data: &PoolData, dot: Option<Color>, gaps: parts::StatGaps) -> Node {
-    let scaled = hashrate_strings(data);
+    let written = parts::hashrate_figure(&data.hashrate_5m);
     parts::stat_block(
         dot,
         HASHRATE_LABEL,
-        parts::Slot::scaled(
-            scaled
-                .as_ref()
-                .map(|(value, unit)| (value.as_str(), unit.as_str())),
+        parts::Slot::new(
+            written.as_ref().map(parts::Shown::Figure),
             &data.hashrate_5m,
         ),
         Some("5m Average"),
@@ -416,16 +423,17 @@ fn hashrate_block(data: &PoolData, dot: Option<Color>, gaps: parts::StatGaps) ->
 fn reward_block(data: &PoolData, gaps: parts::StatGaps) -> Node {
     match data.rewards.as_option() {
         Some(rewards) => {
-            let btc = rewards.today_btc.format_with_sign();
-            let usd = format_number!(rewards.today_usd, 2);
+            let btc = bitcoin(rewards.today_btc);
+            let usd = Money::new(rewards.today_usd, Currency::UsDollar)
+                .figure(CurrencyDisplay::Code, Currency::UsDollar.decimals())
+                .format_text()
+                .map(|usd| fmt!("≈ {}", usd.as_str()));
             parts::stat_block(
                 None,
                 "Today’s Reward",
-                parts::Slot::Value {
-                    value: &btc,
-                    unit: None,
-                },
-                Some(&fmt!("≈ {usd} USD")),
+                parts::Slot::new(btc.as_deref().map(parts::Shown::Text), &data.rewards),
+                // An answer the language cannot write leaves the line empty, not loading.
+                Some(usd.as_deref().unwrap_or_default()),
                 gaps,
                 chars::REWARD,
             )
@@ -458,6 +466,7 @@ fn payout_body(data: &PoolData, gaps: parts::StatGaps) -> Node {
                     RelTimeFormat {
                         length: RelTimeLength::Long,
                         segments: RelTimeSegments::Single,
+                        breaks: RelTimeBreaks::Anywhere,
                     },
                     RelTimeClamp::RemainingOnly,
                     style!(size: font::BODY, weight: FontWeight::SEMIBOLD, color: color::TEXT, line_height: 1.0)
@@ -495,17 +504,18 @@ fn payout_body(data: &PoolData, gaps: parts::StatGaps) -> Node {
         None => (parts::skeleton_meter(), gaps),
     };
     let last_line = match data.payouts.as_option() {
-        Some(payouts) => match payouts.last() {
-            Some(payout) => parts::text_run(
+        Some(payouts) => match payouts.last().map(|payout| bitcoin(payout.amount_btc)) {
+            Some(Some(amount)) => parts::text_run(
                 vec![
                     span("Last payout: ", ()),
                     span(
-                        payout.amount_btc.format_with_sign(),
+                        amount,
                         style!(weight: FontWeight::SEMIBOLD, color: color::TEXT),
                     ),
                 ],
                 font::BODY,
             ),
+            Some(None) => parts::absent(parts::callout::LAST_PAYOUT, font::BODY),
             None => parts::absent("No payouts yet", font::BODY),
         },
         None => parts::placeholder(
@@ -519,6 +529,7 @@ fn payout_body(data: &PoolData, gaps: parts::StatGaps) -> Node {
 
 #[cfg(test)]
 mod tests {
+    use bmc_wasm_sdk::typography::NBSP;
     use bmc_wasm_sdk::wasm_test;
 
     use super::*;
@@ -534,10 +545,23 @@ mod tests {
             texts(&overview_view(&view)),
             [
                 BMM101_HEADER.as_slice(),
-                &["Hashrate", "500,0 PH/s", "5m Average"]
+                &["Hashrate", &format!("500,0{NBSP}PH/s"), "5m Average"]
             ]
             .concat()
         );
+    }
+
+    #[wasm_test]
+    fn the_reward_reads_in_bitcoin_and_its_estimate_in_dollars() {
+        let view = fixtures::sample_overview(SizeBucket::Large, true, 5.0);
+        let texts = texts(&overview_view(&view));
+        for expected in [
+            "₿0,17046800".to_owned(),
+            fmt!("≈ USD{}10,04", NBSP),
+            "Last payout: ₿0,00038000".to_owned(),
+        ] {
+            assert!(texts.contains(&expected), "{expected} in {texts:?}");
+        }
     }
 
     #[wasm_test]

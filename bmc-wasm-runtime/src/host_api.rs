@@ -900,6 +900,10 @@ pub(crate) struct FrameScheduleState {
     /// Boundary-cadence wake for host-rendered time nodes; uncapped by animations.
     pub host_frame_delay_ms: Option<u32>,
 
+    /// The host's formatter changed, so the text it words itself is stale.
+    /// A replay re-words it; the widget's own text waits for its `on_system_update`.
+    pub host_text_stale: bool,
+
     /// Frame poll cadence (ms) capping the effective wake while animations
     /// are active. Set from `RuntimeConfig::animation_frame_delay_ms`.
     pub animation_frame_delay_ms: u32,
@@ -925,6 +929,7 @@ impl FrameScheduleState {
             has_active_animations: false,
             interaction_pending: false,
             host_frame_delay_ms: None,
+            host_text_stale: false,
             animation_frame_delay_ms: bmc_render::animation::DEFAULT_ANIMATION_FRAME_DELAY_MS,
             deferred_wasm_render_at_ms: None,
             last_wasm_render_at_ms: 0,
@@ -937,6 +942,7 @@ impl FrameScheduleState {
         self.has_active_animations = false;
         self.interaction_pending = false;
         self.host_frame_delay_ms = None;
+        self.host_text_stale = false;
     }
 
     /// Request a full-WASM render after `delay_ms` (monotonic `now`).
@@ -987,7 +993,7 @@ impl FrameScheduleState {
     /// every frame in between, and [`Self::deferred_wasm_render_at_ms`] already
     /// forces the guest run once that deadline elapses.
     pub fn is_animation_only_frame(&self) -> bool {
-        (self.has_active_animations || self.host_frame_delay_ms.is_some())
+        (self.has_active_animations || self.host_frame_delay_ms.is_some() || self.host_text_stale)
             && !self.interaction_pending
             && self.widget_delay_ms.is_none_or(|delay_ms| delay_ms > 0)
     }
@@ -1366,8 +1372,8 @@ pub(crate) struct HostState {
     pub network_info: NetworkInfo,
 
     /// The host's own formatter, for the text the host words rather than the widget.
-    /// The process-wide one for the device language the embedder hands in,
-    /// so a widget costs a pointer and a frame takes no lock; widgets do not see it.
+    /// The process-wide one for the language the system snapshot carries,
+    /// so a widget costs a pointer and a frame takes no lock.
     pub(crate) host_intl: std::sync::Arc<bmc_intl::Intl>,
 
     /// Third channel of the same shape as `params` and `system`.
@@ -1569,6 +1575,16 @@ impl HostState {
             .is_some()
     }
 
+    /// Swap in the formatter for `language`, which words the host's own text
+    /// and cases the widget text that asks to be cased.
+    /// Whether it changed, as [`crate::SystemDelivered::host_text_stale`] reports.
+    pub(crate) fn set_language(&mut self, language: bmc_intl::Language) -> bool {
+        let formatter = bmc_intl::shared_formatter(language);
+        let changed = !std::sync::Arc::ptr_eq(&self.host_intl, &formatter);
+        self.host_intl = formatter;
+        changed
+    }
+
     /// Close every WebSocket that spent a slot whose account `incoming` changes.
     ///
     /// A service such as Home Assistant keeps a socket authenticated
@@ -1607,6 +1623,14 @@ impl HostState {
     pub fn reads_ws_host_close(&self) -> bool {
         self.widget_protocol_version
             .is_some_and(|version| version >= bmc_wasm_protocol::WS_HOST_CLOSE_PROTOCOL)
+    }
+
+    /// Whether the widget reads dates and numbers that follow
+    /// the language; not before its version is known.
+    #[must_use]
+    pub fn reads_follow_language(&self) -> bool {
+        self.widget_protocol_version
+            .is_some_and(|version| version >= bmc_wasm_protocol::FOLLOW_LANGUAGE_PROTOCOL)
     }
 
     /// Whether the widget takes a WebSocket message as text the host checked;
@@ -2248,6 +2272,7 @@ mod tests {
                 static_hash: StaticHash(1),
                 layout: LayoutKey(0),
                 assets: AssetGeneration::Unchanging,
+                wording: (bmc_intl::Language::EN_GB, 0),
             }),
             has_static_content: true,
             scrolling: false,
@@ -2682,6 +2707,19 @@ mod tests {
         assert!(
             !s.is_animation_only_frame(),
             "no animations → not even animatable"
+        );
+    }
+
+    #[test]
+    fn stale_host_text_owes_one_replay() {
+        let mut s = schedule(33);
+        s.host_text_stale = true;
+        assert!(s.is_animation_only_frame());
+
+        s.begin_render_frame();
+        assert!(
+            !s.is_animation_only_frame(),
+            "a frame re-words the host's text, so the next one runs the guest again"
         );
     }
 

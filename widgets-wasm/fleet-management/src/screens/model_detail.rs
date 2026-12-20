@@ -25,19 +25,22 @@ use crate::history::{ChartPoint, ChartWindow};
 use crate::screens::icons;
 use crate::screens::parts::{
     BACK_CHIP, Cell, Column, Crumb, DECK_PAGER, DECK_TABLE, FRAME_H, FRAME_W, Fit, GAP, LABEL,
-    LABEL_FONT, METRIC_ICON, PAD, TABLE_MAX_W, UNAVAILABLE, area_chart, back_button, breadcrumb,
-    column_table, head_label, icon, pager, si_parts_or_dash, status_glyph,
+    LABEL_FONT, METRIC_ICON, PAD, TABLE_MAX_W, area_chart, back_button, breadcrumb, column_table,
+    head_label, icon, pager, status_glyph,
 };
+use crate::screens::reading::{self, Reading};
 use crate::summary::DeviceStatus;
 use crate::view::{CrumbTarget, PagerScope, crumb_click_id};
 
 // Column widths within the table card.
-const COL_HOST: f32 = 356.0;
-const COL_HASHRATE: f32 = 132.0;
+// The figure columns hold the widest a language writes them, Chinese's `99.9焦耳/TH`,
+// so the hostname gives way first.
+const COL_HOST: f32 = 312.0;
+const COL_HASHRATE: f32 = 148.0;
 const COL_SPARK: f32 = 96.0;
 const SPARK_W: f32 = 80.0;
 const COL_POWER: f32 = 112.0;
-const COL_EFF: f32 = 132.0;
+const COL_EFF: f32 = 160.0;
 const COL_TEMP: f32 = 90.0;
 
 const HOST_FONT: u32 = 24;
@@ -105,8 +108,7 @@ pub fn model_detail_view(data: &ModelDetailViewData) -> Node {
     // its status is laid over where the figures would be instead.
     let hashrate = |r: &DeviceRow| {
         if r.delivering() {
-            let (v, u) = si_parts_or_dash(r.hashrate.map(|h| h.format_si_parts(3)));
-            Cell::Node(value_text(&v, &u))
+            Cell::Node(value_text(&reading::hashrate(r.hashrate)))
         } else {
             Cell::Overflow(status_banner(r.status))
         }
@@ -119,24 +121,12 @@ pub fn model_detail_view(data: &ModelDetailViewData) -> Node {
             )
         })
     };
-    let power = |r: &DeviceRow| {
-        r.figures(|| {
-            let (v, u) = si_parts_or_dash(r.power.map(|p| p.format_si_parts(3)));
-            value_text(&v, &u)
-        })
-    };
-    let efficiency = |r: &DeviceRow| {
-        r.figures(|| {
-            value_text(
-                &r.efficiency
-                    .map_or_else(|| UNAVAILABLE.to_owned(), |e| e.format_value(1)),
-                r.efficiency.map_or("", |_| MiningEfficiency::UNIT),
-            )
-        })
-    };
-    let avg = |r: &DeviceRow| r.figures(|| temp_text(r.avg_temp));
-    let min = |r: &DeviceRow| r.figures(|| temp_text(r.min_temp));
-    let max = |r: &DeviceRow| r.figures(|| temp_text(r.max_temp));
+    let power = |r: &DeviceRow| r.figures(|| value_text(&reading::power(r.power)));
+    let efficiency =
+        |r: &DeviceRow| r.figures(|| value_text(&reading::efficiency(r.efficiency, 1)));
+    let avg = |r: &DeviceRow| r.figures(|| value_text(&reading::temperature(r.avg_temp)));
+    let min = |r: &DeviceRow| r.figures(|| value_text(&reading::temperature(r.min_temp)));
+    let max = |r: &DeviceRow| r.figures(|| value_text(&reading::temperature(r.max_temp)));
     let head = |label| head_label(label, LABEL_FONT);
     let columns = vec![
         Column::single(head("Hostname"), Fit::Fixed(COL_HOST), &host),
@@ -190,7 +180,7 @@ fn detail_header(fleet_name: &str, title: &str, count: usize) -> Node {
                 },
             ]),
             text(
-                fmt!("{count} Devices"),
+                fmt!("{} Devices", reading::count(count).as_str()),
                 style!(size: LABEL_FONT, color: LABEL),
             ),
         ],
@@ -221,16 +211,6 @@ fn temp_head(label: &str) -> Node {
     )
 }
 
-fn value_text(number: &str, unit: &str) -> Node {
-    text(
-        fmt!("{number} {unit}"),
-        style!(size: VALUE_FONT, color: WHITE),
-    )
-}
-
-fn temp_text(temp: Option<Temperature>) -> Node {
-    temp.map_or_else(
-        || value_text(UNAVAILABLE, ""),
-        |t| value_text(&t.format_value(0), "°C"),
-    )
+fn value_text(reading: &Reading) -> Node {
+    text(reading.text(), style!(size: VALUE_FONT, color: WHITE))
 }

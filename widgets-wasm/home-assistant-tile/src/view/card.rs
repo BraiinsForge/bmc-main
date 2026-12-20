@@ -49,6 +49,7 @@ const PRESSED_TINT: f32 = 0.12;
 const SINCE_FORMAT: RelTimeFormat = RelTimeFormat {
     length: RelTimeLength::Long,
     segments: RelTimeSegments::Single,
+    breaks: RelTimeBreaks::Anywhere,
 };
 /// A reading's row, as a share of its font size, with room for descenders.
 const READING_LINE: f32 = 1.2;

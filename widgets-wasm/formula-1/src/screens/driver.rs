@@ -20,6 +20,7 @@
 
 //! One driver's season and their measurements.
 
+use bmc_wasm_sdk::prelude::*;
 use bmc_wasm_sdk::*;
 
 use crate::images::{self, ImageKind};
@@ -145,9 +146,10 @@ fn layout(bucket: SizeBucket) -> Layout {
 }
 
 fn count(value: Option<u8>) -> Option<String> {
-    value.map(|value| fmt!("{}", value))
+    value.and_then(parts::count)
 }
 
+/// Plain digits, as a year is no quantity to group.
 fn year(value: Option<u16>) -> Option<String> {
     value.map(|value| fmt!("{}", value))
 }
@@ -178,8 +180,11 @@ fn naming_rows(driver: &DriverStats, layout: Layout) -> Vec<Node> {
 
 /// Where the driver stands this season.
 fn season_rows(driver: &DriverStats, layout: Layout) -> Vec<Node> {
-    let ranking = driver.ranking.map(|rank| fmt!("#{}", rank));
-    let points = driver.points.map(parts::points);
+    let ranking = driver
+        .ranking
+        .and_then(parts::count)
+        .map(|rank| fmt!("#{rank}"));
+    let points = driver.points.and_then(parts::points);
     vec![
         stat("Ranking", ranking.as_deref(), layout),
         stat("Points", points.as_deref(), layout),
@@ -200,8 +205,8 @@ fn record_rows(driver: &DriverStats, layout: Layout) -> Vec<Node> {
 
 /// Who the driver is, in the operator's own units.
 fn person_rows(driver: &DriverStats, layout: Layout) -> Vec<Node> {
-    let weight = driver.weight.map(|it| it.format(0));
-    let height = driver.height.map(|it| it.format_short(0));
+    let weight = driver.weight.and_then(|it| it.figure(0).format_text());
+    let height = driver.height.and_then(|it| it.format_measured(0));
     vec![
         stat("Age", count(driver.age).as_deref(), layout),
         stat("Weight", weight.as_deref(), layout),

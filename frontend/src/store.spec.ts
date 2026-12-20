@@ -721,19 +721,29 @@ describe('store.formats', () => {
         timeFormat: pb.TimeFormat,
         numberFormat: pb.NumberFormat,
         firstDayOfWeek: pb.Weekday,
-    ) => pb.create(pb.GeneralSettingsDataResponseSchema, { dateFormat, timeFormat, numberFormat, firstDayOfWeek });
+        language?: string,
+    ) =>
+        pb.create(pb.GeneralSettingsDataResponseSchema, {
+            dateFormat,
+            timeFormat,
+            numberFormat,
+            firstDayOfWeek,
+            language,
+        });
 
     const preferred = settings(
         pb.DateFormat.M_D_YYYY_SLASH,
         pb.TimeFormat.TIME_FORMAT_12_HOUR,
         pb.NumberFormat.COMMA_GROUP_DOT_DECIMAL,
         pb.Weekday.SUNDAY,
+        'en-US',
     );
     const preferredFormats = {
         date: pb.DateFormat.M_D_YYYY_SLASH,
         time: pb.TimeFormat.TIME_FORMAT_12_HOUR,
         number: pb.NumberFormat.COMMA_GROUP_DOT_DECIMAL,
         firstDay: pb.Weekday.SUNDAY,
+        language: 'en-US',
     };
 
     afterEach(() => {
@@ -750,6 +760,9 @@ describe('store.formats', () => {
     });
 
     test("an unspecified one keeps the device's default", async () => {
+        Object.assign(window, { SYSTEM: { ...deckSystemWire(), i18n: true } });
+        store.boot();
+        Reflect.deleteProperty(window, 'SYSTEM');
         answerSettings(() =>
             settings(
                 pb.DateFormat.UNSPECIFIED,
@@ -766,6 +779,7 @@ describe('store.formats', () => {
             time: pb.TimeFormat.TIME_FORMAT_24_HOUR,
             number: pb.NumberFormat.SPACE_GROUP_COMMA_DECIMAL,
             firstDay: pb.Weekday.MONDAY,
+            language: 'en-GB',
         });
     });
 
@@ -843,10 +857,11 @@ describe('store.formats', () => {
             time: pb.TimeFormat.TIME_FORMAT_24_HOUR,
             number: pb.NumberFormat.SPACE_GROUP_DOT_DECIMAL,
             firstDay: pb.Weekday.WEDNESDAY,
+            language: 'zh',
         };
         answerSettings(({ conf }) => {
             conf({ delay: 20 });
-            return settings(expected.date, expected.time, expected.number, expected.firstDay);
+            return settings(expected.date, expected.time, expected.number, expected.firstDay, expected.language);
         });
         let atPublish: unknown = null;
         const { unsubscribe } = store.subscribe(s => {

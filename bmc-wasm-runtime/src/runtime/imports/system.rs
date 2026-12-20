@@ -146,7 +146,16 @@ fn register_system_snapshot(linker: &mut Linker<HostState>) -> Result<()> {
          out_ptr: u32,
          out_cap: u32|
          -> std::result::Result<u32, wasmi::Error> {
-            let bytes = caller.data_mut().system.encoded().to_vec();
+            let state = caller.data_mut();
+            let bytes = if state.reads_follow_language() {
+                state.system.encoded().to_vec()
+            } else {
+                let current = state.system.snapshot();
+                crate::system::encode(&crate::system::SystemSnapshot {
+                    settings: current.settings.with_nearest_fixed(&state.host_intl),
+                    ..current.clone()
+                })
+            };
             let needed = bytes.len() as u32;
 
             if out_cap < needed {

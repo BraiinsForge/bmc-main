@@ -95,6 +95,15 @@ fn without_a_precision_a_number_keeps_the_decimals_it_was_written_with() {
 }
 
 #[wasm_test]
+fn a_number_too_long_for_the_host_to_write_reads_as_no_value_not_a_bare_unit() {
+    assert_eq!(
+        reads(Kind::Sensor, &celsius("1e300"), ONE_DECIMAL),
+        Reading::none(),
+        "301 grouped digits run past the longest answer the host gives"
+    );
+}
+
+#[wasm_test]
 fn a_number_waits_for_the_precision_rather_than_jump_to_other_decimals() {
     assert_eq!(
         reads(Kind::Sensor, &celsius("21.456"), Precision::Awaiting),

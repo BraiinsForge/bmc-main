@@ -22,7 +22,6 @@
 
 use prices::candle::Candles;
 use prices::fetch::PriceMiss;
-use prices::format::change_rising;
 
 /// One row's lifecycle. The company name is **not** held here — it lives in a
 /// parallel names cache so a period change (which resets price state) cannot
@@ -88,11 +87,6 @@ impl TickerRow {
         self.market_open = is_market_open != Some(false);
     }
 
-    #[must_use]
-    pub fn is_positive(&self) -> bool {
-        change_rising(self.change_pct)
-    }
-
     /// A closed non-index gets a pause marker and a grey sparkline.
     #[must_use]
     pub fn is_closed_marked(&self) -> bool {
@@ -125,14 +119,13 @@ mod tests {
     }
 
     #[wasm_test]
-    fn row_change_is_first_to_last_and_sign_drives_positive() {
+    fn row_change_is_first_to_last() {
         let up = TickerRow::from_candles("AAPL", &candles(&[100.0, 110.0], 3_600))
             .expect("BUG: candles build a row");
         assert!((up.change_pct - 10.0).abs() < 1e-9);
-        assert!(up.is_positive());
         let down = TickerRow::from_candles("AAPL", &candles(&[100.0, 90.0], 3_600))
             .expect("BUG: candles build a row");
-        assert!(!down.is_positive());
+        assert!((down.change_pct + 10.0).abs() < 1e-9);
     }
 
     #[wasm_test]

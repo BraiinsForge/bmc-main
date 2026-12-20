@@ -496,11 +496,7 @@ async fn config_with_widget(
 ) -> (Arc<RwLock<ConfigHandle>>, crate::scene::SceneId) {
     let (mut config, _accounts) = ConfigHandle::init(
         dir.join("settings.json"),
-        50,
-        50,
-        50,
-        50,
-        bmc_platform::Product::Bmc100,
+        crate::config::ConfigDefaults::for_tests(bmc_platform::Product::Bmc100),
     )
     .await;
     let mut scene = Scene::combined();

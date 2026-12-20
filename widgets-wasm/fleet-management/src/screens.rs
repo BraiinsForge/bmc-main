@@ -29,6 +29,7 @@ pub mod fixtures;
 pub mod icons;
 pub mod model_detail;
 pub mod parts;
+pub mod reading;
 pub mod table;
 
 use bmm101::Bmm101;

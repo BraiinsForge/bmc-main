@@ -18,7 +18,7 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
-use units::units::{Degree, Quantity};
+use bmc_wasm_sdk::types::Angle;
 
 const COMPASS: [&str; 8] = [
     "North",
@@ -32,12 +32,12 @@ const COMPASS: [&str; 8] = [
 ];
 
 #[must_use]
-pub fn cardinal(degrees: Degree) -> &'static str {
+pub fn cardinal(bearing: Angle) -> &'static str {
     #[expect(
         clippy::cast_possible_truncation,
         reason = "bearing divided by 45 and rounded is always a small integer; truncation is intentional"
     )]
-    let index = (degrees.raw() / 45.0).round() as i64;
+    let index = (bearing.as_degrees() / 45.0).round() as i64;
     #[expect(
         clippy::cast_possible_truncation,
         reason = "rem_euclid(8) on i64 is always in [0, 7]; fits usize on all targets"
@@ -53,10 +53,11 @@ mod tests {
 
     #[wasm_test]
     fn maps_degrees_to_eight_point_compass() {
-        assert_eq!(cardinal(Degree(0.0)), "North");
-        assert_eq!(cardinal(Degree(45.0)), "Northeast");
-        assert_eq!(cardinal(Degree(177.0)), "South");
-        assert_eq!(cardinal(Degree(315.0)), "Northwest");
-        assert_eq!(cardinal(Degree(360.0)), "North");
+        let at = |degrees| cardinal(Angle::from_degrees(degrees));
+        assert_eq!(at(0.0), "North");
+        assert_eq!(at(45.0), "Northeast");
+        assert_eq!(at(177.0), "South");
+        assert_eq!(at(315.0), "Northwest");
+        assert_eq!(at(360.0), "North");
     }
 }

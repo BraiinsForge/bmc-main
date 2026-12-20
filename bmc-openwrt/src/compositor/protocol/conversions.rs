@@ -22,10 +22,47 @@
 
 use bmc_widget_protocol::server::deck_widget_surface_v2;
 use bmc_widget_protocol::{
-    DateFormat, NumberFormat, TemperatureUnit, TimeSystem, UnitSystem, WeekDay,
+    DateFormat, DateLayout, FOLLOW_LANGUAGE_SINCE, Language, NumberFormat, NumberStyle,
+    TemperatureUnit, TimeSystem, UnitSystem, WeekDay,
 };
 
-pub fn date_format_to_protocol(d: DateFormat) -> deck_widget_surface_v2::DateFormat {
+/// `layout` as a surface bound at `version` reads it:
+/// one bound before Follow gets the fixed layout nearest `spoken`.
+pub fn date_layout_to_protocol(
+    layout: DateLayout,
+    version: u32,
+    spoken: Language,
+) -> deck_widget_surface_v2::DateFormat {
+    match layout {
+        DateLayout::Fixed(format) => date_format_to_protocol(format),
+        DateLayout::FollowLanguage if version >= FOLLOW_LANGUAGE_SINCE => {
+            deck_widget_surface_v2::DateFormat::FollowLanguage
+        }
+        DateLayout::FollowLanguage => {
+            date_format_to_protocol(bmc_intl::shared_formatter(spoken).fixed_date_format(layout))
+        }
+    }
+}
+
+/// `style` as a surface bound at `version` reads it:
+/// one bound before Follow gets the fixed format nearest `spoken`.
+pub fn number_style_to_protocol(
+    style: NumberStyle,
+    version: u32,
+    spoken: Language,
+) -> deck_widget_surface_v2::NumberFormat {
+    match style {
+        NumberStyle::Fixed(format) => number_format_to_protocol(format),
+        NumberStyle::FollowLanguage if version >= FOLLOW_LANGUAGE_SINCE => {
+            deck_widget_surface_v2::NumberFormat::FollowLanguage
+        }
+        NumberStyle::FollowLanguage => {
+            number_format_to_protocol(bmc_intl::shared_formatter(spoken).fixed_number_format(style))
+        }
+    }
+}
+
+fn date_format_to_protocol(d: DateFormat) -> deck_widget_surface_v2::DateFormat {
     use deck_widget_surface_v2::DateFormat as P;
     match d {
         DateFormat::DdMmYyyyDot => P::DdMmYyyyDot,
@@ -47,7 +84,7 @@ pub fn time_format_to_protocol(t: TimeSystem) -> deck_widget_surface_v2::TimeFor
     }
 }
 
-pub fn number_format_to_protocol(n: NumberFormat) -> deck_widget_surface_v2::NumberFormat {
+fn number_format_to_protocol(n: NumberFormat) -> deck_widget_surface_v2::NumberFormat {
     use deck_widget_surface_v2::NumberFormat as P;
     match n {
         NumberFormat::SpaceGroupCommaDecimal => P::SpaceGroupCommaDecimal,

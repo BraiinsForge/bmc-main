@@ -35,27 +35,32 @@ const BMM100_VIEWPORT: (u32, u32) = (320, 240);
 
 #[scene("Deck", order = 1, default)]
 fn deck(ctx: &mut SceneCtx, ui: &mut Ui) {
+    system_settings(ctx);
     flow(ctx, ui, levels(DECK_VIEWPORT));
 }
 
 #[scene("Deck Extremes", order = 2)]
 fn deck_extremes(ctx: &mut SceneCtx, ui: &mut Ui) {
+    system_settings(ctx);
     flow(ctx, ui, extremes(DECK_VIEWPORT));
 }
 
 #[scene("BMM101", order = 3)]
 fn bmm101(ctx: &mut SceneCtx, ui: &mut Ui) {
+    system_settings(ctx);
     flow(ctx, ui, levels(BMM101_VIEWPORT));
 }
 
 #[scene("BMM101 Extremes", order = 4)]
 fn bmm101_extremes(ctx: &mut SceneCtx, ui: &mut Ui) {
+    system_settings(ctx);
     flow(ctx, ui, extremes(BMM101_VIEWPORT));
 }
 
 /// The 320×240 panel has no design of its own: it draws BMM101's frame, shrunk to fit.
 #[scene("BMM100", order = 5)]
 fn bmm100(ctx: &mut SceneCtx, ui: &mut Ui) {
+    system_settings(ctx);
     flow(ctx, ui, levels(BMM100_VIEWPORT));
 }
 
@@ -64,13 +69,14 @@ const FLEET_STATUS_CASES: [(&str, [usize; 3], usize); 6] = [
     ("One digit", [1, 0, 1], 0),
     ("Typical", [43, 4, 7], 0),
     ("Three digits", [143, 12, 107], 0),
-    ("Four digits", [1_043, 104, 1_007], 0),
+    ("Four digits", [8_888, 4_444, 9_999], 0),
     ("Auth failures", [43, 4, 7], 3),
 ];
 
 /// The dashboard at every Fleet Status case, one device after another.
 #[scene("Fleet Status Cases", order = 6)]
 fn fleet_status_cases(ctx: &mut SceneCtx, ui: &mut Ui) {
+    system_settings(ctx);
     let mut stages = Vec::new();
     for viewport in [DECK_VIEWPORT, BMM101_VIEWPORT, BMM100_VIEWPORT] {
         for (label, [ok, degraded, off], auth) in FLEET_STATUS_CASES {

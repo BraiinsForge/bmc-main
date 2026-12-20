@@ -42,6 +42,7 @@ fn span(text: &str) -> Span {
         italic: false,
         underline: false,
         strikethrough: false,
+        text_transform: None,
     }
 }
 
@@ -61,47 +62,8 @@ fn sized(width: f32) -> PropsData {
 }
 
 /// Lay `tree` out in a fresh frame, returning every paragraph drawn.
-///
-/// The frame's root takes the whole frame whatever its props say,
-/// so `tree` goes under one for its own width to hold.
 fn render(tree: &Node) -> Vec<DrawnParagraph> {
-    let root = Node::Column(PropsData::default(), vec![tree.clone()]);
-    let mut recorder = ShapingRecorder::new(FRAME_W, FRAME_H);
-    let mut interaction = InteractionState::new();
-    let (mut modal_states, mut scroll_states) = (HashMap::new(), HashMap::new());
-    let (mut animation_states, mut transition_states) = (HashMap::new(), HashMap::new());
-    let mut taffy = TaffyTree::new();
-    let mut ctx = ProcessContext {
-        interaction: &mut interaction,
-        modal_states: &mut modal_states,
-        scroll_states: &mut scroll_states,
-        animation_states: &mut animation_states,
-        transition_states: &mut transition_states,
-        taffy: &mut taffy,
-        frame_counter: 1,
-        delta_ms: 16,
-        now_unix_secs: 0,
-        intl: &bmc_intl::formatter(bmc_intl::Language::default()),
-        rel_time: &crate::components::RelTimeWords::new(),
-        emit: EmitMode::All,
-        static_layer: LayerUse::Ignore,
-        layout_outlines: false,
-        stroke_outlines: false,
-        target: crate::tree::WalkTarget::Cleared,
-        node_hashes: None,
-        layout_cache: crate::tree::LayoutCache::Off,
-    };
-    let mut timings = FrameTimings::default();
-    layout_and_render(
-        &root,
-        FRAME_W,
-        FRAME_H,
-        &mut recorder,
-        &mut timings,
-        &mut ctx,
-    )
-    .expect("BUG: laying out a text row must succeed");
-    recorder.paragraphs
+    record(tree, FRAME_W, FRAME_H).paragraphs
 }
 
 fn natural_width(base_style: TextStyle, text: &str) -> f32 {
@@ -276,6 +238,67 @@ fn an_ellipsis_squeezed_to_nothing_keeps_its_ellipsis() {
         "drawn {} wide, not the ellipsis's {ellipsis_only}",
         drawn[0].max_width
     );
+}
+
+/// Lay out an ellipsised label, a time that never breaks and a badge,
+/// in a row too short for all three.
+fn assert_the_label_gives_way(time: impl FnOnce(Node) -> Node) {
+    const BADGE: &str = "+10.4%";
+    const WORDED: &str = "43 minutes ago";
+    let base_style = style(TextOverflow::Wrap);
+    let line = natural_width(base_style, WORDED);
+    let badge_width = natural_width(base_style, BADGE);
+    let drawn = render(&Node::Row(
+        sized(line + badge_width + 40.0),
+        vec![
+            para(style(TextOverflow::Ellipsis), OVERWIDE),
+            time(Node::RelTime {
+                anchor: -43 * 60,
+                format: RelTimeFormat {
+                    length: RelTimeLength::Long,
+                    segments: RelTimeSegments::Single,
+                    breaks: RelTimeBreaks::Never,
+                },
+                clamp: RelTimeClamp::Auto,
+                style: base_style,
+            }),
+            para(base_style, BADGE),
+        ],
+    ));
+    let find = |text: &str| {
+        drawn
+            .iter()
+            .find(|drawn| drawn.text == text)
+            .unwrap_or_else(|| panic!("BUG: the row draws {text:?}"))
+    };
+    let (time, badge) = (find(WORDED), find(BADGE));
+
+    assert!(
+        (time.max_width - line).abs() < 0.5,
+        "the time was drawn {} wide, not its line's {line}",
+        time.max_width
+    );
+    assert!(
+        time.x + time.max_width <= badge.x + 0.5,
+        "the time ends at {}, past the badge at {}",
+        time.x + time.max_width,
+        badge.x
+    );
+}
+
+#[test]
+fn a_live_relative_time_that_never_breaks_keeps_its_line_and_the_label_gives_way() {
+    assert_the_label_gives_way(|time| time);
+}
+
+#[test]
+fn a_live_relative_time_that_never_breaks_keeps_its_line_in_a_row_with_a_lead() {
+    assert_the_label_gives_way(|time| {
+        Node::Row(
+            PropsData::default(),
+            vec![para(style(TextOverflow::Wrap), "~ "), time],
+        )
+    });
 }
 
 #[test]

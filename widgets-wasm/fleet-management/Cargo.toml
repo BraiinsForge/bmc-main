@@ -18,7 +18,6 @@ crate-type = ["cdylib", "lib"]
 bincode = { workspace = true, features = ["derive"] }
 bmc-wasm-sdk = { path = "../../bmc-wasm-runtime/sdk" }
 mining = { path = "../lib/mining" }
-units = { path = "../lib/units" }
 
 [lints]
 workspace = true

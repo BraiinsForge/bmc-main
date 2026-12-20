@@ -24,7 +24,7 @@ use crate::backlight::DisplayBacklightDriver;
 use crate::bootloader_config::BootloaderConfig;
 use crate::compositor::SettingUpdate;
 use crate::compositor::testing::RecordingCompositor;
-use crate::i18n::I18nMarker;
+use crate::i18n::{I18nMarker, Languages};
 use crate::session;
 use crate::system_upgrade::boser::UpgradeRoute;
 use crate::test_support::{StubFirmwareIndex, StubPackageBackend};
@@ -539,8 +539,26 @@ pub(super) async fn production_router_with_manager(
     (tempdir, app.build_grpc_router())
 }
 
+/// The production router for `product` on a device
+/// that offered the languages when it booted.
+pub(super) async fn production_router_offering_languages(
+    product: Product,
+) -> (tempfile::TempDir, axum::Router) {
+    let (tempdir, app) = production_app_with_boser(
+        Arc::new(StubBmcManager::default()),
+        Arc::new(RecordingCompositor::with_hardware_capabilities(
+            capabilities(product),
+        )),
+        None,
+        Languages::Offered,
+    )
+    .await;
+    (tempdir, app.build_grpc_router())
+}
+
 /// The production router for `product` with Boser at `boser`;
-/// `route` replaces the upgrade route startup chose, so a test can publish the display by hand.
+/// `route` replaces the upgrade route startup chose,
+/// so a test can publish the display by hand.
 pub(super) async fn upgrade_router(
     product: Product,
     boser: Option<SocketAddr>,
@@ -552,6 +570,7 @@ pub(super) async fn upgrade_router(
             capabilities(product),
         )),
         boser,
+        Languages::Off,
     )
     .await;
     let app = match route {
@@ -568,18 +587,22 @@ async fn production_app(
     tempfile::TempDir,
     App<StubBmcManager, StubBacklightDriver, StubFirmwareIndex>,
 ) {
-    production_app_with_boser(manager, compositor, None).await
+    production_app_with_boser(manager, compositor, None, Languages::Off).await
 }
 
 async fn production_app_with_boser(
     manager: Arc<StubBmcManager>,
     compositor: Arc<RecordingCompositor>,
     boser: Option<SocketAddr>,
+    languages: Languages,
 ) -> (
     tempfile::TempDir,
     App<StubBmcManager, StubBacklightDriver, StubFirmwareIndex>,
 ) {
     let tempdir = tempfile::tempdir().expect("BUG: test tempdir creation must succeed");
+    if languages == Languages::Offered {
+        std::fs::write(tempdir.path().join(I18N_MARKER), "").expect("BUG: a writable tempdir");
+    }
     let mut config = Configuration {
         address: SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0),
         upgrade_image_path: tempdir.path().join("firmware.tar"),
@@ -596,7 +619,8 @@ async fn production_app_with_boser(
     config.server_config.boser = boser;
     // Keeps the test off the host's token file.
     config.boser_token_path = tempdir.path().join("no-boser-token");
-    // Absent, so the languages are off until a test creates the file.
+    // Absent unless the languages are offered,
+    // so they are off until a test creates the file.
     config.server_config.i18n_marker = tempdir.path().join(I18N_MARKER);
     let (command_sender, _command_receiver) = tokio::sync::mpsc::channel(4);
     let app = App::init(

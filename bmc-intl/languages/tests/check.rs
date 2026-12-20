@@ -18,25 +18,29 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-/// The built-in Englishes and the firmware's own packs.
+/// The built-in Englishes and the BMC application's own packs.
 const LANGUAGES: &str = "✓ languages: en-GB, en-US, zh";
 
-/// `bmc-languages check ROOTS`, the firmware's own packs being the roots a device reads.
+fn profile() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/intl/profile-languages")
+}
+
+/// `bmc-languages check ROOTS`, the application's
+/// own packs being the roots a device reads.
 fn check(roots: &[&Path]) -> Output {
-    let profile = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/intl/profile-languages");
     Command::new(env!("CARGO_BIN_EXE_bmc-languages"))
         .arg("check")
         .args(roots)
-        .env(bmc_intl::packs::ROOTS_VAR, profile)
+        .env(bmc_intl::packs::ROOTS_VAR, profile())
         .output()
         .expect("BUG: the binary under test runs")
 }
 
 #[test]
-fn the_firmware_s_own_packs_check_clean() {
+fn the_applications_own_packs_check_clean() {
     let output = check(&[]);
     assert!(output.status.success(), "{output:?}");
     assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), LANGUAGES);
@@ -54,6 +58,31 @@ fn a_root_that_is_no_directory_fails_the_check_and_is_named() {
     let findings = String::from_utf8_lossy(&output.stderr);
     assert!(
         findings.contains("missing: no directory of packs"),
+        "{findings}"
+    );
+}
+
+/// Singapore's Chinese writes `2025年12月24日`
+/// by CLDR, which no fixed layout is near.
+#[test]
+fn a_language_no_fixed_date_layout_is_near_fails_the_check_and_is_named() {
+    let root = tempfile::tempdir().expect("BUG: a temporary directory");
+    let pack = root.path().join("zh-SG");
+    std::fs::create_dir(&pack).expect("BUG: a writable temporary directory");
+    for file in ["cldr.postcard", "cldr.markers"] {
+        std::fs::copy(profile().join("zh").join(file), pack.join(file))
+            .expect("BUG: the profile's Chinese pack is readable");
+    }
+
+    let output = check(&[root.path()]);
+
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let findings = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        findings.contains("✗ 1 without a fixed date layout")
+            && findings.contains(" unmatched\n")
+            && findings.contains("zh-SG: no fixed date layout")
+            && !findings.contains("left out"),
         "{findings}"
     );
 }

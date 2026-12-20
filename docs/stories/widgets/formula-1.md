@@ -128,6 +128,13 @@ The widget follows the deck's localization and timezone settings.
   image for draws its placeholder.
 - Images are fetched and decoded strictly one at a time, so a screenful of them fills over as many round trips as it has
   images. The cache persists across restarts, making this a cold-start cost rather than a recurring one.
-- Dates read day-first, as the sport writes a round, except under the `M/D/YYYY` setting.
+- Under *Follow the language* the device language writes the weekend's date range and each session's weekday and time.
+- Under a fixed date layout, dates read day-first, as the sport writes a round, except under `M/D/YYYY`. The device
+  language still names the month and marks the days: Chinese *21日 – 23日 8月*.
+- A session's weekday and time are joined the way the device language joins a date to a time.
+- Points, places, laps, counts and tyre age are written as the device writes numbers. Weight, height and the circuit's
+  distances take the owner's units: kilograms, centimetres and kilometres, or pounds, feet and inches, and miles. The
+  car number and the debut year stay plain digits. The live timing keeps the sport's point: sector times read `23.456`
+  to match the lap, gap and interval times beside them, which are shown as Nexus sends them.
 - No countdown to the next session, and a finished session still reads as "Live" until the next one starts. Both are the
   behaviour of the widget this one replaces, kept deliberately so the port could be compared against it.

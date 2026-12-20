@@ -927,7 +927,8 @@ impl Dispatch<wl_registry::WlRegistry, ()> for DeckWidgetSurfaceState {
                     state.compositor = Some(compositor);
                 }
                 "deck_widget_manager_v3" => {
-                    // Version 3 adds the `files` event, version 4 the widget store.
+                    // Version 3 adds the `files` event, version 4 `follow_language`
+                    // in `date_format` and `number_format`, and the widget store.
                     let version = version.min(4);
                     let widget_manager =
                         registry.bind::<DeckWidgetManagerV3, _, _>(name, version, qh, ());

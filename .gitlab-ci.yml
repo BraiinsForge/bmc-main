@@ -108,7 +108,7 @@ intl-verify:
   script:
     - nix run .#intl-verify
 
-# Validate slices of pinned CLDR data in language packs.
+# Validate slices of pinned CLDR and Unicode data in language packs.
 intl-cldr-data:
   stage: lint
   needs: []

@@ -20,10 +20,11 @@ readouts, and surfaces the next scheduled alarm. It runs full-screen on every su
 > As a user, I want to choose whether the clock shows the date so I can keep the face minimal or informative.
 
 - A *Show date* toggle controls whether the date appears alongside the time.
-- The date is a reading row that uses spelled-out month names (e.g. *Mon 3 Mar*), not the device's numeric date format.
-  Month/day ordering tracks the device date preference — US (month-first) renders as *Mon, March 3*, every other
-  preference renders day-first as *Mon 3 March*. Year-first preferences are treated as day-first because a year-led
-  reading row scans as a log line, not a clock face.
+- The date is a reading row with the weekday and month named, not a numeric date. The names are abbreviated.
+- Under *Follow the language* the device language writes it.
+- Under a fixed layout the language names it, the day before the month: English *Mon 3 Mar*, or *Mon, Mar 3* under
+  `M/D/YYYY`.
+- Year-first layouts read day-first too, because a year-led reading row scans as a log line, not a clock face.
 
 ### Show or hide seconds
 
@@ -56,7 +57,7 @@ readouts, and surfaces the next scheduled alarm. It runs full-screen on every su
 - The alarm row is shown only at the `full` size; smaller sizes and the BMM101 panel omit it to keep the clock face
   legible.
 - When no alarm is scheduled, no alarm row is shown.
-- The alarm time follows the device's 12- or 24-hour format.
+- The alarm time is written as the device language writes it, under the device's 12 or 24 hours.
 
 ## Constraints
 
@@ -82,7 +83,7 @@ digital face on BMM101, which has a layout of its own.
 | BFM100   | `480x480`  | round       | the analog round face, scaled to fit                               |
 
 - On the rectangular BMM panels the configured face style is honoured.
-- The BMM101 digital face puts the timezone above the time and the date below it, in the device's numeric date format,
-  with AM/PM beside the time in 12-hour mode. With seconds hidden the time grows into the width they free.
+- The BMM101 digital face puts the timezone above the time and the date below it as a numeric date.
+- On a 12-hour clock its day period sits beside the time. With seconds hidden the time grows into the width they free.
 - On the round BFM100 the analog round face is always shown regardless of the configured style — its round dial is the
   only face that fits a round display without clipping at the corners.

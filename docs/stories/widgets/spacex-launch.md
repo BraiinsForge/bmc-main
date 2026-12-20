@@ -11,6 +11,7 @@ sizes and in BMM101's own frame, with data from the Braiins Forge Nexus.
 
 - Shows the mission name and a live countdown to the scheduled launch time.
 - The countdown ticks down every second between data refreshes.
+- It reads as a launch clock in every language, `T-00:20:29:36` in days, hours, minutes and seconds.
 - Once the launch time passes, the status reads `Launched`.
 - While the first data is still loading it reads `Loading…`.
 

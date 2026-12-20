@@ -842,27 +842,41 @@ dependencies = [
 name = "bmc-intl"
 version = "0.1.0"
 dependencies = [
+ "bmc-intl-date",
+ "bmc-intl-figure",
  "bmc-intl-message",
  "bmc-intl-pseudo",
  "bmc-intl-units",
+ "bmc-shared-time",
  "bmc-shared-utils",
  "bmc-ui",
+ "chrono",
  "fixed_decimal",
  "formatjs_icu_messageformat",
  "formatjs_icu_messageformat_parser",
  "formatjs_intl",
+ "icu_calendar",
+ "icu_casemap",
+ "icu_datetime",
  "icu_decimal",
  "icu_experimental",
+ "icu_list",
  "icu_locale",
  "icu_locale_core",
+ "icu_pattern",
  "icu_plurals",
+ "icu_properties",
  "icu_provider",
  "icu_provider_adapters",
  "icu_provider_blob",
  "serde",
  "serde_json",
+ "strum",
+ "strum_macros",
  "tempfile",
  "tracing",
+ "writeable",
+ "zerovec",
 ]
 
 [[package]]
@@ -874,12 +888,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "bmc-intl-date"
+version = "0.1.0"
+dependencies = [
+ "bmc-shared-utils",
+ "strum",
+ "strum_macros",
+]
+
+[[package]]
+name = "bmc-intl-figure"
+version = "0.1.0"
+dependencies = [
+ "bmc-shared-utils",
+]
+
+[[package]]
 name = "bmc-intl-markers"
 version = "0.1.0"
 dependencies = [
  "formatjs_intl",
+ "icu_calendar",
+ "icu_casemap",
+ "icu_datetime",
  "icu_experimental",
+ "icu_list",
  "icu_locale",
+ "icu_provider",
  "icu_provider_blob",
 ]
 
@@ -916,6 +951,7 @@ dependencies = [
  "formatjs_icu_messageformat_parser",
  "icu_locale",
  "icu_locale_core",
+ "indoc",
  "prettyplease",
  "proc-macro2",
  "quote",
@@ -934,6 +970,7 @@ name = "bmc-intl-units"
 version = "0.1.0"
 dependencies = [
  "bmc-shared-utils",
+ "icu_pattern",
  "postcard",
  "serde",
  "yoke",
@@ -1201,6 +1238,7 @@ dependencies = [
  "bmc-button",
  "bmc-field-schema",
  "bmc-gpio",
+ "bmc-intl",
  "bmc-kobject",
  "bmc-led",
  "bmc-log",
@@ -1319,7 +1357,10 @@ dependencies = [
  "bmc-intl",
  "bmc-net-observe",
  "bmc-render",
+ "bmc-shared-time",
+ "bmc-shared-utils",
  "bmc-system-overlay",
+ "chrono",
  "tracing",
 ]
 
@@ -1717,6 +1758,9 @@ dependencies = [
 name = "bmc-wasm-protocol"
 version = "0.1.0"
 dependencies = [
+ "bmc-intl",
+ "bmc-intl-date",
+ "bmc-intl-figure",
  "bmc-shared-time",
  "bmc-shared-utils",
  "bmc-ui",
@@ -1737,6 +1781,7 @@ dependencies = [
  "base64 0.22.1",
  "binpack2d",
  "bmc-intl",
+ "bmc-intl-pseudo",
  "bmc-led",
  "bmc-platform",
  "bmc-render",
@@ -1805,6 +1850,7 @@ dependencies = [
 name = "bmc-wasm-sdk"
 version = "0.2.0"
 dependencies = [
+ "bmc-intl",
  "bmc-led",
  "bmc-render-macros",
  "bmc-shared-utils",
@@ -1816,7 +1862,6 @@ dependencies = [
  "percent-encoding",
  "tracing",
  "ufmt",
- "unit-prefix",
 ]
 
 [[package]]
@@ -3637,6 +3682,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2214fb00f669ee96bee5bb29dfb1ddabe058b2bc426817efc79afa03c9bc55ae"
 dependencies = [
  "displaydoc",
+ "ryu",
  "smallvec",
  "writeable",
 ]
@@ -4733,6 +4779,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a68ffb801cc7acb8dcae62da7c692c47934698d2dd4f479ddee1eb442763dea1"
 dependencies = [
  "calendrical_calculations",
+ "chrono",
  "displaydoc",
  "icu_locale_core",
  "icu_provider",
@@ -4796,6 +4843,7 @@ version = "2.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3c338aa7ebff734470e216a4196fa84b123a366cc786c445741b6f5647412c3c"
 dependencies = [
+ "chrono",
  "displaydoc",
  "fixed_decimal",
  "icu_calendar",
@@ -5073,6 +5121,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "17d45ee651f21433b1c6352311f2ad9b5253c26be0e25d9a0869cb8247b8cfde"
 dependencies = [
  "calendrical_calculations",
+ "chrono",
+ "chrono-tz",
  "displaydoc",
  "icu_calendar",
  "icu_locale_core",
@@ -9525,12 +9575,6 @@ name = "unicode-width"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4ac048d71ede7ee76d585517add45da530660ef4390e49b098733c6e897f254"
-
-[[package]]
-name = "unit-prefix"
-version = "0.5.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "81e544489bf3d8ef66c953931f56617f423cd4b5494be343d9b9d3dda037b9a3"
 
 [[package]]
 name = "untrusted"

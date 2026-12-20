@@ -174,6 +174,8 @@ impl LayoutCache<'_> {
 pub struct LaidOut {
     pub(crate) root_id: taffy::NodeId,
     pub(crate) size: (f32, f32),
+    /// `Intl::wording`, as the layout holds its paragraphs already cased.
+    pub(crate) wording: (bmc_intl::Language, u64),
     pub(crate) content_size: (f32, f32),
 }
 
@@ -260,6 +262,7 @@ fn lay_out(
 ) -> Result<(taffy::NodeId, TreeResult, Vec<ModalInfo>)> {
     if let LayoutCache::SameTree(Some(laid_out)) = &ctx.layout_cache
         && laid_out.size == (width, height)
+        && laid_out.wording == ctx.intl.wording()
     {
         let result = TreeResult {
             content_size: laid_out.content_size,
@@ -310,6 +313,7 @@ fn lay_out(
         **kept = (result.next_frame_delay_ms.is_none() && modals.is_empty()).then_some(LaidOut {
             root_id,
             size: (width, height),
+            wording: ctx.intl.wording(),
             content_size: result.content_size,
         });
     }

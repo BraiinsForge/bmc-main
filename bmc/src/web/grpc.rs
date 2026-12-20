@@ -23,7 +23,7 @@ use crate::BmcManager;
 use crate::alarm::AlarmController;
 use crate::backlight::DisplayBacklightDriver;
 use crate::config::ConfigHandle;
-use crate::i18n::I18nMarker;
+use crate::i18n::{I18nMarker, Languages};
 use crate::initial_setup::InitialSetup;
 use crate::led::LedController;
 use crate::led_coordinator::LedCoordinatorHandle;
@@ -169,7 +169,7 @@ impl<S: SessionManager> AccessGate<S> {
         }
         // Before the session, and worded as the dispatcher refuses a procedure it lacks,
         // so the answer is the BMC application's from before them.
-        if needs_i18n(path) && !self.i18n.is_set() {
+        if needs_i18n(path) && self.i18n.languages() == Languages::Off {
             let procedure = path.strip_prefix('/').unwrap_or(path);
             // ast-grep-ignore: no-english-status — the dispatcher's own unknown-method answer, word for word.
             return Err(ConnectError::unimplemented(format!(
@@ -300,6 +300,7 @@ impl<T: BmcManager, S: SessionManager, U: FirmwareIndex, V: DisplayBacklightDriv
             .add_service(Arc::new(initial_setup::InitialSetupService::new(
                 self.manager.clone(),
                 self.initial_setup,
+                self.i18n.clone(),
             )))
             .add_service(Arc::new(network::NetworkService::new(
                 self.manager.clone(),

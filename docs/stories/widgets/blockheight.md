@@ -9,7 +9,8 @@ was found. It fetches data from the Braiins Forge Nexus and refreshes about once
 
 > As a user, I want the Deck to show the current Bitcoin block height so I can keep an eye on the chain at a glance.
 
-- The widget shows a "Block Height" header with a cube icon and the latest height as a large numeral.
+- The widget shows a "Block Height" header with a cube icon and the latest height as a large numeral, grouped as the
+  device writes numbers: `924,567`.
 - The height refreshes about once a minute from the Braiins Forge Nexus.
 - While the height is still loading, or when no value has been received yet because fetches keep failing, it reads as
   `--`; failed fetches retry on their own without user action.

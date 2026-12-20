@@ -815,9 +815,10 @@ mod wasm_glue {
         }
     }
 
+    /// The language and the number settings write every price and change.
     #[unsafe(no_mangle)]
     pub extern "C" fn on_system_update() {
-        if system::previous().number_format() != system::current().number_format() {
+        if prices::format::figures_changed(&system::previous(), &system::current()) {
             request_frame();
         }
     }

@@ -25,9 +25,7 @@ use bmc_wasm_sdk::types::{
 };
 pub use mining::gauge::TargetRange;
 
-pub use crate::money::{Currency, Money};
-
-pub use bmc_wasm_sdk::types::Availability;
+pub use bmc_wasm_sdk::types::{Availability, Currency, Money};
 
 /// What a body reported for one endpoint: its whole field set, and the verdict
 /// on the body itself. Whole, so a reply replaces every reading its endpoint
@@ -94,7 +92,7 @@ pub struct Constraints {
 }
 
 /// Board and chip temperature, the pair the miner reports
-/// and the faces render as one `61-74` reading.
+/// and the faces render as one `61–74°C` reading.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TemperatureRange {
     pub board: Temperature,
@@ -117,10 +115,10 @@ pub struct PublicData {
     pub btc_price_history: Vec<f64>,
 }
 
-/// The currency the widgets quote. The API is asked for
-/// [`Currency::code`] and the replies are filed under this same value, so the
-/// query and the rendered symbol are one decision rather than two.
-pub const CURRENCY: Currency = Currency::Usd;
+/// The currency the widgets quote.
+/// The API is asked for it and the replies are filed under this same value,
+/// so the query and the rendered symbol are one decision rather than two.
+pub const CURRENCY: Currency = Currency::UsDollar;
 
 #[cfg(test)]
 mod tests {

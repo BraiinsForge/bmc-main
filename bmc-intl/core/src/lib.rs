@@ -51,9 +51,12 @@
 //! ```
 
 mod data;
+mod date;
+mod figures;
 mod formatter;
 mod localized;
 pub mod packs;
+mod text_case;
 mod time;
 
 use std::borrow::Cow;
@@ -63,11 +66,18 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 
+pub use bmc_intl_date::{
+    Clock, DateShape, DayPeriod, NameWidth, Side, TimePart, TimePiece, TimePrecision,
+};
+pub use bmc_intl_figure as figure;
 use bmc_intl_message::BOLD_MARKS;
 pub use bmc_intl_message::{Message, message_descriptor};
 pub use bmc_intl_units as units;
 pub use bmc_shared_utils::language::Language;
+pub use bmc_shared_utils::number_format::NumberStyle;
 pub use data::Data;
+use date::DateTimeFormats;
+pub use date::NamesOrder;
 use formatjs_icu_messageformat::{Options, Part};
 pub use formatjs_icu_messageformat::{Value, Values};
 use formatjs_icu_messageformat_parser::error::ParserError;
@@ -76,11 +86,16 @@ use formatjs_icu_messageformat_parser::{MessageFormatElement, message_arguments}
 use formatjs_intl::{IntlContext, MessageCatalog, MessageDescriptorRef};
 pub use formatjs_intl::{Messages, format_message};
 pub use formatter::Intl;
+use icu_experimental::dimension::provider::currency::essentials::{
+    CurrencyEssentials, CurrencyEssentialsV1,
+};
 use icu_locale::fallback::LocaleFallbackConfig;
 use icu_locale_core::LanguageIdentifier;
+use icu_provider::{DataMarkerAttributes, DataPayload};
 pub use localized::Localized;
 pub use packs::{LanguageInfo, LoadReport, TextDirection};
-use time::TimeFormats;
+pub use text_case::holds_first_letter;
+use time::QuantityFormats;
 pub use time::{Direction, TimeUnit, TimeWidth};
 
 const DEFAULT_LOCALE: &str = "en";
@@ -320,6 +335,9 @@ impl fmt::Debug for Translations {
 struct Pack {
     dirs: Vec<PathBuf>,
     layers: Vec<PathBuf>,
+    /// Those of `dirs` whose blob is not known to hold
+    /// all the data this BMC application reads.
+    stale_blobs: BTreeSet<PathBuf>,
     loaded: OnceLock<Loaded>,
     #[cfg(test)]
     loads: std::sync::atomic::AtomicUsize,
@@ -339,31 +357,51 @@ struct PackContents {
     widgets: BTreeMap<String, Messages>,
 }
 
-/// What formatters over a catalog share: CLDR data, the parse cache and the time formatters.
+/// What formatters over a catalog share: CLDR data, the parse cache
+/// and the formatters for amounts, dates and times.
 struct Formatting {
     catalog: Arc<MessageCatalog>,
     context: IntlContext,
-    time: Arc<TimeFormats>,
+    quantities: Arc<QuantityFormats>,
+    /// By the language they spell in: `en-GB` and `en-US`
+    /// share English's amounts but not its dates and times.
+    date_times: Mutex<HashMap<Language, Arc<DateTimeFormats>>>,
 }
 
 impl Formatting {
-    fn new(mut catalog: MessageCatalog, context: IntlContext, time: Arc<TimeFormats>) -> Self {
+    fn new(
+        mut catalog: MessageCatalog,
+        context: IntlContext,
+        quantities: Arc<QuantityFormats>,
+    ) -> Self {
         catalog
             .insert(DEFAULT_LOCALE, HashMap::new())
             .expect("BUG: the default locale is a valid BCP-47 tag");
         Self {
             catalog: Arc::new(catalog),
             context,
-            time,
+            quantities,
+            date_times: Mutex::new(HashMap::new()),
         }
+    }
+
+    /// Built on first use, then shared by every formatter that spells dates and times in `language`.
+    fn date_times(&self, language: Language) -> Arc<DateTimeFormats> {
+        self.date_times
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .entry(language)
+            .or_insert_with(|| Arc::new(DateTimeFormats::new(self.quantities.data(), language)))
+            .clone()
     }
 }
 
 impl Pack {
-    fn new(dirs: Vec<PathBuf>, layers: Vec<PathBuf>) -> Self {
+    fn new(dirs: Vec<PathBuf>, layers: Vec<PathBuf>, stale_blobs: BTreeSet<PathBuf>) -> Self {
         Self {
             dirs,
             layers,
+            stale_blobs,
             loaded: OnceLock::new(),
             #[cfg(test)]
             loads: std::sync::atomic::AtomicUsize::new(0),
@@ -375,7 +413,7 @@ impl Pack {
         self.loaded.get_or_init(|| {
             #[cfg(test)]
             self.loads.fetch_add(1, Ordering::Relaxed);
-            let loaded = load_pack(language, &self.layers, &self.dirs);
+            let loaded = load_pack(language, &self.layers, &self.dirs, &self.stale_blobs);
             if log {
                 log_report(&format!("language pack {language} loaded"), &loaded.report);
             }
@@ -392,9 +430,14 @@ impl Pack {
 }
 
 /// Refused when its CLDR data lacks its own locale, as it would format with root data.
-fn load_pack(language: Language, layers: &[PathBuf], dirs: &[PathBuf]) -> Loaded {
+fn load_pack(
+    language: Language,
+    layers: &[PathBuf],
+    dirs: &[PathBuf],
+    stale_blobs: &BTreeSet<PathBuf>,
+) -> Loaded {
     let mut report = LoadReport::default();
-    let contents = packs::read_contents(layers, dirs, &mut report);
+    let contents = packs::read_contents(layers, dirs, stale_blobs, &mut report);
     // Over the base data and this pack's blob alone:
     // a pack carries its own language's data, as it must on a device that holds no other pack.
     let data = Arc::new(Data::with_packs(
@@ -407,11 +450,13 @@ fn load_pack(language: Language, layers: &[PathBuf], dirs: &[PathBuf]) -> Loaded
     let context = data.context();
 
     let mut catalog = MessageCatalog::new();
-    let checked = catalog
+    let refusal = catalog
         .insert(language.tag(), contents.system)
-        .and_then(|()| context.check_catalog(&catalog));
-    if let Err(error) = checked {
-        report.refused.push((language, error.to_string()));
+        .and_then(|()| context.check_catalog(&catalog))
+        .err()
+        .map(|error| error.to_string());
+    if let Some(reason) = refusal {
+        report.refused.push((language, reason));
         for file in &contents.own_files {
             report
                 .skipped
@@ -423,18 +468,78 @@ fn load_pack(language: Language, layers: &[PathBuf], dirs: &[PathBuf]) -> Loaded
         };
     }
     report.languages.push(language);
+    // Currency problems are named, not refused: the rest of the language still reads better
+    // than English, and only its money goes unwritten.
+    if let Some(problem) = currency_problem(&data, language) {
+        report.skipped.push(format!("{language}: {problem}"));
+    }
+    let quantities = Arc::new(QuantityFormats::new(data, language, contents.units));
+    if let Some(problem) = figures::signed_currency_problem(&quantities) {
+        report.skipped.push(format!("{language}: {problem}"));
+    }
     Loaded {
         report,
         contents: Some(PackContents {
-            formatting: Formatting::new(
-                catalog,
-                context,
-                Arc::new(TimeFormats::new(data, language, contents.units)),
-            ),
+            formatting: Formatting::new(catalog, context, quantities),
             web: contents.web,
             widgets: contents.widgets,
         }),
     }
+}
+
+/// Why `language`'s currency patterns in `data`
+/// are no figure's to use, if they are not.
+fn currency_problem(data: &Data, language: Language) -> Option<String> {
+    match data.load::<CurrencyEssentialsV1>(language, DataMarkerAttributes::empty()) {
+        Ok(essentials) => essentials_problem(essentials.get()),
+        Err(error) => Some(format!("its CLDR data has no currency patterns: {error}")),
+    }
+}
+
+/// `essentials` while every pattern in them is a figure's to use, else no money at all:
+/// a pattern with a placeholder off its text's boundaries would trip ICU4X.
+pub(crate) fn usable_currency(
+    essentials: DataPayload<CurrencyEssentialsV1>,
+) -> Option<DataPayload<CurrencyEssentialsV1>> {
+    essentials_problem(essentials.get())
+        .is_none()
+        .then_some(essentials)
+}
+
+fn essentials_problem(essentials: &CurrencyEssentials<'_>) -> Option<String> {
+    type Shape = fn(&icu_pattern::DoublePlaceholderPattern) -> Result<(), &'static str>;
+    let indices = essentials.indices;
+    let positive: Shape = |pattern| {
+        units::readable_currency(pattern)?;
+        figures::currency_placed(pattern)
+            .map(drop)
+            .ok_or("a shape no figure can place")
+    };
+    let negative: Shape = units::readable_currency;
+    [
+        ("standard", Some(indices.standard), positive),
+        (
+            "alpha-next-to-number",
+            Some(indices.standard_alpha_next_to_number),
+            positive,
+        ),
+        ("negative", indices.standard_negative, negative),
+        (
+            "negative alpha-next-to-number",
+            indices.standard_alpha_next_to_number_negative,
+            negative,
+        ),
+    ]
+    .into_iter()
+    .filter_map(|(name, index, shape)| Some((name, index?, shape)))
+    .find_map(|(name, index, shape)| {
+        let Some(pattern) = essentials.patterns.get(usize::from(index)) else {
+            return Some(format!("its {name} currency pattern is missing"));
+        };
+        shape(pattern)
+            .err()
+            .map(|why| format!("its {name} currency pattern: {why}"))
+    })
 }
 
 fn log_report(what: &str, report: &LoadReport) {
@@ -470,7 +575,14 @@ impl Translations {
                 .map(|(&language, dirs)| {
                     (
                         language,
-                        Pack::new(dirs.clone(), layers(&facts.text_dirs, language)),
+                        Pack::new(
+                            dirs.clone(),
+                            layers(&facts.text_dirs, language),
+                            dirs.iter()
+                                .filter(|dir| facts.stale_blobs.contains(*dir))
+                                .cloned()
+                                .collect(),
+                        ),
                     )
                 })
                 .collect(),
@@ -645,13 +757,22 @@ impl Translations {
 
     #[must_use]
     pub fn formatter(&self, language: Language) -> Intl {
-        let formatting = self.contents_for(language).map_or_else(
+        let contents = self.contents_for(language);
+        // A language without a pack words its copy in English,
+        // so its dates and letter case are English's too.
+        // The built-in Englishes keep their own, as `en-GB` and `en-US` differ in order.
+        let written = if contents.is_some() || built_in_english(language).is_some() {
+            language
+        } else {
+            Language::EN
+        };
+        let formatting = contents.map_or_else(
             || {
                 self.english.get_or_init(|| {
                     Formatting::new(
                         MessageCatalog::new(),
                         Data::builtin().context(),
-                        TimeFormats::english(),
+                        QuantityFormats::english(),
                     )
                 })
             },
@@ -660,10 +781,12 @@ impl Translations {
         // FormatJS's third refusal, a poisoned cache, takes a precompiled catalog; none here is.
         Intl::over(
             language,
+            written,
             self.version,
             formatting.catalog.clone(),
             &formatting.context,
-            formatting.time.clone(),
+            formatting.quantities.clone(),
+            formatting.date_times(written),
         )
         .expect("BUG: `en` is in every catalog and a Language's tag parses")
     }

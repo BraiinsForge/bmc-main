@@ -26,8 +26,8 @@
 //! install what the scene reads back.
 
 use bmc_wasm_sdk::system::{
-    self, DateFormat, NumberFormat, Snapshot, SnapshotBuilder, TemperatureUnit, TimeFormat,
-    UnitSystem,
+    self, DateFormat, DateLayout, NumberFormat, NumberStyle, Snapshot, SnapshotBuilder,
+    TemperatureUnit, TimeFormat, UnitSystem,
 };
 use gallery::SceneCtx;
 
@@ -57,10 +57,29 @@ pub fn system_settings(ctx: &mut SceneCtx) -> Snapshot {
         .radio("Temperature", &["Celsius", "Fahrenheit"], 0)
         .get();
     let numbers = ctx
-        .select("Numbers", &["1 234,5", "1,234.5", "1.234,5", "1 234.5"], 0)
+        .select(
+            "Numbers",
+            &[
+                "1 234,5",
+                "1,234.5",
+                "1.234,5",
+                "1 234.5",
+                "Follow the language",
+            ],
+            0,
+        )
         .get();
     let dates = ctx
-        .radio("Dates", &["31.12.2026", "31/12/2026", "12/31/2026"], 0)
+        .radio(
+            "Dates",
+            &[
+                "31.12.2026",
+                "31/12/2026",
+                "12/31/2026",
+                "Follow the language",
+            ],
+            0,
+        )
         .get();
     let zone_labels: Vec<&str> = TIMEZONES.iter().map(|(label, _)| *label).collect();
     let timezone = ctx.select("Timezone", &zone_labels, 0).get();
@@ -80,16 +99,18 @@ pub fn system_settings(ctx: &mut SceneCtx) -> Snapshot {
             1 => TemperatureUnit::Fahrenheit,
             _ => TemperatureUnit::Celsius,
         })
-        .number_format(match numbers {
-            1 => NumberFormat::CommaGroupDotDecimal,
-            2 => NumberFormat::DotGroupCommaDecimal,
-            3 => NumberFormat::SpaceGroupDotDecimal,
-            _ => NumberFormat::SpaceGroupCommaDecimal,
+        .number_style(match numbers {
+            1 => NumberStyle::Fixed(NumberFormat::CommaGroupDotDecimal),
+            2 => NumberStyle::Fixed(NumberFormat::DotGroupCommaDecimal),
+            3 => NumberStyle::Fixed(NumberFormat::SpaceGroupDotDecimal),
+            4 => NumberStyle::FollowLanguage,
+            _ => NumberStyle::Fixed(NumberFormat::SpaceGroupCommaDecimal),
         })
-        .date_format(match dates {
-            1 => DateFormat::DdMmYyyySlash,
-            2 => DateFormat::MDYyyySlash,
-            _ => DateFormat::DdMmYyyyDot,
+        .date_layout(match dates {
+            1 => DateLayout::Fixed(DateFormat::DdMmYyyySlash),
+            2 => DateLayout::Fixed(DateFormat::MDYyyySlash),
+            3 => DateLayout::FollowLanguage,
+            _ => DateLayout::Fixed(DateFormat::DdMmYyyyDot),
         })
         .timezone(TIMEZONES[timezone].1)
         .night_mode(night_mode);
@@ -98,6 +119,9 @@ pub fn system_settings(ctx: &mut SceneCtx) -> Snapshot {
     } else {
         snapshot.next_alarm_none()
     }
+    // Last, as on a device: an older reader stops
+    // at a field kind it does not know.
+    .language(&super::language::spoken().tag())
     .build();
 
     system::set_current(snapshot.clone());

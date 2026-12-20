@@ -1595,7 +1595,7 @@ pub(super) mod compositor_protocol_test {
     use wayland_client::protocol::{
         wl_buffer, wl_callback, wl_compositor, wl_registry, wl_shm, wl_shm_pool, wl_surface,
     };
-    use wayland_client::{Connection, Dispatch, EventQueue, Proxy as _, QueueHandle};
+    use wayland_client::{Connection, Dispatch, EventQueue, Proxy as _, QueueHandle, WEnum};
 
     use super::{CallbacksUpTo, ClientState, CompositorState};
     use crate::compositor::screen_edge::{EdgeFlags, ScreenEdgeSession, ScreenEdgeUserData};
@@ -1618,6 +1618,8 @@ pub(super) mod compositor_protocol_test {
         credentials: Option<String>,
         credential_secrets: Option<String>,
         languages: Vec<Option<String>>,
+        date_formats: Vec<WEnum<deck_widget_surface_v2::DateFormat>>,
+        number_formats: Vec<WEnum<deck_widget_surface_v2::NumberFormat>>,
         configure_done: bool,
     }
 
@@ -1752,13 +1754,19 @@ pub(super) mod compositor_protocol_test {
             };
             #[expect(
                 clippy::wildcard_enum_match_arm,
-                reason = "the test client records only the JSON payloads, their order, the language and configure_done"
+                reason = "the test client records only the JSON payloads, their order, the language, the date and number formats and configure_done"
             )]
             match event {
                 deck_widget_surface_v2::Event::Language { value } => state.languages.push(value),
                 deck_widget_surface_v2::Event::Files { fd, size } => {
                     state.payload_order.push("files");
                     state.files = Some(read(fd, size));
+                }
+                deck_widget_surface_v2::Event::DateFormat { value } => {
+                    state.date_formats.push(value);
+                }
+                deck_widget_surface_v2::Event::NumberFormat { value } => {
+                    state.number_formats.push(value);
                 }
                 deck_widget_surface_v2::Event::Params { fd, size } => {
                     state.payload_order.push("params");
@@ -2094,59 +2102,77 @@ pub(super) mod compositor_protocol_test {
         );
     }
 
+    /// What a surface bound at `manager_version` hears of `replayed`,
+    /// sent before it binds, and of `live`, sent after.
+    fn heard_at(
+        manager_version: u32,
+        replayed: &[SettingUpdate],
+        live: &[SettingUpdate],
+    ) -> TestClient {
+        let (mut display, mut compositor) = new_server();
+        let key = WidgetInstanceKey::from(bmc::scene::WidgetId::generate());
+        register_keyed_widget(
+            &mut compositor,
+            key,
+            WidgetInitialConfig {
+                width: 100,
+                height: 100,
+                viewport_shape: ViewportShape::Rectangular,
+                display: bmc_widget_protocol::DisplayInfo::BMC100,
+                params: serde_json::Map::new(),
+                credentials: serde_json::Map::new(),
+                credential_secrets: CredentialSecrets::new(serde_json::Map::new()),
+                files: BTreeMap::new(),
+                token: "settings-test".to_owned(),
+            },
+        );
+        for setting in replayed {
+            compositor.deck_widget_state.broadcast_setting(setting);
+        }
+
+        let client = TestClient {
+            manager_version: Some(manager_version),
+            ..TestClient::default()
+        };
+        let (conn, mut queue, mut client, _) = connect(&mut display, &mut compositor, client);
+        let qh = queue.handle();
+        let surface = request_keyed_surface(&client, &qh, key.to_string());
+        assert_eq!(surface.version(), manager_version);
+        pump(
+            &mut display,
+            &mut compositor,
+            &conn,
+            &mut queue,
+            &mut client,
+        );
+
+        for setting in live {
+            compositor.deck_widget_state.broadcast_setting(setting);
+        }
+        conn.display().sync(&qh, ());
+        pump(
+            &mut display,
+            &mut compositor,
+            &conn,
+            &mut queue,
+            &mut client,
+        );
+        assert!(conn.protocol_error().is_none(), "v{manager_version}");
+        client
+    }
+
     #[test]
-    fn only_a_v2_widget_surface_hears_the_language() {
-        for (manager_version, heard) in [(1, vec![]), (2, vec![Some("zh"), None])] {
-            let (mut display, mut compositor) = new_server();
-            let key = WidgetInstanceKey::from(bmc::scene::WidgetId::generate());
-            register_keyed_widget(
-                &mut compositor,
-                key,
-                WidgetInitialConfig {
-                    width: 100,
-                    height: 100,
-                    viewport_shape: ViewportShape::Rectangular,
-                    display: bmc_widget_protocol::DisplayInfo::BMC100,
-                    params: serde_json::Map::new(),
-                    credentials: serde_json::Map::new(),
-                    credential_secrets: CredentialSecrets::new(serde_json::Map::new()),
-                    files: BTreeMap::new(),
-                    token: "language-test".to_owned(),
-                },
+    fn a_widget_surface_hears_the_language_from_v2() {
+        for (manager_version, heard) in [
+            (1, vec![]),
+            (2, vec![Some("zh"), None]),
+            (4, vec![Some("zh"), None]),
+        ] {
+            let client = heard_at(
+                manager_version,
+                &[SettingUpdate::Language(Some(Language::ZH))],
+                &[SettingUpdate::Language(None)],
             );
-            compositor
-                .deck_widget_state
-                .broadcast_setting(&SettingUpdate::Language(Some(Language::ZH)));
-
-            let client = TestClient {
-                manager_version: Some(manager_version),
-                ..TestClient::default()
-            };
-            let (conn, mut queue, mut client, _) = connect(&mut display, &mut compositor, client);
-            let qh = queue.handle();
-            let surface = request_keyed_surface(&client, &qh, key.to_string());
-            assert_eq!(surface.version(), manager_version);
-            pump(
-                &mut display,
-                &mut compositor,
-                &conn,
-                &mut queue,
-                &mut client,
-            );
-
-            compositor
-                .deck_widget_state
-                .broadcast_setting(&SettingUpdate::Language(None));
-            conn.display().sync(&qh, ());
-            pump(
-                &mut display,
-                &mut compositor,
-                &conn,
-                &mut queue,
-                &mut client,
-            );
-
-            assert!(conn.protocol_error().is_none(), "v{manager_version}");
             assert_eq!(
                 client
                     .languages
@@ -2154,6 +2180,40 @@ pub(super) mod compositor_protocol_test {
                     .map(Option::as_deref)
                     .collect::<Vec<_>>(),
                 heard,
+                "v{manager_version}: replayed, then live"
+            );
+        }
+    }
+
+    #[test]
+    fn a_surface_bound_before_follow_hears_the_nearest_fixed_formats_again_on_a_language_change() {
+        use deck_widget_surface_v2::{DateFormat as Date, NumberFormat as Number};
+
+        for (manager_version, dates, numbers) in [
+            (
+                3,
+                vec![Date::MDYyyySlash, Date::DdMmYyyySlash],
+                vec![Number::CommaGroupDotDecimal, Number::CommaGroupDotDecimal],
+            ),
+            (4, vec![Date::FollowLanguage], vec![Number::FollowLanguage]),
+        ] {
+            let client = heard_at(
+                manager_version,
+                &[
+                    SettingUpdate::Language(Some(Language::EN_US)),
+                    SettingUpdate::DateFormat(bmc_widget_protocol::DateLayout::FollowLanguage),
+                    SettingUpdate::NumberFormat(bmc_widget_protocol::NumberStyle::FollowLanguage),
+                ],
+                &[SettingUpdate::Language(Some(Language::EN_GB))],
+            );
+            assert_eq!(
+                client.date_formats,
+                dates.into_iter().map(WEnum::Value).collect::<Vec<_>>(),
+                "v{manager_version}: replayed, then live"
+            );
+            assert_eq!(
+                client.number_formats,
+                numbers.into_iter().map(WEnum::Value).collect::<Vec<_>>(),
                 "v{manager_version}: replayed, then live"
             );
         }

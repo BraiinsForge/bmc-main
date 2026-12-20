@@ -286,6 +286,7 @@ impl AllocGateHarness {
             italic: false,
             underline: false,
             strikethrough: false,
+            text_transform: None,
         }];
 
         self.renderer.begin_frame(W, H, 1.0);

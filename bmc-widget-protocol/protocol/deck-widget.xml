@@ -384,6 +384,12 @@
     </event>
 
     <event name="date_format">
+      <description summary="date layout setting update">
+        The owner's date layout: a fixed one, or follow_language.
+        A surface bound below version 4 is sent the fixed layout
+        nearest the device language in place of follow_language,
+        and is sent it again whenever the language changes.
+      </description>
       <arg name="value" type="uint" enum="date_format"/>
     </event>
 
@@ -392,6 +398,12 @@
     </event>
 
     <event name="number_format">
+      <description summary="number format setting update">
+        The owner's number format: a fixed one, or follow_language.
+        A surface bound below version 4 is sent the fixed format
+        nearest the device language in place of follow_language,
+        and is sent it again whenever the language changes.
+      </description>
       <arg name="value" type="uint" enum="number_format"/>
     </event>
 
@@ -438,8 +450,8 @@
         Null when the device no longer offers the language its setting carries:
         it then speaks English.
         A widget falls back to English on a tag it does not know.
-        Sent on connect and whenever the language changes,
-        only by a compositor of a device that offers its languages.
+        Sent on connect and whenever the language changes.
+        A device that offers no languages sends "en-US".
       </description>
       <arg name="value" type="string" allow-null="true" summary="BCP-47 language tag"/>
     </event>
@@ -560,6 +572,7 @@
       <entry name="yyyy_m_d_slash" value="5" summary="YYYY/M/D"/>
       <entry name="yyyy_mm_dd_dot" value="6" summary="YYYY.MM.DD"/>
       <entry name="yyyy_mm_dd_dash" value="7" summary="YYYY-MM-DD"/>
+      <entry name="follow_language" value="8" since="4" summary="as the device language writes dates"/>
     </enum>
 
     <enum name="time_format">
@@ -572,6 +585,7 @@
       <entry name="comma_group_dot_decimal" value="1" summary="1,234,567.89"/>
       <entry name="dot_group_comma_decimal" value="2" summary="1.234.567,89"/>
       <entry name="space_group_dot_decimal" value="3" summary="1 234 567.89"/>
+      <entry name="follow_language" value="4" since="4" summary="as the device language writes numbers"/>
     </enum>
 
     <enum name="temperature_unit">

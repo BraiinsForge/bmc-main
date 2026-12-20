@@ -13,7 +13,6 @@ crate-type = ["cdylib", "lib"]
 [dependencies]
 bmc-wasm-sdk = { path = "../../bmc-wasm-runtime/sdk" }
 mining = { path = "../lib/mining" }
-units = { path = "../lib/units" }
 
 [lints]
 workspace = true

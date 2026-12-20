@@ -116,14 +116,18 @@
 
     <event name="night_mode" since="2">
       <description summary="current night mode state">
-        Report the night mode state. active is 1 while night mode is active,
-        else 0. until is the "HH:MM" boundary the current state lasts to (the
-        schedule end while active, the schedule start while enabled but
-        inactive), or null while night mode is disabled. Emitted on bind once
-        known and again on every change, including schedule edits.
+        Report the night mode state.
+        active is 1 while night mode is active, else 0.
+        until is when the current state ends: the schedule end while active,
+        the schedule start while enabled but inactive,
+        or null while night mode is disabled.
+        It is display text, the time on the owner's 12- or 24-hour clock
+        as the device language writes it, such as "22:30" or "下午10:30".
+        Emitted on bind once known and again on every change,
+        including schedule edits and a change of language or clock.
       </description>
       <arg name="active" type="uint" summary="1 = active, 0 = inactive"/>
-      <arg name="until" type="string" allow-null="true" summary="HH:MM boundary, null when disabled"/>
+      <arg name="until" type="string" allow-null="true" summary="when the state ends, as display text in the device language; null when disabled"/>
     </event>
 
     <event name="restart_declined" since="2">

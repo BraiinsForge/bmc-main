@@ -43,13 +43,28 @@ pub enum RelTimeSegments {
     Double = 1,
 }
 
-/// How a `RelativeTimeLive` label is spelled — label width and unit count picked
-/// independently. No `Default` — always explicit. `{ Short, Single }` → `7m`;
-/// `{ Long, Double }` → `7 minutes 30 seconds`.
+/// Where the label may wrap.
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum RelTimeBreaks {
+    /// Wherever its language lets text wrap,
+    /// as any other text does.
+    #[default]
+    Anywhere = 0,
+    /// Not to fit a short row: its narrowest width is its whole line,
+    /// so the row's other children give way, or it runs past a row with none that can.
+    /// Only a set width or its style's `max_width` still bounds it.
+    Never = 1,
+}
+
+/// How a `RelativeTimeLive` label is spelled and laid out — label width,
+/// unit count and breaks picked independently. No `Default` — always explicit.
+/// `{ Short, Single, .. }` → `7m`; `{ Long, Double, .. }` → `7 minutes 30 seconds`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RelTimeFormat {
     pub length: RelTimeLength,
     pub segments: RelTimeSegments,
+    pub breaks: RelTimeBreaks,
 }
 
 /// Invalid [`RelTimeFormat`] wire discriminant.
@@ -65,9 +80,15 @@ impl fmt::Display for InvalidRelTimeFormat {
 impl std::error::Error for InvalidRelTimeFormat {}
 
 impl From<RelTimeFormat> for u8 {
-    /// Packed: bit 0 = length, bit 1 = segments.
+    /// Packed:
+    ///  - bit 0 = length
+    ///  - bit 1 = segments
+    ///  - bit 2 = breaks
+    ///
+    /// A widget older than `breaks` leaves bit 2 clear,
+    /// so its labels wrap anywhere.
     fn from(format: RelTimeFormat) -> Self {
-        (format.length as Self) | ((format.segments as Self) << 1)
+        (format.length as Self) | ((format.segments as Self) << 1) | ((format.breaks as Self) << 2)
     }
 }
 
@@ -75,7 +96,7 @@ impl TryFrom<u8> for RelTimeFormat {
     type Error = InvalidRelTimeFormat;
 
     fn try_from(value: u8) -> Result<Self, Self::Error> {
-        if value & !0b11 != 0 {
+        if value & !0b111 != 0 {
             return Err(InvalidRelTimeFormat(value));
         }
         let length = if value & 0b01 == 0 {
@@ -88,7 +109,16 @@ impl TryFrom<u8> for RelTimeFormat {
         } else {
             RelTimeSegments::Double
         };
-        Ok(Self { length, segments })
+        let breaks = if value & 0b100 == 0 {
+            RelTimeBreaks::Anywhere
+        } else {
+            RelTimeBreaks::Never
+        };
+        Ok(Self {
+            length,
+            segments,
+            breaks,
+        })
     }
 }
 

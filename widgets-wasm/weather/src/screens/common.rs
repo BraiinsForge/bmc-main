@@ -23,8 +23,8 @@ use crate::{
     screens::{bar, icons},
     weather_code,
 };
-use units::units::DegreeCelsius;
 
+use bmc_wasm_sdk::types::Temperature;
 use bmc_wasm_sdk::*;
 
 // Dark-theme design tokens, mirrored from the deckfeeder weather widget:
@@ -34,9 +34,7 @@ pub(super) const TEXT_SECONDARY: Color = GRAY_30;
 pub(super) const BORDER: Color = GRAY_70;
 
 fn weekday(rfc3339: &str) -> String {
-    crate::model::weekday_name(rfc3339)
-        .unwrap_or(display::NOT_AVAILABLE)
-        .to_string()
+    crate::model::weekday_name(rfc3339).unwrap_or_else(|| display::NOT_AVAILABLE.to_owned())
 }
 
 /// A multi-color weather condition icon. `TRANSPARENT` keeps the SVG's
@@ -142,8 +140,49 @@ pub struct HourStyle {
     pub label_size: u32,
     pub icon: f32,
     pub gap: f32,
-    pub temperature_size: u32,
+    /// `u16`, the type autofit takes its range in.
+    pub temperature_size: u16,
+    /// Room for English's widest temperature at the size the unit gives it.
+    /// A language that writes it wider draws it smaller, down to `HOUR_TEMPERATURE_FLOOR`.
+    pub temperature_width: f32,
     pub temp_weight: FontWeight,
+}
+
+/// The smallest share of its size an hour's temperature shrinks to.
+const HOUR_TEMPERATURE_FLOOR: f32 = 0.75;
+
+/// Three-digit Fahrenheit hours would crowd a strip at full size.
+const FAHRENHEIT_TEMPERATURE_SCALE: f32 = 0.875;
+
+/// `size` scaled by `share`, never below 1 px.
+fn scale_size(size: u16, share: f32) -> u16 {
+    debug_assert!(
+        share > 0.0 && share <= 1.0,
+        "a share keeps the size within a u16"
+    );
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "share is in (0, 1], so the scaled size is a small non-negative value"
+    )]
+    let scaled = (f32::from(size) * share).round() as u16;
+    scaled.max(1)
+}
+
+impl HourStyle {
+    /// This style with its temperatures sized
+    /// for the unit the owner chose.
+    #[must_use]
+    pub fn for_temperature_unit(self) -> Self {
+        if system::current().temperature_unit() == Some(system::TemperatureUnit::Fahrenheit) {
+            Self {
+                temperature_size: scale_size(self.temperature_size, FAHRENHEIT_TEMPERATURE_SCALE),
+                ..self
+            }
+        } else {
+            self
+        }
+    }
 }
 
 #[must_use]
@@ -152,44 +191,81 @@ pub fn hour_cell(entry: &crate::model::HourEntry, tz: Option<&Tz>, style: HourSt
     col(
         props!(cross_align: CrossAlign::Center, gap: style.gap),
         [
-            txt(
-                display::forecast_hour_label(entry.at, tz),
-                style.label_size,
-                FontWeight::REGULAR,
-                TEXT_SECONDARY,
-            ),
+            hour_mark(entry.at, tz, style.label_size),
             weather_icon(icon_id, style.icon),
-            txt(
-                display::temperature_bare(entry.temperature),
-                style.temperature_size,
-                style.temp_weight,
-                TEXT_PRIMARY,
-            ),
+            hour_temperature(entry.temperature, style),
         ],
     )
 }
 
-/// A sunrise/sunset clock value: the time at `time_size`, plus a smaller
-/// secondary meridiem element in 12-hour mode (`hour_label` itself never
-/// carries AM/PM, so a bare "9:04" would otherwise be ambiguous).
+/// One line, so a wide figure shrinks
+/// rather than wrapping the strip taller.
+fn hour_temperature(temperature: Temperature, style: HourStyle) -> Node {
+    let height = f32::from(style.temperature_size);
+    let floor = scale_size(style.temperature_size, HOUR_TEMPERATURE_FLOOR);
+    canvas(
+        props!(width: style.temperature_width, height: height),
+        [Draw::autofit_text_ranged(
+            0.0,
+            0.0,
+            style.temperature_width,
+            height,
+            display::temperature_bare(temperature),
+            style!(
+                size: u32::from(style.temperature_size),
+                weight: style.temp_weight,
+                color: TEXT_PRIMARY,
+                line_height: 1.0,
+                align: TextAlign::Center,
+            ),
+            AutoFit::Shrink,
+            floor,
+            0,
+        )],
+    )
+}
+
+/// A sunrise or sunset time: the time at `time_size`,
+/// and on a 12-hour clock its day period, smaller and secondary, where the language puts it.
 #[must_use]
-pub(super) fn time_with_meridiem(
+pub(super) fn clock_reading(
     at: Option<SystemTime>,
     tz: Option<&Tz>,
     time_size: u32,
-    meridiem_size: u32,
+    day_period_size: u32,
     weight: FontWeight,
 ) -> Node {
-    let mut children = vec![txt(
-        display::hour_label(at, tz),
-        time_size,
-        weight,
-        TEXT_PRIMARY,
-    )];
-    if let Some(m) = display::clock_meridiem(at, tz) {
-        children.push(txt(m, meridiem_size, FontWeight::REGULAR, TEXT_SECONDARY));
-    }
+    let children = display::clock_pieces(at, tz, format::TimePrecision::Minute)
+        .into_iter()
+        .map(|piece| match piece {
+            display::ClockPiece::Time(time) => txt(time, time_size, weight, TEXT_PRIMARY),
+            display::ClockPiece::DayPeriod(period) => {
+                txt(period, day_period_size, FontWeight::REGULAR, TEXT_SECONDARY)
+            }
+        });
     row(props!(cross_align: CrossAlign::Center, gap: 4.0), children)
+}
+
+/// The hourly strip's mark, which always falls on the hour,
+/// its day period smaller so a dense strip of them still fits.
+fn hour_mark(at: Option<SystemTime>, tz: Option<&Tz>, size: u32) -> Node {
+    let children = display::clock_pieces(at, tz, format::TimePrecision::Hour)
+        .into_iter()
+        .map(|piece| match piece {
+            display::ClockPiece::Time(hour) => txt(hour, size, FontWeight::REGULAR, TEXT_SECONDARY),
+            display::ClockPiece::DayPeriod(period) => txt(
+                period,
+                hour_mark_day_period_size(size),
+                FontWeight::REGULAR,
+                TEXT_SECONDARY,
+            ),
+        });
+    row(props!(cross_align: CrossAlign::Center, gap: 2.0), children)
+}
+
+/// An hour mark's day period, two thirds its hour's size.
+fn hour_mark_day_period_size(hour_size: u32) -> u32 {
+    hour_size * 2 / 3
 }
 
 #[derive(Clone, Copy)]
@@ -220,7 +296,7 @@ pub fn forecast_row(
     day: &crate::model::DayForecast,
     is_today: bool,
     range: &crate::model::ForecastRange,
-    today_marker: Option<DegreeCelsius>,
+    today_marker: Option<Temperature>,
     style: ForecastRowStyle,
 ) -> Node {
     let label = if is_today {
@@ -236,7 +312,16 @@ pub fn forecast_row(
     row(
         props!(cross_align: CrossAlign::Center, gap: style.row_gap),
         [
-            txt(label, style.label_size, FontWeight::SEMIBOLD, TEXT_PRIMARY),
+            text(
+                label,
+                style!(
+                    size: style.label_size,
+                    weight: FontWeight::SEMIBOLD,
+                    color: TEXT_PRIMARY,
+                    line_height: 1.0,
+                    text_transform: TextTransform::FirstLetter,
+                ),
+            ),
             spacer(1.0),
             weather_icon(icon, style.icon_size),
             temp_box(display::temperature_bare(day.min), true, style),

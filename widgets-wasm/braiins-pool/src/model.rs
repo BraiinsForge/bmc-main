@@ -20,8 +20,7 @@
 
 //! Widget state: what the API replies fill in and what the render path reads.
 
-use bmc_wasm_sdk::types::{BitcoinAmount, Hashrate};
-use units::availability::Availability;
+use bmc_wasm_sdk::types::{Availability, BitcoinAmount, Hashrate};
 
 use crate::manifest_params::{ChartFrame, Style};
 

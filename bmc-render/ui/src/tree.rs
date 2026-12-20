@@ -39,7 +39,7 @@ use crate::skeleton::SkeletonKind;
 use crate::skin::{ButtonSkin, NinePatch, SliderSkin};
 use crate::text::{
     ArcAnchor, ArcTextFacing, AutoFit, FontWeight, PropsData, SpanFlags, TextAlign, TextStyle,
-    VerticalAlign,
+    TextTransform, VerticalAlign,
 };
 
 // ── Draw-time descriptors ───────────────────────────────────────────
@@ -115,6 +115,8 @@ pub struct Span {
     pub italic: bool,
     pub underline: bool,
     pub strikethrough: bool,
+    /// `None` takes the paragraph's.
+    pub text_transform: Option<TextTransform>,
 }
 
 impl Span {
@@ -129,7 +131,16 @@ impl Span {
             italic: false,
             underline: false,
             strikethrough: false,
+            text_transform: None,
         }
+    }
+
+    /// This span's own letter case, over the paragraph's.
+    /// `TextTransform::None` keeps it as written under a paragraph in capitals.
+    #[must_use]
+    pub fn text_transform(mut self, text_transform: TextTransform) -> Self {
+        self.text_transform = Some(text_transform);
+        self
     }
 
     /// This span's two wire flag words, packed by [`SpanFlags`]
@@ -143,6 +154,7 @@ impl Span {
             italic: self.italic,
             underline: self.underline,
             strikethrough: self.strikethrough,
+            text_transform: self.text_transform,
         }
         .pack()
     }
@@ -157,6 +169,7 @@ impl Span {
             italic: self.italic || base.italic,
             underline: self.underline || base.underline,
             strikethrough: self.strikethrough || base.strikethrough,
+            text_transform: self.text_transform.unwrap_or(base.text_transform),
             ..*base
         }
     }
@@ -1491,6 +1504,21 @@ mod tests {
 
     fn rect() -> Draw {
         Draw::rect(0.0, 0.0, 10.0, 10.0, Color::from_rgb(0xFF, 0xFF, 0xFF))
+    }
+
+    #[test]
+    fn a_span_takes_the_paragraphs_case_unless_it_sets_its_own() {
+        let base = TextStyle {
+            text_transform: TextTransform::Uppercase,
+            ..TextStyle::default()
+        };
+        let case_of = |span: Span| span.resolve_style(&base).text_transform;
+
+        assert_eq!(case_of(Span::plain("pm")), TextTransform::Uppercase);
+        assert_eq!(
+            case_of(Span::plain("pm").text_transform(TextTransform::None)),
+            TextTransform::None
+        );
     }
 
     #[test]

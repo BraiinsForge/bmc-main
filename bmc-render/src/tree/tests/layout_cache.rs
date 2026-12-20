@@ -30,7 +30,17 @@ const PLANTED: (f32, f32) = (7.0, 7.0);
 /// the content size the frame reports.
 fn frame(state: &mut WalkState, tree: &Node, size: f32, same_tree: bool) -> (f32, f32) {
     let intl = bmc_intl::formatter(bmc_intl::Language::default());
-    let mut ctx = state.context(16, 0, &intl);
+    frame_worded_by(&intl, state, tree, size, same_tree)
+}
+
+fn frame_worded_by(
+    intl: &bmc_intl::Intl,
+    state: &mut WalkState,
+    tree: &Node,
+    size: f32,
+    same_tree: bool,
+) -> (f32, f32) {
+    let mut ctx = state.context(16, 0, intl);
     if same_tree {
         ctx.layout_cache = std::mem::take(&mut ctx.layout_cache).for_the_same_tree();
     }
@@ -91,6 +101,19 @@ fn a_replay_at_another_size_lays_the_tree_out_again() {
 }
 
 #[test]
+fn a_replay_in_another_language_lays_the_tree_out_again() {
+    let tree = plain_tree();
+    let mut state = kept_with_planted_size(&tree);
+    let chinese = bmc_intl::formatter(bmc_intl::Language::ZH);
+
+    assert_ne!(
+        frame_worded_by(&chinese, &mut state, &tree, 200.0, true),
+        PLANTED,
+        "a kept layout holds its paragraphs in the old language's case"
+    );
+}
+
+#[test]
 fn a_tree_with_a_relative_time_or_a_modal_keeps_no_layout() {
     let rel_time = Node::Column(
         PropsData::default(),
@@ -99,6 +122,7 @@ fn a_tree_with_a_relative_time_or_a_modal_keeps_no_layout() {
             format: RelTimeFormat {
                 length: RelTimeLength::Short,
                 segments: RelTimeSegments::Single,
+                breaks: RelTimeBreaks::Anywhere,
             },
             clamp: RelTimeClamp::default(),
             style: TextStyle::default(),

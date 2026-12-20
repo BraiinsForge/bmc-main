@@ -63,5 +63,6 @@ fn sized_span(text: &str, size: Option<u32>) -> Span {
         italic: false,
         underline: false,
         strikethrough: false,
+        text_transform: None,
     }
 }

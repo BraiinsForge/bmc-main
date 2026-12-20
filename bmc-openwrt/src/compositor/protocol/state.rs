@@ -21,10 +21,13 @@
 //! Protocol state management for deck_widget.
 
 use bmc::compositor::{InstanceId, WidgetConnectionMode, WidgetInstanceKey, WidgetRegistration};
-use bmc_widget_protocol::server::deck_widget_surface_v2::{self, DeckWidgetSurfaceV2};
+use bmc_widget_protocol::server::deck_widget_surface_v2::{
+    self, DeckWidgetSurfaceV2, EVT_LANGUAGE_SINCE,
+};
 use bmc_widget_protocol::{
-    ActionPayload, InstallableWidgetEntry, LedRequestId, LedRequestStatus, SettingUpdate,
-    WidgetInitialConfig, WidgetInstallStatus,
+    ActionPayload, DateLayout, FOLLOW_LANGUAGE_SINCE, InstallableWidgetEntry, Language,
+    LedRequestId, LedRequestStatus, NumberStyle, SettingUpdate, WidgetInitialConfig,
+    WidgetInstallStatus,
 };
 use smithay::reexports::wayland_server::Resource;
 use smithay::reexports::wayland_server::backend::{ClientId, ObjectId};
@@ -34,7 +37,7 @@ use std::os::fd::AsFd;
 use std::path::PathBuf;
 
 use super::conversions::{
-    date_format_to_protocol, night_mode_to_protocol, number_format_to_protocol,
+    date_layout_to_protocol, night_mode_to_protocol, number_style_to_protocol,
     presence_to_protocol, temperature_unit_to_protocol, time_format_to_protocol,
     unit_system_to_protocol, weekday_to_protocol,
 };
@@ -101,7 +104,8 @@ trait WidgetSurface {
     fn params_json(&self, params_json: String);
     /// The guest-visible view and the secrets, delivered together or not at all.
     fn credentials_json(&self, credentials_json: String, secrets_json: String);
-    fn emit_setting(&self, setting: &SettingUpdate);
+    /// `spoken` decides what a surface bound before Follow is told in its place.
+    fn emit_setting(&self, setting: &SettingUpdate, spoken: Language);
     fn configure_done(&self);
 }
 
@@ -159,8 +163,8 @@ impl WidgetSurface for DeckWidgetSurfaceV2 {
         self.credential_secrets(secrets.fd.as_fd(), secrets.size);
     }
 
-    fn emit_setting(&self, setting: &SettingUpdate) {
-        emit_setting(self, setting);
+    fn emit_setting(&self, setting: &SettingUpdate, spoken: Language) {
+        emit_setting(self, setting, spoken);
     }
 
     fn configure_done(&self) {
@@ -425,16 +429,49 @@ impl DeckWidgetProtocolState {
     }
 
     /// Store and broadcast a setting update.
+    ///
+    /// A new language also changes the fixed layout
+    /// and format nearest it, so a surface bound
+    /// before Follow is told those again.
     pub fn broadcast_setting(&mut self, setting: &SettingUpdate) {
         self.current_settings
             .retain(|s| std::mem::discriminant(s) != std::mem::discriminant(setting));
         self.current_settings.push(setting.clone());
+        let spoken = self.spoken_language();
+        let followed: Vec<&SettingUpdate> = if matches!(setting, SettingUpdate::Language(_)) {
+            self.current_settings
+                .iter()
+                .filter(|it| follows_language(it))
+                .collect()
+        } else {
+            Vec::new()
+        };
 
         for widget_data in self.widgets.values() {
             if let Some(ref surface) = widget_data.protocol_surface {
-                emit_setting(surface, setting);
+                emit_setting(surface, setting, spoken);
+                if surface.version() < FOLLOW_LANGUAGE_SINCE {
+                    for derived in &followed {
+                        emit_setting(surface, derived, spoken);
+                    }
+                }
             }
         }
+    }
+
+    /// The language the display speaks: the one
+    /// announced last, or the default while none is.
+    fn spoken_language(&self) -> Language {
+        self.current_settings
+            .iter()
+            .find_map(|setting| {
+                if let SettingUpdate::Language(language) = setting {
+                    Some(language.unwrap_or_default())
+                } else {
+                    None
+                }
+            })
+            .unwrap_or_default()
     }
 
     /// Push fresh params to a running widget by re-emitting the
@@ -536,8 +573,9 @@ impl DeckWidgetProtocolState {
 
         emit_credentials(surface, config);
 
+        let spoken = self.spoken_language();
         for setting in &self.current_settings {
-            surface.emit_setting(setting);
+            surface.emit_setting(setting, spoken);
         }
 
         surface.configure_done();
@@ -743,13 +781,18 @@ fn emit_credentials<S: WidgetSurface>(surface: &S, config: &WidgetInitialConfig)
     );
 }
 
-/// Mirrors `since="2"` on `deck_widget_surface_v2.language`.
-const LANGUAGE_EVENT_SINCE: u32 = 2;
+fn follows_language(setting: &SettingUpdate) -> bool {
+    matches!(
+        setting,
+        SettingUpdate::DateFormat(DateLayout::FollowLanguage)
+            | SettingUpdate::NumberFormat(NumberStyle::FollowLanguage)
+    )
+}
 
-fn emit_setting(surface: &DeckWidgetSurfaceV2, setting: &SettingUpdate) {
+fn emit_setting(surface: &DeckWidgetSurfaceV2, setting: &SettingUpdate, spoken: Language) {
     match setting {
         SettingUpdate::Language(language) => {
-            if surface.version() >= LANGUAGE_EVENT_SINCE {
+            if surface.version() >= EVT_LANGUAGE_SINCE {
                 surface.language(
                     language
                         .map(bmc_widget_protocol::Language::tag)
@@ -760,9 +803,13 @@ fn emit_setting(surface: &DeckWidgetSurfaceV2, setting: &SettingUpdate) {
         SettingUpdate::Languages(_) => {}
         SettingUpdate::Timezone(tz) => surface.timezone(wire_text(tz.as_str())),
         SettingUpdate::NightMode(enabled) => surface.night_mode(night_mode_to_protocol(*enabled)),
-        SettingUpdate::DateFormat(d) => surface.date_format(date_format_to_protocol(*d)),
+        SettingUpdate::DateFormat(layout) => {
+            surface.date_format(date_layout_to_protocol(*layout, surface.version(), spoken));
+        }
         SettingUpdate::TimeFormat(t) => surface.time_format(time_format_to_protocol(*t)),
-        SettingUpdate::NumberFormat(n) => surface.number_format(number_format_to_protocol(*n)),
+        SettingUpdate::NumberFormat(style) => {
+            surface.number_format(number_style_to_protocol(*style, surface.version(), spoken));
+        }
         SettingUpdate::TemperatureUnit(u) => {
             surface.temperature_unit(temperature_unit_to_protocol(*u));
         }
@@ -893,7 +940,7 @@ impl WidgetSurface for RecordingSurface {
         events.push(RecordedEvent::CredentialSecrets(secrets_json));
     }
 
-    fn emit_setting(&self, _setting: &SettingUpdate) {
+    fn emit_setting(&self, _setting: &SettingUpdate, _spoken: Language) {
         self.events.borrow_mut().push(RecordedEvent::Setting);
     }
 

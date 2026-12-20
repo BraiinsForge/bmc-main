@@ -30,13 +30,18 @@ use formatjs_intl::IntlContext;
 use icu_locale::{LocaleExpander, LocaleFallbacker};
 use icu_locale_core::LanguageIdentifier;
 use icu_locale_core::subtags::Language as LanguageSubtag;
-use icu_provider::buf::BufferProvider;
-use icu_provider::{DataError, DataErrorKind, DataIdentifierBorrowed, DataMarkerInfo, DataRequest};
+use icu_provider::buf::{AsDeserializingBufferProvider, BufferProvider};
+use icu_provider::prelude::yoke::Yokeable;
+use icu_provider::{
+    DataError, DataErrorKind, DataIdentifierBorrowed, DataLocale, DataMarker, DataMarkerAttributes,
+    DataMarkerInfo, DataPayload, DataProvider, DataRequest,
+};
 use icu_provider_adapters::fallback::LocaleFallbackProvider;
 use icu_provider_adapters::filter::FilterDataProvider;
 use icu_provider_adapters::fork::MultiForkByErrorProvider;
 use icu_provider_adapters::fork::predicates::ForkByErrorPredicate;
 use icu_provider_blob::BlobDataProvider;
+use serde::Deserialize;
 
 use crate::{Language, units};
 
@@ -87,7 +92,7 @@ fn pack(language: Language, blob: BlobDataProvider) -> Layer {
 }
 
 /// Falls through to the next blob whether this one lacks the locale or the marker:
-/// a pack made against another firmware can miss a marker altogether.
+/// a pack made for another BMC application can miss a marker altogether.
 #[derive(Debug)]
 struct MissingData;
 
@@ -149,6 +154,26 @@ impl Data {
     /// `zh-SG` takes `zh`'s data, and a language no blob speaks takes root's.
     pub(crate) fn fallback_provider(&self) -> impl BufferProvider + '_ {
         LocaleFallbackProvider::new(&*self.blobs, builtin_fallbacker().clone())
+    }
+
+    /// `language`'s `M` at `attributes` as ICU4X's datagen cut it,
+    /// along CLDR's fallback chain, for a marker no ICU4X formatter loads for us.
+    pub(crate) fn load<M>(
+        &self,
+        language: Language,
+        attributes: &DataMarkerAttributes,
+    ) -> Result<DataPayload<M>, DataError>
+    where
+        M: DataMarker,
+        for<'de> <M::DataStruct as Yokeable<'de>>::Output: Deserialize<'de>,
+    {
+        let locale = DataLocale::from(&LanguageIdentifier::from(language));
+        let request = DataRequest {
+            id: DataIdentifierBorrowed::for_marker_attributes_and_locale(attributes, &locale),
+            ..DataRequest::default()
+        };
+        DataProvider::<M>::load(&self.fallback_provider().as_deserializing(), request)
+            .map(|response| response.payload)
     }
 
     pub(crate) fn expander(&self) -> LocaleExpander {

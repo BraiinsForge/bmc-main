@@ -60,8 +60,11 @@ impl AlarmFixture {
     async fn build(product: bmc_platform::Product, crontab_setup: CrontabSetup) -> Self {
         let temp = tempfile::tempdir().expect("BUG: create alarm test directory");
         let config_path = temp.path().join("bmc-config.json");
-        let (config_handle, _) =
-            ConfigHandle::init(config_path.clone(), 50, 50, 50, 50, product).await;
+        let (config_handle, _) = ConfigHandle::init(
+            config_path.clone(),
+            crate::config::ConfigDefaults::for_tests(product),
+        )
+        .await;
         let config_handle = Arc::new(RwLock::new(config_handle));
         let (timezone_sender, timezone_receiver) = tokio::sync::watch::channel(Timezone::default());
         // Without a path of its own the scheduler writes /etc/crontabs/root,

@@ -31,7 +31,7 @@ use home_assistant::domain::temperature::{self, Unit};
 use super::modes::{Look, Modes, Offered, RowMode};
 use super::target::{self, Direction, Step, Steps, inward, rounded, stepped};
 use super::temperatures::Temperatures;
-use super::{MODE, Row, Rows, TARGET, TOGGLE};
+use super::{MODE, Row, Rows, TARGET, TOGGLE, written};
 use crate::interaction::pending::{Pending, RangeEnds, Request, Timing};
 use crate::present::{CardAction, Context, Outcome, Presenter, card, card_action};
 use crate::view::blocks::badge::{Disc, Mark};
@@ -217,7 +217,7 @@ impl Tile {
             icon: mode_icon(mode),
             color: accent.color(),
             value: unbroken(temperatures.text(value, decimals)),
-            number: format_number!(value, decimals),
+            number: written(value, decimals),
         };
         let value = end_value(*range, *selected);
         let limits = end_bounds(*range, *bounds, *selected, temperatures.step);
@@ -368,7 +368,7 @@ fn target(
         }),
         Some(TargetRange { low, high }) => shows(fmt!(
             "{}\u{2013}{}",
-            format_number!(low, decimals),
+            written(low, decimals),
             temperatures.text(high, decimals)
         )),
         None => shows(EMDASH.to_owned()),

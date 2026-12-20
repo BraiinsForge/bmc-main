@@ -32,6 +32,7 @@ fn span(text: &str) -> [Span; 1] {
         italic: false,
         underline: false,
         strikethrough: false,
+        text_transform: None,
     }]
 }
 

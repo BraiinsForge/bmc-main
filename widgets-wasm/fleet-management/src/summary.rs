@@ -404,7 +404,7 @@ pub fn model_detail_rows(
 
 #[cfg(test)]
 mod tests {
-    use bmc_wasm_sdk::wasm_test;
+    use bmc_wasm_sdk::{fmt, ufmt, wasm_test};
 
     use super::*;
 
@@ -669,9 +669,7 @@ mod tests {
     fn list(entries: &[(&str, Option<&str>, Option<TelemetryReading>, bool)]) -> DeviceList {
         let mut list = DeviceList::new();
         for (i, (name, group, reading, reachable)) in entries.iter().enumerate() {
-            let mut id_str = String::from("dev-");
-            units::format::push_int(&mut id_str, i as u64);
-            let id = DeviceId::new(id_str);
+            let id = DeviceId::new(fmt!("dev-{}", i));
             let identity = DeviceIdentity {
                 id: id.clone(),
                 family: DeviceFamily::Bos,
@@ -801,9 +799,7 @@ mod tests {
         ];
         let mut l = DeviceList::new();
         for (i, (name, family, model_name)) in specs.iter().enumerate() {
-            let mut id_str = String::from("dev-");
-            units::format::push_int(&mut id_str, i as u64);
-            let id = DeviceId::new(id_str);
+            let id = DeviceId::new(fmt!("dev-{}", i));
             l.upsert(DeviceIdentity {
                 id: id.clone(),
                 family: *family,
@@ -838,9 +834,7 @@ mod tests {
         ];
         let mut l = DeviceList::new();
         for (i, (name, family, model_name)) in specs.iter().enumerate() {
-            let mut id_str = String::from("dev-");
-            units::format::push_int(&mut id_str, i as u64);
-            let id = DeviceId::new(id_str);
+            let id = DeviceId::new(fmt!("dev-{}", i));
             l.upsert(DeviceIdentity {
                 id: id.clone(),
                 family: *family,
@@ -1003,9 +997,7 @@ mod tests {
     fn family_list(specs: &[(&str, DeviceFamily, &str, TelemetryReading)]) -> DeviceList {
         let mut l = DeviceList::new();
         for (i, (name, family, model_name, reading)) in specs.iter().enumerate() {
-            let mut id_str = String::from("dev-");
-            units::format::push_int(&mut id_str, i as u64);
-            let id = DeviceId::new(id_str);
+            let id = DeviceId::new(fmt!("dev-{}", i));
             l.upsert(DeviceIdentity {
                 id: id.clone(),
                 family: *family,
@@ -1136,9 +1128,7 @@ mod tests {
             .iter()
             .enumerate()
         {
-            let mut id_str = String::from("dev-");
-            units::format::push_int(&mut id_str, i as u64);
-            let id = DeviceId::new(id_str);
+            let id = DeviceId::new(fmt!("dev-{}", i));
             l.upsert(DeviceIdentity {
                 id: id.clone(),
                 family: *family,

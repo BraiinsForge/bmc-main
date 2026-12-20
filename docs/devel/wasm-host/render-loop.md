@@ -163,11 +163,11 @@ draws. `host_submit_tree` decodes the guest's bytes once and takes from that dec
 each node, its dynamic bytes left out (`bmc_render::partition::subtree`). A tree whose static half is unchanged reuses
 the layer without diffing; one that changed in a few nodes patches it: the walk diffs the tree against the nodes the
 layer was drawn from, clears the changed nodes' rects in the layer and re-renders only them. The layer is captured whole
-instead when a drag scrolls the tree, when the widget's size or its restored assets changed since the layer was drawn,
-and when the walk finds more than half the surface or more than four rects changed, a node outside the damage changed
-bands, or a scroll offset it had to clamp. A change in dynamic bytes alone, such as an animation's speed, leaves the
-layer as it is. The cached tree keeps its hashes, so a replay that captures the layer anew still records the nodes the
-next guest frame patches against.
+instead when a drag scrolls the tree, when the widget's size, its restored assets, the language or its loaded pack
+changed since the layer was drawn, and when the walk finds more than half the surface or more than four rects changed, a
+node outside the damage changed bands, or a scroll offset it had to clamp. A change in dynamic bytes alone, such as an
+animation's speed, leaves the layer as it is. The cached tree keeps its hashes, so a replay that captures the layer anew
+still records the nodes the next guest frame patches against.
 
 Over a kept export buffer, a frame that patches the layer blits back only the patched rects and the regions the last two
 walks moved, and one that reuses it only those regions; the dynamic draws repaint wherever they land. Each reports just

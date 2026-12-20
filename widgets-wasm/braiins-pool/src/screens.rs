@@ -31,7 +31,26 @@ pub mod plot;
 
 #[cfg(test)]
 mod tree {
-    use bmc_wasm_sdk::Node;
+    use bmc_wasm_sdk::{Draw, Node};
+
+    /// The texts the tree's last canvas draws, the chart in every frame.
+    pub fn chart_texts(node: &Node) -> Option<Vec<String>> {
+        match node {
+            Node::Column(_, children) | Node::Row(_, children) | Node::Center(_, children) => {
+                children.iter().rev().find_map(chart_texts)
+            }
+            Node::Canvas { draws, .. } => Some(
+                draws
+                    .iter()
+                    .filter_map(|draw| match draw {
+                        Draw::Text { text, .. } => Some(text.clone()),
+                        _ => None,
+                    })
+                    .collect(),
+            ),
+            _ => None,
+        }
+    }
 
     /// Every paragraph the tree would draw, in tree order;
     /// the chart's tick labels are canvas draws, not paragraphs.

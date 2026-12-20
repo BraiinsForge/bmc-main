@@ -1287,11 +1287,7 @@ mod tests {
         let config_handle = Arc::new(RwLock::new(
             ConfigHandle::init(
                 config_path.clone(),
-                50,
-                50,
-                50,
-                50,
-                bmc_platform::Product::Bmc100,
+                crate::config::ConfigDefaults::for_tests(bmc_platform::Product::Bmc100),
             )
             .await
             .0,

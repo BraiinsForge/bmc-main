@@ -23,6 +23,7 @@ import { Component } from 'react';
 import { useIntl, type IntlShape } from 'react-intl';
 
 import * as pb from '@/proto';
+import { useStore } from '@/store';
 import { getID } from '../../const';
 import { Form, type iField } from '@/lib/form';
 import AppContext, { type AppContextType } from '@/context';
@@ -74,6 +75,7 @@ export interface SectionGeneralProps {
 }
 interface Props extends SectionGeneralProps {
     intl: IntlShape;
+    i18n: boolean;
 }
 
 const $ = getID('general').get;
@@ -91,8 +93,11 @@ class View extends Component<Props> {
         const { onChange } = this.props.numberFormat;
         if (x.selectedItem) onChange?.(x.selectedItem);
     };
+    #dateFormatToString = (x: null | pb.DateFormat): string => {
+        return pb.dateFormatLabel(this.props.intl, x) ?? pb.notAvailable(this.props.intl);
+    };
     #numberFormatToString = (x: null | pb.NumberFormat): string => {
-        return pb.numberFormatToString(x) ?? pb.notAvailable(this.props.intl);
+        return pb.numberFormatLabel(this.props.intl, x) ?? pb.notAvailable(this.props.intl);
     };
 
     get #temperatureOptions(): Array<ButtonSwitchItem<pb.TemperatureUnit>> {
@@ -261,11 +266,11 @@ class View extends Component<Props> {
                             label=""
                             titleText={dateFormatTitle}
                             hideLabel
-                            items={pb.dateFormatOptions}
+                            items={pb.dateFormatOptions({ i18n: this.props.i18n })}
                             selectedItem={dateFormat.value}
                             onChange={this.#dateFormatChange}
-                            itemToString={pb.dateFormatToString}
-                            renderSelectedItem={pb.dateFormatToString}
+                            itemToString={this.#dateFormatToString}
+                            renderSelectedItem={this.#dateFormatToString}
                             disabled={dateFormat.disabled}
                             invalid={!!dateFormat.error}
                             invalidText={dateFormat.error}
@@ -346,7 +351,7 @@ class View extends Component<Props> {
                             titleText={numberFormatTitle}
                             hideLabel
                             id={$('number-format')}
-                            items={pb.numberFormatOptions}
+                            items={pb.numberFormatOptions({ i18n: this.props.i18n })}
                             selectedItem={numberFormat.value}
                             onChange={this.#numberFormatChange}
                             itemToString={this.#numberFormatToString}
@@ -432,5 +437,6 @@ class View extends Component<Props> {
 
 export function SectionGeneral(props: SectionGeneralProps) {
     const intl = useIntl();
-    return <View {...props} intl={intl} />;
+    const i18n = useStore(x => x.i18n);
+    return <View {...props} intl={intl} i18n={i18n} />;
 }

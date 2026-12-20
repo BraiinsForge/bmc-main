@@ -384,12 +384,11 @@ impl WidgetSlot {
             outcome = ?module_load.outcome,
             "wasm module loaded"
         );
-        // Seed the system snapshot from any per-field setting events
-        // the compositor  included in the initial configure batch.
+        // Seed the system snapshot from the per-field setting events
+        // the compositor included in the initial configure batch.
         //
-        // The runtime sees the same bytes via `RuntimeConfig::system`
-        // before `init` runs, so the widget's first frame observes
-        // operator values.
+        // The runtime takes it through `RuntimeConfig` before `init` runs,
+        // so the widget's first frame observes operator values.
         let mut pending_system = SystemSnapshot::default();
         for setting in &initial.settings {
             apply_setting_update(&mut pending_system, setting);
@@ -404,7 +403,7 @@ impl WidgetSlot {
         bmc_wasm_runtime::reclaim_orphaned_temps(&cache_dir);
         let ((led_tx, led_rx), (store_tx, store_rx)) =
             (mpsc::channel(), mpsc::sync_channel(STORE_REQUESTS_QUEUED));
-        let (mut runtime, module_lease) = instantiate_cached_runtime(
+        let (runtime, module_lease) = instantiate_cached_runtime(
             module_load.lease,
             initial.width,
             initial.height,
@@ -432,9 +431,6 @@ impl WidgetSlot {
                 ..RuntimeConfig::default()
             },
         )?;
-        if let Some(language) = initial_language(&initial.settings) {
-            runtime.set_language(language);
-        }
         tracing::info!(
             ?peer_pid,
             wasm = %wasm_path.display(),
@@ -614,13 +610,9 @@ impl<S: SlotSurface> WidgetSlot<S> {
                 continue;
             }
             match event {
-                // Unlike the other settings, the host words what this changes:
-                // its relative times and banner, which no widget hook re-renders.
-                WidgetEvent::Setting(SettingUpdate::Language(language)) => {
-                    if self.runtime.set_language(language.unwrap_or_default()) {
-                        self.surface.mark_needs_render();
-                    }
-                }
+                // bmc repeats the language with every localization change.
+                WidgetEvent::Setting(SettingUpdate::Language(language))
+                    if language.unwrap_or_default() == self.pending_system.settings.language => {}
                 WidgetEvent::Setting(setting) => {
                     apply_setting_update(&mut self.pending_system, &setting);
                     system_dirty = true;
@@ -1149,8 +1141,12 @@ impl<S: SlotSurface> WidgetSlot<S> {
                 wasm = %self.wasm_basename,
                 "settings drained from wayland — delivering system snapshot to runtime"
             );
-            self.runtime
+            let delivered = self
+                .runtime
                 .deliver_system_update(self.pending_system.clone());
+            if delivered.host_text_stale {
+                self.surface.mark_needs_render();
+            }
         }
         if let Some(params) = latest_params
             && let Ok(table) = bmc_wasm_runtime::parse_params_json(&params)
@@ -1393,23 +1389,12 @@ fn install_view(
     WidgetInstallView { request_id, status }
 }
 
-/// The language the initial configure batch settles on, when it carries one.
-fn initial_language(settings: &[SettingUpdate]) -> Option<bmc_widget_protocol::Language> {
-    settings.iter().rev().find_map(|setting| {
-        if let SettingUpdate::Language(language) = setting {
-            Some(language.unwrap_or_default())
-        } else {
-            None
-        }
-    })
-}
-
 fn apply_setting_update(snap: &mut SystemSnapshot, update: &SettingUpdate) {
     match update {
         SettingUpdate::Timezone(tz) => snap.settings.timezone.clone_from(tz),
         SettingUpdate::TimeFormat(t) => snap.settings.time_format = time_format_to_wasmi(*t),
-        SettingUpdate::DateFormat(d) => snap.settings.date_format = date_format_to_wasmi(*d),
-        SettingUpdate::NumberFormat(n) => snap.settings.number_format = number_format_to_wasmi(*n),
+        SettingUpdate::DateFormat(d) => snap.settings.date_format = (*d).into(),
+        SettingUpdate::NumberFormat(n) => snap.settings.number_format = (*n).into(),
         SettingUpdate::TemperatureUnit(u) => {
             snap.settings.temperature_unit = temperature_unit_to_wasmi(*u);
         }
@@ -1419,8 +1404,8 @@ fn apply_setting_update(snap: &mut SystemSnapshot, update: &SettingUpdate) {
             snap.next_alarm = na.as_ref().map(next_alarm_to_runtime);
         }
         SettingUpdate::NightMode(active) => snap.night_mode = *active,
-        // The language goes to the runtime beside the snapshot: the widget SDK has no field for it.
-        SettingUpdate::Language(_) | SettingUpdate::Languages(_) => {}
+        SettingUpdate::Language(language) => snap.settings.language = language.unwrap_or_default(),
+        SettingUpdate::Languages(_) => {}
     }
 }
 
@@ -1432,36 +1417,6 @@ fn time_format_to_wasmi(
     match t {
         H::Hour12 => W::Hour12,
         H::Hour24 => W::Hour24,
-    }
-}
-
-fn date_format_to_wasmi(
-    d: bmc_widget_protocol::DateFormat,
-) -> bmc_wasm_protocol::system::DateFormat {
-    use bmc_wasm_protocol::system::DateFormat as W;
-    use bmc_widget_protocol::DateFormat as H;
-    match d {
-        H::DdMmYyyyDot => W::DdMmYyyyDot,
-        H::DdMmYyyySlash => W::DdMmYyyySlash,
-        H::DMYyyySlash => W::DMYyyySlash,
-        H::MDYyyySlash => W::MDYyyySlash,
-        H::DdMmYyyyDash => W::DdMmYyyyDash,
-        H::YyyyMDSlash => W::YyyyMDSlash,
-        H::YyyyMmDdDot => W::YyyyMmDdDot,
-        H::YyyyMmDdDash => W::YyyyMmDdDash,
-    }
-}
-
-fn number_format_to_wasmi(
-    n: bmc_widget_protocol::NumberFormat,
-) -> bmc_wasm_protocol::system::NumberFormat {
-    use bmc_wasm_protocol::system::NumberFormat as W;
-    use bmc_widget_protocol::NumberFormat as H;
-    match n {
-        H::SpaceGroupCommaDecimal => W::SpaceGroupCommaDecimal,
-        H::CommaGroupDotDecimal => W::CommaGroupDotDecimal,
-        H::DotGroupCommaDecimal => W::DotGroupCommaDecimal,
-        H::SpaceGroupDotDecimal => W::SpaceGroupDotDecimal,
     }
 }
 
@@ -1968,6 +1923,44 @@ mod tests {
         };
         apply_setting_update(&mut snap, &SettingUpdate::NightMode(false));
         assert!(!snap.night_mode);
+    }
+
+    #[test]
+    fn apply_setting_update_date_follow_sets_snapshot_field() {
+        let mut snap = SystemSnapshot::default();
+        apply_setting_update(
+            &mut snap,
+            &SettingUpdate::DateFormat(bmc_widget_protocol::DateLayout::FollowLanguage),
+        );
+        assert_eq!(
+            snap.settings.date_format,
+            bmc_wasm_protocol::system::DateLayout::FollowLanguage
+        );
+    }
+
+    #[test]
+    fn apply_setting_update_number_follow_sets_snapshot_field() {
+        let mut snap = SystemSnapshot::default();
+        apply_setting_update(
+            &mut snap,
+            &SettingUpdate::NumberFormat(bmc_widget_protocol::NumberStyle::FollowLanguage),
+        );
+        assert_eq!(
+            snap.settings.number_format,
+            bmc_wasm_protocol::system::NumberStyle::FollowLanguage
+        );
+    }
+
+    #[test]
+    fn apply_setting_update_language_sets_snapshot_field() {
+        use bmc_widget_protocol::Language;
+
+        let mut snap = SystemSnapshot::default();
+        apply_setting_update(&mut snap, &SettingUpdate::Language(Some(Language::ZH)));
+        assert_eq!(snap.settings.language, Language::ZH);
+
+        apply_setting_update(&mut snap, &SettingUpdate::Language(None));
+        assert_eq!(snap.settings.language, Language::default());
     }
 
     #[derive(Debug)]

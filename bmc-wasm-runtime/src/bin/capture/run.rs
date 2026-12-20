@@ -49,6 +49,7 @@ use bmc_render::interaction::TouchEvent;
 use bmc_render::renderer::prelude::*;
 use bmc_wasm_protocol::{MdnsBrowseId, SocketId, SsdpSearchId, UdpBroadcastId, WebsocketId};
 use bmc_wasm_runtime::capture_config::CaptureConfig;
+use bmc_wasm_runtime::fixture_languages::{FIXTURE_LANGUAGES, validate_languages};
 use bmc_wasm_runtime::platform_catalog::{DisplayShape, Target, manifest_viewport_shape};
 use bmc_wasm_runtime::unified_fixture::{
     FixtureHeader, TimelineEvent, UnifiedEvent, UnifiedFixture, load_unified_fixture,
@@ -66,7 +67,10 @@ const DELTA_MS: u32 = 16;
 const DRAG_FRAMES: u32 = 10;
 
 const ONLINE_IO_DRAIN_TIMEOUT: Duration = Duration::from_secs(15);
-const OFFLINE_IO_DRAIN_TIMEOUT: Duration = Duration::from_mins(1);
+/// Wall-clock time spent rendering in software counts too:
+/// Formula 1's images need 12 s of a free core,
+/// so a loaded CI builder overran one minute.
+const OFFLINE_IO_DRAIN_TIMEOUT: Duration = Duration::from_mins(5);
 
 // ── Public interface ────────────────────────────────────────────────
 
@@ -487,6 +491,8 @@ fn run_unified_capture(
     source_label: &str,
 ) -> Result<()> {
     validate_fixture(fixture)?;
+    // Also installs the packs, which the widget's first frame already needs.
+    validate_languages(fixture, &FIXTURE_LANGUAGES)?;
 
     let widget_name = ctx
         .wasm_path
@@ -1005,7 +1011,12 @@ fn run_unified_capture(
                 // `on_system_update` hook (channel-isolated sibling
                 // of `on_params_update`).
                 UnifiedEvent::SystemDelivery { system } => {
-                    runtime.deliver_system_update(system.clone());
+                    if runtime
+                        .deliver_system_update(system.clone())
+                        .host_text_stale
+                    {
+                        gate.invalidate();
+                    }
                 }
                 // Operator bound or unbound an account.
                 // Paired with empty secrets: a fixture never carries them,
@@ -1266,6 +1277,12 @@ impl FrameGate {
                 Some(monotonic_ms + u64::from(runtime.next_frame_delay().unwrap_or(0)));
         }
         due
+    }
+
+    /// Render at the next opportunity: the host's own text changed under the widget,
+    /// which the testbed and a device redraw whatever the widget's hook asks for.
+    fn invalidate(&mut self) {
+        self.next_render_at_ms = Some(0);
     }
 
     /// Render one frame, flush it, and arm the next deadline
@@ -2222,12 +2239,8 @@ mod tests {
                 .expect("BUG: an offline drain below its ceiling must continue")
         );
 
-        let error = io_drain_deadline_reached(false, OFFLINE_IO_DRAIN_TIMEOUT)
+        io_drain_deadline_reached(false, OFFLINE_IO_DRAIN_TIMEOUT)
             .expect_err("BUG: an offline drain at its ceiling must fail");
-        assert_eq!(
-            error.to_string(),
-            "offline capture I/O did not settle within 60 s"
-        );
     }
 
     #[test]

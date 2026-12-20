@@ -18,23 +18,23 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
-//! Deck-wide system-snapshot section of the right sidebar.
-//! Counterpart to [`crate::params_ui`]'s Params section for the
-//! [`SystemSnapshot`] channel.
+//! The System section of the right sidebar,
+//! the counterpart of [`crate::params_ui`]'s Params section.
 //!
-//! Nine controls (timezone text, six enum dropdowns, next-alarm sub-form,
-//! night-mode checkbox) mutate a working copy of `TestbedApp::system`; on any change
-//! [`TestbedApp::apply_system_update`] pushes the new snapshot to every
-//! tile's runtime via [`WasmWidgetRuntime::deliver_system_update`], records
-//! a `UnifiedEvent::SystemDelivery` event, and (when auto-capture is on)
-//! inserts a debounced auto-`Capture` event so each settled state yields
-//! one frame in the baseline.
+//! Its controls edit a copy of the snapshot.
 //!
-//! Mirrors the slide-pending-capture-forward debounce from [`crate::params_ui`].
+//! A changed snapshot, its language included,
+//! reaches every tile through [`TestbedApp::apply_system_update`].
+//!
+//! It records a `SystemDelivery` and, with auto-capture on, a debounced `Capture`,
+//! so each settled state yields one frame, as the Params section does.
 
+use bmc_intl::Language;
 use bmc_wasm_protocol::system::{
-    DateFormat, NumberFormat, TemperatureUnit, TimeFormat, UnitSystem, Weekday,
+    DateFormat, DateLayout, NumberFormat, NumberStyle, TemperatureUnit, TimeFormat, UnitSystem,
+    Weekday,
 };
+use bmc_wasm_runtime::fixture_languages::FIXTURE_LANGUAGES;
 use bmc_wasm_runtime::unified_fixture::UnifiedEvent;
 use bmc_wasm_runtime::{NextAlarm, SystemSnapshot};
 
@@ -43,17 +43,19 @@ use super::ui_helpers::{combo_cell, key_label};
 use super::view::{Delivery, ViewCommand};
 
 impl TestbedApp {
-    /// Push a new system snapshot to every tile's runtime
-    /// via `deliver_system_update`, update the local cache,
-    /// and (when recording is active) append a `SystemDelivery` event
-    /// to the timeline plus a debounced auto-`Capture`.
-    /// See [`super::recording::record_delivery`] for the debounce semantics.
+    /// Push a new system snapshot to every tile's runtime via `deliver_system_update`,
+    /// update the local cache, and (when recording is active) append a `SystemDelivery`
+    /// event to the timeline plus a debounced auto-`Capture`.
     ///
+    /// See [`super::recording::record_delivery`] for the debounce semantics.
     /// A no-op when the new snapshot matches the cached one.
     pub(super) fn apply_system_update(&mut self, new_system: SystemSnapshot) {
-        if new_system == self.state().system {
-            return;
+        if new_system != self.state().system {
+            self.deliver_system(new_system);
         }
+    }
+
+    fn deliver_system(&mut self, new_system: SystemSnapshot) {
         for view in self.stage.tiles_mut() {
             view.send(ViewCommand::Deliver(Delivery::System(Box::new(
                 new_system.clone(),
@@ -74,9 +76,10 @@ impl TestbedApp {
     /// widget, so this section is always shown — there's no manifest-empty
     /// short-circuit.
     ///
-    /// Controls map 1:1 to the nine `SystemSnapshot` fields, plus a toggle
-    /// that switches `next_alarm` between `None` and `Some { … }`. Returns
-    /// `true` when any control mutated `working`.
+    /// Controls map to the `SystemSnapshot` fields, plus a toggle
+    /// that switches `next_alarm` between `None` and `Some { … }`.
+    ///
+    /// Returns `true` when any control mutated `working`.
     pub(super) fn paint_system_section(
         scroll: &mut egui::Ui,
         working: &mut SystemSnapshot,
@@ -87,6 +90,13 @@ impl TestbedApp {
             .spacing([12.0, ROW_GAP])
             .min_col_width(0.0)
             .show(scroll, |grid| {
+                changed |= paint_enum_row(
+                    grid,
+                    "language",
+                    &mut working.settings.language,
+                    &FIXTURE_LANGUAGES.offered,
+                    Language::tag,
+                );
                 changed |= paint_timezone_row(grid, &mut working.settings.timezone);
                 changed |= paint_enum_row(
                     grid,
@@ -99,15 +109,15 @@ impl TestbedApp {
                     grid,
                     "date_format",
                     &mut working.settings.date_format,
-                    DATE_FORMAT_VARIANTS,
-                    date_format_label,
+                    DATE_LAYOUT_CHOICES,
+                    date_layout_label,
                 );
                 changed |= paint_enum_row(
                     grid,
                     "number_format",
                     &mut working.settings.number_format,
-                    NUMBER_FORMAT_VARIANTS,
-                    number_format_label,
+                    NUMBER_STYLE_CHOICES,
+                    number_style_label,
                 );
                 changed |= paint_enum_row(
                     grid,
@@ -215,12 +225,12 @@ fn paint_timezone_row(grid: &mut egui::Ui, value: &mut String) -> bool {
     })
 }
 
-fn paint_enum_row<T: Copy + PartialEq>(
+fn paint_enum_row<T: Copy + PartialEq, L: Into<egui::WidgetText>>(
     grid: &mut egui::Ui,
     key: &str,
     value: &mut T,
     variants: &[T],
-    label: fn(T) -> &'static str,
+    label: fn(T) -> L,
 ) -> bool {
     row(grid, key, |slot, w, _label| {
         combo_cell(slot, key, w, label(*value), |menu| {
@@ -309,43 +319,47 @@ fn time_format_label(t: TimeFormat) -> &'static str {
     }
 }
 
-const DATE_FORMAT_VARIANTS: &[DateFormat] = &[
-    DateFormat::DdMmYyyyDot,
-    DateFormat::DdMmYyyySlash,
-    DateFormat::DMYyyySlash,
-    DateFormat::MDYyyySlash,
-    DateFormat::DdMmYyyyDash,
-    DateFormat::YyyyMDSlash,
-    DateFormat::YyyyMmDdDot,
-    DateFormat::YyyyMmDdDash,
+const DATE_LAYOUT_CHOICES: &[DateLayout] = &[
+    DateLayout::FollowLanguage,
+    DateLayout::Fixed(DateFormat::DdMmYyyyDot),
+    DateLayout::Fixed(DateFormat::DdMmYyyySlash),
+    DateLayout::Fixed(DateFormat::DMYyyySlash),
+    DateLayout::Fixed(DateFormat::MDYyyySlash),
+    DateLayout::Fixed(DateFormat::DdMmYyyyDash),
+    DateLayout::Fixed(DateFormat::YyyyMDSlash),
+    DateLayout::Fixed(DateFormat::YyyyMmDdDot),
+    DateLayout::Fixed(DateFormat::YyyyMmDdDash),
 ];
 
-fn date_format_label(d: DateFormat) -> &'static str {
-    match d {
-        DateFormat::DdMmYyyyDot => "DD.MM.YYYY",
-        DateFormat::DdMmYyyySlash => "DD/MM/YYYY",
-        DateFormat::DMYyyySlash => "D/M/YYYY",
-        DateFormat::MDYyyySlash => "M/D/YYYY",
-        DateFormat::DdMmYyyyDash => "DD-MM-YYYY",
-        DateFormat::YyyyMDSlash => "YYYY/M/D",
-        DateFormat::YyyyMmDdDot => "YYYY.MM.DD",
-        DateFormat::YyyyMmDdDash => "YYYY-MM-DD",
+fn date_layout_label(choice: DateLayout) -> &'static str {
+    match choice {
+        DateLayout::FollowLanguage => "Follow the language",
+        DateLayout::Fixed(DateFormat::DdMmYyyyDot) => "DD.MM.YYYY",
+        DateLayout::Fixed(DateFormat::DdMmYyyySlash) => "DD/MM/YYYY",
+        DateLayout::Fixed(DateFormat::DMYyyySlash) => "D/M/YYYY",
+        DateLayout::Fixed(DateFormat::MDYyyySlash) => "M/D/YYYY",
+        DateLayout::Fixed(DateFormat::DdMmYyyyDash) => "DD-MM-YYYY",
+        DateLayout::Fixed(DateFormat::YyyyMDSlash) => "YYYY/M/D",
+        DateLayout::Fixed(DateFormat::YyyyMmDdDot) => "YYYY.MM.DD",
+        DateLayout::Fixed(DateFormat::YyyyMmDdDash) => "YYYY-MM-DD",
     }
 }
 
-const NUMBER_FORMAT_VARIANTS: &[NumberFormat] = &[
-    NumberFormat::SpaceGroupCommaDecimal,
-    NumberFormat::CommaGroupDotDecimal,
-    NumberFormat::DotGroupCommaDecimal,
-    NumberFormat::SpaceGroupDotDecimal,
+const NUMBER_STYLE_CHOICES: &[NumberStyle] = &[
+    NumberStyle::FollowLanguage,
+    NumberStyle::Fixed(NumberFormat::SpaceGroupCommaDecimal),
+    NumberStyle::Fixed(NumberFormat::CommaGroupDotDecimal),
+    NumberStyle::Fixed(NumberFormat::DotGroupCommaDecimal),
+    NumberStyle::Fixed(NumberFormat::SpaceGroupDotDecimal),
 ];
 
-fn number_format_label(n: NumberFormat) -> &'static str {
-    match n {
-        NumberFormat::SpaceGroupCommaDecimal => "1 234 567,89",
-        NumberFormat::CommaGroupDotDecimal => "1,234,567.89",
-        NumberFormat::DotGroupCommaDecimal => "1.234.567,89",
-        NumberFormat::SpaceGroupDotDecimal => "1 234 567.89",
+fn number_style_label(choice: NumberStyle) -> &'static str {
+    match choice {
+        NumberStyle::FollowLanguage => "Follow the language",
+        NumberStyle::Fixed(NumberFormat::SpaceGroupCommaDecimal) => "1 234 567,89",
+        NumberStyle::Fixed(NumberFormat::CommaGroupDotDecimal) => "1,234,567.89",
+        NumberStyle::Fixed(NumberFormat::DotGroupCommaDecimal) => "1.234.567,89",
+        NumberStyle::Fixed(NumberFormat::SpaceGroupDotDecimal) => "1 234 567.89",
     }
 }
 

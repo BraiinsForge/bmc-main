@@ -22,7 +22,7 @@
 
 use crate::colors::GRAY_10;
 use crate::props;
-use crate::text::{CrossAlign, FontWeight, PropsData, TextStyle};
+use crate::text::{CrossAlign, FontWeight, PropsData, TextStyle, TextTransform};
 use crate::tree::{Draw, Node, Span, row, touchable};
 
 /// Trait for optional style argument in [`span`].
@@ -43,10 +43,11 @@ impl IntoSpanStyle for StyleResult {
         if ts.color != GRAY_10 {
             span.color = Some(ts.color);
         }
-        span.size = self.2;
+        span.size = self.2.size;
         span.italic = ts.italic;
         span.underline = ts.underline;
         span.strikethrough = ts.strikethrough;
+        span.text_transform = self.2.text_transform;
     }
 }
 
@@ -64,11 +65,21 @@ pub fn span(text: impl Into<String>, style: impl IntoSpanStyle) -> Span {
     s
 }
 
+/// The size and case written in `style!`,
+/// each `None` when left out.
+///
+/// A [`TextStyle`] cannot say whether one was written,
+/// since it carries a value either way.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SpanOverrides {
+    pub size: Option<u32>,
+    pub text_transform: Option<TextTransform>,
+}
+
 /// Combined text style and layout props for the `style!` macro,
-/// plus the size the caller wrote — `None` when none was, which the style
-/// itself cannot say, since it carries a size either way.
+/// plus the size and case the caller wrote.
 #[derive(Clone, Copy, Debug)]
-pub struct StyleResult(pub TextStyle, pub PropsData, pub Option<u32>);
+pub struct StyleResult(pub TextStyle, pub PropsData, pub SpanOverrides);
 
 impl From<StyleResult> for TextStyle {
     fn from(sr: StyleResult) -> Self {
@@ -83,9 +94,10 @@ impl From<StyleResult> for PropsData {
 }
 
 impl From<TextStyle> for StyleResult {
-    /// A bare text style: default layout props, no size of its own asked for.
+    /// A bare text style: default layout props,
+    /// no size or case of its own asked for.
     fn from(style: TextStyle) -> Self {
-        Self(style, PropsData::default(), None)
+        Self(style, PropsData::default(), SpanOverrides::default())
     }
 }
 
@@ -154,6 +166,44 @@ mod tests {
             None,
             "styling something else must not pin a size"
         );
+    }
+
+    #[test]
+    fn a_span_styled_in_a_case_carries_it() {
+        assert_eq!(
+            span("x", style!(text_transform: TextTransform::Uppercase)).text_transform,
+            Some(TextTransform::Uppercase)
+        );
+    }
+
+    #[test]
+    fn a_span_styled_with_an_explicit_none_stays_as_written() {
+        assert_eq!(
+            span("x", style!(text_transform: TextTransform::None)).text_transform,
+            Some(TextTransform::None),
+            "an explicit `None` is still a request"
+        );
+    }
+
+    #[test]
+    fn a_span_leaving_its_case_out_inherits_the_paragraph() {
+        assert_eq!(
+            span("x", style!(weight: FontWeight::BOLD)).text_transform,
+            None,
+            "styling something else must not pin a case"
+        );
+    }
+
+    #[test]
+    fn a_span_keeps_both_its_size_and_its_case_in_either_order() {
+        let upper = TextTransform::Uppercase;
+        for style in [
+            style!(size: 32, text_transform: upper),
+            style!(text_transform: upper, size: 32),
+        ] {
+            let span = span("x", style);
+            assert_eq!((span.size, span.text_transform), (Some(32), Some(upper)));
+        }
     }
 
     #[test]

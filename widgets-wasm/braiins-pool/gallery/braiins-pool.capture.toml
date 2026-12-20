@@ -190,6 +190,52 @@ frames = 8
 [shot.knobs]
 Size = "Deck fullscreen"
 
+# The fullscreen time axis: times of day with their day period,
+# and the day marks a window past a day turns to.
+
+[[shot]]
+name = "big-chart-deck-full-12-hour"
+scene = "bmc_gallery::pool::Big Chart"
+frames = 8
+
+[shot.knobs]
+Size = "Deck fullscreen"
+Clock = "12-hour"
+
+[[shot]]
+name = "big-chart-deck-full-7-days"
+scene = "bmc_gallery::pool::Big Chart"
+frames = 8
+
+[shot.knobs]
+Size = "Deck fullscreen"
+Window = "7 days"
+
+[[shot]]
+name = "big-chart-deck-full-12-hour-zh"
+scene = "bmc_gallery::pool::Big Chart"
+frames = 8
+
+[shot.knobs]
+Size = "Deck fullscreen"
+Clock = "12-hour"
+
+[shot.globals]
+Language = "zh"
+
+[[shot]]
+name = "big-chart-deck-full-7-days-zh"
+scene = "bmc_gallery::pool::Big Chart"
+frames = 8
+
+[shot.knobs]
+Size = "Deck fullscreen"
+Window = "7 days"
+Dates = "Follow the language"
+
+[shot.globals]
+Language = "zh"
+
 [[shot]]
 name = "big-chart-deck-medium"
 scene = "bmc_gallery::pool::Big Chart"
@@ -272,3 +318,151 @@ frames = 8
 
 [shot.knobs]
 Size = "Deck large"
+
+# Figures following the language at each size, in Chinese,
+# which the profile ships, and in Basque, a test pack
+# that writes them unlike the profile's languages.
+
+[[shot]]
+name = "overview-deck-full-zh"
+scene = "bmc_gallery::pool::Overview"
+frames = 8
+
+[shot.knobs]
+Size = "Deck fullscreen"
+Numbers = "Follow the language"
+
+[shot.globals]
+Language = "zh"
+
+[[shot]]
+name = "overview-deck-large-zh"
+scene = "bmc_gallery::pool::Overview"
+frames = 8
+
+[shot.knobs]
+Size = "Deck large"
+Numbers = "Follow the language"
+
+[shot.globals]
+Language = "zh"
+
+[[shot]]
+name = "overview-deck-medium-zh"
+scene = "bmc_gallery::pool::Overview"
+frames = 8
+
+[shot.knobs]
+Size = "Deck medium"
+Numbers = "Follow the language"
+
+[shot.globals]
+Language = "zh"
+
+[[shot]]
+name = "overview-deck-small-zh"
+scene = "bmc_gallery::pool::Overview"
+frames = 8
+
+[shot.knobs]
+Size = "Deck small"
+Numbers = "Follow the language"
+
+[shot.globals]
+Language = "zh"
+
+[[shot]]
+name = "overview-bmm101-zh"
+scene = "bmc_gallery::pool::Overview"
+frames = 8
+
+[shot.knobs]
+Size = "BMM"
+Numbers = "Follow the language"
+
+[shot.globals]
+Language = "zh"
+
+[[shot]]
+name = "overview-bmm100-zh"
+scene = "bmc_gallery::pool::Overview"
+frames = 8
+
+[shot.knobs]
+Size = "BMM Narrow"
+Numbers = "Follow the language"
+
+[shot.globals]
+Language = "zh"
+
+[[shot]]
+name = "overview-deck-full-eu"
+scene = "bmc_gallery::pool::Overview"
+frames = 8
+
+[shot.knobs]
+Size = "Deck fullscreen"
+Numbers = "Follow the language"
+
+[shot.globals]
+Language = "eu"
+
+[[shot]]
+name = "overview-deck-large-eu"
+scene = "bmc_gallery::pool::Overview"
+frames = 8
+
+[shot.knobs]
+Size = "Deck large"
+Numbers = "Follow the language"
+
+[shot.globals]
+Language = "eu"
+
+[[shot]]
+name = "overview-deck-medium-eu"
+scene = "bmc_gallery::pool::Overview"
+frames = 8
+
+[shot.knobs]
+Size = "Deck medium"
+Numbers = "Follow the language"
+
+[shot.globals]
+Language = "eu"
+
+[[shot]]
+name = "overview-deck-small-eu"
+scene = "bmc_gallery::pool::Overview"
+frames = 8
+
+[shot.knobs]
+Size = "Deck small"
+Numbers = "Follow the language"
+
+[shot.globals]
+Language = "eu"
+
+[[shot]]
+name = "overview-bmm101-eu"
+scene = "bmc_gallery::pool::Overview"
+frames = 8
+
+[shot.knobs]
+Size = "BMM"
+Numbers = "Follow the language"
+
+[shot.globals]
+Language = "eu"
+
+[[shot]]
+name = "overview-bmm100-eu"
+scene = "bmc_gallery::pool::Overview"
+frames = 8
+
+[shot.knobs]
+Size = "BMM Narrow"
+Numbers = "Follow the language"
+
+[shot.globals]
+Language = "eu"

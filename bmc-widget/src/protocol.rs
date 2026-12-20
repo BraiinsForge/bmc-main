@@ -45,7 +45,8 @@ pub(crate) mod from_protocol {
     use bmc_widget_protocol::client::deck_widget_surface_v2 as p;
     use bmc_widget_protocol::wayland_client::WEnum;
     use bmc_widget_protocol::{
-        DateFormat, NumberFormat, TemperatureUnit, TimeSystem, UnitSystem, WeekDay,
+        DateFormat, DateLayout, NumberFormat, NumberStyle, TemperatureUnit, TimeSystem, UnitSystem,
+        WeekDay,
     };
 
     pub fn night_mode(value: WEnum<p::NightModeState>) -> Option<bool> {
@@ -56,18 +57,20 @@ pub(crate) mod from_protocol {
         }
     }
 
-    pub fn date_format(value: WEnum<p::DateFormat>) -> Option<DateFormat> {
-        match value.into_result().ok()? {
-            p::DateFormat::DdMmYyyyDot => Some(DateFormat::DdMmYyyyDot),
-            p::DateFormat::DdMmYyyySlash => Some(DateFormat::DdMmYyyySlash),
-            p::DateFormat::DMYyyySlash => Some(DateFormat::DMYyyySlash),
-            p::DateFormat::MDYyyySlash => Some(DateFormat::MDYyyySlash),
-            p::DateFormat::DdMmYyyyDash => Some(DateFormat::DdMmYyyyDash),
-            p::DateFormat::YyyyMDSlash => Some(DateFormat::YyyyMDSlash),
-            p::DateFormat::YyyyMmDdDot => Some(DateFormat::YyyyMmDdDot),
-            p::DateFormat::YyyyMmDdDash => Some(DateFormat::YyyyMmDdDash),
-            _ => None,
-        }
+    pub fn date_format(value: WEnum<p::DateFormat>) -> Option<DateLayout> {
+        let fixed = match value.into_result().ok()? {
+            p::DateFormat::DdMmYyyyDot => DateFormat::DdMmYyyyDot,
+            p::DateFormat::DdMmYyyySlash => DateFormat::DdMmYyyySlash,
+            p::DateFormat::DMYyyySlash => DateFormat::DMYyyySlash,
+            p::DateFormat::MDYyyySlash => DateFormat::MDYyyySlash,
+            p::DateFormat::DdMmYyyyDash => DateFormat::DdMmYyyyDash,
+            p::DateFormat::YyyyMDSlash => DateFormat::YyyyMDSlash,
+            p::DateFormat::YyyyMmDdDot => DateFormat::YyyyMmDdDot,
+            p::DateFormat::YyyyMmDdDash => DateFormat::YyyyMmDdDash,
+            p::DateFormat::FollowLanguage => return Some(DateLayout::FollowLanguage),
+            _ => return None,
+        };
+        Some(DateLayout::Fixed(fixed))
     }
 
     pub fn time_format(value: WEnum<p::TimeFormat>) -> Option<TimeSystem> {
@@ -78,14 +81,16 @@ pub(crate) mod from_protocol {
         }
     }
 
-    pub fn number_format(value: WEnum<p::NumberFormat>) -> Option<NumberFormat> {
-        match value.into_result().ok()? {
-            p::NumberFormat::SpaceGroupCommaDecimal => Some(NumberFormat::SpaceGroupCommaDecimal),
-            p::NumberFormat::CommaGroupDotDecimal => Some(NumberFormat::CommaGroupDotDecimal),
-            p::NumberFormat::DotGroupCommaDecimal => Some(NumberFormat::DotGroupCommaDecimal),
-            p::NumberFormat::SpaceGroupDotDecimal => Some(NumberFormat::SpaceGroupDotDecimal),
-            _ => None,
-        }
+    pub fn number_format(value: WEnum<p::NumberFormat>) -> Option<NumberStyle> {
+        let fixed = match value.into_result().ok()? {
+            p::NumberFormat::SpaceGroupCommaDecimal => NumberFormat::SpaceGroupCommaDecimal,
+            p::NumberFormat::CommaGroupDotDecimal => NumberFormat::CommaGroupDotDecimal,
+            p::NumberFormat::DotGroupCommaDecimal => NumberFormat::DotGroupCommaDecimal,
+            p::NumberFormat::SpaceGroupDotDecimal => NumberFormat::SpaceGroupDotDecimal,
+            p::NumberFormat::FollowLanguage => return Some(NumberStyle::FollowLanguage),
+            _ => return None,
+        };
+        Some(NumberStyle::Fixed(fixed))
     }
 
     pub fn temperature_unit(value: WEnum<p::TemperatureUnit>) -> Option<TemperatureUnit> {
@@ -166,6 +171,38 @@ mod tests {
         assert_eq!(
             from_protocol::lifecycle_state(WEnum::Value(protocol::LifecycleState::Visible)),
             Some(protocol::LifecycleState::Visible),
+        );
+    }
+
+    #[test]
+    fn a_date_format_reads_follow_apart_from_a_fixed_layout() {
+        use bmc_widget_protocol::{DateFormat, DateLayout};
+        assert_eq!(
+            [
+                protocol::DateFormat::FollowLanguage,
+                protocol::DateFormat::MDYyyySlash
+            ]
+            .map(|format| from_protocol::date_format(WEnum::Value(format))),
+            [
+                Some(DateLayout::FollowLanguage),
+                Some(DateLayout::Fixed(DateFormat::MDYyyySlash))
+            ],
+        );
+    }
+
+    #[test]
+    fn a_number_format_reads_follow_apart_from_a_fixed_format() {
+        use bmc_widget_protocol::{NumberFormat, NumberStyle};
+        assert_eq!(
+            [
+                protocol::NumberFormat::FollowLanguage,
+                protocol::NumberFormat::DotGroupCommaDecimal
+            ]
+            .map(|format| from_protocol::number_format(WEnum::Value(format))),
+            [
+                Some(NumberStyle::FollowLanguage),
+                Some(NumberStyle::Fixed(NumberFormat::DotGroupCommaDecimal))
+            ],
         );
     }
 }

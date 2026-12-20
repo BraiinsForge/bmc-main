@@ -528,8 +528,6 @@ mod tests {
         let Some(fan_speed) = parse_cooling(&json).data.fan_speed else {
             panic!("BUG: fan speed should be available");
         };
-        // The endpoint quotes a ratio; `Ratio` stores one, so nothing is scaled
-        // on the way in and the reading still reads as a percent.
         assert!((fan_speed.as_percent() - 72.0).abs() < 1e-9);
     }
 }

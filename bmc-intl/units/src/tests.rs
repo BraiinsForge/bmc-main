@@ -18,7 +18,7 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
-use bmc_shared_utils::typography::NBSP;
+use bmc_shared_utils::typography::RLM;
 
 use super::*;
 
@@ -42,14 +42,6 @@ fn width<'a>(celsius: &str) -> Width<'a> {
     }
 }
 
-fn spacing<'a>() -> Spacing<'a> {
-    Spacing {
-        currency_match: "[[:^S:]&[:^Z:]]".into(),
-        surrounding_match: "[:digit:]".into(),
-        insert_between: NBSP.into(),
-    }
-}
-
 /// Czech, cut short.
 fn czech<'a>() -> Units<'a> {
     let plural_ranges = [
@@ -70,12 +62,6 @@ fn czech<'a>() -> Units<'a> {
             times: one_then_compound,
             power: one_then_compound,
             prefix: one_then_compound,
-        },
-        currency: Currency {
-            standard: format!("#,##0.00{NBSP}¤").into(),
-            alpha_next_to_number: format!("#,##0.00{NBSP}¤").into(),
-            before: spacing(),
-            after: spacing(),
         },
     }
 }
@@ -191,6 +177,165 @@ fn every_row_of_a_read_two_level_map_answers_its_own_lookups() {
 fn a_map_of_more_text_than_its_offsets_reach_is_refused_not_built() {
     let long = "x".repeat(usize::from(u16::MAX));
     assert!(Map::new([("a", long.as_str()), ("b", long.as_str())]).is_err());
+}
+
+/// Why `units` are refused once written, as the load report words it.
+fn refusal(units: &Units<'_>) -> String {
+    Units::from_bytes(&units.to_bytes())
+        .expect_err("BUG: the test writes a pattern no figure can use")
+        .to_string()
+}
+
+#[test]
+fn a_unit_may_have_text_on_both_sides_of_its_number() {
+    let units = Units {
+        short: width("北纬{0}°"),
+        ..czech()
+    };
+    assert!(Units::from_bytes(&units.to_bytes()).is_ok());
+}
+
+#[test]
+fn a_unit_without_its_number_is_refused() {
+    let units = Units {
+        narrow: width("°C"),
+        ..czech()
+    };
+    assert_eq!(
+        refusal(&units),
+        "`narrow.units.temperature-celsius` `°C`: no number in it"
+    );
+}
+
+#[test]
+fn a_unit_without_other_is_refused() {
+    let mut units = czech();
+    units.short.units = map2d(&[("duration-hour", Plural::One, "{0} h")]);
+    assert_eq!(
+        refusal(&units),
+        "`short.units.duration-hour`: no `other` pattern"
+    );
+}
+
+#[test]
+fn a_per_unit_form_with_text_on_both_sides_is_refused() {
+    let mut units = czech();
+    units.short.per_unit = map(&[("duration-hour", "za {0}/h")]);
+    assert_eq!(
+        refusal(&units),
+        "`short.per_unit.duration-hour` `za {0}/h`: text on both sides of its number"
+    );
+}
+
+#[test]
+fn a_prefix_or_power_without_its_number_is_refused() {
+    let mut prefixed = czech();
+    prefixed.short.prefixes = map(&[("10p9", "G")]);
+    assert_eq!(
+        refusal(&prefixed),
+        "`short.prefixes.10p9` `G`: no number in it"
+    );
+
+    let mut powered = czech();
+    powered.short.powers = map2d(&[("power2", Plural::Other, "²")]);
+    assert_eq!(
+        refusal(&powered),
+        "`short.powers.power2` `²`: no number in it"
+    );
+}
+
+#[test]
+fn a_compound_or_range_of_fewer_than_two_numbers_is_refused() {
+    let mut compound = czech();
+    compound.short.compounds = map(&[("per", "{0}/")]);
+    assert_eq!(
+        refusal(&compound),
+        "`short.compounds.per` `{0}/`: fewer than two numbers in it"
+    );
+
+    let range = Units {
+        range: "{0}–".into(),
+        ..czech()
+    };
+    assert_eq!(
+        refusal(&range),
+        "`range` `{0}–`: fewer than two numbers in it"
+    );
+}
+
+#[test]
+fn an_unclosed_placeholder_is_refused() {
+    let units = Units {
+        range: "{0}–{1".into(),
+        ..czech()
+    };
+    assert_eq!(
+        refusal(&units),
+        "`range` `{0}–{1`: not a pattern of two numbers"
+    );
+}
+
+#[test]
+fn a_pattern_past_what_icu_pattern_can_hold_is_refused_not_a_panic() {
+    let long = format!("{{0}}{}{{1}}", "a".repeat(0x7000));
+    let units = Units {
+        range: long.as_str().into(),
+        ..czech()
+    };
+    assert!(
+        refusal(&units).ends_with(": longer than any pattern a figure uses"),
+        "the second number lies past where icu_pattern's own check refuses it"
+    );
+}
+
+#[test]
+fn direction_marks_at_a_patterns_ends_are_no_text_beside_it() {
+    for pattern in [format!("{RLM}{{0}}/h"), format!("h/ {{0}}{RLM}")] {
+        let mut units = czech();
+        units.short.per_unit = map(&[("duration-hour", pattern.as_str())]);
+        assert!(
+            Units::from_bytes(&units.to_bytes()).is_ok(),
+            "{pattern:?}: a mark opening or closing a per-unit form leaves its text on one side"
+        );
+    }
+}
+
+/// A store icu_pattern 0.5.1 takes, whose `{0}` lies 255 bytes into its two bytes of text:
+/// `\u{200}` is key 0, its offset 255 stored as 256, `\u{1}` key 1 with no offset.
+const PLACED_PAST_ITS_TEXT: &str = "\u{200}\u{1}ab";
+
+/// A store icu_pattern 0.5.1 takes, whose `{1}` lands inside `é`:
+/// `\u{2}` is key 0 at byte 0, `\u{5}` key 1 at byte 1, inside `é`'s two.
+const PLACED_INSIDE_A_CHARACTER: &str = "\u{2}\u{5}é";
+
+#[test]
+fn a_currency_pattern_is_refused_only_where_reading_it_would_trip_icu4x() {
+    let unusual = icu_pattern::DoublePlaceholderPattern::try_from_str(
+        "-{0}",
+        icu_pattern::ParserOptions::default(),
+    )
+    .expect("BUG: one number is a pattern of at most two");
+    assert_eq!(readable_currency(&unusual), Ok(()));
+    for store in [PLACED_PAST_ITS_TEXT, PLACED_INSIDE_A_CHARACTER] {
+        let pattern = icu_pattern::DoublePlaceholderPattern::from_ref_store(store)
+            .expect("BUG: icu_pattern's own check takes this store");
+        assert_eq!(
+            readable_currency(pattern),
+            Err("a placeholder off its text's character boundaries"),
+            "{store:?}"
+        );
+    }
+}
+
+#[test]
+fn every_shipped_language_has_units_a_figure_can_use() {
+    let assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/intl");
+    for file in ["units-base.postcard", "profile-languages/zh/units.postcard"] {
+        let bytes = std::fs::read(assets.join(file)).expect("BUG: the shipped units are there");
+        if let Err(refused) = Units::from_bytes(&bytes) {
+            panic!("{file}: {refused}");
+        }
+    }
 }
 
 #[test]

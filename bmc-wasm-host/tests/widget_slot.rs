@@ -569,6 +569,26 @@ fn a_new_language_dirties_the_surface_once_for_the_hosts_own_text() {
     );
 }
 
+#[test]
+fn a_new_language_reaches_the_widget_through_on_system_update() {
+    let mut slot = test_slot(&update_probe_widget_wat("on_system_update", false));
+    let chinese = || {
+        WidgetEvent::Setting(SettingUpdate::Language(Some(
+            bmc_widget_protocol::Language::ZH,
+        )))
+    };
+
+    // Two drains, as one coalesces its settings into a single delivery.
+    dispatch_event(&mut slot, chinese());
+    dispatch_event(&mut slot, chinese());
+
+    assert_eq!(
+        slot.runtime.call_export_i32("update_count"),
+        Some(1),
+        "on_system_update is how a widget hears of a new language, and the same one again is no news"
+    );
+}
+
 // ── credential updates ─────────────────────────────────────────────
 
 #[test]

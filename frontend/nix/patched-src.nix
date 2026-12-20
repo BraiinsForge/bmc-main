@@ -38,6 +38,7 @@ pkgs.stdenv.mkDerivation {
     cp ${../../assets/intl/pseudo/en-XA/web.json} $out/assets/intl/pseudo/en-XA/web.json
     cp ${../../bmc-shared/time/src/time.rs} $out/bmc-shared/time/src/time.rs
     cp ${../../bmc-shared/utils/src/number_format.rs} $out/bmc-shared/utils/src/number_format.rs
+    cp ${../../bmc-shared/utils/src/language.rs} $out/bmc-shared/utils/src/language.rs
   '';
 
   # dependencies used for automatic shebang patching in fixupPhase

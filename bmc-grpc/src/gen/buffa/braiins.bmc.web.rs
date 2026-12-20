@@ -490,6 +490,8 @@ pub enum NumberFormat {
     NUMBER_FORMAT_DOT_GROUP_COMMA_DECIMAL = 3i32,
     /// 1 234 567.89  (space for thousands, dot for decimal)
     NUMBER_FORMAT_SPACE_GROUP_DOT_DECIMAL = 4i32,
+    /// Numbers as the device's language writes them.
+    NUMBER_FORMAT_FOLLOW_LANGUAGE = 5i32,
 }
 impl NumberFormat {
     ///Idiomatic alias for [`Self::NUMBER_FORMAT_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -507,6 +509,9 @@ impl NumberFormat {
     ///Idiomatic alias for [`Self::NUMBER_FORMAT_SPACE_GROUP_DOT_DECIMAL`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const SpaceGroupDotDecimal: Self = Self::NUMBER_FORMAT_SPACE_GROUP_DOT_DECIMAL;
+    ///Idiomatic alias for [`Self::NUMBER_FORMAT_FOLLOW_LANGUAGE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const FollowLanguage: Self = Self::NUMBER_FORMAT_FOLLOW_LANGUAGE;
 }
 impl ::core::default::Default for NumberFormat {
     fn default() -> Self {
@@ -531,6 +536,7 @@ impl ::buffa::Enumeration for NumberFormat {
             4i32 => {
                 ::core::option::Option::Some(Self::NUMBER_FORMAT_SPACE_GROUP_DOT_DECIMAL)
             }
+            5i32 => ::core::option::Option::Some(Self::NUMBER_FORMAT_FOLLOW_LANGUAGE),
             _ => ::core::option::Option::None,
         }
     }
@@ -552,6 +558,7 @@ impl ::buffa::Enumeration for NumberFormat {
             Self::NUMBER_FORMAT_SPACE_GROUP_DOT_DECIMAL => {
                 "NUMBER_FORMAT_SPACE_GROUP_DOT_DECIMAL"
             }
+            Self::NUMBER_FORMAT_FOLLOW_LANGUAGE => "NUMBER_FORMAT_FOLLOW_LANGUAGE",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -573,6 +580,9 @@ impl ::buffa::Enumeration for NumberFormat {
             "NUMBER_FORMAT_SPACE_GROUP_DOT_DECIMAL" => {
                 ::core::option::Option::Some(Self::NUMBER_FORMAT_SPACE_GROUP_DOT_DECIMAL)
             }
+            "NUMBER_FORMAT_FOLLOW_LANGUAGE" => {
+                ::core::option::Option::Some(Self::NUMBER_FORMAT_FOLLOW_LANGUAGE)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -583,6 +593,7 @@ impl ::buffa::Enumeration for NumberFormat {
             Self::NUMBER_FORMAT_COMMA_GROUP_DOT_DECIMAL,
             Self::NUMBER_FORMAT_DOT_GROUP_COMMA_DECIMAL,
             Self::NUMBER_FORMAT_SPACE_GROUP_DOT_DECIMAL,
+            Self::NUMBER_FORMAT_FOLLOW_LANGUAGE,
         ]
     }
 }
@@ -664,6 +675,8 @@ pub enum DateFormat {
     DATE_FORMAT_YYYY_M_D_SLASH = 6i32,
     DATE_FORMAT_YYYY_MM_DD_DOT = 7i32,
     DATE_FORMAT_YYYY_MM_DD_DASH = 8i32,
+    /// Dates as the device's language writes them.
+    DATE_FORMAT_FOLLOW_LANGUAGE = 9i32,
 }
 impl DateFormat {
     ///Idiomatic alias for [`Self::DATE_FORMAT_UNSPECIFIED`]; `Debug` prints the variant name.
@@ -693,6 +706,9 @@ impl DateFormat {
     ///Idiomatic alias for [`Self::DATE_FORMAT_YYYY_MM_DD_DASH`]; `Debug` prints the variant name.
     #[allow(non_upper_case_globals)]
     pub const YyyyMmDdDash: Self = Self::DATE_FORMAT_YYYY_MM_DD_DASH;
+    ///Idiomatic alias for [`Self::DATE_FORMAT_FOLLOW_LANGUAGE`]; `Debug` prints the variant name.
+    #[allow(non_upper_case_globals)]
+    pub const FollowLanguage: Self = Self::DATE_FORMAT_FOLLOW_LANGUAGE;
 }
 impl ::core::default::Default for DateFormat {
     fn default() -> Self {
@@ -711,6 +727,7 @@ impl ::buffa::Enumeration for DateFormat {
             6i32 => ::core::option::Option::Some(Self::DATE_FORMAT_YYYY_M_D_SLASH),
             7i32 => ::core::option::Option::Some(Self::DATE_FORMAT_YYYY_MM_DD_DOT),
             8i32 => ::core::option::Option::Some(Self::DATE_FORMAT_YYYY_MM_DD_DASH),
+            9i32 => ::core::option::Option::Some(Self::DATE_FORMAT_FOLLOW_LANGUAGE),
             _ => ::core::option::Option::None,
         }
     }
@@ -728,6 +745,7 @@ impl ::buffa::Enumeration for DateFormat {
             Self::DATE_FORMAT_YYYY_M_D_SLASH => "DATE_FORMAT_YYYY_M_D_SLASH",
             Self::DATE_FORMAT_YYYY_MM_DD_DOT => "DATE_FORMAT_YYYY_MM_DD_DOT",
             Self::DATE_FORMAT_YYYY_MM_DD_DASH => "DATE_FORMAT_YYYY_MM_DD_DASH",
+            Self::DATE_FORMAT_FOLLOW_LANGUAGE => "DATE_FORMAT_FOLLOW_LANGUAGE",
         }
     }
     fn from_proto_name(name: &str) -> ::core::option::Option<Self> {
@@ -759,6 +777,9 @@ impl ::buffa::Enumeration for DateFormat {
             "DATE_FORMAT_YYYY_MM_DD_DASH" => {
                 ::core::option::Option::Some(Self::DATE_FORMAT_YYYY_MM_DD_DASH)
             }
+            "DATE_FORMAT_FOLLOW_LANGUAGE" => {
+                ::core::option::Option::Some(Self::DATE_FORMAT_FOLLOW_LANGUAGE)
+            }
             _ => ::core::option::Option::None,
         }
     }
@@ -773,6 +794,7 @@ impl ::buffa::Enumeration for DateFormat {
             Self::DATE_FORMAT_YYYY_M_D_SLASH,
             Self::DATE_FORMAT_YYYY_MM_DD_DOT,
             Self::DATE_FORMAT_YYYY_MM_DD_DASH,
+            Self::DATE_FORMAT_FOLLOW_LANGUAGE,
         ]
     }
 }

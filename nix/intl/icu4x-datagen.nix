@@ -34,7 +34,7 @@ let
       hash = "sha256-FI8UcgzL+EZa62X+JFhcxnHhaYN6wznCHijE1d1PzNA=";
     };
     cargoHash = "sha256-bhi7x2k1qELcc7NE+QfaJXJsfj0ZMF6PunwngN1HgOY=";
-    # The defaults without `networking`: a source the pinned cldr-json lacks is an error, never a download.
+    # The defaults without `networking`: a source the pinned CLDR or Unicode data lacks is an error, never a download.
     # `unstable` lets it export icu_experimental's markers.
     buildNoDefaultFeatures = true;
     buildFeatures = [ "use_wasm" "fs_exporter" "blob_exporter" "baked_exporter" "provider" "rayon" "unstable" ];

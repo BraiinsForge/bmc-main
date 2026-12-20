@@ -46,6 +46,7 @@ use crate::config::LocalizationConfig;
 use crate::credential;
 use crate::data::{Account, AccountId};
 use crate::file_token::FileTokenCache;
+use crate::i18n::Languages;
 use crate::scene::{Scene, SceneId, Widget, WidgetPosition};
 use crate::secret_store::SecretStoreHandle;
 use crate::uploads::UploadStore;
@@ -533,17 +534,21 @@ pub fn start_volume_listener(
     });
 }
 
-/// Broadcast the night-mode state and its "HH:MM" boundary to the settings-tray
-/// overlay. Recomputes on every flip and on every schedule edit,
-/// since an edit can move the boundary without flipping the state.
+/// Broadcast the night-mode state and when it ends,
+/// as display text, to the settings-tray overlay.
 ///
-/// Overlay state only. Night mode's effect on scene cycling is owned by the
-/// listener in `startup`, which needs edge detection this loop deliberately
-/// does not do.
+/// Recomputes on every flip, schedule edit and localization change,
+/// since an edit or a localization change can rewrite the text without flipping the state.
+///
+/// Overlay state only.
+/// Night mode's effect on scene cycling is owned by the listener in `startup`,
+/// which needs edge detection this loop deliberately does not do.
 pub fn start_night_mode_listener<U>(
     compositor: Arc<dyn Compositor>,
     system_manager: crate::system_manager::SystemManager<U>,
+    config_handle: Arc<RwLock<ConfigHandle>>,
     mut schedule_change_rx: broadcast::Receiver<()>,
+    mut localization_rx: broadcast::Receiver<LocalizationConfig>,
 ) where
     U: crate::backlight::DisplayBacklightDriver,
 {
@@ -552,13 +557,9 @@ pub fn start_night_mode_listener<U>(
         loop {
             let active = *night_mode_rx.borrow_and_update();
             let config = system_manager.night_mode_config().await;
-            let until = if active {
-                Some(config.to.format("%H:%M").to_string())
-            } else if config.enabled {
-                Some(config.from.format("%H:%M").to_string())
-            } else {
-                None
-            };
+            let localization = config_handle.read().await.localization_config().clone();
+            let offered = crate::i18n::offered_by(&*compositor);
+            let until = night_mode_until(active, &config, &localization, offered.as_deref());
             if let Err(e) = compositor.broadcast_night_mode(active, until.as_deref()) {
                 warn!("broadcast_night_mode failed: {e}");
             }
@@ -567,10 +568,39 @@ pub fn start_night_mode_listener<U>(
                     Ok(()) | Err(broadcast::error::RecvError::Lagged(_)) => {}
                     Err(broadcast::error::RecvError::Closed) => break,
                 },
+                r = localization_rx.recv() => match r {
+                    Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(broadcast::error::RecvError::Closed) => break,
+                },
                 r = night_mode_rx.changed() => if r.is_err() { break },
             }
         }
     });
+}
+
+/// When night mode's current state ends, as the display's language
+/// writes it on the owner's clock: the end of the night window
+/// while it is on, its next start while off, and nothing
+/// while the schedule is disabled.
+fn night_mode_until(
+    active: bool,
+    config: &crate::config::NightModeConfig,
+    localization: &LocalizationConfig,
+    offered: Option<&[bmc_intl::Language]>,
+) -> Option<String> {
+    let boundary = if active {
+        config.to
+    } else if config.enabled {
+        config.from
+    } else {
+        return None;
+    };
+    let intl = bmc_intl::shared_formatter(localization.spoken_language(offered));
+    Some(intl.time(
+        boundary,
+        localization.time_system,
+        bmc_intl::TimePrecision::Minute,
+    ))
 }
 
 /// Number of times [`resolve_setup_ap_ssid`] asks for the setup AP SSID.
@@ -739,7 +769,7 @@ impl Coordinator {
                     res = localization_rx.recv() => match res {
                         Ok(config) => {
                             let updates =
-                                Self::localization_updates(&config, Self::offered_languages(&*compositor));
+                                Self::localization_updates(&config, crate::i18n::offered_by(&*compositor));
                             for update in updates {
                                 if let Err(e) = compositor.broadcast_setting(update.clone()) {
                                     warn!(error = %e, "failed to broadcast {update:?} to widgets");
@@ -1036,7 +1066,7 @@ impl Coordinator {
             .compositor
             .broadcast_setting(SettingUpdate::NextAlarm(next_alarm));
         for setting in
-            Self::localization_updates(localization, Self::offered_languages(&*self.compositor))
+            Self::localization_updates(localization, crate::i18n::offered_by(&*self.compositor))
         {
             let _ = self.compositor.broadcast_setting(setting);
         }
@@ -2005,34 +2035,43 @@ impl Coordinator {
         scene_to_layout_with_registry(&self.widget_registry, &self.hardware_capabilities, scene)
     }
 
-    /// The display's view of `config`, with the languages only on a device that `offered` them:
-    /// without them the display hears what it always has.
+    /// The display's view of `config`, listing the languages
+    /// only on a device that `offered` them.
+    ///
+    /// Without them the display hears [`bmc_intl::Language::WITHOUT_LANGUAGES`].
     fn localization_updates(
         config: &LocalizationConfig,
         offered: Option<Vec<bmc_intl::Language>>,
     ) -> Vec<SettingUpdate> {
         let mut updates =
-            SettingUpdate::from_localization(&Self::build_localization(config)).to_vec();
-        if let Some(offered) = offered {
-            let language = crate::i18n::listed(&offered, config.language());
-            updates.push(SettingUpdate::Languages(offered));
-            updates.push(SettingUpdate::Language(language));
+            SettingUpdate::from_localization(&Self::build_localization(config, offered.as_deref()))
+                .to_vec();
+        match offered {
+            Some(offered) => {
+                let language = crate::i18n::listed(&offered, config.language());
+                updates.push(SettingUpdate::Languages(offered));
+                updates.push(SettingUpdate::Language(language));
+            }
+            None => updates.push(SettingUpdate::Language(Some(
+                bmc_intl::Language::WITHOUT_LANGUAGES,
+            ))),
         }
         updates
     }
 
-    /// The languages bmc put in effect, on a device that offers them.
-    fn offered_languages(compositor: &dyn Compositor) -> Option<Vec<bmc_intl::Language>> {
-        compositor
-            .offers_languages()
-            .then(|| bmc_intl::Translations::shared().languages())
-    }
-
-    fn build_localization(config: &LocalizationConfig) -> Localization {
+    fn build_localization(
+        config: &LocalizationConfig,
+        offered: Option<&[bmc_intl::Language]>,
+    ) -> Localization {
+        let languages = match offered {
+            Some(_) => Languages::Offered,
+            None => Languages::Off,
+        };
+        let (date_format, number_format) = config.formats(languages);
         Localization {
-            date_format: config.date_format,
+            date_format,
             time_format: config.time_system,
-            number_format: config.number_format,
+            number_format,
             temperature_unit: config.temperature_unit,
             first_day_of_week: config.first_day_of_week,
             unit_system: config.unit_system,
@@ -2142,44 +2181,8 @@ mod tests {
     use bmc_widget_manifest::ViewportShape;
     use indoc::formatdoc;
     use std::time::Duration;
+    mod display_settings;
     mod params_migration;
-
-    #[test]
-    fn the_display_hears_the_languages_only_from_a_device_that_offers_them() {
-        let config = LocalizationConfig::default();
-        let before = Coordinator::localization_updates(&config, None);
-        assert!(
-            !before.iter().any(|update| matches!(
-                update,
-                SettingUpdate::Language(_) | SettingUpdate::Languages(_)
-            )),
-            "{before:?}"
-        );
-        let offered = vec![bmc_intl::Language::EN_GB, bmc_intl::Language::ZH];
-        let updates = Coordinator::localization_updates(&config, Some(offered.clone()));
-        assert_eq!(updates[..before.len()], before[..]);
-        assert_eq!(
-            updates[before.len()..],
-            [
-                SettingUpdate::Languages(offered),
-                SettingUpdate::Language(Some(bmc_intl::Language::EN_GB)),
-            ],
-            "the offered languages come before the language"
-        );
-    }
-
-    #[test]
-    fn a_stored_language_the_device_no_longer_offers_reaches_the_display_as_none() {
-        let mut stored = serde_json::to_value(LocalizationConfig::default())
-            .expect("BUG: the default section serialises");
-        stored["language"] = serde_json::json!("zh");
-        let config: LocalizationConfig =
-            serde_json::from_value(stored).expect("BUG: a stored zh section parses");
-        assert_eq!(config.language(), bmc_intl::Language::ZH);
-        let offered = vec![bmc_intl::Language::EN_GB, bmc_intl::Language::EN_US];
-        let updates = Coordinator::localization_updates(&config, Some(offered));
-        assert_eq!(updates.last(), Some(&SettingUpdate::Language(None)));
-    }
 
     fn bmc100_capabilities() -> HardwareCapabilities {
         HardwareCapabilities {
@@ -2313,11 +2316,7 @@ mod tests {
     ) -> Arc<RwLock<ConfigHandle>> {
         let (mut config, _accounts) = ConfigHandle::init(
             temp.path().join("settings.json"),
-            50,
-            50,
-            50,
-            50,
-            bmc_platform::Product::Bmc100,
+            crate::config::ConfigDefaults::for_tests(bmc_platform::Product::Bmc100),
         )
         .await;
         config.scenes_mut().clear();

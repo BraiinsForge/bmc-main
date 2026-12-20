@@ -14,13 +14,17 @@ The SDK exposes these fields on `system::Snapshot`:
 | --------------------- | ----------------------------------- | ------------------------------------------------------ |
 | `timezone()`          | `Option<&str>`                      | IANA timezone identifier, for example `Europe/Prague`. |
 | `time_format()`       | `Option<system::TimeFormat>`        | `Hour12` or `Hour24`.                                  |
-| `date_format()`       | `Option<system::DateFormat>`        | Operator-selected date display format.                 |
-| `number_format()`     | `Option<system::NumberFormat>`      | Digit grouping and decimal separator format.           |
+| `date_layout()`       | `Option<system::DateLayout>`        | A fixed date layout, or `FollowLanguage`.              |
+| `number_style()`      | `Option<system::NumberStyle>`       | A fixed digit format, or `FollowLanguage`.             |
 | `first_day_of_week()` | `Option<system::Weekday>`           | First day used by calendar-like widgets.               |
 | `temperature_unit()`  | `Option<system::TemperatureUnit>`   | `Celsius` or `Fahrenheit`.                             |
 | `unit_system()`       | `Option<system::UnitSystem>`        | `Metric` or `Imperial` for non-temperature units.      |
 | `next_alarm()`        | `Option<system::NextAlarmView<'_>>` | Host-resolved next-to-fire alarm, if any.              |
 | `night_mode()`        | `Option<bool>`                      | Resolved deck-wide night-mode state.                   |
+| `language()`          | `Option<&str>`                      | Device language, a BCP 47 tag such as `en-GB`.         |
+
+Under `FollowLanguage`, dates and numbers are written as the device language writes them. `date_format()` and
+`number_format()` are deprecated: they answer the fixed value only, and `None` under Follow.
 
 Except for `next_alarm()`, these are expected to be present on a real device after the initial host delivery. They
 return `Option` because the SDK decodes a host-provided byte snapshot defensively: a native test may have an empty
@@ -28,10 +32,19 @@ snapshot, a host bug could send malformed bytes, or a future protocol transition
 `None` as "the snapshot did not contain a usable value", not as "this setting is optional per widget".
 
 `next_alarm()` returns the soonest scheduled alarm after host-side resolution. Its `fire_at_utc_ms` field is UTC
-milliseconds since the Unix epoch; pair it with `timezone()` when rendering local time.
+milliseconds since the Unix epoch. The date and time helpers write such an instant in the device's timezone when given
+no other.
 
 `night_mode()` is already resolved by the host from the operator settings and the wall clock. Widgets only see the
 active/inactive boolean.
+
+## The Device Language
+
+The language is a field of the snapshot like the others: compare `system::previous().language()` with
+`system::current().language()` in `on_system_update` to react to a change.
+
+A widget built against an SDK older than protocol 0.13 cannot read Follow. The host hands it the fixed layout and format
+nearest the device language instead, and hands them again when the language changes.
 
 ## Read Settings In A Widget
 
@@ -88,7 +101,9 @@ the next naturally scheduled render.
 Use the hook when the widget needs to update cached state or start work in response to a setting. Request a frame from
 the hook only when the update changes visible output; otherwise the cached work can complete without repainting.
 
-For example, this widget repaints only when one of the system fields it displays has changed:
+For example, this clock repaints only when one of the system fields its output depends on has changed. Any text the host
+writes depends on `language()`. A date depends on `date_layout()` too, and a figure on `number_style()` and, for a
+converted quantity, its unit setting.
 
 ```rust
 use bmc_wasm_sdk::{Widget, request_frame, system, widget};
@@ -103,6 +118,7 @@ impl Widget for Clock {
 
         let visible_output_changed = current.timezone() != previous.timezone()
             || current.time_format() != previous.time_format()
+            || current.language() != previous.language()
             || current.night_mode() != previous.night_mode();
         if visible_output_changed {
             request_frame();
@@ -115,16 +131,20 @@ The initial system snapshot is available before `init` runs. The initial deliver
 
 ## Formatting Choices
 
-The SDK gives widgets the selected enum values; each widget still decides how to apply them. A clock widget might use
-`time_format()` to choose 12-hour or 24-hour text. A weather widget might use `temperature_unit()` for Celsius vs
-Fahrenheit and `unit_system()` for wind speed. A calendar widget should use `first_day_of_week()` for week layout.
+Do not read a setting to write text with it. Ask the host for the text, and it applies the owner's clock, date layout,
+number format and language: see
+[Ask the host for dates and times by shape](best-practices.md#ask-the-host-for-dates-and-times-by-shape) and
+[Ask the host for figures](best-practices.md#ask-the-host-for-figures). For the owner's units, start from a quantity: a
+`Temperature`'s `figure` comes in their degrees, and a `Speed`'s in kilometres or miles per hour.
 
-Handle unknown or missing values by rendering a simple fallback:
+Read a setting directly where it decides something other than text, such as the first column of a calendar's weeks by
+`first_day_of_week()`, or a smaller font for the wider Fahrenheit figures by `temperature_unit()`. Fall back to a plain
+default where the value is missing:
 
 ```rust
-let format = system::current()
-    .time_format()
-    .unwrap_or(system::TimeFormat::Hour24);
+let first_day = system::current()
+    .first_day_of_week()
+    .unwrap_or(system::Weekday::Monday);
 ```
 
 ## Use The Testbed
@@ -132,12 +152,13 @@ let format = system::current()
 The WASM testbed always shows a System panel in the right sidebar. It is below the Params panel and applies to every
 previewed size because system settings are global.
 
-The panel contains controls for the fixed system snapshot:
+The panel contains controls for the fixed system snapshot, and for the device language beside it:
 
+- `language`, from the profile's packs and the pseudo-locale's
 - `timezone`
 - `time_format`
-- `date_format`
-- `number_format`
+- `date_format`, with "Follow the language" ahead of the fixed layouts
+- `number_format`, with "Follow the language" ahead of the fixed formats
 - `first_day_of_week`
 - `temperature_unit`
 - `unit_system`

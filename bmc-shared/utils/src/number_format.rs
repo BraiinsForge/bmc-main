@@ -32,9 +32,35 @@ pub enum NumberFormat {
     SpaceGroupDotDecimal, // 1 234 567.89
 }
 
+/// How the owner writes a number's digits: in one fixed format,
+/// or as the device language writes them.
+///
+/// Stored as a single name: `FollowLanguage`, or a fixed format's own.
+#[derive(Copy, Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub enum NumberStyle {
+    /// The language's digits, grouping and signs.
+    FollowLanguage,
+    /// The owner's fixed format: its grouping, its point and its rounding,
+    /// half away from zero, with a plain `-` and `+`.
+    #[serde(untagged)]
+    Fixed(NumberFormat),
+}
+
+impl Default for NumberStyle {
+    fn default() -> Self {
+        Self::Fixed(NumberFormat::default())
+    }
+}
+
+/// The most decimals a number is written to, as many as a figure's wire byte holds.
+/// A widget may ask for any count, and the pattern spelling them out is allocated in full.
+pub const MAX_DECIMALS: usize = 255;
+
 impl NumberFormat {
+    /// `number` to `precision` decimals, held to [`MAX_DECIMALS`].
     #[expect(clippy::needless_pass_by_value)]
     pub fn format_number<T: Formato>(self, number: T, precision: usize) -> String {
+        let precision = precision.min(MAX_DECIMALS);
         // A non-breaking space groups thousands so a number never wraps mid-value in the UI.
         let (group_sep, decimal_sep) = match self {
             NumberFormat::SpaceGroupCommaDecimal => (NBSP, ","),
@@ -83,6 +109,12 @@ mod tests {
         let format = NumberFormat::CommaGroupDotDecimal;
         let result = format.format_number(number, 3);
         assert_eq!(result, "1,234,567.089");
+    }
+
+    #[test]
+    fn a_count_past_the_cap_is_written_to_the_cap() {
+        let written = NumberFormat::CommaGroupDotDecimal.format_number(1.5, usize::MAX);
+        assert_eq!(written.split('.').nth(1).map(str::len), Some(MAX_DECIMALS));
     }
 
     #[test]

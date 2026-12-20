@@ -49,3 +49,77 @@ frames = 8
 View = "Sparkline"
 "Market open" = true
 Trend = "Falling"
+
+# The candlestick's price axis and figures following the language,
+# in Chinese, which the profile ships, and in Basque, a test pack
+# that writes them unlike the profile's languages.
+
+[[shot]]
+name = "candlestick-open-zh"
+scene = "bmc_gallery::ticker::Ticker Single"
+frames = 8
+
+[shot.knobs]
+View = "Candlestick"
+"Market open" = true
+Trend = "Rising"
+Numbers = "Follow the language"
+
+[shot.globals]
+Language = "zh"
+
+[[shot]]
+name = "candlestick-open-eu"
+scene = "bmc_gallery::ticker::Ticker Single"
+frames = 8
+
+[shot.knobs]
+View = "Candlestick"
+"Market open" = true
+Trend = "Rising"
+Numbers = "Follow the language"
+
+[shot.globals]
+Language = "eu"
+
+# The time axis following the language: times of day on a 12-hour clock,
+# and in Chinese the days, which English writes as under a fixed layout.
+
+[[shot]]
+name = "candlestick-day-12-hour-en"
+scene = "bmc_gallery::ticker::Ticker Single"
+frames = 8
+
+[shot.knobs]
+View = "Candlestick"
+Period = "1d"
+Clock = "12-hour"
+
+[shot.globals]
+Language = "en-GB"
+
+[[shot]]
+name = "candlestick-day-12-hour-zh"
+scene = "bmc_gallery::ticker::Ticker Single"
+frames = 8
+
+[shot.knobs]
+View = "Candlestick"
+Period = "1d"
+Clock = "12-hour"
+
+[shot.globals]
+Language = "zh"
+
+[[shot]]
+name = "candlestick-week-zh"
+scene = "bmc_gallery::ticker::Ticker Single"
+frames = 8
+
+[shot.knobs]
+View = "Candlestick"
+Period = "7d"
+Dates = "Follow the language"
+
+[shot.globals]
+Language = "zh"

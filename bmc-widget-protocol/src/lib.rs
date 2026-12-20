@@ -93,9 +93,9 @@ pub use frame_pacing::{BMC_FRAME_PACING_ENV, FramePacing};
 pub use json_fd::{read_fd, read_json_fd};
 
 // Re-export common types for convenience
-pub use bmc_shared_time::time::{DateFormat, TimeSystem, WeekDay};
+pub use bmc_shared_time::time::{DateFormat, DateLayout, TimeSystem, WeekDay};
 pub use bmc_shared_utils::language::Language;
-pub use bmc_shared_utils::number_format::NumberFormat;
+pub use bmc_shared_utils::number_format::{NumberFormat, NumberStyle};
 pub use bmc_shared_utils::temperature::TemperatureUnit;
 pub use bmc_shared_utils::unit_system::UnitSystem;
 pub use client::deck_widget_surface_v2::LifecycleState;
@@ -109,6 +109,11 @@ pub use types::{
 pub use wayland_client;
 
 pub const BMC_WIDGET_KEY_ENV: &str = "BMC_WIDGET_KEY";
+
+/// The `deck_widget_surface_v2` version whose `date_format`
+/// and `number_format` carry the `follow_language` entry,
+/// which the scanner generates no constant for.
+pub const FOLLOW_LANGUAGE_SINCE: u32 = 4;
 
 #[derive(Debug, thiserror::Error)]
 pub enum WidgetKeyEnvError {
@@ -139,6 +144,25 @@ fn parse_widget_key_env(
 /// or not a canonical lowercase hyphenated UUID.
 pub fn widget_key_from_env() -> Result<WidgetInstanceKey, WidgetKeyEnvError> {
     parse_widget_key_env(std::env::var(BMC_WIDGET_KEY_ENV))
+}
+
+#[cfg(test)]
+mod follow_language_since_tests {
+    use super::*;
+
+    #[test]
+    fn both_follow_language_entries_arrive_at_the_version_the_constant_names() {
+        let entries: Vec<&str> = _TRACK_PROTOCOL_XML
+            .lines()
+            .filter(|line| line.contains(r#"<entry name="follow_language""#))
+            .collect();
+        let since = format!(r#"since="{FOLLOW_LANGUAGE_SINCE}""#);
+        assert_eq!(entries.len(), 2, "one entry for dates, one for numbers");
+        assert!(
+            entries.iter().all(|entry| entry.contains(&since)),
+            "every follow_language entry is {since}: {entries:?}"
+        );
+    }
 }
 
 #[cfg(test)]

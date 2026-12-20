@@ -41,10 +41,12 @@ impl Language {
     /// English as the messages are written: the source every catalog translates.
     /// The device speaks it as [`Self::EN_GB`] or [`Self::EN_US`], never as plain `en`.
     pub const EN: Self = Self::bare(language!("en"));
-    /// British English, what a device speaks until its owner picks another language.
+    /// British English, what a device offering languages speaks until its owner picks another.
     pub const EN_GB: Self = Self::regional(language!("en"), region!("GB"));
     /// American English.
     pub const EN_US: Self = Self::regional(language!("en"), region!("US"));
+    /// What a device offering no languages speaks: the American English its own text is in.
+    pub const WITHOUT_LANGUAGES: Self = Self::EN_US;
     /// The pseudo-locale: English respelled with accents and brackets,
     /// so plain English left on screen is copy that bypassed the translation pipeline.
     pub const EN_XA: Self = Self::regional(language!("en"), region!("XA"));

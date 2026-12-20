@@ -190,8 +190,9 @@ Requests:
 
 Events:
 
-- `alarm_ringing(time: string, label: string, snooze_allowed: snooze (enum))` — An alarm fired. Carries what the overlay
-  renders: scheduled time (e.g. `07:30`), label (empty if unset), and whether the Snooze button is shown.
+- `alarm_ringing(time: string, period: string, label: string, snooze_allowed: snooze (enum))` — An alarm fired. Carries
+  what the overlay renders: the scheduled time and its day period as the device language writes them (`7:30` with `am`,
+  the period empty in 24-hour mode), the label (empty if unset), and whether the Snooze button is shown.
 - `alarm_stopped` — The alarm stopped for a reason the overlay did not initiate (timeout, dismissal elsewhere, or bmc
   fallback). The overlay unmaps.
 

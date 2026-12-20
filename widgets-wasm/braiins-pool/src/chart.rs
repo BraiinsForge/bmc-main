@@ -59,8 +59,7 @@ pub fn axis_thirds(max: f64) -> [f64; 4] {
 }
 
 /// Evenly spaced x-axis marks across a time window, endpoints included:
-/// each mark's timestamp with its fraction of the span. The caller formats
-/// the timestamps (host strftime on wasm, a pure formatter in fixtures).
+/// each mark's timestamp with its fraction of the span, for the caller to label.
 #[must_use]
 pub fn x_axis_marks(from: i64, to: i64, count: usize) -> Vec<(i64, f32)> {
     if to <= from || count < 2 {

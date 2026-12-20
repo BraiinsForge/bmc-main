@@ -43,6 +43,8 @@ enum NumberFormat {
   NUMBER_FORMAT_DOT_GROUP_COMMA_DECIMAL = 3;
   // 1 234 567.89  (space for thousands, dot for decimal)
   NUMBER_FORMAT_SPACE_GROUP_DOT_DECIMAL = 4;
+  // Numbers as the device's language writes them.
+  NUMBER_FORMAT_FOLLOW_LANGUAGE = 5;
 }
 
 enum TimeFormat {
@@ -61,6 +63,8 @@ enum DateFormat {
   DATE_FORMAT_YYYY_M_D_SLASH = 6;
   DATE_FORMAT_YYYY_MM_DD_DOT = 7;
   DATE_FORMAT_YYYY_MM_DD_DASH = 8;
+  // Dates as the device's language writes them.
+  DATE_FORMAT_FOLLOW_LANGUAGE = 9;
 }
 
 message SoundInfo {

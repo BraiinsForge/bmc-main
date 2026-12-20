@@ -23,14 +23,16 @@
 //! three-band layout. Geometry is authored in 480 native units and scaled by
 //! `min(w, h) / 480`; typography is fixed (not scaled) per project convention.
 
+use bmc_wasm_sdk::figure::{Affixed, Piece};
+use bmc_wasm_sdk::prelude::*;
 use bmc_wasm_sdk::types::Hashrate;
 use bmc_wasm_sdk::*;
 
 use super::{
-    BACKGROUND, RenderSize, VALUE, fixed_height, fixed_width, icons, info_overload_header,
-    text_block, unit_visible,
+    BACKGROUND, RenderSize, VALUE, epoch_progress, fees, fixed_height, fixed_width, hashrate,
+    icons, info_overload_header, power, text_block,
 };
-use crate::format;
+use crate::format::{self, Reading};
 use crate::layout;
 use crate::model::{Availability, MinerData, PublicData};
 use mining::gauge::{self, Gauge, GaugeState};
@@ -84,9 +86,8 @@ const BAND_GAP: f32 = 16.0;
 // center; this clears it while leaving the middle and right columns in place.
 const INFO_LEFT_SHIFT: f32 = 20.0;
 
-// Gap between a cluster value and its unit, and between the value row and the
-// label. Native (480-space) units, scaled at render time.
-const CLUSTER_UNIT_GAP: f32 = 4.0;
+// Gap between a cluster's value and its label.
+// Native (480-space) units, scaled at render time.
 const CLUSTER_VALUE_LABEL_GAP: f32 = 2.0;
 
 // Each cluster occupies a fixed cell centered on its quadrant point. The width
@@ -96,7 +97,7 @@ const CLUSTER_VALUE_LABEL_GAP: f32 = 2.0;
 const CLUSTER_CELL_W: f32 = 168.0;
 const CLUSTER_CELL_H: f32 = 86.0;
 
-// Center hashrate cell: the value and "TH/s" share a row with the label below,
+// Center hashrate cell: the value and its unit share a row with the label below,
 // centered as a group on the frame center the same way the quadrant clusters
 // center inside a fixed cell. The cell is taller than the value+label group so
 // the surrounding spacers center it rather than collapsing.
@@ -105,11 +106,12 @@ const CENTER_CELL_H: f32 = 140.0;
 const CENTER_UNIT_GAP: f32 = 6.0;
 const CENTER_LABEL_GAP: f32 = 5.0;
 
-// Fixed pixel width reserved for the trailing "TH/s" unit, mirrored by an empty
-// slot of equal width on the left of the value so the value alone lands on the
-// frame center. Sized to clear "TH/s" at `HASHRATE_UNIT_SIZE`; not scaled, since
-// typography is fixed.
-const CENTER_UNIT_SLOT_W: f32 = 60.0;
+// Fixed pixel width reserved for the unit's text on each side
+// of the value, a side the language leaves empty keeping its slot,
+// so the value alone lands on the frame center.
+// Sized to clear Chinese "TH/秒", 64 px at `HASHRATE_UNIT_SIZE`;
+// not scaled, since typography is fixed.
+const CENTER_UNIT_SLOT_W: f32 = 72.0;
 
 // Native (480-space) centers of the four quadrant clusters; the frame center is
 // (240, 240). Derived from the Top (86,90,308×65) and Down (86,319,308×65)
@@ -129,8 +131,7 @@ fn px(v: u32) -> f32 {
 
 struct ClusterSpec {
     label: &'static str,
-    prefix: Option<&'static str>,
-    value: format::Rendered,
+    value: Reading,
 }
 
 // The center glow disc: an accent tint matching the status label color, faded
@@ -272,12 +273,45 @@ fn draw_dividers(draws: &mut Vec<Draw>, cx: f32, cy: f32, scale: f32) {
     }
 }
 
+/// The center hashrate apart for its slots: the number,
+/// and the unit's text for the slot before it and the one after.
+#[derive(Debug, PartialEq, Eq)]
+struct CenterReading {
+    number: String,
+    before: Option<String>,
+    after: Option<String>,
+}
+
+/// A missing reading keeps the unit, which says what the gauge measures.
+fn center_reading(hashrate: Availability<Hashrate>) -> CenterReading {
+    let written = |hashrate: Hashrate| hashrate.figure(2).format();
+    let reading = hashrate.as_option().and_then(|hashrate| written(*hashrate));
+    let number = reading
+        .as_ref()
+        .map_or_else(|| format::NOT_AVAILABLE.to_owned(), signed_digits);
+    let unit = reading.or_else(|| written(Hashrate::from_terahashes_per_second(0.0)));
+    let (before, after) = unit.map_or((None, None), |unit| (unit.before, unit.after));
+    CenterReading {
+        number,
+        before: before.map(|affix| affix.text.into()),
+        after: after.map(|affix| affix.text.into()),
+    }
+}
+
+fn signed_digits(written: &Affixed) -> String {
+    written
+        .pieces()
+        .filter(|piece| matches!(piece, Piece::Sign(_) | Piece::Digits(_)))
+        .map(Piece::text)
+        .collect()
+}
+
 // The center hashrate: the value (e.g. "1.00") sits on the frame center
-// (cx, cy) with "TH/s" trailing to its right, and the status label below.
+// (cx, cy) with its unit beside it, and the status label below.
 // The value alone is horizontally centered — not the value+unit group
-// — by reserving a fixed unit slot on the right and mirroring it with
-// an empty slot of equal width on the left, the symmetric-row trick
-// the digital clock uses for the time + AM/PM (clock digital.rs `time_row`).
+// — by reserving a fixed unit slot on each side, the unit in the one
+// on the language's side, the symmetric-row trick the digital clock uses
+// for the time + AM/PM (clock digital.rs `time_row`).
 // Vertically the value+label group is centered as a unit,
 // leaving the value a little above dead-center, matching the design.
 fn center_node(
@@ -292,21 +326,35 @@ fn center_node(
     let inset_left = cx - cell_w / 2.0;
     let inset_top = cy - cell_h / 2.0;
 
+    let CenterReading {
+        number,
+        before,
+        after,
+    } = center_reading(hashrate);
     let value = text(
-        format::fixed(hashrate, 2).value,
+        number,
         style!(size: HASHRATE_SIZE, weight: FontWeight::BOLD, color: VALUE, line_height: 1.0),
     );
-    let unit_slot = col(
-        props!(width: CENTER_UNIT_SLOT_W, cross_align: CrossAlign::Start),
-        [text(
-            Hashrate::UNIT,
-            style!(size: HASHRATE_UNIT_SIZE, weight: FontWeight::REGULAR, color: VALUE, line_height: 1.0),
-        )],
-    );
-    let left_reserve = col(props!(width: CENTER_UNIT_SLOT_W), Vec::<Node>::new());
+    // Each slot hugs the value from its side.
+    let slot = |hug: CrossAlign, unit: Option<String>| {
+        let unit = unit.map(|unit| {
+            text(
+                unit,
+                style!(size: HASHRATE_UNIT_SIZE, weight: FontWeight::REGULAR, color: VALUE, line_height: 1.0),
+            )
+        });
+        col(
+            props!(width: CENTER_UNIT_SLOT_W, cross_align: hug),
+            unit.into_iter().collect::<Vec<_>>(),
+        )
+    };
     let value_row = row(
         props!(cross_align: CrossAlign::Center, gap: CENTER_UNIT_GAP * scale),
-        [left_reserve, value, unit_slot],
+        [
+            slot(CrossAlign::End, before),
+            value,
+            slot(CrossAlign::Start, after),
+        ],
     );
 
     col(
@@ -408,42 +456,26 @@ fn chip_header(cx: f32, cy: f32, scale: f32, model: &str, count: usize) -> Node 
     )
 }
 
-// One quadrant cluster, laid out as a Node so the value+unit
-// row and label center as a group (cross_align) inside a fixed cell.
+// One quadrant cluster, laid out as a Node so the value's paragraph
+// and label center as a group (cross_align) inside a fixed cell.
 //
 // The cell is positioned absolutely with its top-left corner derived from
 // the quadrant center and the known cell size, so the group lands centered
 // on the point without measuring any text. Overlaid on the gauge canvas
 // as an absolute child of the root.
-fn cluster_node(center_px: (f32, f32), scale: f32, spec: &ClusterSpec) -> Node {
+fn cluster_node(center_px: (f32, f32), scale: f32, spec: ClusterSpec) -> Node {
     let cell_w = CLUSTER_CELL_W * scale;
     let cell_h = CLUSTER_CELL_H * scale;
     let inset_left = center_px.0 - cell_w / 2.0;
     let inset_top = center_px.1 - cell_h / 2.0;
 
-    // Prefix (currency symbol) and unit render at the smaller unit size
-    // and only when the value is real, so a "N/A"/"--" placeholder stays unadorned.
-    let show_affixes = unit_visible(&spec.value.value);
-    let mut parts: Vec<Node> = Vec::with_capacity(3);
-    if let Some(prefix) = spec.prefix.filter(|_| show_affixes) {
-        parts.push(text(
-            prefix,
-            style!(size: CLUSTER_UNIT_SIZE, weight: FontWeight::REGULAR, color: VALUE),
-        ));
-    }
-    parts.push(text(
-        spec.value.value.clone(),
-        style!(size: CLUSTER_VALUE_SIZE, weight: FontWeight::SEMIBOLD, color: VALUE),
-    ));
-    if let Some(unit) = spec.value.unit.filter(|_| show_affixes) {
-        parts.push(text(
-            unit,
-            style!(size: CLUSTER_UNIT_SIZE, weight: FontWeight::REGULAR, color: VALUE),
-        ));
-    }
-    let value_row = row(
-        props!(cross_align: CrossAlign::Center, gap: CLUSTER_UNIT_GAP * scale),
-        parts,
+    // A regular paragraph, as a span can make text bolder but not lighter.
+    let value = paragraph(
+        style!(size: CLUSTER_VALUE_SIZE, weight: FontWeight::REGULAR, color: VALUE),
+        spec.value.spans(
+            style!(weight: FontWeight::SEMIBOLD),
+            style!(size: CLUSTER_UNIT_SIZE),
+        ),
     );
 
     col(
@@ -457,7 +489,7 @@ fn cluster_node(center_px: (f32, f32), scale: f32, spec: &ClusterSpec) -> Node {
         ),
         [
             spacer(1.0),
-            value_row,
+            value,
             text(
                 spec.label,
                 style!(size: CLUSTER_LABEL_SIZE, weight: FontWeight::REGULAR, color: LABEL_GRAY),
@@ -479,7 +511,7 @@ fn gauge_screen(
     g: &Gauge,
     hashrate: Availability<Hashrate>,
     chip: Option<(&str, usize)>,
-    clusters: &[ClusterSpec; 4],
+    clusters: [ClusterSpec; 4],
 ) -> Node {
     let w = px(size.width);
     let h = px(size.height);
@@ -502,7 +534,7 @@ fn gauge_screen(
         children.push(chip_header(cx, cy, scale, model, count));
     }
     let centers = [TL_CENTER, TR_CENTER, BL_CENTER, BR_CENTER];
-    for (center, spec) in centers.into_iter().zip(clusters.iter()) {
+    for (center, spec) in centers.into_iter().zip(clusters) {
         children.push(cluster_node(
             native_to_px(cx, cy, scale, center),
             scale,
@@ -545,26 +577,22 @@ pub fn mining(size: RenderSize, miner: &MinerData, seed_gauge: bool) -> Node {
         &g,
         miner.hashrate,
         chip_header_data(miner),
-        &[
+        [
             ClusterSpec {
                 label: "Power Cons.",
-                prefix: None,
-                value: format::fixed(miner.power, 0),
+                value: power(miner),
             },
             ClusterSpec {
                 label: "MCR",
-                prefix: None,
-                value: format::fixed(miner.mcr, 1),
+                value: format::reading(miner.mcr, |mcr| mcr.figure(1)),
             },
             ClusterSpec {
                 label: "Temperature",
-                prefix: None,
                 value: format::chip_temperature(miner.temperature),
             },
             ClusterSpec {
                 label: "Fan Speed",
-                prefix: None,
-                value: format::fixed(miner.fan_speed, 0),
+                value: format::reading(miner.fan_speed, |speed| speed.figure(0)),
             },
         ],
     )
@@ -578,26 +606,22 @@ pub fn geek(size: RenderSize, miner: &MinerData, public: &PublicData, seed_gauge
         &g,
         miner.hashrate,
         chip_header_data(miner),
-        &[
+        [
             ClusterSpec {
                 label: "Power Cons.",
-                prefix: None,
-                value: format::fixed(miner.power, 0),
+                value: power(miner),
             },
             ClusterSpec {
                 label: "Efficiency",
-                prefix: None,
-                value: format::fixed(miner.efficiency, 1),
+                value: format::reading(miner.efficiency, |efficiency| efficiency.figure(1)),
             },
             ClusterSpec {
                 label: "Temperature",
-                prefix: None,
                 value: format::chip_temperature(miner.temperature),
             },
             ClusterSpec {
                 label: "BTC Price",
-                prefix: format::money_symbol(public.btc_price),
-                value: format::money_amount(public.btc_price, 0).into(),
+                value: format::money(public.btc_price),
             },
         ],
     )
@@ -665,36 +689,24 @@ pub fn info_overload(miner: &MinerData, public: &PublicData) -> Node {
     let bottom_edge = centered_block_row(
         vec![text_block(
             "Hashvalue",
-            format::fixed_strip_zero_fraction(public.hashvalue, 2),
+            format::hashvalue(public.hashvalue),
             metrics,
         )],
         metrics,
     );
 
     let upper = left_shifted_block_row(
-        text_block("Hashrate", format::fixed(miner.hashrate, 2), metrics),
-        text_block("Power Consump.", format::fixed(miner.power, 0), metrics),
-        text_block(
-            "Block Height",
-            format::public_integer(public.block_height),
-            metrics,
-        ),
+        text_block("Hashrate", hashrate(miner), metrics),
+        text_block("Power Consump.", power(miner), metrics),
+        text_block("Block Height", format::count(public.block_height), metrics),
         metrics,
         INFO_LEFT_SHIFT,
     );
 
     let lower = left_shifted_block_row(
         text_block("Miner Uptime", format::uptime(miner.uptime), metrics),
-        text_block(
-            "Fees (144 Blocks)",
-            format::approx_fixed(public.avg_fee_share, 1),
-            metrics,
-        ),
-        text_block(
-            "Epoch Prog.",
-            format::fixed(public.epoch_progress, 0),
-            metrics,
-        ),
+        text_block("Fees (144 Blocks)", fees(public), metrics),
+        text_block("Epoch Prog.", epoch_progress(public), metrics),
         metrics,
         INFO_LEFT_SHIFT,
     );
@@ -715,4 +727,38 @@ pub fn info_overload(miner: &MinerData, public: &PublicData) -> Node {
             spacer(1.0),
         ],
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use bmc_wasm_sdk::wasm_test;
+
+    use super::*;
+
+    #[wasm_test]
+    fn the_center_number_leaves_its_unit_to_a_slot() {
+        let reading = center_reading(Availability::Available(
+            Hashrate::from_terahashes_per_second(-1.2),
+        ));
+        assert_eq!(
+            reading,
+            CenterReading {
+                number: "-1,20".to_owned(),
+                before: None,
+                after: Some("TH/s".to_owned()),
+            }
+        );
+    }
+
+    #[wasm_test]
+    fn a_missing_center_reading_keeps_its_unit() {
+        assert_eq!(
+            center_reading(Availability::Unavailable),
+            CenterReading {
+                number: format::NOT_AVAILABLE.to_owned(),
+                before: None,
+                after: Some("TH/s".to_owned()),
+            }
+        );
+    }
 }

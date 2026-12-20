@@ -65,11 +65,34 @@ pub(super) fn register(linker: &mut Linker<HostState>) -> Result<()> {
             let bytes = read_bytes(&caller, ptr, len).ok_or_else(|| {
                 wasmi::Error::new("host_test_install_system: the snapshot is outside guest memory")
             })?;
-            let snapshot = SystemSnapshot::from(&Snapshot::from_bytes(bytes));
-            caller.data_mut().system.replace(snapshot);
+            let wire = Snapshot::from_bytes(bytes);
+            if let Some(tag) = wire.language() {
+                check_language_tag(tag)?;
+            }
+            let snapshot = SystemSnapshot::from(&wire);
+            let state = caller.data_mut();
+            state.set_language(snapshot.settings.language);
+            state.system.replace(snapshot);
             Ok(())
         },
     )?;
 
+    Ok(())
+}
+
+/// A test installs a language the way the device spells it,
+/// so its expectations hold on the device too.
+fn check_language_tag(tag: &str) -> Result<(), wasmi::Error> {
+    let language = bmc_intl::Language::parse(tag).map_err(|error| {
+        wasmi::Error::new(format!(
+            "host_test_install_system: {tag:?} is not a language: {error}"
+        ))
+    })?;
+    let canonical = language.tag();
+    if canonical != tag {
+        return Err(wasmi::Error::new(format!(
+            "host_test_install_system: {tag:?} is not canonical, install {canonical:?}"
+        )));
+    }
     Ok(())
 }

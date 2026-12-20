@@ -22,6 +22,9 @@
 //! geometry — gutters, tick labels, time band, baseline style, payout
 //! markers — comes entirely from a per-layout [`ChartSpec`].
 
+use core::num::NonZeroUsize;
+
+use bmc_wasm_sdk::prelude::*;
 use bmc_wasm_sdk::types::{Hashrate, SiPrefix};
 use bmc_wasm_sdk::*;
 
@@ -30,8 +33,11 @@ use crate::model::{PayoutKind, Series};
 use crate::screens::icons;
 use crate::screens::parts::{self, color, font, space};
 
-/// The chart lines' stroke width, and the plot's vertical inset when no
-/// y labels claim one.
+/// Significant digits a hashrate tick in its own prefix reads to: "390P".
+const OWN_PREFIX_DIGITS: NonZeroUsize = NonZeroUsize::new(3).expect("BUG: three is not zero");
+
+/// The chart lines' stroke width, and the plot's
+/// vertical inset when no y labels claim one.
 const CHART_STROKE: f32 = 2.0;
 const CHART_INSET: f32 = 2.0;
 
@@ -91,11 +97,49 @@ pub struct ChartSpec {
     pub marker_size: Option<f32>,
 }
 
+/// The time labels under a plot, made by [`time_axis`], or empty by `Default`.
+#[derive(Clone, Debug, Default)]
+pub struct XLabels {
+    /// (fraction of the span, text)
+    marks: Vec<(f32, String)>,
+}
+
+/// How many marks the design spaces under a time axis.
+pub(crate) const TIME_AXIS_MARKS: usize = 5;
+
+/// The widest window whose marks are times of day.
+const TIMES_OF_DAY_SECS: i64 = 24 * 3_600;
+
+/// Marks across `history`'s window in the system timezone:
+/// times of day within a day, the day and month beyond.
+#[must_use]
+pub fn time_axis(history: &Series) -> XLabels {
+    let (Some(from), Some(to)) = (history.from, history.to) else {
+        return XLabels::default();
+    };
+    let by_day = to - from > TIMES_OF_DAY_SECS;
+    let marks = chart::x_axis_marks(from, to, TIME_AXIS_MARKS)
+        .into_iter()
+        .filter_map(|(at, fraction)| {
+            let at = format::local_date_time_or_system(&SystemTime { unix_secs: at }, None)?;
+            let text = if by_day {
+                at.date()
+                    .format(DateShape::NumericDayMonth, NameWidth::Abbreviated)
+            } else {
+                at.format_time(TimePrecision::Minute)
+            }
+            .unwrap_or_default();
+            Some((fraction, text))
+        })
+        .collect();
+    XLabels { marks }
+}
+
 /// The hashrate line and optionally the active-workers line, overlaid on
 /// one plot with dashed gridlines; each series carries its own y scale,
-/// labelled at the gridlines so labels always align. `x_labels`
-/// (time-fraction → text) draw in the band under the plot when the spec
-/// has one. Geometry comes from [`crate::chart`].
+/// labelled at the gridlines so labels always align.
+/// `x_labels` draw in the band under the plot when the spec has one.
+/// Geometry comes from [`crate::chart`].
 #[must_use]
 pub fn line_chart(
     hashrate: &Series,
@@ -103,7 +147,7 @@ pub fn line_chart(
     width: f32,
     height: f32,
     spec: &ChartSpec,
-    x_labels: &[(f32, String)],
+    x_labels: &XLabels,
     payout_markers: &[(f32, PayoutKind)],
 ) -> Node {
     debug_assert!(
@@ -184,8 +228,13 @@ pub fn line_chart(
         }
     }
 
-    if spec.x_band.is_some() {
-        draws.extend(x_label_draws(x_labels, spec.left_gutter, plot_w, plot_h));
+    if let Some(band) = spec.x_band {
+        draws.extend(x_label_draws(
+            x_labels,
+            spec.left_gutter,
+            plot_w,
+            plot_h + band / 2.0,
+        ));
     }
 
     if let Some(size) = spec.marker_size {
@@ -252,15 +301,12 @@ fn workers_tick_draws(
         .collect()
 }
 
-/// Time labels in the band under the plot.
-fn x_label_draws(
-    x_labels: &[(f32, String)],
-    left_gutter: f32,
-    plot_w: f32,
-    plot_h: f32,
-) -> Vec<Draw> {
+/// Time labels centered on the middle of the band under the plot,
+/// so a taller fallback font grows a label's line box evenly up and down
+/// rather than pushing it toward the frame's edge.
+fn x_label_draws(x_labels: &XLabels, left_gutter: f32, plot_w: f32, band_mid: f32) -> Vec<Draw> {
     let mut draws = Vec::new();
-    for (fraction, label) in x_labels {
+    for (fraction, label) in &x_labels.marks {
         // Endpoint labels align inward so they never clip at the edges.
         let align = if *fraction <= 0.0 {
             TextAlign::Left
@@ -271,9 +317,9 @@ fn x_label_draws(
         };
         draws.push(Draw::text(
             left_gutter + plot_w * fraction,
-            plot_h + space::GAP,
+            band_mid,
             label.as_str(),
-            style!(size: font::BODY, color: color::TEXT_MUTED, family: FontFamily::DeckSans, align: align),
+            style!(size: font::BODY, color: color::TEXT_MUTED, family: FontFamily::DeckSans, align: align, valign: VerticalAlign::Center),
         ));
     }
     draws
@@ -325,13 +371,6 @@ fn axis_levels(top: f64) -> [(f32, f64); 4] {
     ]
 }
 
-/// The SI prefix a hashrate reads in at the hero's four significant figures.
-#[must_use]
-pub fn si_prefix(hashrate: Hashrate) -> Option<SiPrefix> {
-    let (_, unit) = hashrate.format_si_parts(4);
-    SiPrefix::from_symbol(unit.strip_suffix("H/s")?)
-}
-
 /// What prefix the hashrate ticks read in.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum HashrateScale {
@@ -363,12 +402,11 @@ fn hashrate_scale(ticks: &TickSpec, top_terahashes: f64) -> HashrateScale {
     if !ticks.shared_hashrate_scale {
         return HashrateScale::OwnPrefix;
     }
-    match si_prefix(Hashrate::from_terahashes_per_second(top_terahashes)) {
-        Some(prefix) => HashrateScale::Shared {
-            prefix,
-            lettered: ticks.hero_unit != Some(prefix),
-        },
-        None => HashrateScale::OwnPrefix,
+    let prefix =
+        Hashrate::from_terahashes_per_second(top_terahashes).si_prefix(parts::HASHRATE_DIGITS);
+    HashrateScale::Shared {
+        prefix,
+        lettered: ticks.hero_unit != Some(prefix),
     }
 }
 
@@ -387,9 +425,9 @@ fn hashrate_tick(terahashes: f64, scale: HashrateScale) -> String {
             }
         }
         HashrateScale::OwnPrefix => {
-            let (number, unit) = hashrate.format_si_parts(3);
-            let prefix = unit.strip_suffix("H/s").unwrap_or(&unit);
-            fmt!("{number}{prefix}")
+            let si = hashrate.si_prefix(OWN_PREFIX_DIGITS);
+            let number = parts::bare_significant(hashrate.as_si(si), OWN_PREFIX_DIGITS);
+            fmt!("{}{}", number.as_str(), si.symbol())
         }
     }
 }
@@ -417,7 +455,7 @@ fn trimmed_number(value: f64) -> String {
     } else {
         2
     };
-    format_number!(value, decimals)
+    parts::bare(value, decimals)
 }
 
 #[cfg(test)]
@@ -487,9 +525,12 @@ mod tests {
 
     #[wasm_test]
     fn chart_assembles_with_and_without_workers() {
-        let x_labels = [(0.0, "00:00".to_owned()), (1.0, "12:00".to_owned())];
+        let x_labels = XLabels {
+            marks: vec![(0.0, "00:00".to_owned()), (1.0, "12:00".to_owned())],
+        };
         let markers = [(0.25, PayoutKind::Onchain), (0.8, PayoutKind::Lightning)];
-        let _ = line_chart(&series(), None, 620.0, 200.0, &BARE, &[], &[]);
+        let none = XLabels::default();
+        let _ = line_chart(&series(), None, 620.0, 200.0, &BARE, &none, &[]);
         let _ = line_chart(
             &series(),
             Some(&series()),
@@ -514,9 +555,149 @@ mod tests {
             448.0,
             212.0,
             &AT_EDGES,
-            &[],
+            &none,
             &[],
         );
+    }
+
+    /// The first `hours` from the epoch, a midnight in UTC.
+    fn window(hours: i64) -> Series {
+        Series {
+            from: Some(0),
+            to: Some(hours * 3_600),
+            samples: Vec::new(),
+        }
+    }
+
+    fn twelve_hour_utc(language: &str) {
+        system::set_current(
+            system::SnapshotBuilder::new()
+                .timezone("UTC")
+                .time_format(system::TimeFormat::Hour12)
+                .language(language)
+                .build(),
+        );
+    }
+
+    fn first_mark(axis: &XLabels) -> &str {
+        &axis.marks.first().expect("BUG: a window has marks").1
+    }
+
+    #[wasm_test]
+    fn a_twelve_hour_mark_carries_its_day_period() {
+        twelve_hour_utc("en-US");
+        let axis = time_axis(&window(4));
+
+        let midnight = first_mark(&axis);
+        assert!(
+            midnight.starts_with("12:00") && midnight.ends_with("AM"),
+            "midnight reads as twelve in the morning, got {:?}",
+            axis.marks
+        );
+    }
+
+    #[wasm_test]
+    fn a_mark_reads_the_device_timezone() {
+        system::set_current(
+            system::SnapshotBuilder::new()
+                .timezone("Europe/Prague")
+                .time_format(system::TimeFormat::Hour24)
+                .build(),
+        );
+
+        assert_eq!(first_mark(&time_axis(&window(4))), "01:00");
+    }
+
+    #[wasm_test]
+    fn day_marks_follow_the_date_layout() {
+        system::set_current(
+            system::SnapshotBuilder::new()
+                .timezone("UTC")
+                .date_format(system::DateFormat::MDYyyySlash)
+                .build(),
+        );
+
+        let days: Vec<String> = time_axis(&window(7 * 24))
+            .marks
+            .into_iter()
+            .map(|(_, text)| text)
+            .collect();
+
+        assert_eq!(days, ["1/1", "1/2", "1/4", "1/6", "1/8"]);
+    }
+
+    #[wasm_test]
+    fn a_day_long_window_is_the_widest_written_in_times() {
+        system::set_current(
+            system::SnapshotBuilder::new()
+                .timezone("UTC")
+                .time_format(system::TimeFormat::Hour24)
+                .date_format(system::DateFormat::MDYyyySlash)
+                .build(),
+        );
+
+        assert_eq!(first_mark(&time_axis(&window(24))), "00:00");
+        assert_eq!(first_mark(&time_axis(&window(25))), "1/1");
+    }
+
+    /// The height of the chart [`drawn_marks`] draws.
+    const CHART_HEIGHT: f32 = 200.0;
+
+    /// Where and how each of `axis`'s marks is drawn: its `y` and style.
+    fn drawn_marks(axis: &XLabels) -> Vec<(f32, TextStyle)> {
+        let Node::Canvas { draws, .. } =
+            line_chart(&series(), None, 620.0, CHART_HEIGHT, &LABELLED, axis, &[])
+        else {
+            panic!("BUG: a line chart is one canvas");
+        };
+        draws
+            .into_iter()
+            .filter_map(|draw| match draw {
+                Draw::Text { text, y, style, .. }
+                    if axis.marks.iter().any(|(_, mark)| *mark == text) =>
+                {
+                    Some((y, style))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The casing each of `axis`'s marks is drawn in.
+    fn drawn_casings(axis: &XLabels) -> Vec<TextTransform> {
+        drawn_marks(axis)
+            .into_iter()
+            .map(|(_, style)| style.text_transform)
+            .collect()
+    }
+
+    #[wasm_test]
+    fn marks_center_their_line_box_on_the_band() {
+        let band = LABELLED.x_band.expect("BUG: the labelled spec has a band");
+        let band_mid = CHART_HEIGHT - band / 2.0;
+
+        let anchors: Vec<(f32, VerticalAlign)> = drawn_marks(&time_axis(&window(4)))
+            .into_iter()
+            .map(|(y, style)| (y, style.vertical_align))
+            .collect();
+
+        assert_eq!(
+            anchors,
+            [(band_mid, VerticalAlign::Center); TIME_AXIS_MARKS]
+        );
+    }
+
+    #[wasm_test]
+    fn marks_are_drawn_as_the_language_writes_them() {
+        twelve_hour_utc("en-GB");
+
+        for hours in [4, 7 * 24] {
+            assert_eq!(
+                drawn_casings(&time_axis(&window(hours))),
+                [TextTransform::None; TIME_AXIS_MARKS],
+                "{hours} h"
+            );
+        }
     }
 
     const fn shared(prefix: SiPrefix, lettered: bool) -> HashrateScale {

@@ -24,14 +24,15 @@
 pub mod candlestick;
 pub mod sparkline;
 
+use bmc_wasm_sdk::figure::{CldrUnit, Figure, Part};
+use bmc_wasm_sdk::format::{Change, Trend};
+use bmc_wasm_sdk::prelude::*;
 use bmc_wasm_sdk::*;
+use prices::closed_market::{CLOSED_CHART_ALPHA, pause_marker};
+use prices::period::Period;
 
 use crate::display::{SizeBand, band_for};
-use crate::model::{
-    IconStyle, MIN_PRICE, MIN_PRICE_DECIMALS, PricePrecision, Series, change_text,
-    display_precision, icon_for,
-};
-use prices::closed_market::{CLOSED_CHART_ALPHA, pause_marker};
+use crate::model::{IconStyle, Series, change_text, display_precision, icon_for};
 
 const BACKGROUND: Color = BLACK;
 const SYMBOL_COLOR: Color = Color::from_rgb(0xc6, 0xc6, 0xc6);
@@ -105,7 +106,7 @@ fn header_row(
     symbol: &str,
     period_label: &str,
     band: &SizeBand,
-    trend: Color,
+    change: &Change,
     closed: bool,
     header_h: f32,
 ) -> Node {
@@ -139,7 +140,7 @@ fn header_row(
         ));
         header_children.push(fixed_width(band.header_right_gap));
     }
-    header_children.push(badge_node(change_text(series.change_pct), trend, band));
+    header_children.push(badge_node(change_text(change), trend(change), band));
     header_children.push(fixed_width(band.edge_padding));
     row(
         props!(height: header_h, cross_align: CrossAlign::Center),
@@ -147,16 +148,36 @@ fn header_row(
     )
 }
 
-/// The formatted price per [`display_precision`].
-fn price_text(symbol: &str, value: f64, decimals: Option<u32>) -> String {
-    match display_precision(symbol, value, decimals) {
-        PricePrecision::Fraction(digits) => format_number!(value, digits),
-        PricePrecision::BelowMin => {
-            let mut out = String::from("<");
-            out.push_str(&format_number!(MIN_PRICE, MIN_PRICE_DECIMALS));
-            out
-        }
+/// The span a period charts, as the device language writes a duration: `7 days`.
+#[must_use]
+pub fn period_text(period: Period) -> String {
+    let (count, unit) = match period {
+        Period::H1 => (1.0, CldrUnit::DurationHour),
+        Period::D1 => (1.0, CldrUnit::DurationDay),
+        Period::D7 => (7.0, CldrUnit::DurationDay),
+        Period::Mo1 => (1.0, CldrUnit::DurationMonth),
+    };
+    Figure::new(count, Part::cldr(unit), 0)
+        .format_text()
+        .unwrap_or_default()
+}
+
+/// The price per [`display_precision`].
+fn price_text(symbol: &str, value: f64, decimals: Option<usize>) -> String {
+    prices::format::price_text(value, display_precision(symbol, value, decimals))
+}
+
+fn trend(change: &Change) -> Color {
+    match change.trend {
+        Trend::Rises | Trend::Flat => TREND_UP,
+        Trend::Falls => TREND_DOWN,
     }
+}
+
+/// What a symbol shows when its data cannot be drawn.
+#[must_use]
+pub fn unavailable_view(symbol: &str, ws: WidgetSize) -> Node {
+    message_view(&fmt!("{symbol} unavailable"), ws)
 }
 
 #[must_use]
@@ -178,4 +199,19 @@ pub fn message_view(message: &str, ws: WidgetSize) -> Node {
             spacer(1.0),
         ],
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use bmc_wasm_sdk::wasm_test;
+
+    use super::*;
+
+    #[wasm_test]
+    fn a_period_reads_as_the_span_it_charts() {
+        assert_eq!(
+            Period::ALL.map(period_text),
+            ["1 hr", "1 day", "7 days", "1 mth"].map(|text| text.replace(' ', typography::NBSP))
+        );
+    }
 }

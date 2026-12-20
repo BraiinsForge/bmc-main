@@ -24,7 +24,7 @@
 
 use bmc_wasm_sdk::Node;
 
-use super::{icons, ip_line, text_line, titled_lines};
+use super::{hashrate, icons, ip_line, power, text_line, titled_lines};
 use crate::format;
 use crate::layout::{self, Panel};
 use crate::model::{MinerData, PublicData};
@@ -37,12 +37,12 @@ pub fn geek(panel: Panel, miner: &MinerData, public: &PublicData) -> Node {
         &icons::GEEK,
         "Miner Info - Geek",
         vec![
-            text_line("Current Hashrate", format::fixed(miner.hashrate, 2), sizes),
+            text_line("Current Hashrate", hashrate(miner), sizes),
             text_line("Temperature", format::temperature(miner.temperature), sizes),
-            text_line("Power Consumption", format::fixed(miner.power, 0), sizes),
+            text_line("Power Consumption", power(miner), sizes),
             text_line("Miner Uptime", format::uptime(miner.uptime), sizes),
             ip_line(miner, sizes),
-            text_line("BTC Price", format::money(public.btc_price, 0), sizes),
+            text_line("BTC Price", format::money(public.btc_price).whole(), sizes),
         ],
     )
 }

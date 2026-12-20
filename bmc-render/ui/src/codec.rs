@@ -64,7 +64,7 @@
 //! the rest of a widget's tree is its own to get right.
 
 use core::fmt;
-use std::ops::Range;
+use std::ops::{Deref, DerefMut, Range};
 
 use crate::animation::{AnimProperty, ColorSpace, Easing, LoopMode};
 use crate::arc::{
@@ -93,6 +93,7 @@ use crate::tree::{
     AnimationDef, Draw, Interpolation, Node, NotificationKind, ProgressMode, QrStyle, SkeletonData,
     Span, SwitcherTab, TagIcon, TransitionDef,
 };
+use crate::wire::{self, Writer};
 
 /// Every node opens with its one-byte `NODE_*` type.
 const NODE_TYPE_LEN: usize = 1;
@@ -154,7 +155,7 @@ pub fn try_encode_into(buf: &mut Vec<u8>, root: &Node) -> Result<(), EncodeError
     let start = buf.len();
     let mut writer = Writer::new(buf);
     writer.node(root);
-    match writer.overflow {
+    match writer.overflow() {
         None => Ok(()),
         Some(what) => {
             buf.truncate(start);
@@ -163,71 +164,10 @@ pub fn try_encode_into(buf: &mut Vec<u8>, root: &Node) -> Result<(), EncodeError
     }
 }
 
-struct Writer<'a> {
-    out: &'a mut Vec<u8>,
-    /// The first count or length past its prefix; the bytes after it are garbage.
-    overflow: Option<&'static str>,
-}
-
-impl<'a> Writer<'a> {
-    fn new(out: &'a mut Vec<u8>) -> Self {
-        Self {
-            out,
-            overflow: None,
-        }
-    }
-
-    /// A u16 count or length; `too_many` names the overflow if `n` does not fit.
-    fn count_u16(&mut self, n: usize, too_many: &'static str) {
-        let v = u16::try_from(n).unwrap_or_else(|_| {
-            self.overflow.get_or_insert(too_many);
-            u16::MAX
-        });
-        self.u16(v);
-    }
-
-    /// A u8 count or index; `too_many` names the overflow if `n` does not fit.
-    fn count_u8(&mut self, n: usize, too_many: &'static str) {
-        let v = u8::try_from(n).unwrap_or_else(|_| {
-            self.overflow.get_or_insert(too_many);
-            u8::MAX
-        });
-        self.u8(v);
-    }
-
-    fn u8(&mut self, v: u8) {
-        self.out.push(v);
-    }
-
-    fn u16(&mut self, v: u16) {
-        self.out.extend_from_slice(&v.to_le_bytes());
-    }
-
-    fn u32(&mut self, v: u32) {
-        self.out.extend_from_slice(&v.to_le_bytes());
-    }
-
-    fn f32(&mut self, v: f32) {
-        self.out.extend_from_slice(&v.to_le_bytes());
-    }
-
-    fn i64(&mut self, v: i64) {
-        self.out.extend_from_slice(&v.to_le_bytes());
-    }
-
+/// What the tree writes on top of the primitives.
+impl Writer<'_> {
     fn color(&mut self, c: Color) {
         self.u32(c.to_u32());
-    }
-
-    fn bytes(&mut self, bytes: &[u8]) {
-        self.out.extend_from_slice(bytes);
-    }
-
-    /// A u16 length prefix, then the bytes; `too_long` names a string past u16.
-    fn str(&mut self, s: &str, too_long: &'static str) {
-        let bytes = s.as_bytes();
-        self.count_u16(bytes.len(), too_long);
-        self.bytes(bytes);
     }
 
     fn svg_id(&mut self, id: Option<SvgId>) {
@@ -980,69 +920,49 @@ pub fn decode(data: &[u8]) -> Result<Decoded, DecodeError> {
     let root = reader.node()?;
     Ok(Decoded {
         root,
+        consumed: reader.pos(),
         dynamic_ranges: reader.dynamic_ranges,
         node_spans: reader.node_spans,
-        consumed: reader.pos,
     })
 }
 
+impl From<wire::ReadError> for DecodeError {
+    fn from(error: wire::ReadError) -> Self {
+        match error {
+            wire::ReadError::Truncated { at } => Self::Truncated { at },
+            wire::ReadError::InvalidUtf8 { at } => Self::InvalidUtf8 { at },
+        }
+    }
+}
+
+/// The primitives' reader, and the dynamic ranges the tree marks as it reads.
 struct Reader<'a> {
-    data: &'a [u8],
-    pos: usize,
+    wire: wire::Reader<'a>,
     dynamic_ranges: Vec<Range<usize>>,
     node_spans: Vec<NodeSpan>,
+}
+
+impl<'a> Deref for Reader<'a> {
+    type Target = wire::Reader<'a>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.wire
+    }
+}
+
+impl DerefMut for Reader<'_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.wire
+    }
 }
 
 impl<'a> Reader<'a> {
     fn new(data: &'a [u8]) -> Self {
         Self {
-            data,
-            pos: 0,
+            wire: wire::Reader::new(data),
             dynamic_ranges: Vec::new(),
             node_spans: Vec::new(),
         }
-    }
-
-    fn remaining(&self) -> usize {
-        self.data.len().saturating_sub(self.pos)
-    }
-
-    fn bytes(&mut self, n: usize) -> Result<&'a [u8], DecodeError> {
-        let end = self
-            .pos
-            .checked_add(n)
-            .filter(|end| *end <= self.data.len())
-            .ok_or(DecodeError::Truncated { at: self.pos })?;
-        let v = &self.data[self.pos..end];
-        self.pos = end;
-        Ok(v)
-    }
-
-    fn array<const N: usize>(&mut self) -> Result<[u8; N], DecodeError> {
-        let (array, _) = self
-            .data
-            .get(self.pos..)
-            .and_then(<[u8]>::split_first_chunk::<N>)
-            .ok_or(DecodeError::Truncated { at: self.pos })?;
-        self.pos += N;
-        Ok(*array)
-    }
-
-    fn u8(&mut self) -> Result<u8, DecodeError> {
-        let [byte] = self.array()?;
-        Ok(byte)
-    }
-
-    fn u16(&mut self) -> Result<u16, DecodeError> {
-        Ok(u16::from_le_bytes(self.array()?))
-    }
-
-    fn u32(&mut self) -> Result<u32, DecodeError> {
-        Ok(u32::from_le_bytes(self.array()?))
-    }
-
-    fn i64(&mut self) -> Result<i64, DecodeError> {
-        Ok(i64::from_le_bytes(self.array()?))
     }
 
     /// Deliberately does not reject NaN: the protocol spends it as a sentinel
@@ -1051,7 +971,7 @@ impl<'a> Reader<'a> {
     /// A NaN that reaches a rotation range is caught in the host's damage tracking,
     /// which fails open to the whole canvas rather than inverting its sweep to nothing.
     fn f32(&mut self) -> Result<f32, DecodeError> {
-        Ok(f32::from_bits(self.u32()?))
+        Ok(self.wire.f32()?)
     }
 
     /// A finite, non-negative `f32`, for a width, height or radius.
@@ -1139,18 +1059,6 @@ impl<'a> Reader<'a> {
         Ok(style)
     }
 
-    fn string(&mut self, len: u16) -> Result<String, DecodeError> {
-        let at = self.pos;
-        let bytes = self.bytes(usize::from(len))?;
-        String::from_utf8(bytes.to_vec()).map_err(|_| DecodeError::InvalidUtf8 { at })
-    }
-
-    /// A u16 length prefix, then that many bytes of UTF-8.
-    fn prefixed_string(&mut self) -> Result<String, DecodeError> {
-        let len = self.u16()?;
-        self.string(len)
-    }
-
     /// A one-byte discriminant, `what` naming it in the error.
     fn discriminant<T: TryFrom<u8>>(&mut self, what: &'static str) -> Result<T, DecodeError> {
         let at = self.pos;
@@ -1173,6 +1081,7 @@ impl<'a> Reader<'a> {
             italic: flags.italic,
             underline: flags.underline,
             strikethrough: flags.strikethrough,
+            text_transform: flags.text_transform,
         })
     }
 
@@ -1863,8 +1772,8 @@ mod tests {
     use crate::components::text::text;
     use crate::fill::FILL_LINEAR;
     use crate::nodes::{BUTTON_SIZE_NORMAL, DROP_SHADOW_BLUR_MAX, TagKind};
-    use crate::relative_time::{RelTimeLength, RelTimeSegments};
-    use crate::text::FontWeight;
+    use crate::relative_time::{RelTimeBreaks, RelTimeLength, RelTimeSegments};
+    use crate::text::{FontWeight, TextTransform};
     use crate::tree::{DropShadow, canvas, col, dimmed, make_button, row, spacer};
 
     fn draw_only(bytes: &[u8]) -> Result<Draw, DecodeError> {
@@ -2257,6 +2166,10 @@ mod tests {
             "a span that never announced a size must not be handed one"
         );
         assert_eq!(
+            span.text_transform, None,
+            "an old widget's span takes its paragraph's case"
+        );
+        assert_eq!(
             reader.u32().expect("BUG: the next record follows the span"),
             NEXT_RECORD,
             "the reader ran past the span's record into the next one"
@@ -2322,6 +2235,7 @@ mod tests {
         bytes.push(u8::from(RelTimeFormat {
             length: RelTimeLength::Short,
             segments: RelTimeSegments::Single,
+            breaks: RelTimeBreaks::Anywhere,
         }));
         bytes.push(u8::from(RelTimeClamp::ElapsedOnly));
         bytes.extend_from_slice(&TextStyle::default().to_bytes());
@@ -2334,11 +2248,28 @@ mod tests {
                 format: RelTimeFormat {
                     length: RelTimeLength::Short,
                     segments: RelTimeSegments::Single,
+                    breaks: RelTimeBreaks::Anywhere,
                 },
                 clamp: RelTimeClamp::ElapsedOnly,
                 ..
             }
         ));
+    }
+
+    /// The byte is literal, with every bit an older widget knew set;
+    /// it predates `breaks`, so bit 2 is clear.
+    #[test]
+    fn an_old_widgets_relative_time_wraps_anywhere_on_a_new_host() {
+        const OLD_LONG_DOUBLE: u8 = 0b11;
+
+        assert_eq!(
+            RelTimeFormat::try_from(OLD_LONG_DOUBLE),
+            Ok(RelTimeFormat {
+                length: RelTimeLength::Long,
+                segments: RelTimeSegments::Double,
+                breaks: RelTimeBreaks::Anywhere,
+            })
+        );
     }
 
     fn tag_wire(kind: TagKind, icon_mode: u8, icon: u16) -> Vec<u8> {
@@ -2593,6 +2524,7 @@ mod tests {
                             italic: true,
                             underline: true,
                             strikethrough: true,
+                            text_transform: Some(TextTransform::Uppercase),
                         },
                     ],
                 },
@@ -2631,6 +2563,7 @@ mod tests {
                     format: RelTimeFormat {
                         length: RelTimeLength::Long,
                         segments: RelTimeSegments::Double,
+                        breaks: RelTimeBreaks::Never,
                     },
                     clamp: RelTimeClamp::RemainingOnly,
                     style: TextStyle::default(),
@@ -2915,6 +2848,7 @@ mod tests {
                     format: RelTimeFormat {
                         length: RelTimeLength::Short,
                         segments: RelTimeSegments::Single,
+                        breaks: RelTimeBreaks::Anywhere,
                     },
                     clamp: RelTimeClamp::Auto,
                     style: TextStyle::default(),

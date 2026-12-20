@@ -25,15 +25,19 @@
 //! pivot), so each hand image is positioned such that its SVG-coordinate
 //! pivot lands at the canvas centre — see `place_hand_at_pivot`.
 
+use bmc_wasm_sdk::figure::{Affixed, Figure};
+use bmc_wasm_sdk::prelude::*;
+use bmc_wasm_sdk::types::{ElectricPower, Hashrate};
 use bmc_wasm_sdk::*;
 
 use crate::ClockHandTransition;
 use crate::manifest_params::Params;
 use crate::miner::MinerData;
 use crate::shared::{
-    AlarmAnchor, ClockPalette, TzLabel, alarm_row_draws, f32_from_u32, font_weight,
-    local_or_system, push_utc_offset, resolve_tz_for_label,
+    ClockPalette, TzLabel, f32_from_u32, font_weight, local_or_system, push_utc_offset,
+    resolve_tz_for_label,
 };
+use clocks::alarm::{AlarmAnchor, alarm_cell, alarm_row};
 use mining::gauge;
 use mining::style::{INACTIVE_TICK, ring_fill};
 
@@ -73,6 +77,7 @@ const POWER_LABEL_OFFSET: f32 = 1.0_f32.to_radians();
 // end angle toward its target whenever the lit fraction changes.
 const GAUGE_TRANSITION_MS: u32 = 500;
 const LABEL_GRAY: Color = Color::from_rgb(0xA7, 0xA7, 0xA7);
+const NOT_AVAILABLE: &str = "N/A";
 
 // ── Per-size template parameters ───────────────────────────────────────
 
@@ -255,18 +260,23 @@ pub(crate) fn render(
     // Alarm row (Full only when an alarm is scheduled).
     // Right-anchored next to the dial's left edge so the group
     // reads as a satellite of the dial without overlapping it.
-    if size.show_alarm {
-        let dial_left_x = centre_x - dial / 2.0;
-        let margin_to_dial = 32.0 * scale;
-        let _ = alarm_row_draws(
-            AlarmAnchor::RightX(dial_left_x - margin_to_dial),
-            centre_y,
-            24.0 * scale,
-            numbers_weight,
-            palette.alarm_bell,
-            &mut draws,
-        );
-    }
+    let alarm = size
+        .show_alarm
+        .then(|| {
+            let dial_left_x = centre_x - dial / 2.0;
+            let margin_to_dial = 32.0 * scale;
+            let bell = 24.0 * scale;
+            alarm_row(bell, numbers_weight, palette.alarm_bell).map(|row| {
+                alarm_cell(
+                    AlarmAnchor::RightX(dial_left_x - margin_to_dial),
+                    centre_y,
+                    viewport_w,
+                    bell,
+                    row,
+                )
+            })
+        })
+        .flatten();
 
     let h_ang = hour_angle(hour12, minute);
     let m_ang = minute_angle(minute);
@@ -285,24 +295,29 @@ pub(crate) fn render(
     );
 
     let dial = canvas(props!(width: viewport_w, height: viewport_h), draws);
-    apply_overlay(dial, viewport_w, viewport_h, overlay)
+    // The alarm cell lays itself over the dial by its insets.
+    let face = match alarm {
+        Some(alarm) => col(props!(width: viewport_w, height: viewport_h), [dial, alarm]),
+        None => dial,
+    };
+    apply_overlay(face, viewport_w, viewport_h, overlay)
 }
 
-// The dial is a single canvas; the overlay banner needs a Column root to attach
-// to, so wrap the canvas only when a banner is shown. The clock is always round.
+// The overlay banner needs a Column root to attach to,
+// so wrap the face only when a banner is shown. The clock is always round.
 fn apply_overlay(
-    dial: Node,
+    face: Node,
     viewport_w: f32,
     viewport_h: f32,
     overlay: Option<mining::overlay::OverlayKind>,
 ) -> Node {
     match overlay {
         Some(kind) => mining::overlay::apply_overlay(
-            col(props!(width: viewport_w, height: viewport_h), [dial]),
+            col(props!(width: viewport_w, height: viewport_h), [face]),
             Some(kind),
             ViewportShape::Round,
         ),
-        None => dial,
+        None => face,
     }
 }
 
@@ -422,17 +437,27 @@ fn text_facing_for_angle(angle: f32) -> ArcTextFacing {
 }
 
 fn hashrate_label(value: Option<f64>) -> String {
-    match value {
-        Some(ths) => bmc_wasm_sdk::fmt!("{} TH/s", format_number!(ths, 2)),
-        None => "N/A TH/s".to_owned(),
-    }
+    ring_label(value, |ths| {
+        Hashrate::from_terahashes_per_second(ths).figure(2)
+    })
 }
 
 fn power_label(value: Option<f64>) -> String {
-    match value {
-        Some(watts) => bmc_wasm_sdk::fmt!("{} W", format_number!(watts, 0)),
-        None => "N/A W".to_owned(),
-    }
+    ring_label(value, |watts| ElectricPower::from_watts(watts).figure(0))
+}
+
+/// A missing reading keeps its unit, which tells the two rings apart.
+fn ring_label(value: Option<f64>, figure: impl Fn(f64) -> Figure) -> String {
+    let reading = value.and_then(|value| figure(value).format());
+    let missing = || {
+        Some(Affixed {
+            digits: NOT_AVAILABLE.to_owned(),
+            ..figure(0.0).format()?
+        })
+    };
+    reading
+        .or_else(missing)
+        .map_or_else(|| NOT_AVAILABLE.to_owned(), |written| written.text())
 }
 
 // The ring is always emitted, even at a zero sweep, so the host keeps a stable
@@ -564,4 +589,31 @@ fn date_window(
             valign: VerticalAlign::Center,
         ),
     ));
+}
+
+#[cfg(test)]
+mod tests {
+    use bmc_wasm_sdk::typography::NBSP;
+    use bmc_wasm_sdk::wasm_test;
+
+    use super::*;
+
+    #[wasm_test]
+    fn a_reading_is_labelled_with_its_unit() {
+        assert_eq!(hashrate_label(Some(122.48)), format!("122,48{NBSP}TH/s"));
+        assert_eq!(power_label(Some(41.2)), format!("41{NBSP}W"));
+        assert_eq!(power_label(Some(3_600.0)), format!("3{NBSP}600{NBSP}W"));
+        assert_eq!(power_label(Some(-5.0)), format!("-5{NBSP}W"));
+    }
+
+    #[wasm_test]
+    fn a_missing_reading_keeps_its_unit() {
+        assert_eq!(hashrate_label(None), format!("N/A{NBSP}TH/s"));
+        assert_eq!(power_label(None), format!("N/A{NBSP}W"));
+    }
+
+    #[wasm_test]
+    fn a_reading_that_is_no_number_is_labelled_as_missing() {
+        assert_eq!(power_label(Some(f64::NAN)), power_label(None));
+    }
 }

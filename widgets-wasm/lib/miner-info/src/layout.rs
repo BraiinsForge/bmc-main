@@ -68,7 +68,7 @@ pub fn classify(viewport: WidgetViewport) -> Panel {
 pub struct TextSizes {
     pub title: u32,
     pub value: u32,
-    /// The unit trailing a value; set apart from it only where the frame does.
+    /// The unit beside a value; set apart from it only where the frame does.
     pub unit: u32,
 }
 

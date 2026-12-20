@@ -18,8 +18,7 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
-use bmc_wasm_sdk::types::{Hashrate, SiPrefix};
-use units::availability::Availability;
+use bmc_wasm_sdk::types::{Availability, Hashrate, SiPrefix};
 
 const STALE_TTL_MULTIPLIER: u64 = 2;
 
@@ -153,6 +152,9 @@ pub struct DifficultyStats {
     pub estimated_adjustment_at: Option<i64>,
     pub epoch_block: Option<u64>,
     pub epoch_block_time_secs: Option<u64>,
+    /// When the epoch began, counted back from the payload's own moment,
+    /// so a later render of the same stats does not move it.
+    pub previous_adjustment_at: Option<i64>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

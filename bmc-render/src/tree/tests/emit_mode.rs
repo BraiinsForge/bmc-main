@@ -119,6 +119,7 @@ fn build_taffy_node_tags_context_with_the_partition_classification() {
             format: RelTimeFormat {
                 length: RelTimeLength::Short,
                 segments: RelTimeSegments::Single,
+                breaks: RelTimeBreaks::Anywhere,
             },
             clamp: RelTimeClamp::default(),
             style: TextStyle::default(),

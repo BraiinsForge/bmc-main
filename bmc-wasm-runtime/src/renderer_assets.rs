@@ -143,7 +143,7 @@ impl RendererAssetLedger {
     /// A bitmap or SVG draw's pixels come from here rather than from the tree,
     /// so an identical tree does not mean an identical cached static layer:
     /// re-register a tag with different bytes and the tree hashes the same while
-    /// what it paints has changed. Paired with `partition::static_hash`, this
+    /// what it paints has changed. As part of the `LayerKey`, this
     /// keeps the layer keyed by everything its rasterisation reads.
     pub(crate) fn generation(&self) -> u64 {
         self.generation

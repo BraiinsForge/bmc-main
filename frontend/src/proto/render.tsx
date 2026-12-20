@@ -25,6 +25,7 @@ import { type CarbonIconType, TemperatureCelsius, TemperatureFahrenheit } from '
 import type { IntlShape } from 'react-intl';
 import { assertUnreachable } from '@/lib/ts';
 import { formatDuration } from '@/lib/format';
+import { dateLayoutHint, fixedDateLayout } from '@/lib/time';
 import { isEqual } from 'es-toolkit';
 
 // Proto
@@ -297,7 +298,7 @@ export function wifiNetworkToString(net: Maybe<pb.WifiNetwork>, other: string): 
     return net.ssid === WIFI_AP_OTHER_PLACEHOLDER.ssid ? other : net.ssid;
 }
 
-export const dateFormatOptions: Array<Exclude<pb.DateFormat, 0>> = [
+export const fixedDateFormats: Array<Exclude<pb.DateFormat, 0 | pb.DateFormat.FOLLOW_LANGUAGE>> = [
     pb.DateFormat.DD_MM_YYYY_DOT,
     pb.DateFormat.DD_MM_YYYY_SLASH,
     pb.DateFormat.D_M_YYYY_SLASH,
@@ -307,41 +308,39 @@ export const dateFormatOptions: Array<Exclude<pb.DateFormat, 0>> = [
     pb.DateFormat.YYYY_MM_DD_DOT,
     pb.DateFormat.YYYY_MM_DD_DASH,
 ];
+/**
+ * The date formats a picker lists: following
+ * the language only on a device that offers languages.
+ */
+export function dateFormatOptions({ i18n }: { i18n: boolean }): Array<Exclude<pb.DateFormat, 0>> {
+    return i18n ? [pb.DateFormat.FOLLOW_LANGUAGE, ...fixedDateFormats] : fixedDateFormats;
+}
+
+/** A date format as a picker names it. */
+export function dateFormatLabel(intl: IntlShape, x: Exclude<pb.DateFormat, 0>): string;
+export function dateFormatLabel(intl: IntlShape, x?: Maybe<pb.DateFormat>): null | string;
+export function dateFormatLabel(intl: IntlShape, x?: Maybe<pb.DateFormat>) {
+    if (x !== pb.DateFormat.FOLLOW_LANGUAGE) return dateFormatToString(x);
+    return intl.formatMessage({
+        defaultMessage: 'Follow the language',
+        description:
+            'Date format option: dates written as the device language writes them, instead of in a fixed layout such as DD.MM.YYYY',
+    });
+}
+
+/** A fixed layout's notation, `null` where no fixed layout is chosen. */
 export function dateFormatToString(x: Maybe<pb.DateFormat>): null;
-export function dateFormatToString(x: Exclude<pb.DateFormat, 0>): string;
+export function dateFormatToString(x: Exclude<pb.DateFormat, 0 | pb.DateFormat.FOLLOW_LANGUAGE>): string;
 export function dateFormatToString(x: Maybe<pb.DateFormat>) {
     switch (x) {
         case null:
         case undefined:
         case pb.DateFormat.UNSPECIFIED:
+        case pb.DateFormat.FOLLOW_LANGUAGE:
             return null;
 
-        case pb.DateFormat.DD_MM_YYYY_DOT:
-            return 'DD.MM.YYYY' as string;
-
-        case pb.DateFormat.DD_MM_YYYY_SLASH:
-            return 'DD/MM/YYYY';
-
-        case pb.DateFormat.D_M_YYYY_SLASH:
-            return 'D/M/YYYY';
-
-        case pb.DateFormat.M_D_YYYY_SLASH:
-            return 'M/D/YYYY';
-
-        case pb.DateFormat.DD_MM_YYYY_DASH:
-            return 'DD-MM-YYYY';
-
-        case pb.DateFormat.YYYY_M_D_SLASH:
-            return 'YYYY/M/D';
-
-        case pb.DateFormat.YYYY_MM_DD_DOT:
-            return 'YYYY.MM.DD';
-
-        case pb.DateFormat.YYYY_MM_DD_DASH:
-            return 'YYYY-MM-DD';
-
         default:
-            assertUnreachable(x, 'date format');
+            return dateLayoutHint(fixedDateLayout(x));
     }
 }
 
@@ -390,15 +389,32 @@ export function unitSystemToString(intl: IntlShape, x?: null | pb.UnitSystem) {
     }
 }
 
-export const numberFormatOptions: Array<Exclude<pb.NumberFormat, 0>> = [
+const fixedNumberFormats: Array<Exclude<pb.NumberFormat, 0 | pb.NumberFormat.FOLLOW_LANGUAGE>> = [
     pb.NumberFormat.SPACE_GROUP_COMMA_DECIMAL,
     pb.NumberFormat.COMMA_GROUP_DOT_DECIMAL,
     pb.NumberFormat.DOT_GROUP_COMMA_DECIMAL,
     pb.NumberFormat.SPACE_GROUP_DOT_DECIMAL,
 ];
-export function numberFormatToString(x: Maybe<pb.NumberFormat>): null | string {
+
+/**
+ * The number formats a picker lists: following
+ * the language only on a device that offers languages.
+ */
+export function numberFormatOptions({ i18n }: { i18n: boolean }): Array<Exclude<pb.NumberFormat, 0>> {
+    return i18n ? [pb.NumberFormat.FOLLOW_LANGUAGE, ...fixedNumberFormats] : fixedNumberFormats;
+}
+
+/** A number format as a picker names it. */
+export function numberFormatLabel(intl: IntlShape, x: Maybe<pb.NumberFormat>): null | string {
     if (!x) return null;
     switch (x) {
+        case pb.NumberFormat.FOLLOW_LANGUAGE:
+            return intl.formatMessage({
+                defaultMessage: 'Follow the language',
+                description:
+                    'Number format option: numbers written as the device language writes them, instead of in a fixed format such as 1,234,567.89',
+            });
+
         case pb.NumberFormat.SPACE_GROUP_COMMA_DECIMAL:
             return '1 234 567,89';
 

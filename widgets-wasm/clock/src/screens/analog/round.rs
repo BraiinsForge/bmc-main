@@ -26,12 +26,13 @@
 //! pivot lands at the canvas centre — see `place_hand_at_pivot`.
 
 use bmc_wasm_sdk::*;
+use clocks::alarm::{AlarmAnchor, alarm_cell, alarm_row};
 
 use crate::manifest_params::Params;
 use crate::model::{ClockHandTransition, Frame};
 use crate::screens::parts::{
-    AlarmAnchor, ClockPalette, TzLabel, alarm_row_draws, f32_from_u32, font_weight,
-    local_or_system, push_utc_offset, resolve_tz_for_label, tz_offset,
+    ClockPalette, TzLabel, f32_from_u32, font_weight, local_or_system, push_utc_offset,
+    resolve_tz_for_label, tz_offset,
 };
 
 use super::{HandAngles, local_clock_components};
@@ -193,18 +194,23 @@ pub(crate) fn render(
     // Alarm row (Full only when an alarm is scheduled).
     // Right-anchored next to the dial's left edge so the group
     // reads as a satellite of the dial without overlapping it.
-    if size.show_alarm {
-        let dial_left_x = centre_x - dial / 2.0;
-        let margin_to_dial = 32.0 * scale;
-        let _ = alarm_row_draws(
-            AlarmAnchor::RightX(dial_left_x - margin_to_dial),
-            centre_y,
-            24.0 * scale,
-            numbers_weight,
-            palette.alarm_bell,
-            &mut draws,
-        );
-    }
+    let alarm = size
+        .show_alarm
+        .then(|| {
+            let dial_left_x = centre_x - dial / 2.0;
+            let margin_to_dial = 32.0 * scale;
+            let bell = 24.0 * scale;
+            alarm_row(bell, numbers_weight, palette.alarm_bell).map(|row| {
+                alarm_cell(
+                    AlarmAnchor::RightX(dial_left_x - margin_to_dial),
+                    centre_y,
+                    viewport_w,
+                    bell,
+                    row,
+                )
+            })
+        })
+        .flatten();
 
     let h_ang = angles.sweep_hour(hour12, minute);
     let m_ang = angles.sweep_minute(minute);
@@ -222,7 +228,7 @@ pub(crate) fn render(
         &mut hands,
     );
 
-    super::dial_and_hands(viewport_w, viewport_h, draws, hands)
+    super::dial_and_hands(viewport_w, viewport_h, draws, hands, alarm)
 }
 
 // ── Timezone label ─────────────────────────────────────────────────────

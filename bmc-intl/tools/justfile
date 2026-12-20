@@ -7,9 +7,11 @@ import '../../common.justfile'
 ROOT := source_directory() / "../.."
 BASE_BLOB := ROOT / "assets/intl/cldr-base.postcard"
 BASE_UNITS := ROOT / "assets/intl/units-base.postcard"
+CLDR_UNITS := ROOT / "bmc-intl/figure/src/cldr_units.rs"
 PROFILE_PACKS := ROOT / "assets/intl/profile-languages"
+TEST_PACKS := ROOT / "assets/intl/test-languages"
 PSEUDO_PACK := ROOT / "assets/intl/pseudo/en-XA"
-ES_MX_FIXTURE := ROOT / "bmc-intl/core/fixtures/es-MX/cldr.postcard"
+FIXTURES := ROOT / "bmc-intl/core/fixtures"
 
 # The dev shell entered by the flake's own path, so a recipe runs from wherever it was called.
 DEV_SHELL := if env("IN_NIX_SHELL", "") == "" { "nix develop " + quote(ROOT) + " --command " } else { "" }
@@ -43,17 +45,19 @@ untranslated *ARGS:
 sweep *ARGS:
     cd {{ quote(ROOT) }} && PLAYWRIGHT_BROWSERS_PATH="$(just web-probe::browsers)" {{ DEV_SHELL }}uv run python -m intl_sweep "$@"
 
-# Write the CLDR data every binary embeds, English's and root's, and the pseudo-locale pack's copy of it.
+# Write the CLDR and Unicode data every binary embeds, the pseudo-locale pack's copy, and the `CldrUnit` table.
 cldr-data:
     nix run {{ quote(ROOT) }}#intl-cldr-blob -- en {{ quote(BASE_BLOB) }}
     {{ INTL }} cldr-units en {{ quote(BASE_UNITS) }}
+    {{ INTL }} cldr-unit-enum {{ quote(CLDR_UNITS) }}
     cp {{ quote(BASE_BLOB) }} {{ quote(PSEUDO_PACK / "cldr.postcard") }}
+    cp {{ quote(ROOT / "assets/intl/LICENSE-unicode") }} {{ quote(ROOT / "assets/intl/cldr.markers") }} {{ quote(PSEUDO_PACK) }}
 
-# Write the `es-MX` blob `bmc-intl`'s tests read a three-step chain through.
+# Write the blobs `bmc-intl`'s tests read, one for the language each fixture directory is named after
 fixture-data:
-    nix run {{ quote(ROOT) }}#intl-cldr-blob -- es-MX {{ quote(ES_MX_FIXTURE) }}
+    for fixture in {{ quote(FIXTURES) }}/*/; do nix run {{ quote(ROOT) }}#intl-cldr-blob -- "$(basename "$fixture")" "$fixture/cldr.postcard" || exit 1; done
 
-# Write a language pack's CLDR data, unit patterns and compiled flag, for the language DIR is named after.
+# Write a language pack's CLDR and Unicode data, unit patterns and compiled flag, for the language DIR is named after.
 [no-cd]
 [positional-arguments]
 pack-data DIR:
@@ -67,18 +71,19 @@ pack-data DIR:
 show-units PACK:
     {{ INTL }} show-units "$1"
 
-# Report what a device would make of the packs under ROOTS (one `<lang>/` per pack), laid over the firmware's own.
+# Report what a device would make of the packs under ROOTS
+# (one `<lang>/` per pack), laid over the application's own.
 [no-cd]
 [no-exit-message]
 [positional-arguments]
 check-packs +ROOTS:
     {{ CARGO }} bmc-languages -- check {{ quote(PROFILE_PACKS) }} "$@"
 
-# Move ICU4X to MINOR, such as `2.4`, with datagen and CLDR in step; then re-cut every blob from them.
+# Move ICU4X to MINOR, such as `2.4`, with datagen, CLDR and Unicode in step; then re-cut every blob from them.
 bump-icu4x MINOR:
     {{ INTL }} bump-icu4x {{ quote(MINOR) }}
     just --justfile {{ source_file() }} cldr-data
-    for pack in {{ quote(PROFILE_PACKS) }}/*/; do just --justfile {{ source_file() }} pack-data "$pack" || exit 1; done
+    for pack in {{ quote(PROFILE_PACKS) }}/*/ {{ quote(TEST_PACKS) }}/*/; do just --justfile {{ source_file() }} pack-data "$pack" || exit 1; done
     just --justfile {{ source_file() }} fixture-data
 
 # Move FormatJS to the CLI release VERSION, such as `1.9.0`, with the crates it ships; then extract, as ids may hash anew.

@@ -23,6 +23,7 @@ use std::time::Duration;
 use bmc_render::partition::test_support::move_dynamic_content;
 use bmc_render::partition::tree_static_key;
 use bmc_render::renderer::test_support::{DrawnArc, ShapingRecorder};
+use bmc_render::ui::TextTransform;
 use bmc_system_overlay::{Language, Layering};
 
 use super::*;
@@ -129,6 +130,59 @@ fn the_ringing_alarm_speaks_the_language_it_was_handed() {
         !chinese.contains(&STOP) && chinese.len() == english.len(),
         "the alarm must speak the language it was handed: {chinese:?}"
     );
+}
+
+/// Every paragraph `node` draws, in tree order, with the casing it is drawn in.
+fn paragraphs(node: &Node, out: &mut Vec<(String, TextTransform)>) {
+    match node {
+        Node::Row(_, children) | Node::Column(_, children) | Node::Center(_, children) => {
+            for child in children {
+                paragraphs(child, out);
+            }
+        }
+        Node::Paragraph {
+            base_style, spans, ..
+        } => out.push((
+            spans.iter().map(|span| span.text.as_str()).collect(),
+            base_style.text_transform,
+        )),
+        Node::Button { .. }
+        | Node::Spacer { .. }
+        | Node::Canvas { .. }
+        | Node::Notification { .. }
+        | Node::RelTime { .. }
+        | Node::Tag { .. }
+        | Node::Switcher { .. }
+        | Node::Skeleton(_)
+        | Node::Scroll { .. }
+        | Node::Modal { .. }
+        | Node::ProgressBar { .. }
+        | Node::Dimmed { .. } => {}
+    }
+}
+
+#[test]
+fn the_day_period_stands_where_the_language_puts_it_drawn_as_given() {
+    let profile = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../assets/intl/profile-languages");
+    let translations = bmc_intl::Translations::load(&[profile]).0;
+    let time_and_marker = |language| {
+        let mut drawn = Vec::new();
+        paragraphs(
+            &build_alarm_ui_tree(&view(), SIZE, &translations.formatter(language)),
+            &mut drawn,
+        );
+        drawn.retain(|(text, _)| text == "7:30" || text == "AM");
+        drawn
+    };
+    let time = ("7:30".to_owned(), TextTransform::None);
+    let marker = ("AM".to_owned(), TextTransform::None);
+
+    assert_eq!(
+        time_and_marker(Language::EN_GB),
+        [time.clone(), marker.clone()]
+    );
+    assert_eq!(time_and_marker(Language::ZH), [marker, time]);
 }
 
 #[test]

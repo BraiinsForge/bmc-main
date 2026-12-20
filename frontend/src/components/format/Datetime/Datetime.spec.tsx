@@ -25,18 +25,30 @@ import * as pb from '@/proto';
 import { mocks } from '@/proto/transport';
 import type { ServiceMocks } from '@/lib/proto';
 import { store } from '@/store';
+import { deckSystemWire } from '@/pages/workspace/Display/capabilities.fixture';
 
 import { Date as DateOnly } from './Date';
 import { Datetime, type DatetimeProps } from './Datetime';
 
 beforeEach(cleanup);
 
-async function prefer(dateFormat: pb.DateFormat, timeFormat: pb.TimeFormat): Promise<void> {
+async function prefer(dateFormat: pb.DateFormat, timeFormat: pb.TimeFormat, language?: string): Promise<void> {
     const methods: Partial<ServiceMocks<typeof pb.ConfigurationService>> = {
-        getGeneralSettingsData: () => pb.create(pb.GeneralSettingsDataResponseSchema, { dateFormat, timeFormat }),
+        getGeneralSettingsData: () =>
+            pb.create(pb.GeneralSettingsDataResponseSchema, { dateFormat, timeFormat, language }),
     };
     mocks.service(pb.ConfigurationService, methods as ServiceMocks<typeof pb.ConfigurationService>);
     await store.loadFormats();
+}
+
+/**
+ * Boots the store as a device whose languages
+ * are on, or as one without them.
+ */
+function bootOffering(i18n: boolean): void {
+    Object.assign(window, { SYSTEM: { ...deckSystemWire(), i18n } });
+    store.boot();
+    Reflect.deleteProperty(window, 'SYSTEM');
 }
 
 function renderDatetime(props: DatetimeProps) {
@@ -66,9 +78,11 @@ describe('<Datetime />', () => {
 describe("<Date /> and <Datetime /> by the device's preferences", () => {
     // 5 August 2025, 14:07 UTC: single digits, so a padded layout differs from an unpadded one.
     const value = Date.UTC(2025, 7, 5, 14, 7) / 1e3;
+    const morning = Date.UTC(2025, 7, 5, 9, 5) / 1e3;
     const written = (rendered: { baseElement: HTMLElement }) => rendered.baseElement.querySelector('span')?.textContent;
 
     afterEach(async () => {
+        bootOffering(false);
         await prefer(pb.DateFormat.DD_MM_YYYY_DOT, pb.TimeFormat.TIME_FORMAT_24_HOUR);
         mocks.clear();
     });
@@ -89,12 +103,79 @@ describe("<Date /> and <Datetime /> by the device's preferences", () => {
     });
 
     test.each([
+        ['en-GB', '05/08/2025'],
+        ['en-US', '8/5/2025'],
+        ['de', '5.8.2025'],
+        ['zh', '2025/8/5'],
+    ])('under Follow the device language %s writes %s', async (language, expected) => {
+        await prefer(pb.DateFormat.FOLLOW_LANGUAGE, pb.TimeFormat.TIME_FORMAT_24_HOUR, language);
+        expect(written(render(<DateOnly value={value} />))).toEqual(expected);
+    });
+
+    test('under Follow, settings naming no language write as a device offering languages speaks', async () => {
+        bootOffering(true);
+        await prefer(pb.DateFormat.FOLLOW_LANGUAGE, pb.TimeFormat.TIME_FORMAT_24_HOUR);
+        expect(written(render(<DateOnly value={value} />))).toEqual('05/08/2025');
+    });
+
+    test('under Follow a shown date follows a change of the device language', async () => {
+        await prefer(pb.DateFormat.FOLLOW_LANGUAGE, pb.TimeFormat.TIME_FORMAT_24_HOUR, 'en-GB');
+        const rendered = render(<DateOnly value={value} />);
+        await act(() => prefer(pb.DateFormat.FOLLOW_LANGUAGE, pb.TimeFormat.TIME_FORMAT_24_HOUR, 'en-US'));
+        expect(written(rendered)).toEqual('8/5/2025');
+    });
+
+    test.each([
         [pb.TimeFormat.TIME_FORMAT_24_HOUR, '05.08.2025 14:07'],
-        [pb.TimeFormat.TIME_FORMAT_12_HOUR, '05.08.2025 02:07 PM'],
+        [pb.TimeFormat.TIME_FORMAT_12_HOUR, '05.08.2025 2:07 PM'],
     ])('time format %i writes %s', async (timeFormat, expected) => {
         await prefer(pb.DateFormat.DD_MM_YYYY_DOT, timeFormat);
 
         expect(written(render(<Datetime value={value} />))).toEqual(expected);
+    });
+
+    test.each([
+        [pb.DateFormat.FOLLOW_LANGUAGE, 'zh', '2025/8/5 下午2:07'],
+        [pb.DateFormat.DD_MM_YYYY_DOT, 'zh', '05.08.2025 下午2:07'],
+        [pb.DateFormat.DD_MM_YYYY_DOT, 'en-GB', '05.08.2025 2:07 pm'],
+    ])('under date layout %i the device language %s writes the time: %s', async (dateFormat, language, expected) => {
+        await prefer(dateFormat, pb.TimeFormat.TIME_FORMAT_12_HOUR, language);
+
+        expect(written(render(<Datetime value={value} />))).toEqual(expected);
+    });
+
+    test.each([
+        ['en-GB', '05.08.2025 09:05'],
+        ['zh', '05.08.2025 09:05'],
+        ['cs', '05.08.2025 9:05'],
+    ])('a 24-hour time in %s pads its hour as the language does: %s', async (language, expected) => {
+        await prefer(pb.DateFormat.DD_MM_YYYY_DOT, pb.TimeFormat.TIME_FORMAT_24_HOUR, language);
+
+        expect(written(render(<Datetime value={morning} />))).toEqual(expected);
+    });
+
+    test.each([
+        [pb.TimeFormat.TIME_FORMAT_12_HOUR, '05.08.2025 12:05 am'],
+        [pb.TimeFormat.TIME_FORMAT_24_HOUR, '05.08.2025 00:05'],
+    ])('time format %i writes midnight as the device does: %s', async (timeFormat, expected) => {
+        await prefer(pb.DateFormat.DD_MM_YYYY_DOT, timeFormat, 'en-GB');
+        const midnight = Date.UTC(2025, 7, 5, 0, 5) / 1e3;
+
+        expect(written(render(<Datetime value={midnight} />))).toEqual(expected);
+    });
+
+    test('the time is written in the time zone the date is', async () => {
+        await prefer(pb.DateFormat.FOLLOW_LANGUAGE, pb.TimeFormat.TIME_FORMAT_12_HOUR, 'zh');
+        // 20:07 UTC is past midnight in Shanghai, so either half left in UTC shows.
+        const evening = Date.UTC(2025, 7, 5, 20, 7) / 1e3;
+
+        expect(written(render(<Datetime value={evening} tzname="Asia/Shanghai" />))).toEqual('2025/8/6 上午4:07');
+    });
+
+    test('under a fixed layout, a language Intl refuses leaves the placeholder', async () => {
+        await prefer(pb.DateFormat.DD_MM_YYYY_DOT, pb.TimeFormat.TIME_FORMAT_24_HOUR, 'not a tag');
+
+        expect(written(render(<Datetime value={value} placeholder="---" />))).toEqual('---');
     });
 
     test('a shown date follows a change of the preferences', async () => {
@@ -112,7 +193,7 @@ describe("<Date /> and <Datetime /> by the device's preferences", () => {
 
         await act(() => prefer(pb.DateFormat.YYYY_MM_DD_DASH, pb.TimeFormat.TIME_FORMAT_12_HOUR));
 
-        expect(written(rendered)).toEqual('2025-08-05 02:07 PM');
+        expect(written(rendered)).toEqual('2025-08-05 2:07 PM');
     });
 
     test('an explicit format wins over them', async () => {

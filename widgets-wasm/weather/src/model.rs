@@ -20,9 +20,9 @@
 
 //! Which layout a viewport gets, and the forecast the layouts draw.
 
-use bmc_wasm_sdk::{SizeVariant, SystemTime, WidgetSize, WidgetViewport};
-use units::availability::Availability;
-use units::units::{Degree, DegreeCelsius, KilometerPerHour, Quantity};
+use bmc_wasm_sdk::prelude::*;
+use bmc_wasm_sdk::types::{Angle, Availability, Speed, Temperature};
+use bmc_wasm_sdk::{SizeVariant, SystemTime, WidgetSize, WidgetViewport, calendar};
 
 /// The frames a layout is picked for: the four BMC100 slots and BMM101's 480×320.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -104,10 +104,10 @@ pub struct Location {
 
 #[derive(Clone, Debug)]
 pub struct Current {
-    pub temperature: DegreeCelsius,
+    pub temperature: Temperature,
     pub weather_code: i64,
-    pub wind_speed: Availability<KilometerPerHour>,
-    pub wind_direction: Availability<Degree>,
+    pub wind_speed: Availability<Speed>,
+    pub wind_direction: Availability<Angle>,
     pub is_day: bool,
 }
 
@@ -115,7 +115,7 @@ pub struct Current {
 pub struct HourEntry {
     /// `None` when the payload's time does not parse.
     pub at: Option<SystemTime>,
-    pub temperature: DegreeCelsius,
+    pub temperature: Temperature,
     pub weather_code: i64,
     pub is_day: bool,
 }
@@ -144,8 +144,8 @@ pub fn hourly_start_index(entries: &[HourEntry], now: Option<SystemTime>) -> usi
 pub struct DayForecast {
     pub time_rfc3339: String,
     pub weather_code: i64,
-    pub min: DegreeCelsius,
-    pub max: DegreeCelsius,
+    pub min: Temperature,
+    pub max: Temperature,
 }
 
 #[derive(Clone, Debug)]
@@ -174,60 +174,13 @@ pub struct Weather {
     pub daily: Option<Daily>,
 }
 
-/// English weekday name for the calendar date in `rfc3339`. Reads only the
-/// `YYYY-MM-DD` head, so the label is the timestamp's own local day and never
-/// rolls to an adjacent day under a system- or UTC-timezone shift.
+/// The weekday of the calendar date in `rfc3339`, as the language names it in full.
+/// Reads only the `YYYY-MM-DD` head, so the label is the timestamp's own local day
+/// and never rolls to an adjacent day under a system- or UTC-timezone shift.
 #[must_use]
-pub fn weekday_name(rfc3339: &str) -> Option<&'static str> {
-    const WEEKDAYS: [&str; 7] = [
-        "Sunday",
-        "Monday",
-        "Tuesday",
-        "Wednesday",
-        "Thursday",
-        "Friday",
-        "Saturday",
-    ];
-    let b = rfc3339.as_bytes();
-    if b.len() < 10 {
-        return None;
-    }
-    let year = parse_digits(&b[0..4])?;
-    let month = parse_digits(&b[5..7])?;
-    let day = parse_digits(&b[8..10])?;
-    let days = days_from_civil(year, month, day)?;
-    // Day 0 (1970-01-01) is a Thursday; index 0 is Sunday.
-    let index = usize::try_from((days + 4).rem_euclid(7)).ok()?;
-    Some(WEEKDAYS[index])
-}
-
-/// Parse a run of ASCII digits to an `i64`; `None` if any byte is not a digit.
-fn parse_digits(bytes: &[u8]) -> Option<i64> {
-    if bytes.is_empty() {
-        return None;
-    }
-    let mut value: i64 = 0;
-    for &c in bytes {
-        if !c.is_ascii_digit() {
-            return None;
-        }
-        value = value * 10 + i64::from(c - b'0');
-    }
-    Some(value)
-}
-
-/// Days from 1970-01-01 to a proleptic-Gregorian date (Howard Hinnant's
-/// algorithm). `None` for an out-of-range month or day.
-fn days_from_civil(year: i64, month: i64, day: i64) -> Option<i64> {
-    if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
-        return None;
-    }
-    let year = if month <= 2 { year - 1 } else { year };
-    let era = if year >= 0 { year } else { year - 399 } / 400;
-    let yoe = year - era * 400;
-    let doy = (153 * (if month > 2 { month - 3 } else { month + 9 }) + 2) / 5 + day - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    Some(era * 146_097 + doe - 719_468)
+pub fn weekday_name(rfc3339: &str) -> Option<String> {
+    let day = calendar::parse_calendar_date(rfc3339.get(..10)?)?;
+    day.format(DateShape::Weekday, NameWidth::Full)
 }
 
 /// Whether the hour the strip starts at is daylight; day when there is no hour to go by.
@@ -241,8 +194,8 @@ pub fn current_is_day(hourly: Option<&Hourly>, now: Option<SystemTime>) -> bool 
 }
 
 pub struct ForecastRange {
-    pub min: DegreeCelsius,
-    pub max: DegreeCelsius,
+    pub min: Temperature,
+    pub max: Temperature,
 }
 
 impl ForecastRange {
@@ -250,33 +203,33 @@ impl ForecastRange {
     pub fn of(days: &[DayForecast]) -> ForecastRange {
         let Some(first) = days.first() else {
             return ForecastRange {
-                min: DegreeCelsius(0.0),
-                max: DegreeCelsius(0.0),
+                min: Temperature::from_celsius(0.0),
+                max: Temperature::from_celsius(0.0),
             };
         };
-        let mut min = first.min.raw();
-        let mut max = first.max.raw();
+        let mut min = first.min.as_celsius();
+        let mut max = first.max.as_celsius();
         for day in days.iter().skip(1) {
-            if day.min.raw() < min {
-                min = day.min.raw();
+            if day.min.as_celsius() < min {
+                min = day.min.as_celsius();
             }
-            if day.max.raw() > max {
-                max = day.max.raw();
+            if day.max.as_celsius() > max {
+                max = day.max.as_celsius();
             }
         }
         ForecastRange {
-            min: DegreeCelsius(min),
-            max: DegreeCelsius(max),
+            min: Temperature::from_celsius(min),
+            max: Temperature::from_celsius(max),
         }
     }
 
     #[must_use]
-    pub fn fraction(&self, value: DegreeCelsius) -> f64 {
-        let span = self.max.raw() - self.min.raw();
+    pub fn fraction(&self, value: Temperature) -> f64 {
+        let span = self.max.as_celsius() - self.min.as_celsius();
         if span <= 0.0 {
             return 0.0;
         }
-        ((value.raw() - self.min.raw()) / span).clamp(0.0, 1.0)
+        ((value.as_celsius() - self.min.as_celsius()) / span).clamp(0.0, 1.0)
     }
 }
 
@@ -291,12 +244,28 @@ mod tests {
         // 2026-06-03 is a Wednesday. A local-midnight stamp at a negative
         // offset is a previous-day instant in UTC; the label must still read
         // the date's own day, never rolling back to Tuesday.
-        assert_eq!(weekday_name("2026-06-03T00:00:00-02:00"), Some("Wednesday"));
-        assert_eq!(weekday_name("2026-06-03T00:00:00Z"), Some("Wednesday"));
-        assert_eq!(weekday_name("2026-06-03T00:00:00+14:00"), Some("Wednesday"));
-        // Day 0 of the epoch is a Thursday.
-        assert_eq!(weekday_name("1970-01-01T00:00:00Z"), Some("Thursday"));
+        assert_eq!(
+            weekday_name("2026-06-03T00:00:00-02:00").as_deref(),
+            Some("Wednesday")
+        );
+        assert_eq!(
+            weekday_name("2026-06-03T00:00:00Z").as_deref(),
+            Some("Wednesday")
+        );
+        assert_eq!(
+            weekday_name("2026-06-03T00:00:00+14:00").as_deref(),
+            Some("Wednesday")
+        );
+        assert_eq!(
+            weekday_name("1970-01-01T00:00:00Z").as_deref(),
+            Some("Thursday")
+        );
         assert_eq!(weekday_name("nope"), None);
+        assert_eq!(
+            weekday_name("2026-13-03T00:00:00Z"),
+            None,
+            "no thirteenth month"
+        );
     }
 
     /// 3 June 2026, 18:00 UTC; the hours below are staged around it.
@@ -310,7 +279,7 @@ mod tests {
     fn hour(unix_secs: i64, is_day: bool) -> HourEntry {
         HourEntry {
             at: Some(at(unix_secs)),
-            temperature: DegreeCelsius(10.0),
+            temperature: Temperature::from_celsius(10.0),
             weather_code: 1,
             is_day,
         }
@@ -374,8 +343,8 @@ mod tests {
         DayForecast {
             time_rfc3339: "2026-06-03T00:00:00+02:00".to_string(),
             weather_code: 3,
-            min: DegreeCelsius(min_c),
-            max: DegreeCelsius(max_c),
+            min: Temperature::from_celsius(min_c),
+            max: Temperature::from_celsius(max_c),
         }
     }
 
@@ -390,19 +359,20 @@ mod tests {
     fn forecast_range_spans_min_and_max_across_days() {
         let days = vec![day(16.2, 21.0), day(10.9, 25.8)];
         let range = ForecastRange::of(&days);
-        assert!((range.min.raw() - 10.9).abs() < 1e-9);
-        assert!((range.max.raw() - 25.8).abs() < 1e-9);
+        assert!((range.min.as_celsius() - 10.9).abs() < 1e-9);
+        assert!((range.max.as_celsius() - 25.8).abs() < 1e-9);
     }
 
     #[wasm_test]
     fn day_fraction_positions_a_value_within_the_global_range() {
+        let celsius = Temperature::from_celsius;
         let range = ForecastRange {
-            min: DegreeCelsius(10.0),
-            max: DegreeCelsius(30.0),
+            min: celsius(10.0),
+            max: celsius(30.0),
         };
-        assert!((range.fraction(DegreeCelsius(20.0)) - 0.5).abs() < 1e-9);
-        assert!((range.fraction(DegreeCelsius(10.0)) - 0.0).abs() < 1e-9);
-        assert!((range.fraction(DegreeCelsius(30.0)) - 1.0).abs() < 1e-9);
+        assert!((range.fraction(celsius(20.0)) - 0.5).abs() < 1e-9);
+        assert!((range.fraction(celsius(10.0)) - 0.0).abs() < 1e-9);
+        assert!((range.fraction(celsius(30.0)) - 1.0).abs() < 1e-9);
     }
 
     #[wasm_test]
@@ -417,7 +387,7 @@ mod tests {
         // so the Today label and current-temperature marker land on row 0.
         let window = daily.forecast_window(4);
         assert_eq!(window.len(), 2);
-        assert!((window[0].min.raw() - 3.0).abs() < 1e-9);
+        assert!((window[0].min.as_celsius() - 3.0).abs() < 1e-9);
         // A cap shorter than the remaining days truncates from today forward.
         assert_eq!(daily.forecast_window(1).len(), 1);
     }

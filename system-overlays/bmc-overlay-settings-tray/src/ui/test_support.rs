@@ -25,7 +25,9 @@
 use bmc_render::ui::{
     AnimProperty, AnimationDef, Color, Draw, Fill, Node, SvgId, TextStyle, interaction_keys,
 };
+use bmc_shared_utils::typography::NARROW_NBSP;
 use bmc_system_overlay::DisplayShape;
+use std::sync::LazyLock;
 
 use super::*;
 
@@ -61,12 +63,13 @@ pub(super) fn distinct_icons() -> WifiIcons {
 
 /// Every optional control present: the worst-case layout.
 pub(super) fn all_controls() -> Controls<'static> {
+    static UNTIL: LazyLock<String> = LazyLock::new(|| format!("6:30{NARROW_NBSP}am"));
     Controls {
         brightness: Some(100),
         volume: Some(100),
         night_mode: Some(NightMode {
             active: true,
-            until: Some("06:30"),
+            until: Some(&UNTIL),
         }),
         restart: true,
         pressed: None,

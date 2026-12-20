@@ -23,6 +23,9 @@
 
 use bmc_wasm_sdk::*;
 
+use bmc_wasm_sdk::figure::{Digits, Figure};
+use bmc_wasm_sdk::prelude::*;
+
 use crate::manifest_params::NumbersFontStyle;
 use crate::model::Countdown;
 
@@ -37,6 +40,14 @@ const NUMERAL_LINE_HEIGHT: f32 = 1.0;
 const LABEL_COLOR: Color = GRAY_60;
 const TILE_VALUE_COLOR: Color = WHITE;
 const TILE_SUB_COLOR: Color = GRAY_60;
+
+/// A whole number with no unit, its digits
+/// as the device writes them: `1,234`.
+pub(super) fn count(value: u32) -> String {
+    Figure::number(f64::from(value), Digits::Decimals(0))
+        .format_text()
+        .unwrap_or_else(|| NOT_AVAILABLE.to_owned())
+}
 
 /// Font sizes for the three text rows of a bottom tile.
 #[derive(Clone, Copy)]

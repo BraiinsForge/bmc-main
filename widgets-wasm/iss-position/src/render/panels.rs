@@ -33,8 +33,9 @@
 //!  the globe terminator shows sunlit vs shadow.
 //! ```
 
+use bmc_wasm_sdk::figure::{CldrUnit, Figure, Part};
+use bmc_wasm_sdk::prelude::*;
 use bmc_wasm_sdk::types::Speed;
-use bmc_wasm_sdk::typography::DEGREE;
 use bmc_wasm_sdk::*;
 
 use super::{TITLE, globe};
@@ -104,10 +105,14 @@ fn data_table(font_size: u32, data: &IssData, show_visibility: bool, velocity_du
     let mut children: Vec<Node> = Vec::new();
     children.extend(table_entry(
         "Orbit period",
-        &fmt!("{} min", ORBIT_PERIOD_MIN),
+        &in_cldr_unit(f64::from(ORBIT_PERIOD_MIN), CldrUnit::DurationMinute, 0),
         font_size,
     ));
-    children.extend(table_entry("Altitude", &data.altitude.format(0), font_size));
+    children.extend(table_entry(
+        "Altitude",
+        &written(&data.altitude.figure(0)),
+        font_size,
+    ));
     if show_visibility {
         children.extend(table_entry(
             "Visibility",
@@ -168,14 +173,14 @@ fn table_entry_last(label: &str, value: &str, font_size: u32) -> [Node; 3] {
 }
 
 /// Velocity as `7.66 km/s` (`dual` off) or `7.66 km/s (27 571 km/h)` (`dual` on).
-/// km/s is the universal orbital-velocity convention shown to every user;
-/// only the parenthetical localises (km/h, or mph when imperial) via the host.
+/// km/s is the orbital convention whatever the owner's units,
+/// and the parenthetical is in km/h, or mph when imperial.
 fn format_velocity(velocity: Speed, dual: bool) -> String {
-    let kms = format_number!(velocity.as_kilometers_per_second(), 2);
+    let orbital = written(&velocity.figure_orbital(2));
     if dual {
-        fmt!("{} km/s ({})", kms, velocity.format(0))
+        fmt!("{} ({})", orbital, written(&velocity.figure(0)))
     } else {
-        fmt!("{} km/s", kms)
+        orbital
     }
 }
 
@@ -187,11 +192,81 @@ fn format_visibility(vis: Visibility) -> &'static str {
     }
 }
 
-/// Format coordinates as "X.X°N, X.X°E" using host-side number formatting.
+/// Latitude then longitude, `51.5° N, 0.1° W`, each a compass point
+/// as the language writes one (Chinese `北纬51.5°`), joined by our own comma.
 fn format_coords(lat: f64, lon: f64) -> String {
-    let lat_dir = if lat >= 0.0 { "N" } else { "S" };
-    let lon_dir = if lon >= 0.0 { "E" } else { "W" };
-    let lat_str = format_number!(lat.abs(), 1);
-    let lon_str = format_number!(lon.abs(), 1);
-    fmt!("{lat_str}{DEGREE}{lat_dir}, {lon_str}{DEGREE}{lon_dir}")
+    let north_or_south = if lat >= 0.0 {
+        CldrUnit::CoordinateNorth
+    } else {
+        CldrUnit::CoordinateSouth
+    };
+    let east_or_west = if lon >= 0.0 {
+        CldrUnit::CoordinateEast
+    } else {
+        CldrUnit::CoordinateWest
+    };
+    fmt!(
+        "{}, {}",
+        in_cldr_unit(lat.abs(), north_or_south, 1),
+        in_cldr_unit(lon.abs(), east_or_west, 1)
+    )
+}
+
+/// `value` in `unit`: `92 min`.
+fn in_cldr_unit(value: f64, unit: CldrUnit, decimals: usize) -> String {
+    written(&Figure::new(value, Part::cldr(unit), decimals))
+}
+
+/// What a figure the language cannot write reads as.
+const NOT_AVAILABLE: &str = "N/A";
+
+fn written(figure: &Figure) -> String {
+    figure
+        .format_text()
+        .unwrap_or_else(|| NOT_AVAILABLE.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use bmc_wasm_sdk::figure::CldrUnit;
+    use bmc_wasm_sdk::wasm_test;
+
+    use super::{NOT_AVAILABLE, format_coords, in_cldr_unit};
+
+    #[wasm_test]
+    fn a_figure_the_language_cannot_write_is_not_available() {
+        assert_eq!(
+            in_cldr_unit(f64::NAN, CldrUnit::LengthKilometer, 0),
+            NOT_AVAILABLE
+        );
+    }
+
+    /// The latitude's point, then the longitude's.
+    fn points(coords: &str) -> Vec<char> {
+        coords
+            .chars()
+            .filter(|c| matches!(c, 'N' | 'S' | 'E' | 'W'))
+            .collect()
+    }
+
+    #[wasm_test]
+    fn each_hemisphere_takes_its_own_compass_point() {
+        assert_eq!(points(&format_coords(51.5, 0.1)), ['N', 'E']);
+        assert_eq!(points(&format_coords(-33.9, -70.7)), ['S', 'W']);
+        assert_eq!(
+            points(&format_coords(0.0, 0.0)),
+            ['N', 'E'],
+            "the equator and the prime meridian read north and east"
+        );
+    }
+
+    #[wasm_test]
+    fn the_compass_point_carries_the_sign_so_the_digits_have_none() {
+        let without_points = |coords: String| coords.replace(['N', 'S', 'E', 'W'], "");
+        assert_eq!(
+            without_points(format_coords(-33.9, -70.7)),
+            without_points(format_coords(33.9, 70.7)),
+            "a southern and western position reads as its mirror, with no sign of its own"
+        );
+    }
 }

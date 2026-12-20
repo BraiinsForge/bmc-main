@@ -89,8 +89,8 @@ pub use payload::WeatherParseError;
 /// Wasm-only: `JsonDoc` and `parse_datetime` are host calls.
 #[cfg(target_arch = "wasm32")]
 mod payload {
+    use bmc_wasm_sdk::types::{Angle, Speed, Temperature};
     use bmc_wasm_sdk::{JsonDoc, SystemTime, parse_datetime, ufmt};
-    use units::units::{Degree, DegreeCelsius, KilometerPerHour};
 
     use crate::model::{
         Current, Daily, DayForecast, HourEntry, Hourly, Location, Weather, current_is_day,
@@ -149,18 +149,18 @@ mod payload {
         hourly: Option<&Hourly>,
         now: Option<SystemTime>,
     ) -> Option<Current> {
-        let temperature = DegreeCelsius(doc.f64("/data/current/temperature")?);
+        let temperature = Temperature::from_celsius(doc.f64("/data/current/temperature")?);
         let weather_code = doc.i64("/data/current/weather_code")?;
         Some(Current {
             temperature,
             weather_code,
             wind_speed: doc
                 .f64("/data/current/wind_speed")
-                .map(KilometerPerHour)
+                .map(Speed::from_kilometers_per_hour)
                 .into(),
             wind_direction: doc
                 .f64("/data/current/wind_direction_degrees")
-                .map(Degree)
+                .map(Angle::from_degrees)
                 .into(),
             is_day: current_is_day(hourly, now),
         })
@@ -187,7 +187,7 @@ mod payload {
             };
             entries.push(HourEntry {
                 at: instant(&time),
-                temperature: DegreeCelsius(temperature_c),
+                temperature: Temperature::from_celsius(temperature_c),
                 weather_code,
                 is_day,
             });
@@ -223,8 +223,8 @@ mod payload {
             days.push(DayForecast {
                 time_rfc3339,
                 weather_code,
-                min: DegreeCelsius(min_c),
-                max: DegreeCelsius(max_c),
+                min: Temperature::from_celsius(min_c),
+                max: Temperature::from_celsius(max_c),
             });
         }
         if days.is_empty() {

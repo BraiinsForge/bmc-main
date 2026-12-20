@@ -49,15 +49,23 @@ export interface Formats {
     time: pb.TimeFormat;
     number: pb.NumberFormat;
     firstDay: pb.Weekday;
+    // The language the device speaks: it writes the time of day, and dates and figures under Follow.
+    language: string;
 }
 
-// The device's own defaults (`DateFormat`, `TimeSystem`, `NumberFormat` and `WeekDay` in `bmc-shared`),
-// until a session reads its preferences.
+// What the device speaks where it names no language: `Language::default()`
+// on one offering languages, `Language::WITHOUT_LANGUAGES` on one without them.
+const DEFAULT_LANGUAGE = 'en-GB';
+const LANGUAGE_WITHOUT_LANGUAGES = 'en-US';
+
+// The device's own defaults (`DateFormat`, `TimeSystem`, `NumberFormat`
+// and `WeekDay` in `bmc-shared`), until a session reads its preferences.
 const DEVICE_FORMATS: Formats = {
     date: pb.DateFormat.DD_MM_YYYY_DOT,
     time: pb.TimeFormat.TIME_FORMAT_24_HOUR,
     number: pb.NumberFormat.SPACE_GROUP_COMMA_DECIMAL,
     firstDay: pb.Weekday.MONDAY,
+    language: LANGUAGE_WITHOUT_LANGUAGES,
 };
 
 interface State {
@@ -186,6 +194,7 @@ class Store {
             time: d.timeFormat || DEVICE_FORMATS.time,
             number: d.numberFormat || DEVICE_FORMATS.number,
             firstDay: d.firstDayOfWeek || DEVICE_FORMATS.firstDay,
+            language: d.language || (this.#state.i18n ? DEFAULT_LANGUAGE : LANGUAGE_WITHOUT_LANGUAGES),
         });
     }
 

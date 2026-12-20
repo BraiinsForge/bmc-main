@@ -26,6 +26,8 @@ mod labels;
 #[cfg(test)]
 mod tests;
 
+use bmc_wasm_sdk::figure::{Digits, Figure};
+use bmc_wasm_sdk::prelude::*;
 use bmc_wasm_sdk::typography::unbroken;
 use bmc_wasm_sdk::*;
 use home_assistant::Entity;
@@ -228,10 +230,14 @@ impl SensorValue {
                 value,
                 decimals,
                 unit,
-            } => Reading::Words(unbroken(with_unit(
-                format_number!(*value, *decimals),
-                unit.as_deref(),
-            ))),
+            } => {
+                let decimals = u8::try_from(*decimals).map_or(usize::from(u8::MAX), usize::from);
+                Figure::number(*value, Digits::Decimals(decimals))
+                    .format_text()
+                    .map_or_else(Reading::none, |digits| {
+                        Reading::Words(unbroken(with_unit(digits, unit.as_deref())))
+                    })
+            }
             // TODO(BDK-1153): the frontend shows an uptime without "ago", which the host cannot word yet.
             Self::Time(at) | Self::Uptime(at) => Reading::Time(*at),
             Self::Text(text) => Reading::Words(text.clone()),

@@ -28,9 +28,13 @@
 //! Every fragment takes its geometry from parameters; which variant a
 //! frame gets is the layouts' decision.
 
+use core::num::NonZeroUsize;
+
+use bmc_wasm_sdk::figure::{Affixed, Digits, Figure};
+use bmc_wasm_sdk::prelude::*;
+use bmc_wasm_sdk::types::{Availability, Hashrate};
 use bmc_wasm_sdk::typography::{LDQUO, NBSP, RDQUO};
 use bmc_wasm_sdk::*;
-use units::availability::Availability;
 
 use crate::model::{SizeBucket, WorkerCounts};
 use crate::screens::icons;
@@ -208,41 +212,91 @@ pub fn placeholder<T>(source: &Availability<T>, unavailable: Node, loading: Node
     }
 }
 
+/// [`placeholder`] for a slot with no written value,
+/// whose source may have answered with one the language could not write.
+#[must_use]
+pub fn unwritten<T>(source: &Availability<T>, unavailable: Node, loading: Node) -> Node {
+    if gave_up(source) {
+        unavailable
+    } else {
+        loading
+    }
+}
+
+/// Whether no value is coming: the source failed,
+/// or answered with one the language could not write.
+fn gave_up<T>(source: &Availability<T>) -> bool {
+    source.failed() || source.as_option().is_some()
+}
+
 /// A value slot's content: the rendered value, or — when its source gave
 /// none — the state that explains why. `Loading` may still become a value;
 /// `Unavailable` will not.
 #[derive(Clone, Copy, Debug)]
 pub enum Slot<'a> {
-    /// A rendered value, carrying the unit it was scaled to where the quantity has one.
-    Value {
-        value: &'a str,
-        unit: Option<&'a str>,
-    },
+    Value(Shown<'a>),
     Loading,
     Unavailable,
+}
+
+/// A rendered value as a slot shows it.
+#[derive(Clone, Copy, Debug)]
+pub enum Shown<'a> {
+    /// Written by the device language, its unit styled apart.
+    Figure(&'a Affixed),
+    /// Drawn whole in the value's voice.
+    Text(&'a str),
 }
 
 impl<'a> Slot<'a> {
     /// The slot for a `value` its caller rendered from `source`.
     #[must_use]
-    pub fn new<T>(value: Option<&'a str>, source: &Availability<T>) -> Self {
-        Self::from_parts(value.map(|value| (value, None)), source)
-    }
-
-    /// [`Self::new`] for a quantity rendered as (value, SI unit), so the unit
-    /// travels with the number instead of with the title.
-    #[must_use]
-    pub fn scaled<T>(scaled: Option<(&'a str, &'a str)>, source: &Availability<T>) -> Self {
-        Self::from_parts(scaled.map(|(value, unit)| (value, Some(unit))), source)
-    }
-
-    fn from_parts<T>(parts: Option<(&'a str, Option<&'a str>)>, source: &Availability<T>) -> Self {
-        match parts {
-            Some((value, unit)) => Self::Value { value, unit },
-            None if source.failed() => Self::Unavailable,
+    pub fn new<T>(value: Option<Shown<'a>>, source: &Availability<T>) -> Self {
+        match value {
+            Some(value) => Self::Value(value),
+            None if gave_up(source) => Self::Unavailable,
             None => Self::Loading,
         }
     }
+}
+
+/// Significant digits the hashrate reads to, at the SI prefix it reads best in.
+pub(super) const HASHRATE_DIGITS: NonZeroUsize =
+    NonZeroUsize::new(4).expect("BUG: four is not zero");
+
+/// The hashrate as the device language writes it, absent until the source answers.
+#[must_use]
+pub fn hashrate_figure(hashrate: &Availability<Hashrate>) -> Option<Affixed> {
+    hashrate
+        .as_option()
+        .and_then(|hashrate| hashrate.figure_si(HASHRATE_DIGITS).format())
+}
+
+/// A count in full, grouped as the device language groups it: "2 395".
+#[must_use]
+pub fn count(count: usize) -> String {
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "a count past 2^53 has no digit left to group"
+    )]
+    let count = count as f64;
+    bare(count, 0)
+}
+
+/// `value` with no unit, its digits as the device language writes them: "2 495", "0,32".
+#[must_use]
+pub fn bare(value: f64, decimals: usize) -> String {
+    Figure::number(value, Digits::Decimals(decimals))
+        .format_text()
+        .unwrap_or_else(|| callout::UNAVAILABLE.to_owned())
+}
+
+/// [`bare`] to `digits` significant digits: "390", "1,02".
+#[must_use]
+pub fn bare_significant(value: f64, digits: NonZeroUsize) -> String {
+    Figure::number(value, Digits::Significant(digits))
+        .format_text()
+        .unwrap_or_else(|| callout::UNAVAILABLE.to_owned())
 }
 
 // Loading placeholders come from the SDK's Carbon skeleton builders; the
@@ -345,27 +399,20 @@ pub fn value_span(value: &str, value_color: Color) -> Span {
     span(value, style!(weight: FontWeight::BOLD, color: value_color))
 }
 
-/// A number in the value voice, trailed by the unit it was scaled to
+/// A value in the value voice, a figure's unit on the side its language puts it
 /// — "500,0 PH/s". The unit takes the label's size and colour
 /// but keeps the number's weight.
-fn quantity_line(
-    value: &str,
-    unit: Option<&str>,
-    size: u32,
-    label_size: u32,
-    weight: FontWeight,
-) -> Node {
-    let mut spans = vec![span(value, ())];
-    if let Some(unit) = unit {
-        // One paragraph, so the unit sits on the number's own baseline.
-        // Two nodes could not: `CrossAlign` offers no baseline option,
-        // and `VerticalAlign::Baseline` is accepted but drawn as `Center`
-        // (`bmc-render/src/gpu/renderer/text_draw.rs`).
-        spans.push(span(
-            fmt!(" {unit}"),
-            style!(size: label_size, color: color::TEXT_MUTED),
-        ));
-    }
+fn quantity_line(value: Shown<'_>, size: u32, label_size: u32, weight: FontWeight) -> Node {
+    // One paragraph, so the unit sits on the number's own baseline.
+    // Two nodes could not: `CrossAlign` offers no baseline option,
+    // and `VerticalAlign::Baseline` is accepted but drawn as `Center`
+    // (`bmc-render/src/gpu/renderer/text_draw.rs`).
+    let spans = match value {
+        Shown::Figure(written) => {
+            written.spans((), style!(size: label_size, color: color::TEXT_MUTED))
+        }
+        Shown::Text(text) => vec![span(text, ())],
+    };
     paragraph(
         style!(size: size, weight: weight, color: color::TEXT, family: FontFamily::DeckSans, line_height: 1.0),
         spans,
@@ -373,13 +420,29 @@ fn quantity_line(
 }
 
 /// A hero stat: grey label run into a Bold value in the series' colour.
-/// The label carries its own trailing separator ("5m HR (PH/s): ").
+/// The label carries its own trailing separator ("Active Workers: ").
 #[must_use]
 pub fn stat_pair(pair_label: &str, value: &str, value_color: Color, size: u32) -> Node {
     text_run(
         vec![span(pair_label, ()), value_span(value, value_color)],
         size,
     )
+}
+
+/// [`stat_pair`] for a figure, its number Bold in the series' colour
+/// and its unit in the label's voice: "5m HR: 500,0 PH/s".
+#[must_use]
+pub fn stat_figure(pair_label: &str, written: &Affixed, value_color: Color, size: u32) -> Node {
+    let mut spans = vec![span(pair_label, ())];
+    spans.extend(figure_value_spans(written, value_color));
+    text_run(spans, size)
+}
+
+/// A figure's spans in the hero-stat voice: a Bold number in `value_color`,
+/// its unit in the run's own.
+#[must_use]
+pub fn figure_value_spans(written: &Affixed, value_color: Color) -> Vec<Span> {
+    written.spans(style!(weight: FontWeight::BOLD, color: value_color), ())
 }
 
 /// A card's box behaviour: padding, whether content centers vertically,
@@ -513,18 +576,16 @@ pub fn stat_block(
         None => label(block_label, font::BODY),
     };
     let value_line: Node = match value {
-        Slot::Value { value, unit } => {
-            quantity_line(value, unit, font::VALUE, font::BODY, FontWeight::SEMIBOLD)
-        }
+        Slot::Value(value) => quantity_line(value, font::VALUE, font::BODY, FontWeight::SEMIBOLD),
         Slot::Loading => skeleton_value(value_chars, font::VALUE),
         Slot::Unavailable => absent_value(callout::UNAVAILABLE, font::VALUE, font::BODY),
     };
-    // A sub qualifies a value ("5m Average", "≈ 10.038 USD"), so it goes with
+    // A sub qualifies a value ("5m Average", "≈ USD 10.04"), so it goes with
     // one: the slot keeps its height, with nothing left to say or wait for.
     let sub_line = match sub {
         _ if matches!(value, Slot::Unavailable) => blank_line(),
         Some(sub) => label(sub, font::BODY),
-        // Subs run "5m Average" to "≈ 10.038 USD".
+        // Subs run "5m Average" to "≈ USD 10.04".
         None => skeleton(10.0, font::BODY),
     };
     stat_stack(title, value_line, sub_line, gaps)
@@ -544,8 +605,8 @@ pub fn stat_stack(title: Node, middle: Node, footer: Node, gaps: StatGaps) -> No
 
 /// The Small overview's single centered hashrate value.
 #[must_use]
-pub fn hero_value(value: &str, unit: Option<&str>, label_size: u32) -> Node {
-    quantity_line(value, unit, font::HERO, label_size, FontWeight::BOLD)
+pub fn hero_value(value: Shown<'_>, label_size: u32) -> Node {
+    quantity_line(value, font::HERO, label_size, FontWeight::BOLD)
 }
 
 /// The payout meter's track thickness — heavier than the design's 8 px,
@@ -636,9 +697,9 @@ pub const WORKERS_ROOMY: WorkersSpec = WorkersSpec {
 #[must_use]
 pub fn condensed_count(value: f64, plain_below: f64) -> String {
     if value >= plain_below {
-        fmt!("{}k", format_number!(value / 1_000.0, 1))
+        fmt!("{}k", bare(value / 1_000.0, 1).as_str())
     } else {
-        format_number!(value, 0)
+        bare(value, 0)
     }
 }
 
@@ -956,6 +1017,13 @@ mod tests {
     use bmc_wasm_sdk::wasm_test;
 
     use super::*;
+
+    #[wasm_test]
+    fn a_number_the_language_cannot_write_is_unavailable() {
+        let three = NonZeroUsize::new(3).expect("BUG: three is not zero");
+        assert_eq!(bare(f64::NAN, 0), callout::UNAVAILABLE);
+        assert_eq!(bare_significant(f64::NAN, three), callout::UNAVAILABLE);
+    }
 
     #[wasm_test]
     fn a_count_the_column_seats_keeps_every_digit() {

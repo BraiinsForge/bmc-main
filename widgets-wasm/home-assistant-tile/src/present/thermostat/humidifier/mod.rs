@@ -30,7 +30,7 @@ use home_assistant::format::with_unit;
 
 use super::modes::{Look, Modes, Offered, RowMode};
 use super::target::{Step, Steps, Target};
-use super::{MODE, Rows, TARGET, TOGGLE, current_text};
+use super::{MODE, Rows, TARGET, TOGGLE, current_text, written};
 use crate::interaction::pending::{Pending, Request};
 use crate::present::{CardAction, Context, Outcome, Position, Presenter, card, card_action};
 use crate::view::blocks::badge::{Disc, Mark};
@@ -209,7 +209,7 @@ fn target(state: &State, position: Position, pending: &Pending) -> Target {
     }
     let steps = state.step.and_then(|step| {
         Steps::shown(pending, state.target, step, state.bounds, |value| {
-            with_unit(format_number!(value, step.decimals()), Some(PERCENT))
+            with_unit(written(value, step.decimals()), Some(PERCENT))
         })
     });
     steps.map_or_else(|| Target::Shows(EMDASH.to_owned()), Target::Steps)

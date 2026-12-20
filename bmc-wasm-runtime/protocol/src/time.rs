@@ -106,6 +106,19 @@ pub struct CalendarDate {
 impl CalendarDate {
     pub const WIRE_LEN: usize = 5;
 
+    /// The day, its weekday worked out, or `None`
+    /// for a day the calendar does not hold.
+    #[must_use]
+    pub fn new(year: u16, month: u8, day: u8) -> Option<Self> {
+        let weekday = weekday_of(year, month, day);
+        is_a_real_day(year, month, day, weekday).then_some(Self {
+            year,
+            month,
+            day,
+            weekday,
+        })
+    }
+
     #[must_use]
     pub fn to_wire(self) -> [u8; Self::WIRE_LEN] {
         let year = self.year.to_le_bytes();
@@ -152,6 +165,17 @@ pub struct LocalDateTime {
 
 impl LocalDateTime {
     pub const WIRE_LEN: usize = 8;
+
+    /// The day this moment falls on.
+    #[must_use]
+    pub fn date(self) -> CalendarDate {
+        CalendarDate {
+            year: self.year,
+            month: self.month,
+            day: self.day,
+            weekday: self.weekday,
+        }
+    }
 
     #[must_use]
     pub fn to_wire(self) -> [u8; Self::WIRE_LEN] {
@@ -377,6 +401,15 @@ mod tests {
         assert_eq!(CalendarDate::from_wire(date.to_wire()), Some(date));
         assert_eq!(date.month_short(), "Aug");
         assert_eq!(date.weekday_short(), "Fri");
+    }
+
+    #[test]
+    fn a_day_named_by_its_numbers_works_out_its_weekday() {
+        assert_eq!(
+            CalendarDate::new(2026, 8, 21).map(|date| date.weekday_short()),
+            Some("Fri")
+        );
+        assert_eq!(CalendarDate::new(2025, 2, 29), None);
     }
 
     #[test]

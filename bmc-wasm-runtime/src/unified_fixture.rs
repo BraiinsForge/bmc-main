@@ -569,6 +569,41 @@ mod tests {
     }
 
     #[test]
+    fn a_header_recorded_before_the_language_starts_in_the_fresh_device_language() {
+        let header: FixtureHeader = serde_json::from_str(r#"{"time":"2026-03-17T17:17:31+00:00"}"#)
+            .expect("BUG: a header without a language must still parse");
+        assert_eq!(
+            header.initial_system.settings.language,
+            bmc_intl::Language::default()
+        );
+    }
+
+    #[test]
+    fn a_system_delivery_carries_the_language_by_its_tag() {
+        let event = TimelineEvent {
+            at_ms: 10,
+            event: UnifiedEvent::SystemDelivery {
+                system: SystemSnapshot {
+                    settings: crate::system::SystemSettings {
+                        language: bmc_intl::Language::ZH,
+                        ..crate::system::SystemSettings::default()
+                    },
+                    ..SystemSnapshot::default()
+                },
+            },
+        };
+        let json = serde_json::to_value(&event).expect("BUG: the event must serialise");
+        assert_eq!(json["system"]["settings"]["language"], "zh");
+
+        let back: TimelineEvent =
+            serde_json::from_value(json).expect("BUG: the event must parse back");
+        let UnifiedEvent::SystemDelivery { system } = back.event else {
+            panic!("BUG: a system delivery must read back as one");
+        };
+        assert_eq!(system.settings.language, bmc_intl::Language::ZH);
+    }
+
+    #[test]
     fn validate_rejects_empty_time() {
         let mut f = minimal_fixture();
         f.header.time = String::new();

@@ -21,7 +21,7 @@
 
 use super::{
     BoserObservation, ClientJoined, Destination, Publication, SETUP_AP_REFRESHES,
-    SETUP_URL_CLEAR_AFTER, SetupPendingWait, boser_observation, clear_setup_ap,
+    SETUP_URL_CLEAR_AFTER, SetupPendingWait, alarm_ring_time, boser_observation, clear_setup_ap,
     current_access_point, forward_upgrade_run_status, packages_installed, post_upgrade_kind,
     relay_compositor_events, running_setup_ap, runs_setup_ap, setup_ap_client, setup_pending_wait,
 };
@@ -686,4 +686,17 @@ async fn runs_that_install_no_packages_are_waited_past() {
 
         assert!(!packages_installed(&mut runs).await, "{state:?}");
     }
+}
+
+#[test]
+fn a_ringing_alarm_reads_in_the_language_the_display_speaks() {
+    let mut localization = crate::config::LocalizationConfig::default();
+    localization.time_system = bmc_shared_time::time::TimeSystem::Hour12;
+    let time = chrono::NaiveTime::from_hms_opt(6, 30, 0).expect("BUG: a time of day");
+
+    let (_, period) = alarm_ring_time(&localization, None, time);
+    assert_eq!(period, "AM", "without languages, not in the stored British");
+    let offered = [bmc_intl::Language::EN_GB, bmc_intl::Language::EN_US];
+    let (_, period) = alarm_ring_time(&localization, Some(&offered), time);
+    assert_eq!(period, "am", "offered, the stored British");
 }

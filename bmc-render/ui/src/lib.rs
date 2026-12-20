@@ -49,7 +49,9 @@ pub mod text;
 pub mod time;
 pub mod tree;
 pub mod typography;
-pub(crate) mod wire;
+/// Not widget API.
+#[doc(hidden)]
+pub mod wire;
 
 pub use animation::*;
 pub use arc::*;

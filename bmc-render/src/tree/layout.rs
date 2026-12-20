@@ -35,16 +35,20 @@ use crate::renderer::Renderer;
 use anyhow::Result;
 use bmc_intl::Intl;
 use bmc_ui::ButtonSkin;
-use bmc_ui::{BitmapId, Color, SvgId};
-use bmc_ui::{CrossAlign, Justify, PropsData, TextOverflow, TextStyle};
+use bmc_ui::{BitmapId, Color, RelTimeBreaks, SvgId};
+use bmc_ui::{CrossAlign, Justify, PropsData, TextOverflow, TextStyle, TextTransform};
 use taffy::prelude::*;
 use taffy::{Overflow, Point};
 
 /// Paragraph data for measurement and rendering
 #[derive(Clone, Debug)]
 pub(super) struct ParagraphData {
+    /// Asks for no case: the spans hold their letters as drawn.
     pub(super) base_style: TextStyle,
     pub(super) spans: Vec<Span>,
+    /// Its narrowest width is its whole line, as a label that never breaks asks;
+    /// only a set width or its style's `max_width` still bounds it.
+    pub(super) never_breaks: bool,
 }
 
 /// Button data stored in taffy node context.
@@ -290,8 +294,16 @@ fn build_taffy_node_inner(
                     background: props.background,
                     bg_nine_patch: bg_np_from_props(props),
                     paragraph: Some(ParagraphData {
-                        base_style: *base_style,
-                        spans: spans.clone(),
+                        base_style: TextStyle {
+                            text_transform: TextTransform::None,
+                            ..*base_style
+                        },
+                        spans: crate::text_case::cased_spans(
+                            spans,
+                            base_style.text_transform,
+                            intl,
+                        ),
+                        never_breaks: false,
                     }),
                     ..Default::default()
                 }),
@@ -319,8 +331,12 @@ fn build_taffy_node_inner(
                     dynamic: false,
                     self_dynamic: false,
                     paragraph: Some(ParagraphData {
-                        base_style: *style,
-                        spans: vec![Span::plain(text)],
+                        base_style: TextStyle {
+                            text_transform: TextTransform::None,
+                            ..*style
+                        },
+                        spans: vec![Span::plain(intl.cased(&text, style.text_transform))],
+                        never_breaks: matches!(format.breaks, RelTimeBreaks::Never),
                     }),
                     ..Default::default()
                 }),
@@ -801,6 +817,8 @@ pub(crate) fn compute_taffy_layout(
                     // so shrinkable panels blow out their row instead of wrapping.
                     let available_width = known_dimensions.width.or(match available_space.width {
                         AvailableSpace::Definite(w) => Some(w),
+                        // A label that never breaks asks for the whole line warned against above.
+                        AvailableSpace::MinContent if para.never_breaks => None,
                         AvailableSpace::MinContent
                             if matches!(
                                 style.text_overflow,

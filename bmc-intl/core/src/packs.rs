@@ -20,8 +20,9 @@
 
 //! Language packs read from directories at run time.
 //!
-//! A root holds `<lang>/` directories. Each must bring the ICU4X blob `cldr.postcard`,
-//! and may bring: the translator files `system.json`, `web.json` and `widgets/<uid>.json`;
+//! A root holds `<lang>/` directories. Each must bring the ICU4X blob `cldr.postcard`
+//! with `cldr.markers`, the ICU4X data markers it holds, and may bring:
+//! the translator files `system.json`, `web.json` and `widgets/<uid>.json`;
 //! the unit patterns `units.postcard`, without which unit counts read as English writes them;
 //! the language's own name in `info.json`; and its flag as `flag.svg` and compiled as `flag.bin`.
 //!
@@ -60,6 +61,15 @@ pub const MAX_FLAG_BYTES: u64 = 65_536;
 
 /// A pack's ICU4X blob.
 const CLDR_FILE: &str = "cldr.postcard";
+
+/// Beside a blob, the names of the ICU4X data markers it holds, one a line.
+const MARKERS_FILE: &str = "cldr.markers";
+
+/// The base blob's markers, every one of which a pack's blob must hold too:
+/// root's data would stand in unnoticed for one it lacks.
+/// That includes the few alike in every language, such as `CaseMapV1`,
+/// though the base blob always answers those.
+pub(crate) const MARKERS: &str = include_str!("../../../assets/intl/cldr.markers");
 
 #[must_use]
 pub fn roots() -> Vec<PathBuf> {
@@ -176,6 +186,9 @@ pub(crate) struct Facts {
     pub(crate) dirs: BTreeMap<Language, Vec<PathBuf>>,
     /// As `dirs` before any refusal: a refused pack still lends its text to those layered over it.
     pub(crate) text_dirs: BTreeMap<Language, Vec<PathBuf>>,
+    /// Directories whose blob is not known to hold all the data
+    /// this BMC application reads, passed over as CLDR data.
+    pub(crate) stale_blobs: BTreeSet<PathBuf>,
     pub(crate) presentation: Presentation,
 }
 
@@ -248,7 +261,76 @@ pub(crate) fn read(roots: &[PathBuf], report: &mut LoadReport) -> Facts {
             format!("no `{CLDR_FILE}` in any of its directories; a pack brings its own CLDR data"),
         ));
     }
+    // A stale blob is passed over, as one that does not open is.
+    // A pack whose every blob is stale has no CLDR data to format with.
+    let mut stale_only = Vec::new();
+    for (language, dirs) in &found.dirs {
+        let (mut current, mut stale) = (false, Vec::new());
+        for dir in dirs.iter().filter(|dir| dir.join(CLDR_FILE).is_file()) {
+            match holds_every_marker(dir) {
+                Ok(()) => current = true,
+                Err(wrong) => {
+                    stale.push((dir.join(CLDR_FILE), wrong));
+                    found.stale_blobs.insert(dir.clone());
+                }
+            }
+        }
+        if current {
+            for blob in stale {
+                report.skipped.push(stale_reason(*language, &[blob]));
+            }
+        } else if !stale.is_empty() {
+            stale_only.push((*language, stale_reason(*language, &stale)));
+        }
+    }
+    for (language, reason) in stale_only {
+        found.dirs.remove(&language);
+        found.presentation.remove(language);
+        report.refused.push((language, reason));
+    }
     found
+}
+
+/// Whether the blob in `dir` holds all of [`MARKERS`], or what is wrong with its `cldr.markers`.
+fn holds_every_marker(dir: &Path) -> Result<(), String> {
+    let text = std::fs::read_to_string(dir.join(MARKERS_FILE)).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::NotFound {
+            format!("it has no `{MARKERS_FILE}`")
+        } else {
+            format!("its `{MARKERS_FILE}` is unreadable: {error}")
+        }
+    })?;
+    let held: BTreeSet<&str> = text.lines().collect();
+    let mut missing = MARKERS.lines().filter(|marker| !held.contains(marker));
+    let Some(first) = missing.next() else {
+        return Ok(());
+    };
+    Err(match missing.count() {
+        0 => format!("its `{MARKERS_FILE}` lacks {first}"),
+        more => format!("its `{MARKERS_FILE}` lacks {first} and {more} more"),
+    })
+}
+
+/// `language`'s stale blobs with what is wrong with each, and how to re-cut them.
+fn stale_reason(language: Language, blobs: &[(PathBuf, String)]) -> String {
+    // The pseudo-locale's data is a copy of English's, never cut for `en-XA` itself.
+    let recut = if language == Language::EN_XA {
+        "`just intl::cldr-data`"
+    } else {
+        "`just intl::pack-data <dir>`"
+    };
+    let stale = match blobs {
+        [(path, wrong)] => format!("{}: {wrong}", path.display()),
+        _ => blobs
+            .iter()
+            .map(|(path, wrong)| format!("{} ({wrong})", path.display()))
+            .collect::<Vec<_>>()
+            .join(" and "),
+    };
+    format!(
+        "{stale}; a pack's `{MARKERS_FILE}` must name all the CLDR data this BMC application reads, \
+         so re-cut the pack with {recut} in a checkout of this application's release",
+    )
 }
 
 fn read_language(dir: &Path, found: &mut Facts, report: &mut LoadReport) {
@@ -300,9 +382,11 @@ fn read_language(dir: &Path, found: &mut Facts, report: &mut LoadReport) {
 }
 
 /// `layers` lie beneath `dirs` for translations only.
+/// The blobs of `stale_blobs`, judged with the facts, are left out.
 pub(crate) fn read_contents(
     layers: &[PathBuf],
     dirs: &[PathBuf],
+    stale_blobs: &BTreeSet<PathBuf>,
     report: &mut LoadReport,
 ) -> Contents {
     let mut contents = Contents::default();
@@ -334,7 +418,9 @@ pub(crate) fn read_contents(
         }
     }
     for dir in dirs {
-        if let Some(blob) = read_blob(&dir.join(CLDR_FILE), report) {
+        if !stale_blobs.contains(dir)
+            && let Some(blob) = read_blob(&dir.join(CLDR_FILE), report)
+        {
             contents.blob = Some(blob);
         }
         if let Some(units) = read_units(&dir.join(units::FILE), report) {

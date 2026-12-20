@@ -235,6 +235,8 @@ bmc-gpio = { path = "bmc-gpio" }
 bmc-grpc = { path = "bmc-grpc", default-features = false }
 bmc-intl = { path = "bmc-intl/core" }
 bmc-intl-console = { path = "bmc-intl/console" }
+bmc-intl-date = { path = "bmc-intl/date" }
+bmc-intl-figure = { path = "bmc-intl/figure" }
 bmc-intl-message = { path = "bmc-intl/message" }
 bmc-intl-pseudo = { path = "bmc-intl/pseudo" }
 bmc-intl-units = { path = "bmc-intl/units" }
@@ -333,7 +335,7 @@ strsim = "0.11.1"
 # each time a widget wakes (BDK-1011), so the fork stays until femtovg goes.
 femtovg = { git = "https://github.com/BraiinsForge/femtovg.git", rev = "45047b19d18b0b444aca195a3fd13b2fb83bc525" }
 file-rotate = "0.7.6"
-fixed_decimal = { version = "0.7.3", default-features = false }
+fixed_decimal = { version = "0.7.3", default-features = false, features = ["ryu"] }
 flate2 = { version = "1.0.30", default-features = false }
 flume = { version = "0.12.0", default-features = false }
 foldhash = { version = "0.2", default-features = false }
@@ -369,12 +371,19 @@ humantime-serde = "1.1.1"
 hyper = "1.6.0"
 hyper-util = { version = "0.1", features = ["tokio"] }
 iana-time-zone = "0.1.63"
+icu_calendar = { version = "~2.4.0", default-features = false, features = ["serde"] }
+icu_casemap = { version = "~2.4.0", default-features = false, features = ["serde"] }
+# `unstable` for its `range` module
+icu_datetime = { version = "~2.4.0", default-features = false, features = ["serde", "unstable"] }
 icu_decimal = { version = "~2.4.0", default-features = false, features = ["serde"] }
 # The release built against ICU4X 2.4: the two minors move together.
 icu_experimental = { version = "~0.7.0", default-features = false, features = ["serde"] }
+icu_list = { version = "~2.4.0", default-features = false, features = ["alloc", "serde"] }
 icu_locale = { version = "~2.4.0", default-features = false, features = ["serde"] }
 icu_locale_core = { version = "~2.4.0", default-features = false, features = ["alloc"] }
+icu_pattern = { version = "~0.5.1", default-features = false, features = ["alloc"] }
 icu_plurals = { version = "~2.4.0", default-features = false, features = ["serde"] }
+icu_properties = { version = "~2.4.0", default-features = false, features = ["serde"] }
 icu_provider = { version = "~2.4.0", default-features = false, features = ["sync"] }
 icu_provider_adapters = { version = "~2.4.0", default-features = false, features = ["serde"] }
 icu_provider_blob = { version = "~2.4.0", default-features = false, features = ["alloc"] }
@@ -519,7 +528,6 @@ udev = "0.9"
 ufmt = { version = "0.2", features = ["std"] }
 unicode-script = "0.5.8"
 unicode-segmentation = "1.13"
-unit-prefix = { version = "0.5.2", default-features = false }
 ureq = "3.4"
 url = { version = "2.5.4", features = ["serde"] }
 usvg = "0.45"
@@ -540,6 +548,7 @@ wayland-server = "0.31"
 webpki-roots = "1.0.6"
 winit = "0.30"
 wl-nl80211 = "0.3.2"
+writeable = { version = "0.6.4", default-features = false }
 yoke = { version = "0.8.4", features = ["derive"] }
 zerovec = { version = "0.11.9", features = ["alloc", "derive", "serde", "yoke"] }
 zip = { version = "9.1.0", default-features = false }

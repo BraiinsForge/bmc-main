@@ -25,7 +25,7 @@ use bmc_wasm_sdk::{SizeVariant, WidgetSize};
 use prices::candle::{CandleBar, Candles};
 use prices::period::Period;
 use ticker_single::model::Series;
-use ticker_single::render::{candlestick, sparkline};
+use ticker_single::render::{candlestick, period_text, sparkline};
 
 scene_meta! { title: "Widgets / Tickers / Ticker Single" }
 
@@ -43,8 +43,56 @@ const VIEWPORTS: [(Viewport, &str); 5] = [
     (Viewport::Dimensions(480, 320), "BMM101"),
 ];
 
-fn sample_series(market_open: bool, falling: bool) -> Series {
-    let bars = if falling {
+/// Midnight UTC, so hourly bars open on whole hours.
+const FIRST_BAR_SECS: i64 = 1_699_920_000;
+
+/// How far the trend moves the price from the first cycle
+/// to the last, below the lowest sample.
+const WINDOW_DRIFT: f64 = 48.0;
+
+/// The six sample candles, repeated and stepped once a cycle,
+/// so a period's chart has bars across its whole window.
+fn sample_series(market_open: bool, falling: bool, period: Period) -> Series {
+    let (cycles, step_secs): (u32, i64) = match period {
+        Period::H1 => (10, 60),
+        Period::D1 => (4, 3_600),
+        Period::D7 => (7, 4 * 3_600),
+        Period::Mo1 => (5, 24 * 3_600),
+    };
+    let drift = if falling { -WINDOW_DRIFT } else { WINDOW_DRIFT };
+    let swing = drift / f64::from(cycles - 1);
+    let pattern = sample_candles(falling);
+    let bars = (0..cycles)
+        .flat_map(|cycle| {
+            pattern
+                .iter()
+                .zip(0_u32..)
+                .map(move |(c, slot)| (cycle, slot, *c))
+        })
+        .zip(0_i64..)
+        .map(|((cycle, slot, (open, high, low, close)), i)| {
+            let shift = swing * f64::from(cycle);
+            CandleBar {
+                t_secs: FIRST_BAR_SECS + i * step_secs,
+                open: open + shift,
+                high: high + shift,
+                low: low + shift,
+                close: close + shift,
+                volume: Some(1_000.0 + f64::from(slot) * 100.0),
+            }
+        })
+        .collect();
+    let mut series = Series::from_candles(Candles {
+        bars,
+        quote_currency: Some("USD".to_owned()),
+    })
+    .expect("BUG: the gallery fixture contains candles");
+    series.set_market_open(Some(market_open));
+    series
+}
+
+fn sample_candles(falling: bool) -> [(f64, f64, f64, f64); 6] {
+    if falling {
         [
             (112.0, 113.0, 108.0, 109.0),
             (109.0, 111.0, 105.0, 106.0),
@@ -63,24 +111,6 @@ fn sample_series(market_open: bool, falling: bool) -> Series {
             (110.0, 113.0, 107.0, 109.0),
         ]
     }
-    .into_iter()
-    .zip(0_i32..)
-    .map(|((open, high, low, close), hour)| CandleBar {
-        t_secs: 1_700_000_000 + i64::from(hour) * 3_600,
-        open,
-        high,
-        low,
-        close,
-        volume: Some(1_000.0 + f64::from(hour) * 100.0),
-    })
-    .collect();
-    let mut series = Series::from_candles(Candles {
-        bars,
-        quote_currency: Some("USD".to_owned()),
-    })
-    .expect("BUG: the gallery fixture contains candles");
-    series.set_market_open(Some(market_open));
-    series
 }
 
 fn widget_size(viewport: Viewport) -> WidgetSize {
@@ -99,23 +129,30 @@ fn ticker_single(ctx: &mut SceneCtx, ui: &mut Ui) {
     let market_open = ctx.toggle("Market open", true).get();
     let candlestick = ctx.radio("View", &["Sparkline", "Candlestick"], 0).get() == 1;
     let falling = ctx.radio("Trend", &["Rising", "Falling"], 0).get() == 1;
+    let windows: Vec<&str> = Period::ALL.iter().map(|p| p.window()).collect();
+    let week = Period::ALL
+        .iter()
+        .position(|p| *p == Period::D7)
+        .expect("BUG: Period::ALL holds the week");
+    let period = Period::ALL[ctx.radio("Period", &windows, week).get()];
+    system_settings(ctx);
     ctx.wrapping_flow(
         ui,
         VIEWPORTS.into_iter().map(|(viewport, label)| {
             let size = widget_size(viewport);
             titled(label, (size.width, size.height), move || {
-                let series = sample_series(market_open, falling);
+                let series = sample_series(market_open, falling, period);
                 if candlestick {
                     candlestick::series_view(
                         &series,
                         "AAPL",
-                        Period::D7,
-                        Period::D7.window(),
+                        period,
+                        &period_text(period),
                         None,
                         size,
                     )
                 } else {
-                    sparkline::series_view(&series, "AAPL", Period::D1.window(), None, size)
+                    sparkline::series_view(&series, "AAPL", &period_text(period), None, size)
                 }
             })
         }),

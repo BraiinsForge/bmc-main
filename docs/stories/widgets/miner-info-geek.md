@@ -15,9 +15,9 @@ Add the widget once per miner to watch several at a time.
 
 - The widget shows current hashrate (TH/s), temperature (°C), power consumption (W), miner uptime, the miner's IP
   address, and the current BTC price.
-- Temperature reads as a board-to-chip range (e.g. *61-74*), matching the BOSer miner screen.
-- Uptime reads compactly as days, hours, and minutes (e.g. *2d 3h 57m*), and stays readable at the widest values a
-  long-running miner produces.
+- Temperature reads as a board-to-chip range (e.g. *61–74°C*), matching the BOSer miner screen.
+- Uptime reads compactly as its two largest parts, days and hours or hours and minutes (e.g. *2d 3h*), as the device
+  language writes them, and stays readable at the widest values a long-running miner produces.
 - Rows fill the height of the display rather than packing at the top. Under the widget's icon and name, hairlines part
   the rows; the BMM101 draws this at its frame's size, the smaller screens at their own type size.
 

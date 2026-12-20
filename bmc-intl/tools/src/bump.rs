@@ -36,7 +36,7 @@ use crate::formatjs::CLI_PIN;
 use crate::{console, nix_pin};
 
 /// Every ICU4X crate the workspace declares is required by tilde:
-/// its minor is the one datagen and the CLDR pin are held to.
+/// its minor is the one datagen and the CLDR and Unicode pins are held to.
 /// Each ICU4X crate requires `icu_provider` on the minor it ships,
 /// so `icu_provider`'s tilde holds the undeclared ones too, once `cargo update` names them.
 const ICU4X_PREFIX: &str = "icu";
@@ -51,6 +51,7 @@ const FORMATJS_DECLARED: [&str; 4] = [
 
 const DATAGEN_PIN: &str = "nix/intl/icu4x-datagen.nix";
 const CLDR_PIN: &str = "nix/intl/cldr-json.nix";
+const UNICODE_PIN: &str = "nix/intl/unicode-rscd.nix";
 
 /// Nix's `lib.fakeHash`: a build against it fails, naming the hash it should have been.
 const FAKE_HASH: &str = "sha256-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
@@ -71,20 +72,27 @@ pub fn icu4x(minor: &str, repo: &Path) -> Result<ExitCode, String> {
     let source = locked_version(&datagen_tree.join("Cargo.lock"), "icu_provider_source")?;
     let (_, source_tree) = prefetch(&crate_url("icu_provider_source", &source))?;
     let lib_rs = source_tree.join("src/lib.rs");
-    let cldr_tag = cldr_tag_of(
-        &std::fs::read_to_string(&lib_rs).map_err(|error| console::at(&lib_rs, error))?,
-    )?;
+    let source_lib =
+        std::fs::read_to_string(&lib_rs).map_err(|error| console::at(&lib_rs, error))?;
+    let cldr_tag = tested_tag(&source_lib, "TESTED_CLDR_TAG")?;
     let (cldr_hash, _) = prefetch(&format!(
         "https://github.com/unicode-org/cldr-json/releases/download/{cldr_tag}/cldr-{cldr_tag}-json-full.zip"
     ))?;
+    let unicode_tag = tested_tag(&source_lib, "TESTED_UNICODE_TAG")?;
+    let (unicode_hash, _) = prefetch(&format!(
+        "https://www.unicode.org/Public/{unicode_tag}/ucd/UCD.zip"
+    ))?;
     let datagen_pin = repo.join(DATAGEN_PIN);
     let cldr_pin = repo.join(CLDR_PIN);
+    let unicode_pin = repo.join(UNICODE_PIN);
     for (pin, name) in [
         (&datagen_pin, "version"),
         (&datagen_pin, "hash"),
         (&datagen_pin, "cargoHash"),
         (&cldr_pin, "tag"),
         (&cldr_pin, "hash"),
+        (&unicode_pin, "tag"),
+        (&unicode_pin, "hash"),
     ] {
         nix_pin::get(pin, name)?;
     }
@@ -97,8 +105,10 @@ pub fn icu4x(minor: &str, repo: &Path) -> Result<ExitCode, String> {
     nix_pin::set(&datagen_pin, "cargoHash", &cargo_hash)?;
     nix_pin::set(&cldr_pin, "tag", &cldr_tag)?;
     nix_pin::set(&cldr_pin, "hash", &cldr_hash)?;
+    nix_pin::set(&unicode_pin, "tag", &unicode_tag)?;
+    nix_pin::set(&unicode_pin, "hash", &unicode_hash)?;
     console::ok(&format!(
-        "ICU4X {minor}: icu4x-datagen {datagen}, CLDR {cldr_tag}"
+        "ICU4X {minor}: icu4x-datagen {datagen}, CLDR {cldr_tag}, Unicode {unicode_tag}"
     ));
     Ok(ExitCode::SUCCESS)
 }
@@ -182,14 +192,14 @@ fn newest_in_minor(name: &str, index: &str, minor: &Version) -> Result<Version, 
     })
 }
 
-/// `TESTED_CLDR_TAG` of `icu_provider_source`: the CLDR release it is tested against.
-fn cldr_tag_of(lib_rs: &str) -> Result<String, String> {
+/// A `TESTED_*_TAG` of `icu_provider_source`, such as `TESTED_CLDR_TAG`: the release it is tested against.
+fn tested_tag(lib_rs: &str, constant: &str) -> Result<String, String> {
     lib_rs
-        .split_once("TESTED_CLDR_TAG")
+        .split_once(&format!("const {constant}:"))
         .and_then(|(_, rest)| rest.split_once('=')?.1.trim_start().strip_prefix('"'))
         .and_then(|rest| rest.split_once('"'))
         .map(|(tag, _)| tag.to_owned())
-        .ok_or_else(|| "icu_provider_source declares no TESTED_CLDR_TAG".to_owned())
+        .ok_or_else(|| format!("icu_provider_source declares no {constant}"))
 }
 
 /// The version of every crate under `crates/` in a FormatJS release tree, by name,
@@ -485,6 +495,8 @@ fn vendor_hash(stderr: &str) -> Option<&str> {
 
 #[cfg(test)]
 mod tests {
+    use indoc::indoc;
+
     use super::*;
 
     fn index(releases: &[(&str, bool)]) -> String {
@@ -570,8 +582,25 @@ mod tests {
             "    pub const TESTED_CLDR_TAG: &'static str = \"49.0.0\";\n",
             "    pub const TESTED_CLDR_TAG: &str = \"49.0.0\";\n",
         ] {
-            assert_eq!(cldr_tag_of(declaration), Ok("49.0.0".to_owned()));
+            assert_eq!(
+                tested_tag(declaration, "TESTED_CLDR_TAG"),
+                Ok("49.0.0".to_owned())
+            );
         }
+    }
+
+    #[test]
+    fn a_tag_is_read_from_its_declaration_past_a_mention_with_a_value_of_its_own() {
+        let lib_rs = indoc! {r#"
+            /// Deprecated, see `TESTED_UNICODE_TAG`.
+            #[deprecated(since = "2.3.0")]
+            pub const TESTED_UCD_TAG: &'static str = Self::TESTED_UNICODE_TAG;
+            pub const TESTED_UNICODE_TAG: &'static str = "18.0.0";
+        "#};
+        assert_eq!(
+            tested_tag(lib_rs, "TESTED_UNICODE_TAG"),
+            Ok("18.0.0".to_owned())
+        );
     }
 
     #[test]

@@ -21,8 +21,8 @@
 //! BMM101's 480×320 frame: today's conditions beside its low, high and sun times,
 //! over the forecast for the next four days.
 
+use bmc_wasm_sdk::types::Temperature;
 use bmc_wasm_sdk::*;
-use units::units::DegreeCelsius;
 
 use crate::display;
 use crate::manifest_params::Params;
@@ -56,7 +56,7 @@ const ARROW_BOX: f32 = 12.0;
 const ARROW_WIDTH: f32 = 8.0;
 const ARROW_HEIGHT: f32 = 9.5;
 const SUN_GLYPH: f32 = 16.0;
-const MERIDIEM_SIZE: u32 = 14;
+const DAY_PERIOD_SIZE: u32 = 14;
 
 const RULE_ABOVE: f32 = 12.0;
 const RULE_BELOW: f32 = 15.0;
@@ -162,12 +162,19 @@ fn value(content: String) -> Node {
     label(content, TEXT_SIZE, FontWeight::REGULAR, GRAY_10)
 }
 
-/// A clock reading, with a smaller meridiem beside it on a 12-hour clock.
+/// A clock reading.
+///
+/// On a 12-hour clock its day period is drawn smaller,
+/// in the position the language gives it.
 fn clock(at: Option<SystemTime>, tz: Option<&Tz>) -> Node {
-    let mut parts = vec![value(display::hour_label(at, tz))];
-    if let Some(meridiem) = display::clock_meridiem(at, tz) {
-        parts.push(label(meridiem, MERIDIEM_SIZE, FontWeight::REGULAR, GRAY_40));
-    }
+    let parts = display::clock_pieces(at, tz, format::TimePrecision::Minute)
+        .into_iter()
+        .map(|piece| match piece {
+            display::ClockPiece::Time(time) => value(time),
+            display::ClockPiece::DayPeriod(period) => {
+                label(period, DAY_PERIOD_SIZE, FontWeight::REGULAR, GRAY_40)
+            }
+        });
     row(
         props!(gap: GLYPH_GAP, cross_align: CrossAlign::Center),
         parts,
@@ -194,7 +201,7 @@ fn stat(glyph: Node, caption: &str, reading: Node) -> Node {
 fn stats(weather: &Weather, tz: Option<&Tz>) -> Node {
     let daily = weather.daily.as_ref();
     let today = daily.and_then(|d| d.days.get(d.today_index));
-    let degrees = |pick: fn(&DayForecast) -> DegreeCelsius| {
+    let degrees = |pick: fn(&DayForecast) -> Temperature| {
         display::temperature_or_placeholder(today.map(pick), display::temperature)
     };
     col(
@@ -248,12 +255,12 @@ fn pill(x: f32, cy: f32, width: f32, color: Color) -> [Draw; 3] {
 }
 
 /// The day's low-to-high span on the week's track, and the current temperature on today's.
-fn range_bar(range: &ForecastRange, day: &DayForecast, marker: Option<DegreeCelsius>) -> Node {
+fn range_bar(range: &ForecastRange, day: &DayForecast, marker: Option<Temperature>) -> Node {
     #[expect(
         clippy::cast_possible_truncation,
         reason = "f64 fraction (0..=1) safely narrows to f32 canvas coordinate"
     )]
-    let x_of = |c: DegreeCelsius| (range.fraction(c) as f32) * BAR_WIDTH;
+    let x_of = |c: Temperature| (range.fraction(c) as f32) * BAR_WIDTH;
     let cy = MARKER_RING;
     let (low, high) = (x_of(day.min), x_of(day.max));
     let mut draws: Vec<Draw> = pill(0.0, cy, BAR_WIDTH, TRACK).into();
@@ -270,12 +277,13 @@ fn day_row(
     day: &DayForecast,
     is_today: bool,
     range: &ForecastRange,
-    marker: Option<DegreeCelsius>,
+    marker: Option<Temperature>,
 ) -> Node {
     let name = if is_today {
-        "Today"
+        "Today".to_owned()
     } else {
-        crate::model::weekday_name(&day.time_rfc3339).unwrap_or(display::NOT_AVAILABLE)
+        crate::model::weekday_name(&day.time_rfc3339)
+            .unwrap_or_else(|| display::NOT_AVAILABLE.to_owned())
     };
     row(
         props!(height: DAY_ROW_HEIGHT, cross_align: CrossAlign::Center),
@@ -287,7 +295,16 @@ fn day_row(
                     justify_content: Justify::SpaceBetween
                 ),
                 [
-                    label(name, TEXT_SIZE, FontWeight::SEMIBOLD, GRAY_10),
+                    text(
+                        name,
+                        style!(
+                            size: TEXT_SIZE,
+                            weight: FontWeight::SEMIBOLD,
+                            color: GRAY_10,
+                            line_height: LINE_HEIGHT,
+                            text_transform: TextTransform::FirstLetter,
+                        ),
+                    ),
                     common::weather_icon(weather_code::icon_id(day.weather_code, true), DAY_ICON),
                 ],
             ),

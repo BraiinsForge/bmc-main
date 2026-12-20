@@ -46,9 +46,11 @@ use crate::web::session::missing_session;
 mod alarm;
 mod boser_managed;
 mod boser_upgrade;
+mod date_format;
 mod language;
 mod metadata;
 mod network;
+mod number_format;
 
 /// Binds `$request` to the `ServiceRequest` of `$message`, decoded from its own wire bytes
 /// as the dispatcher hands it over; the bytes and the view live in the caller's scope.

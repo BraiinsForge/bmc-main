@@ -48,8 +48,8 @@
 //!   variant payload:
 //!     Timezone        → u16 len, utf-8 bytes
 //!     TimeFormat      → u8 wire tag
-//!     DateFormat      → u8 wire tag
-//!     NumberFormat    → u8 wire tag
+//!     DateFormat      → u8 wire tag of a [`DateLayout`]
+//!     NumberFormat    → u8 wire tag of a [`NumberStyle`]
 //!     FirstDayOfWeek  → u8 wire tag
 //!     TemperatureUnit → u8 wire tag
 //!     UnitSystem      → u8 wire tag
@@ -57,9 +57,14 @@
 //!                       if present, i64 LE fire_at_utc_ms + u16 LE
 //!                       name_len + utf-8 bytes
 //!     NightMode       → u8 active (0 = inactive, 1 = active)
+//!     Language        → u16 len, utf-8 BCP 47 tag
 //!     InstallableWidgets → u32 len, utf-8 JSON array
 //!     WidgetInstall   → u32 request_id, u8 WidgetInstallStatus wire tag
 //! ```
+//!
+//! A widget built before Follow reads its tag as no value
+//! at all, so the host gives such a widget the fixed layout
+//! or format nearest the language instead.
 
 /// Per-field discriminator tagging each entry in the `system` wire snapshot.
 ///
@@ -82,8 +87,9 @@ pub enum SystemFieldKind {
     UnitSystem = 6,
     NextAlarm = 7,
     NightMode = 8,
-    InstallableWidgets = 9,
-    WidgetInstall = 10,
+    Language = 9,
+    InstallableWidgets = 10,
+    WidgetInstall = 11,
 }
 
 impl TryFrom<u8> for SystemFieldKind {
@@ -102,8 +108,9 @@ impl TryFrom<u8> for SystemFieldKind {
             6 => Ok(Self::UnitSystem),
             7 => Ok(Self::NextAlarm),
             8 => Ok(Self::NightMode),
-            9 => Ok(Self::InstallableWidgets),
-            10 => Ok(Self::WidgetInstall),
+            9 => Ok(Self::Language),
+            10 => Ok(Self::InstallableWidgets),
+            11 => Ok(Self::WidgetInstall),
             _ => Err(tag),
         }
     }
@@ -219,6 +226,15 @@ impl TryFrom<u8> for DateFormat {
     }
 }
 
+impl DateFormat {
+    /// Whether a date this layout writes with names puts the month first: `Jul 14`.
+    /// A year-first layout reads `14 Jul 2025`, as `2025 Jul 14` would scan as a log line.
+    #[must_use]
+    pub fn names_month_first(self) -> bool {
+        self == Self::MDYyyySlash
+    }
+}
+
 /// Group / decimal separator choice.
 /// Wasmi-wire mirror of `bmc_shared_utils::NumberFormat`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -247,6 +263,92 @@ impl TryFrom<u8> for NumberFormat {
             2 => Ok(Self::DotGroupCommaDecimal),
             3 => Ok(Self::SpaceGroupDotDecimal),
             _ => Err(tag),
+        }
+    }
+}
+
+/// How the owner lays dates out: in one fixed layout,
+/// or as the device language writes them.
+///
+/// Wasmi-wire mirror of `bmc_shared_time::DateLayout`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum DateLayout {
+    FollowLanguage,
+    #[cfg_attr(feature = "serde", serde(untagged))]
+    Fixed(DateFormat),
+}
+
+impl Default for DateLayout {
+    fn default() -> Self {
+        Self::Fixed(DateFormat::default())
+    }
+}
+
+impl DateLayout {
+    /// Past every fixed layout's tag.
+    const FOLLOW_LANGUAGE_TAG: u8 = 8;
+
+    #[must_use]
+    pub fn tag(self) -> u8 {
+        match self {
+            Self::FollowLanguage => Self::FOLLOW_LANGUAGE_TAG,
+            Self::Fixed(format) => format as u8,
+        }
+    }
+}
+
+impl TryFrom<u8> for DateLayout {
+    type Error = u8;
+
+    fn try_from(tag: u8) -> Result<Self, Self::Error> {
+        match tag {
+            Self::FOLLOW_LANGUAGE_TAG => Ok(Self::FollowLanguage),
+            fixed => DateFormat::try_from(fixed).map(Self::Fixed),
+        }
+    }
+}
+
+/// How the owner writes a number's digits: in one fixed format,
+/// or as the device language does.
+///
+/// Wasmi-wire mirror of `bmc_shared_utils::NumberStyle`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "snake_case"))]
+pub enum NumberStyle {
+    FollowLanguage,
+    #[cfg_attr(feature = "serde", serde(untagged))]
+    Fixed(NumberFormat),
+}
+
+impl Default for NumberStyle {
+    fn default() -> Self {
+        Self::Fixed(NumberFormat::default())
+    }
+}
+
+impl NumberStyle {
+    /// Past every fixed format's tag.
+    const FOLLOW_LANGUAGE_TAG: u8 = 4;
+
+    #[must_use]
+    pub fn tag(self) -> u8 {
+        match self {
+            Self::FollowLanguage => Self::FOLLOW_LANGUAGE_TAG,
+            Self::Fixed(format) => format as u8,
+        }
+    }
+}
+
+impl TryFrom<u8> for NumberStyle {
+    type Error = u8;
+
+    fn try_from(tag: u8) -> Result<Self, Self::Error> {
+        match tag {
+            Self::FOLLOW_LANGUAGE_TAG => Ok(Self::FollowLanguage),
+            fixed => NumberFormat::try_from(fixed).map(Self::Fixed),
         }
     }
 }
@@ -339,7 +441,64 @@ impl TryFrom<u8> for UnitSystem {
     }
 }
 
-// Wire → domain conversions, feature-gated so the wasm SDK path stays formato-free.
+// Conversions to and from the domain types,
+// feature-gated so the wasm SDK path stays formato-free.
+#[cfg(feature = "host")]
+impl From<bmc_shared_time::time::DateFormat> for DateFormat {
+    fn from(value: bmc_shared_time::time::DateFormat) -> Self {
+        use bmc_shared_time::time::DateFormat as Domain;
+        match value {
+            Domain::DdMmYyyyDot => Self::DdMmYyyyDot,
+            Domain::DdMmYyyySlash => Self::DdMmYyyySlash,
+            Domain::DMYyyySlash => Self::DMYyyySlash,
+            Domain::MDYyyySlash => Self::MDYyyySlash,
+            Domain::DdMmYyyyDash => Self::DdMmYyyyDash,
+            Domain::YyyyMDSlash => Self::YyyyMDSlash,
+            Domain::YyyyMmDdDot => Self::YyyyMmDdDot,
+            Domain::YyyyMmDdDash => Self::YyyyMmDdDash,
+        }
+    }
+}
+
+#[cfg(feature = "host")]
+impl From<DateFormat> for bmc_shared_time::time::DateFormat {
+    fn from(value: DateFormat) -> Self {
+        match value {
+            DateFormat::DdMmYyyyDot => Self::DdMmYyyyDot,
+            DateFormat::DdMmYyyySlash => Self::DdMmYyyySlash,
+            DateFormat::DMYyyySlash => Self::DMYyyySlash,
+            DateFormat::MDYyyySlash => Self::MDYyyySlash,
+            DateFormat::DdMmYyyyDash => Self::DdMmYyyyDash,
+            DateFormat::YyyyMDSlash => Self::YyyyMDSlash,
+            DateFormat::YyyyMmDdDot => Self::YyyyMmDdDot,
+            DateFormat::YyyyMmDdDash => Self::YyyyMmDdDash,
+        }
+    }
+}
+
+#[cfg(feature = "host")]
+impl From<TimeFormat> for bmc_shared_time::time::TimeSystem {
+    fn from(value: TimeFormat) -> Self {
+        match value {
+            TimeFormat::Hour12 => Self::Hour12,
+            TimeFormat::Hour24 => Self::Hour24,
+        }
+    }
+}
+
+#[cfg(feature = "host")]
+impl From<bmc_shared_utils::number_format::NumberFormat> for NumberFormat {
+    fn from(value: bmc_shared_utils::number_format::NumberFormat) -> Self {
+        use bmc_shared_utils::number_format::NumberFormat as Domain;
+        match value {
+            Domain::SpaceGroupCommaDecimal => Self::SpaceGroupCommaDecimal,
+            Domain::CommaGroupDotDecimal => Self::CommaGroupDotDecimal,
+            Domain::DotGroupCommaDecimal => Self::DotGroupCommaDecimal,
+            Domain::SpaceGroupDotDecimal => Self::SpaceGroupDotDecimal,
+        }
+    }
+}
+
 #[cfg(feature = "host")]
 impl From<NumberFormat> for bmc_shared_utils::number_format::NumberFormat {
     fn from(value: NumberFormat) -> Self {
@@ -348,6 +507,48 @@ impl From<NumberFormat> for bmc_shared_utils::number_format::NumberFormat {
             NumberFormat::CommaGroupDotDecimal => Self::CommaGroupDotDecimal,
             NumberFormat::DotGroupCommaDecimal => Self::DotGroupCommaDecimal,
             NumberFormat::SpaceGroupDotDecimal => Self::SpaceGroupDotDecimal,
+        }
+    }
+}
+
+#[cfg(feature = "host")]
+impl From<bmc_shared_time::time::DateLayout> for DateLayout {
+    fn from(value: bmc_shared_time::time::DateLayout) -> Self {
+        use bmc_shared_time::time::DateLayout as Domain;
+        match value {
+            Domain::FollowLanguage => Self::FollowLanguage,
+            Domain::Fixed(format) => Self::Fixed(format.into()),
+        }
+    }
+}
+
+#[cfg(feature = "host")]
+impl From<DateLayout> for bmc_shared_time::time::DateLayout {
+    fn from(value: DateLayout) -> Self {
+        match value {
+            DateLayout::FollowLanguage => Self::FollowLanguage,
+            DateLayout::Fixed(format) => Self::Fixed(format.into()),
+        }
+    }
+}
+
+#[cfg(feature = "host")]
+impl From<bmc_shared_utils::number_format::NumberStyle> for NumberStyle {
+    fn from(value: bmc_shared_utils::number_format::NumberStyle) -> Self {
+        use bmc_shared_utils::number_format::NumberStyle as Domain;
+        match value {
+            Domain::FollowLanguage => Self::FollowLanguage,
+            Domain::Fixed(format) => Self::Fixed(format.into()),
+        }
+    }
+}
+
+#[cfg(feature = "host")]
+impl From<NumberStyle> for bmc_shared_utils::number_format::NumberStyle {
+    fn from(value: NumberStyle) -> Self {
+        match value {
+            NumberStyle::FollowLanguage => Self::FollowLanguage,
+            NumberStyle::Fixed(format) => Self::Fixed(format.into()),
         }
     }
 }
@@ -436,17 +637,44 @@ impl Snapshot {
     }
 
     #[must_use]
-    pub fn date_format(&self) -> Option<DateFormat> {
+    pub fn date_layout(&self) -> Option<DateLayout> {
         self.find(SystemFieldKind::DateFormat)
             .and_then(read_u8_tag)
-            .and_then(|t| DateFormat::try_from(t).ok())
+            .and_then(|t| DateLayout::try_from(t).ok())
+    }
+
+    /// `None` under Follow as well.
+    #[must_use]
+    #[deprecated(note = "use `date_layout`, which also says when dates follow the language")]
+    pub fn date_format(&self) -> Option<DateFormat> {
+        match self.date_layout()? {
+            DateLayout::Fixed(format) => Some(format),
+            DateLayout::FollowLanguage => None,
+        }
     }
 
     #[must_use]
-    pub fn number_format(&self) -> Option<NumberFormat> {
+    pub fn number_style(&self) -> Option<NumberStyle> {
         self.find(SystemFieldKind::NumberFormat)
             .and_then(read_u8_tag)
-            .and_then(|t| NumberFormat::try_from(t).ok())
+            .and_then(|t| NumberStyle::try_from(t).ok())
+    }
+
+    /// `None` under Follow as well.
+    #[must_use]
+    #[deprecated(note = "use `number_style`, which also says when numbers follow the language")]
+    pub fn number_format(&self) -> Option<NumberFormat> {
+        match self.number_style()? {
+            NumberStyle::Fixed(format) => Some(format),
+            NumberStyle::FollowLanguage => None,
+        }
+    }
+
+    /// The device language as a canonical BCP 47 tag: `zh`, `en-GB`.
+    #[must_use]
+    pub fn language(&self) -> Option<&str> {
+        self.find(SystemFieldKind::Language)
+            .and_then(|payload| read_str(payload))
     }
 
     #[must_use]
@@ -558,7 +786,7 @@ impl Snapshot {
 /// Reads from `bytes` starting at `offset`. Returns `None` on truncation.
 fn entry_payload_len(bytes: &[u8], offset: usize, kind: SystemFieldKind) -> Option<usize> {
     match kind {
-        SystemFieldKind::Timezone => {
+        SystemFieldKind::Timezone | SystemFieldKind::Language => {
             let len = u16::from_le_bytes(*bytes.get(offset..)?.first_chunk::<2>()?) as usize;
             Some(2 + len)
         }
@@ -636,19 +864,29 @@ impl SnapshotBuilder {
     }
 
     #[must_use]
-    pub fn date_format(mut self, d: DateFormat) -> Self {
+    pub fn date_layout(mut self, layout: DateLayout) -> Self {
         self.count += 1;
         self.out.push(SystemFieldKind::DateFormat as u8);
-        self.out.push(d as u8);
+        self.out.push(layout.tag());
         self
     }
 
     #[must_use]
-    pub fn number_format(mut self, n: NumberFormat) -> Self {
+    pub fn date_format(self, d: DateFormat) -> Self {
+        self.date_layout(DateLayout::Fixed(d))
+    }
+
+    #[must_use]
+    pub fn number_style(mut self, style: NumberStyle) -> Self {
         self.count += 1;
         self.out.push(SystemFieldKind::NumberFormat as u8);
-        self.out.push(n as u8);
+        self.out.push(style.tag());
         self
+    }
+
+    #[must_use]
+    pub fn number_format(self, n: NumberFormat) -> Self {
+        self.number_style(NumberStyle::Fixed(n))
     }
 
     #[must_use]
@@ -703,6 +941,17 @@ impl SnapshotBuilder {
         self
     }
 
+    /// Takes a canonical BCP 47 tag: `zh`, `en-GB`.
+    #[must_use]
+    pub fn language(mut self, tag: &str) -> Self {
+        self.count += 1;
+        self.out.push(SystemFieldKind::Language as u8);
+        let len = u16::try_from(tag.len()).expect("BUG: a language tag fits in u16");
+        self.out.extend_from_slice(&len.to_le_bytes());
+        self.out.extend_from_slice(tag.as_bytes());
+        self
+    }
+
     #[must_use]
     pub fn installable_widgets(mut self, json: &str) -> Self {
         self.count += 1;
@@ -737,351 +986,4 @@ impl SnapshotBuilder {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn system_field_kind_round_trips_every_tag() {
-        let expected = [
-            (0, SystemFieldKind::Timezone),
-            (1, SystemFieldKind::TimeFormat),
-            (2, SystemFieldKind::DateFormat),
-            (3, SystemFieldKind::NumberFormat),
-            (4, SystemFieldKind::FirstDayOfWeek),
-            (5, SystemFieldKind::TemperatureUnit),
-            (6, SystemFieldKind::UnitSystem),
-            (7, SystemFieldKind::NextAlarm),
-            (8, SystemFieldKind::NightMode),
-            (9, SystemFieldKind::InstallableWidgets),
-            (10, SystemFieldKind::WidgetInstall),
-        ];
-        for (tag, variant) in expected {
-            assert_eq!(
-                SystemFieldKind::try_from(tag)
-                    .expect("BUG: tag in test table must round-trip to its variant"),
-                variant
-            );
-            assert_eq!(variant as u8, tag);
-        }
-        assert_eq!(SystemFieldKind::try_from(11), Err(11));
-        assert_eq!(SystemFieldKind::try_from(255), Err(255));
-    }
-
-    #[test]
-    fn time_format_round_trips_every_tag() {
-        for (tag, variant) in [(0, TimeFormat::Hour12), (1, TimeFormat::Hour24)] {
-            assert_eq!(
-                TimeFormat::try_from(tag)
-                    .expect("BUG: tag in test table must round-trip to its variant"),
-                variant
-            );
-            assert_eq!(variant as u8, tag);
-        }
-        assert_eq!(TimeFormat::try_from(2), Err(2));
-    }
-
-    #[test]
-    fn date_format_round_trips_every_tag() {
-        let expected = [
-            (0, DateFormat::DdMmYyyyDot),
-            (1, DateFormat::DdMmYyyySlash),
-            (2, DateFormat::DMYyyySlash),
-            (3, DateFormat::MDYyyySlash),
-            (4, DateFormat::DdMmYyyyDash),
-            (5, DateFormat::YyyyMDSlash),
-            (6, DateFormat::YyyyMmDdDot),
-            (7, DateFormat::YyyyMmDdDash),
-        ];
-        for (tag, variant) in expected {
-            assert_eq!(
-                DateFormat::try_from(tag)
-                    .expect("BUG: tag in test table must round-trip to its variant"),
-                variant
-            );
-            assert_eq!(variant as u8, tag);
-        }
-        assert_eq!(DateFormat::try_from(8), Err(8));
-    }
-
-    #[test]
-    fn number_format_round_trips_every_tag() {
-        let expected = [
-            (0, NumberFormat::SpaceGroupCommaDecimal),
-            (1, NumberFormat::CommaGroupDotDecimal),
-            (2, NumberFormat::DotGroupCommaDecimal),
-            (3, NumberFormat::SpaceGroupDotDecimal),
-        ];
-        for (tag, variant) in expected {
-            assert_eq!(
-                NumberFormat::try_from(tag)
-                    .expect("BUG: tag in test table must round-trip to its variant"),
-                variant
-            );
-            assert_eq!(variant as u8, tag);
-        }
-        assert_eq!(NumberFormat::try_from(4), Err(4));
-    }
-
-    #[test]
-    fn weekday_round_trips_every_tag() {
-        let expected = [
-            (1, Weekday::Monday),
-            (2, Weekday::Tuesday),
-            (3, Weekday::Wednesday),
-            (4, Weekday::Thursday),
-            (5, Weekday::Friday),
-            (6, Weekday::Saturday),
-            (7, Weekday::Sunday),
-        ];
-        for (tag, variant) in expected {
-            assert_eq!(
-                Weekday::try_from(tag)
-                    .expect("BUG: tag in test table must round-trip to its variant"),
-                variant
-            );
-            assert_eq!(variant as u8, tag);
-        }
-        assert_eq!(Weekday::try_from(0), Err(0));
-        assert_eq!(Weekday::try_from(8), Err(8));
-    }
-
-    #[test]
-    fn temperature_unit_round_trips_every_tag() {
-        for (tag, variant) in [
-            (0, TemperatureUnit::Celsius),
-            (1, TemperatureUnit::Fahrenheit),
-        ] {
-            assert_eq!(
-                TemperatureUnit::try_from(tag)
-                    .expect("BUG: tag in test table must round-trip to its variant"),
-                variant
-            );
-            assert_eq!(variant as u8, tag);
-        }
-        assert_eq!(TemperatureUnit::try_from(2), Err(2));
-    }
-
-    #[test]
-    fn unit_system_round_trips_every_tag() {
-        for (tag, variant) in [(0, UnitSystem::Metric), (1, UnitSystem::Imperial)] {
-            assert_eq!(
-                UnitSystem::try_from(tag)
-                    .expect("BUG: tag in test table must round-trip to its variant"),
-                variant
-            );
-            assert_eq!(variant as u8, tag);
-        }
-        assert_eq!(UnitSystem::try_from(2), Err(2));
-    }
-
-    #[test]
-    fn default_snapshot_yields_none_on_every_field() {
-        let s = Snapshot::default();
-        assert_eq!(s.timezone(), None);
-        assert_eq!(s.time_format(), None);
-        assert_eq!(s.date_format(), None);
-        assert_eq!(s.number_format(), None);
-        assert_eq!(s.first_day_of_week(), None);
-        assert_eq!(s.temperature_unit(), None);
-        assert_eq!(s.unit_system(), None);
-        assert_eq!(s.next_alarm(), None);
-        assert_eq!(s.night_mode(), None);
-    }
-
-    #[test]
-    fn each_field_decodes_its_own_entry() {
-        struct Fields {
-            timezone: &'static str,
-            time: TimeFormat,
-            date: DateFormat,
-            number: NumberFormat,
-            weekday: Weekday,
-            temperature: TemperatureUnit,
-            units: UnitSystem,
-            alarm: (i64, &'static str),
-            night: bool,
-        }
-
-        // The two-valued fields take the patterns 001, 010, 100 and 011 across the three,
-        // apart from each other and from the nonzero bytes `night_mode` would misread as true.
-        // The other fields change too, so a reader that ignores its entry fails.
-        let snapshots = [
-            Fields {
-                timezone: "Europe/Bratislava",
-                time: TimeFormat::Hour12,
-                date: DateFormat::YyyyMmDdDot,
-                number: NumberFormat::SpaceGroupDotDecimal,
-                weekday: Weekday::Sunday,
-                temperature: TemperatureUnit::Celsius,
-                units: UnitSystem::Imperial,
-                alarm: (1_700_000_000_000, "Wake up"),
-                night: false,
-            },
-            Fields {
-                timezone: "America/New_York",
-                time: TimeFormat::Hour12,
-                date: DateFormat::DdMmYyyyDash,
-                number: NumberFormat::DotGroupCommaDecimal,
-                weekday: Weekday::Friday,
-                temperature: TemperatureUnit::Fahrenheit,
-                units: UnitSystem::Metric,
-                alarm: (1_800_000_000_000, "Stand-up"),
-                night: true,
-            },
-            Fields {
-                timezone: "Asia/Tokyo",
-                time: TimeFormat::Hour24,
-                date: DateFormat::YyyyMDSlash,
-                number: NumberFormat::SpaceGroupDotDecimal,
-                weekday: Weekday::Saturday,
-                temperature: TemperatureUnit::Celsius,
-                units: UnitSystem::Metric,
-                alarm: (1_900_000_000_000, "Lunch"),
-                night: true,
-            },
-        ];
-        for fields in snapshots {
-            let s = SnapshotBuilder::new()
-                .timezone(fields.timezone)
-                .time_format(fields.time)
-                .date_format(fields.date)
-                .number_format(fields.number)
-                .first_day_of_week(fields.weekday)
-                .temperature_unit(fields.temperature)
-                .unit_system(fields.units)
-                .next_alarm_some(fields.alarm.0, fields.alarm.1)
-                .night_mode(fields.night)
-                .build();
-            assert_eq!(s.timezone(), Some(fields.timezone));
-            assert_eq!(s.time_format(), Some(fields.time));
-            assert_eq!(s.date_format(), Some(fields.date));
-            assert_eq!(s.number_format(), Some(fields.number));
-            assert_eq!(s.first_day_of_week(), Some(fields.weekday));
-            assert_eq!(s.temperature_unit(), Some(fields.temperature));
-            assert_eq!(s.unit_system(), Some(fields.units));
-            let next = s
-                .next_alarm()
-                .expect("BUG: every snapshot here encodes an alarm");
-            assert_eq!((next.fire_at_utc_ms, next.name), fields.alarm);
-            assert_eq!(s.night_mode(), Some(fields.night));
-        }
-    }
-
-    #[test]
-    fn night_mode_inactive_decodes_false() {
-        let s = SnapshotBuilder::new().night_mode(false).build();
-        assert_eq!(s.night_mode(), Some(false));
-    }
-
-    #[test]
-    fn night_mode_missing_entry_returns_none() {
-        // No NightMode entry — accessor must yield None.
-        let s = SnapshotBuilder::new()
-            .timezone("UTC")
-            .next_alarm_none()
-            .build();
-        assert_eq!(s.night_mode(), None);
-    }
-
-    #[test]
-    fn next_alarm_none_returns_none() {
-        let s = SnapshotBuilder::new().next_alarm_none().build();
-        assert_eq!(s.next_alarm(), None);
-    }
-
-    #[test]
-    fn next_alarm_rejects_invalid_present_byte() {
-        // Wire spec: 0 = None, 1 = Some. A non-{0,1} present byte
-        // must yield None rather than fabricate an alarm out of garbage.
-        // Guards against a one-bit flip in the byte stream materialising
-        // a phantom alarm.
-        for present in [2_u8, 7, 42, 255] {
-            let mut bytes = SnapshotBuilder::new()
-                .next_alarm_some(1_700_000_000_000, "garbage")
-                .build_bytes();
-            // Locate and overwrite the present byte (the byte after
-            // SystemFieldKind::NextAlarm in the stream).
-            let tag = SystemFieldKind::NextAlarm as u8;
-            let tag_idx = bytes
-                .iter()
-                .position(|&b| b == tag)
-                .expect("BUG: builder emitted NextAlarm tag");
-            bytes[tag_idx + 1] = present;
-            let s = Snapshot::from_bytes(bytes);
-            assert_eq!(
-                s.next_alarm(),
-                None,
-                "present byte {present} must reject as None"
-            );
-        }
-    }
-
-    #[test]
-    fn truncated_buffer_yields_none_past_the_cut() {
-        let mut bytes = SnapshotBuilder::new()
-            .timezone("Europe/Bratislava")
-            .time_format(TimeFormat::Hour12)
-            .build_bytes();
-        bytes.truncate(bytes.len() - 1);
-        let s = Snapshot::from_bytes(bytes);
-        // Timezone fits before the truncation.
-        // time_format can't be reached after the truncation
-        // removes its payload byte, so the accessor yields None.
-        assert_eq!(s.timezone(), Some("Europe/Bratislava"));
-        assert_eq!(s.time_format(), None);
-    }
-
-    #[test]
-    fn install_fields_read_back_after_the_older_fields() {
-        let s = SnapshotBuilder::new()
-            .night_mode(true)
-            .installable_widgets(r#"[{"package":"weather"}]"#)
-            .widget_install(7, WidgetInstallStatus::NeedsFirmware)
-            .build();
-        assert_eq!(s.installable_widgets(), Some(r#"[{"package":"weather"}]"#));
-        assert_eq!(
-            s.widget_install(),
-            Some(WidgetInstallView {
-                request_id: 7,
-                status: WidgetInstallStatus::NeedsFirmware,
-            })
-        );
-    }
-
-    #[test]
-    fn every_install_status_reads_back_from_its_tag() {
-        use WidgetInstallStatus as S;
-        for status in [
-            S::Accepted,
-            S::Succeeded,
-            S::Failed,
-            S::NeedsFirmware,
-            S::Busy,
-            S::Unavailable,
-            S::Declined,
-            S::Blocked,
-        ] {
-            assert_eq!(S::try_from(status as u8), Ok(status));
-        }
-    }
-
-    #[test]
-    fn blocked_round_trips_through_the_wire() {
-        assert_eq!(
-            WidgetInstallStatus::try_from(7),
-            Ok(WidgetInstallStatus::Blocked)
-        );
-        assert_eq!(WidgetInstallStatus::try_from(8), Err(8));
-    }
-
-    #[test]
-    fn an_unknown_install_status_reads_as_absent() {
-        let mut bytes = SnapshotBuilder::new()
-            .widget_install(7, WidgetInstallStatus::Busy)
-            .build_bytes();
-        *bytes
-            .last_mut()
-            .expect("BUG: the entry ends in its status byte") = 200;
-        assert_eq!(Snapshot::from_bytes(bytes).widget_install(), None);
-    }
-}
+mod tests;

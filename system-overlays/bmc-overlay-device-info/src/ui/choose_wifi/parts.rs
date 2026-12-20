@@ -25,9 +25,9 @@ use bmc_net_types::wifi::SignalStrength;
 use bmc_render::gpu::SC_SCRIPTS;
 use bmc_render::ui::{
     AnimProperty, Color, CrossAlign, Draw, Easing, Fill, FontWeight, Interpolation, Justify,
-    LoopMode, Node, PathPaint, PropsData, QrStyle, SkeletonData, SkeletonKind, StyleResult,
-    TRANSPARENT, TextAlign, TextOverflow, TextStyle, canvas, col, fixed_height, row, text,
-    touchable,
+    LoopMode, Node, PathPaint, PropsData, QrStyle, SkeletonData, SkeletonKind, SpanOverrides,
+    StyleResult, TRANSPARENT, TextAlign, TextOverflow, TextStyle, canvas, col, fixed_height, row,
+    text, touchable,
 };
 use bmc_system_overlay::{WifiConnectDeclineReason, WifiConnectDeclined, WifiScanEntry};
 use unicode_script::UnicodeScript;
@@ -1110,7 +1110,7 @@ pub(super) fn grown(style: TextStyle) -> StyleResult {
             width: 1.0,
             ..PropsData::default()
         },
-        None,
+        SpanOverrides::default(),
     )
 }
 

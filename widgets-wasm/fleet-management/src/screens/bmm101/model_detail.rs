@@ -21,16 +21,14 @@
 //! One model's devices on BMM101: hostname, hashrate, its trend and efficiency.
 //! Power and temperatures stay Deck-only; the panel has no room for them.
 
-use bmc_wasm_sdk::types::MiningEfficiency;
 use bmc_wasm_sdk::*;
 
 use crate::screens::bmm101::{
     Bmm101, ROW_FONT, back_header, frame, head, name_text, paged, sparkline, value_text,
 };
 use crate::screens::model_detail::{DeviceRow, ModelDetailViewData};
-use crate::screens::parts::{
-    Cell, Column, Fit, UNAVAILABLE, column_table, icon, pager, si_parts_or_dash, status_glyph,
-};
+use crate::screens::parts::{Cell, Column, Fit, column_table, icon, pager, status_glyph};
+use crate::screens::reading;
 use crate::summary::DeviceStatus;
 use crate::view::PagerScope;
 
@@ -42,23 +40,14 @@ pub fn model_detail_view(m: Bmm101, data: &ModelDetailViewData) -> Node {
     // which a page of nothing but errors would push off the card.
     let hashrate = |r: &DeviceRow| {
         Cell::Node(if r.delivering() {
-            let (v, u) = si_parts_or_dash(r.hashrate.map(|h| h.format_si_parts(3)));
-            value_text(m, &v, &u)
+            value_text(m, &reading::hashrate(r.hashrate))
         } else {
             status_banner(m, r.status)
         })
     };
     let spark = |r: &DeviceRow| r.figures(|| sparkline(m, &r.series, data.window));
-    let efficiency = |r: &DeviceRow| {
-        r.figures(|| {
-            value_text(
-                m,
-                &r.efficiency
-                    .map_or_else(|| UNAVAILABLE.to_owned(), |e| e.format_value(1)),
-                r.efficiency.map_or("", |_| MiningEfficiency::UNIT),
-            )
-        })
-    };
+    let efficiency =
+        |r: &DeviceRow| r.figures(|| value_text(m, &reading::efficiency(r.efficiency, 1)));
     let columns = vec![
         Column::single(head(m, "Hostname"), Fit::Grow, &host),
         Column::single(head(m, "Hashrate"), Fit::End, &hashrate),

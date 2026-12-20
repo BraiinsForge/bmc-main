@@ -47,7 +47,7 @@ pub use backend::DisplayInfo as RuntimeDisplayInfo;
 pub use backend::{
     EntryPolicy, FetchInterceptor, FetchObserver, InterceptedReply, RenderStatus,
     RendererAssetRestorationObservation, RendererAssetSuspensionObservation, RuntimeConfig,
-    RuntimeResourceLimits, TargetContents, WasmWidgetModule, WasmWidgetRuntime,
+    RuntimeResourceLimits, SystemDelivered, TargetContents, WasmWidgetModule, WasmWidgetRuntime,
 };
 #[cfg(any(test, feature = "hermetic-host"))]
 pub use backend::{GuestLogSink, GuestPanic, TestExportError};

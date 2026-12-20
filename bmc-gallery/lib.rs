@@ -44,7 +44,7 @@ const EMPTY_SET: &[u8] = include_bytes!("assets/no-languages.svg");
 /// the bar's font has no Han glyphs for an endonym, and the tag is what a capture recipe names anyway.
 /// Last comes `und`, a device that offers no languages.
 static LANGUAGE_BUTTONS: LazyLock<Vec<(String, Icon, Language)>> = LazyLock::new(|| {
-    let offered = kit::language::offered();
+    let offered = kit::language::languages();
     let translations = Translations::shared();
     let no_languages = *kit::language::NO_LANGUAGES;
     let no_languages_button = (no_languages.tag(), Icon::from_svg(EMPTY_SET), no_languages);

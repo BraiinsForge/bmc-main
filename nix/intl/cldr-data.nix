@@ -18,10 +18,12 @@
 # under any terms, and such a grant shall be considered distinct from
 # the grant above.
 
-# Fails when a committed file cut from the pinned CLDR differs
-# from what the tooling writes now: the base blob and English's
-# unit patterns every binary embeds, each profile pack's blob
-# and unit patterns, and the tests' `es-MX` blob.
+# Fails when a committed file cut from the pinned CLDR and Unicode data differs
+# from what the tooling writes now: the base blob and English's unit patterns
+# every binary embeds, the unit ids `CldrUnit` lists, each profile and test pack's
+# blob and unit patterns, each test blob under `bmc-intl/core/fixtures/`,
+# and the Unicode notice and marker list beside each,
+# the pseudo-locale pack's copies included.
 { lib, runCommand, delta, intl-cldr-blob, intl-tools, cldr-json }:
 
 runCommand "intl-cldr-data"
@@ -31,8 +33,14 @@ runCommand "intl-cldr-data"
     fileset = lib.fileset.unions [
       ../../assets/intl/cldr-base.postcard
       ../../assets/intl/units-base.postcard
+      ../../bmc-intl/figure/src/cldr_units.rs
+      (lib.fileset.maybeMissing ../../assets/intl/LICENSE-unicode)
+      (lib.fileset.maybeMissing ../../assets/intl/cldr.markers)
+      (lib.fileset.maybeMissing ../../assets/intl/pseudo/en-XA/LICENSE-unicode)
+      (lib.fileset.maybeMissing ../../assets/intl/pseudo/en-XA/cldr.markers)
       ../../assets/intl/profile-languages
-      ../../bmc-intl/core/fixtures/es-MX/cldr.postcard
+      ../../assets/intl/test-languages
+      ../../bmc-intl/core/fixtures
     ];
   };
   nativeBuildInputs = [ delta intl-cldr-blob intl-tools ];
@@ -49,7 +57,7 @@ runCommand "intl-cldr-data"
     # as `icu4x-datagen` writes blobs but cannot read one back.
     compare() {
       if ! cmp -s "$2" "$src/$1"; then
-        echo "$1 is not what the pinned CLDR gives now: run \`just intl::$3\`"
+        echo "$1 is not what the pinned CLDR and Unicode data give now: run \`just intl::$3\`"
         echo "  committed: $(size "$src/$1"), fresh: $(size "$2")"
         if [ -n "''${4:-}" ]; then "$4" "$src/$1" "$2"; fi
         status=1
@@ -69,22 +77,42 @@ runCommand "intl-cldr-data"
         --width=variable --line-numbers committed.json fresh.json) || true
     }
 
+    text_diff() {
+      diff -u "$1" "$2" || true
+    }
+
+    # COMMITTED_DIR FRESH_DIR RECIPE: the files `intl-cldr-blob` writes beside a blob.
+    beside() {
+      for file in LICENSE-unicode cldr.markers; do
+        compare "$1/$file" "$2/$file" "$3" text_diff
+      done
+    }
+
     quiet() {
       "$@" >"$TMPDIR/tool.log" 2>&1 || { cat "$TMPDIR/tool.log"; exit 1; }
     }
 
-    quiet intl-cldr-blob en "$TMPDIR/base.postcard"
-    compare assets/intl/cldr-base.postcard "$TMPDIR/base.postcard" cldr-data
+    quiet intl-cldr-blob en "$TMPDIR/base/cldr.postcard"
+    compare assets/intl/cldr-base.postcard "$TMPDIR/base/cldr.postcard" cldr-data
+    beside assets/intl "$TMPDIR/base" cldr-data
+    beside assets/intl/pseudo/en-XA "$TMPDIR/base" cldr-data
 
-    quiet intl cldr-units en "$TMPDIR/units-base.postcard"
-    compare assets/intl/units-base.postcard "$TMPDIR/units-base.postcard" cldr-data units_diff
+    quiet intl cldr-units en "$TMPDIR/base/units.postcard"
+    compare assets/intl/units-base.postcard "$TMPDIR/base/units.postcard" cldr-data units_diff
 
-    quiet intl-cldr-blob es-MX "$TMPDIR/es-MX.postcard"
-    compare bmc-intl/core/fixtures/es-MX/cldr.postcard "$TMPDIR/es-MX.postcard" fixture-data
+    quiet intl cldr-unit-enum "$TMPDIR/base/cldr_units.rs"
+    compare bmc-intl/figure/src/cldr_units.rs "$TMPDIR/base/cldr_units.rs" cldr-data text_diff
 
-    for pack in "$src"/assets/intl/profile-languages/*/; do
+    for fixture in "$src"/bmc-intl/core/fixtures/*/; do
+      key="$(basename "$fixture")"
+      quiet intl-cldr-blob "$key" "$TMPDIR/$key/cldr.postcard"
+      compare "bmc-intl/core/fixtures/$key/cldr.postcard" "$TMPDIR/$key/cldr.postcard" fixture-data
+      beside "bmc-intl/core/fixtures/$key" "$TMPDIR/$key" fixture-data
+    done
+
+    for pack in "$src"/assets/intl/profile-languages/*/ "$src"/assets/intl/test-languages/*/; do
       key="$(basename "$pack")"
-      dir="assets/intl/profile-languages/$key"
+      dir="assets/intl/$(basename "$(dirname "$pack")")/$key"
 
       fresh="$TMPDIR/packs/$key"
       mkdir -p "$fresh"
@@ -94,6 +122,7 @@ runCommand "intl-cldr-data"
 
       compare "$dir/cldr.postcard" "$fresh/cldr.postcard" "pack-data $dir"
       compare "$dir/units.postcard" "$fresh/units.postcard" "pack-data $dir" units_diff
+      beside "$dir" "$fresh" "pack-data $dir"
     done
 
     touch "$out"

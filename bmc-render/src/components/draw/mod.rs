@@ -1065,6 +1065,7 @@ fn render_draw_inner(
             }
         }
         Draw::Text { x, y, text, style } => {
+            let text = &*anim_ctx.intl.cased(text, style.text_transform);
             let rx = cx + *x + offset_x;
             let ry = cy + *y + offset_y;
             let mut render_style = *style;
@@ -1097,6 +1098,7 @@ fn render_draw_inner(
             text,
             style,
         } => {
+            let text = &*anim_ctx.intl.cased(text, style.text_transform);
             let rx = cx + *local_cx + offset_x;
             let ry = cy + *local_cy + offset_y;
             let mut render_style = *style;
@@ -1150,6 +1152,7 @@ fn render_draw_inner(
             text,
             style,
         } => {
+            let text = &*anim_ctx.intl.cased(text, style.text_transform);
             let rx = cx + *x + offset_x;
             let ry = cy + *y + offset_y;
             let bw = *box_width * scale;

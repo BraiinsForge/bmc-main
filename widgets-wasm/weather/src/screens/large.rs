@@ -46,7 +46,7 @@ struct LargeMetrics {
     stat_glyph_size: f32,
     stat_label_font_size: u32,
     stat_value_font_size: u32,
-    stat_meridiem_font_size: u32,
+    stat_day_period_font_size: u32,
     forecast_gap: f32,
     forecast_label_font_size: u32,
     forecast_icon_size: f32,
@@ -76,7 +76,7 @@ impl LargeMetrics {
             stat_glyph_size: 24.0 * fit,
             stat_label_font_size: scale_font(24, fit),
             stat_value_font_size: scale_font(32, fit),
-            stat_meridiem_font_size: scale_font(20, fit),
+            stat_day_period_font_size: scale_font(20, fit),
             forecast_gap: 12.0 * fit,
             forecast_label_font_size: scale_font(24, fit),
             forecast_icon_size: 40.0 * fit,
@@ -227,11 +227,11 @@ fn stats_panel(weather: &crate::model::Weather, tz: Option<&Tz>, metrics: LargeM
                     stat_item(
                         &icons::SUNRISE,
                         "Sunrise",
-                        common::time_with_meridiem(
+                        common::clock_reading(
                             daily.and_then(|d| d.today_sunrise),
                             tz,
                             metrics.stat_value_font_size,
-                            metrics.stat_meridiem_font_size,
+                            metrics.stat_day_period_font_size,
                             FontWeight::SEMIBOLD,
                         ),
                         metrics,
@@ -239,11 +239,11 @@ fn stats_panel(weather: &crate::model::Weather, tz: Option<&Tz>, metrics: LargeM
                     stat_item(
                         &icons::SUNSET,
                         "Sunset",
-                        common::time_with_meridiem(
+                        common::clock_reading(
                             daily.and_then(|d| d.today_sunset),
                             tz,
                             metrics.stat_value_font_size,
-                            metrics.stat_meridiem_font_size,
+                            metrics.stat_day_period_font_size,
                             FontWeight::SEMIBOLD,
                         ),
                         metrics,
@@ -326,8 +326,8 @@ mod tests {
         manifest_params::{Params, TimeZone},
         model::{Current, Daily, DayForecast, Location, Weather},
     };
+    use bmc_wasm_sdk::types::{Availability, Temperature};
     use bmc_wasm_sdk::{Node, SystemTime, TextOverflow, WidgetSize};
-    use units::{availability::Availability, units::DegreeCelsius};
 
     /// Classed Large, but smaller than its canonical 638×480: a fit of 7/8.
     fn smaller_large() -> WidgetSize {
@@ -435,7 +435,7 @@ mod tests {
                 timezone: "Europe/Prague".to_string(),
             },
             current: Some(Current {
-                temperature: DegreeCelsius(24.0),
+                temperature: Temperature::from_celsius(24.0),
                 weather_code: 1,
                 wind_speed: Availability::Unavailable,
                 wind_direction: Availability::Unavailable,
@@ -454,14 +454,14 @@ mod tests {
                     DayForecast {
                         time_rfc3339: "2026-06-05T12:00:00+02:00".to_string(),
                         weather_code: 1,
-                        min: DegreeCelsius(16.0),
-                        max: DegreeCelsius(27.0),
+                        min: Temperature::from_celsius(16.0),
+                        max: Temperature::from_celsius(27.0),
                     },
                     DayForecast {
                         time_rfc3339: "2026-06-06T12:00:00+02:00".to_string(),
                         weather_code: 0,
-                        min: DegreeCelsius(17.0),
-                        max: DegreeCelsius(29.0),
+                        min: Temperature::from_celsius(17.0),
+                        max: Temperature::from_celsius(29.0),
                     },
                 ],
             }),

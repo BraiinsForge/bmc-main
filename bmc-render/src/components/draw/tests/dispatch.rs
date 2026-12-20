@@ -452,6 +452,72 @@ fn autofit_text_dispatches_to_renderer() {
     assert_eq!(*max_size, 0);
 }
 
+/// The renderer picks an autofit size for the text it
+/// is handed, so the text has to reach it already cased.
+#[test]
+fn curved_and_autofit_text_reach_the_renderer_in_their_case() {
+    let style = TextStyle {
+        text_transform: TextTransform::Uppercase,
+        ..TextStyle::default()
+    };
+    let draws = [
+        Draw::CurvedText {
+            cx: 0.0,
+            cy: 0.0,
+            radius: 7.0,
+            angle: 0.0,
+            anchor: ArcAnchor::Center,
+            facing: ArcTextFacing::Inward,
+            text: "hashrate".to_owned(),
+            style,
+        },
+        Draw::AutofitText {
+            x: 0.0,
+            y: 0.0,
+            box_width: 100.0,
+            box_height: 40.0,
+            mode: AutoFit::Shrink,
+            min_size: 16,
+            max_size: 0,
+            text: "hashrate".to_owned(),
+            style,
+        },
+    ];
+    let mut renderer = RecordingRenderer::default();
+    let mut animation_states = HashMap::new();
+    let mut transition_states = HashMap::new();
+    let mut anim_ctx = animation_context(&mut animation_states, &mut transition_states);
+    for draw in &draws {
+        render_draw_inner_for_test(
+            &mut renderer,
+            draw,
+            0.0,
+            0.0,
+            200.0,
+            100.0,
+            DrawOffset::default(),
+            0.0,
+            1.0,
+            1.0,
+            0.0,
+            None,
+            &mut anim_ctx,
+        );
+    }
+
+    let [
+        RenderEvent::CurvedText { text: curved, .. },
+        RenderEvent::AutofitText { text: autofit, .. },
+    ] = &renderer.events[..]
+    else {
+        panic!(
+            "expected one curved and one autofit text, got: {:?}",
+            renderer.events
+        );
+    };
+    assert_eq!([curved, autofit], ["HASHRATE", "HASHRATE"]);
+}
+
 #[test]
 fn an_alpha_animation_overshooting_one_leaves_a_sibling_fade_alone() {
     let held = |property, value| AnimationDef {

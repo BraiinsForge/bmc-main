@@ -645,7 +645,8 @@ fn deck_stage(
     // scrolling, so only a stage whose widgets hit-test asks for them.
     // A round face fills its box corner to corner, so the breathing room every
     // other stage wants reads as the face being inset in a frame it hasn't got.
-    let stage = if size.is_round() {
+    // A flush frame asks for none.
+    let stage = if size.fills_its_stage() {
         Stage::Fit.padding(0)
     } else {
         Stage::Fit.into()

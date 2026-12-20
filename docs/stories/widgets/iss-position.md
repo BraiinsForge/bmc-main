@@ -24,6 +24,9 @@ is propagated on-device between refreshes so the marker keeps moving.
 
 - The panel reads out the altitude, the orbital velocity, and the visibility — Sunlit or Eclipsed — for the current
   position.
+- Every figure is written as the device writes numbers and units: the orbit period in minutes, the altitude in
+  kilometres or miles, and the velocity in km/s, with km/h or mph beside it at the large and full sizes. The position is
+  a latitude and a longitude, each a compass point as the language writes one (`51.5° N`, Chinese `北纬51.5°`).
 
 ## Constraints
 

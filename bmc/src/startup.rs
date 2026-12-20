@@ -34,7 +34,7 @@ use crate::compositor::{
     AccessPointInfo, AlarmCommand, Compositor, CompositorEvent, SetupProgress, UpgradeKind,
     UpgradeRunSnapshot, UpgradeRunStatus, run_night_mode_cycling_task, run_screen_blank_reset_task,
 };
-use crate::config::ConfigHandle;
+use crate::config::{ConfigDefaults, ConfigHandle};
 use crate::credential;
 use crate::initial_setup::{InitSetupState, InitialSetup, Uplink};
 use crate::led::{LedController, run_led_state_task};
@@ -60,6 +60,25 @@ use tokio::sync::{Mutex, broadcast};
 use tokio::sync::{RwLock, watch};
 use tracing::{error, info, warn};
 
+/// The ringing alarm's time and day period, in the language the display speaks;
+/// the period is empty on a 24-hour clock, as `alarm_ringing` carries it.
+fn alarm_ring_time(
+    localization: &crate::config::LocalizationConfig,
+    offered: Option<&[bmc_intl::Language]>,
+    time: chrono::NaiveTime,
+) -> (String, String) {
+    let clock = bmc_intl::shared_formatter(localization.spoken_language(offered)).clock(
+        time,
+        localization.time_system,
+        bmc_intl::TimePrecision::Minute,
+    );
+    let period = clock
+        .day_period
+        .map(|period| period.text)
+        .unwrap_or_default();
+    (clock.digits, period)
+}
+
 /// Bridge the alarm domain and the alarm overlay through the compositor.
 ///
 /// Outbound: `AlarmBus` events become `deck_alarm_v1` ring/stop signals on the
@@ -79,22 +98,11 @@ fn spawn_alarm_overlay_listener(
             tokio::select! {
                 event = events.recv() => match event {
                     Ok(AlarmEvent::Started { alarm }) => {
-                        // Render the time in the user's time system; `TimeSystem`
-                        // serializes to its strftime pattern (`%I:%M`/`%H:%M`),
-                        // same convention as the widget SDK's `format_time`. The
-                        // AM/PM marker travels separately so the overlay can
-                        // typeset it smaller next to the time.
-                        let time_system = config_handle
-                            .read()
-                            .await
-                            .localization_config()
-                            .time_system;
-                        let time = alarm.data.time.format(&time_system.to_string()).to_string();
-                        let period = if time_system.is_24() {
-                            String::new()
-                        } else {
-                            alarm.data.time.format("%p").to_string()
-                        };
+                        let localization =
+                            config_handle.read().await.localization_config().clone();
+                        let offered = crate::i18n::offered_by(&*compositor);
+                        let (time, period) =
+                            alarm_ring_time(&localization, offered.as_deref(), alarm.data.time);
                         // Offer snooze only while it is actually available; the
                         // controller enforces the same predicate before snoozing.
                         let snooze_allowed = alarm.snooze_allowed();
@@ -888,11 +896,15 @@ where
 
         let (mut config_handle, extracted_accounts) = ConfigHandle::init(
             config.config_path.clone(),
-            config.default_brightness_pct,
-            config.default_night_mode_brightness_pct,
-            config.default_volume_pct,
-            config.default_night_mode_volume_pct,
-            manager.platform().product(),
+            ConfigDefaults {
+                brightness_pct: config.default_brightness_pct,
+                night_mode_brightness_pct: config.default_night_mode_brightness_pct,
+                sound_volume_pct: config.default_volume_pct,
+                night_mode_sound_volume_pct: config.default_night_mode_volume_pct,
+                product: manager.platform().product(),
+                languages: crate::i18n::I18nMarker::new(config.server_config.i18n_marker.clone())
+                    .languages(),
+            },
         )
         .await;
 
@@ -1201,7 +1213,7 @@ where
 
         {
             let config_guard = config_handle.read().await;
-            let localization = config_guard.localization_config();
+            let localization = config_guard.localization_config().clone();
             let timezone = manager.timezone();
             let night_mode_active = *system_manager.subscribe_night_mode().borrow();
             let next_alarm = alarm_backend.subscribe_next_alarm().borrow().clone();
@@ -1239,13 +1251,19 @@ where
             config_handle.read().await.subscribe_sound_settings_change(),
             system_manager.subscribe_night_mode(),
         );
+        let (schedule_change_rx, localization_rx) = {
+            let config = config_handle.read().await;
+            (
+                config.subscribe_night_mode_schedule_change(),
+                config.subscribe_localization_change(),
+            )
+        };
         crate::widget::coordinator::start_night_mode_listener(
             compositor.clone(),
             system_manager.clone(),
-            config_handle
-                .read()
-                .await
-                .subscribe_night_mode_schedule_change(),
+            config_handle.clone(),
+            schedule_change_rx,
+            localization_rx,
         );
         crate::widget::coordinator::start_wifi_reconfig_listener(
             compositor.clone(),

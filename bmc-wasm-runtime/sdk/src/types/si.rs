@@ -21,6 +21,8 @@
 //! The decimal SI prefixes, so a quantity scales by naming the prefix
 //! an intake quotes rather than by a constant per pair of units.
 
+use crate::figure::Prefix;
+
 /// A decimal SI prefix; `One` is the bare unit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SiPrefix {
@@ -56,13 +58,13 @@ pub enum SiPrefix {
 #[derive(Clone, Copy)]
 struct Row {
     prefix: SiPrefix,
-    exponent: i32,
+    exponent: i8,
     factor: f64,
     symbol: &'static str,
 }
 
 impl Row {
-    const fn new(prefix: SiPrefix, exponent: i32, factor: f64, symbol: &'static str) -> Self {
+    const fn new(prefix: SiPrefix, exponent: i8, factor: f64, symbol: &'static str) -> Self {
         Self {
             prefix,
             exponent,
@@ -128,7 +130,17 @@ impl SiPrefix {
     /// The exponent of ten the prefix stands for.
     #[must_use]
     pub const fn exponent(self) -> i32 {
-        self.row().exponent
+        self.row().exponent as i32
+    }
+
+    /// The prefix a figure's unit takes, none for [`SiPrefix::One`],
+    /// as CLDR has no pattern for a zero exponent.
+    #[must_use]
+    pub fn figure_prefix(self) -> Option<Prefix> {
+        match self.row().exponent {
+            0 => None,
+            exponent => Some(Prefix::Decimal(exponent.into())),
+        }
     }
 
     /// The power of ten the prefix scales by.
@@ -180,7 +192,7 @@ const fn pow10(k: u32) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    use super::{SiPrefix, pow10};
+    use super::{Prefix, SiPrefix, pow10};
     use crate::fmt;
     use crate::wasm_test;
 
@@ -202,6 +214,13 @@ mod tests {
     fn the_bare_unit_has_no_symbol() {
         assert_eq!(SiPrefix::One.symbol(), "");
         assert!((SiPrefix::One.factor() - 1.0).abs() < f64::EPSILON);
+    }
+
+    #[wasm_test]
+    fn only_the_bare_unit_has_no_figure_prefix() {
+        assert_eq!(SiPrefix::One.figure_prefix(), None);
+        assert_eq!(SiPrefix::Kilo.figure_prefix(), Some(Prefix::Decimal(3)));
+        assert_eq!(SiPrefix::Milli.figure_prefix(), Some(Prefix::Decimal(-3)));
     }
 
     #[wasm_test]

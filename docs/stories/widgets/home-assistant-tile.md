@@ -142,7 +142,7 @@ temperature or a humidity: thermostats, water heaters and humidifiers.
   second of Home Assistant's.
 - A number has the decimals set for the sensor in Home Assistant, under _Display precision_ in its settings, or as many
   as the sensor reports without one, and its unit spaced as Home Assistant spaces it: _21,5 °C_, _84%_, _1 235 W_. The
-  digits follow the device's number format. A precision changed in Home Assistant shows within 5 minutes.
+  digits follow the device's number format or language. A precision changed in Home Assistant shows within 5 minutes.
 - Until Home Assistant has said which precision to use, a number reads _—_ rather than showing digits that change a
   moment later.
 - A time reads how long ago it was, or how soon it comes: _5 minutes ago_, _in 4 minutes_. It is worded in the device

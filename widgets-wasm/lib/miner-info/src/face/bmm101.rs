@@ -24,9 +24,9 @@
 use bmc_wasm_sdk::*;
 
 use super::{
-    BACKGROUND, EDGE, block, change_color, fixed_height, icons, info_overload_bottom_row,
-    info_overload_difficulty_row, info_overload_primary_row, ip_line, price_chart, rule,
-    space_between_rows, text_line, title_row, titled_lines, with_horizontal_padding,
+    BACKGROUND, EDGE, bitcoin_change, fixed_height, icons, info_overload_bottom_row,
+    info_overload_difficulty_row, info_overload_primary_row, mining_lines, price_chart, rule,
+    space_between_rows, title_row, titled_lines, with_horizontal_padding,
 };
 use crate::format;
 use crate::layout::{self, Panel};
@@ -43,17 +43,9 @@ const PRICE_SYMBOL_SIZE: u32 = 20;
 // The currency symbol rides in the amount's paragraph at its own size,
 // so the two share a baseline.
 fn price(public: &PublicData) -> Node {
-    let mut spans = Vec::with_capacity(2);
-    if let Some(symbol) = format::money_symbol(public.btc_price) {
-        spans.push(span(
-            bmc_wasm_sdk::fmt!("{symbol} "),
-            style!(size: PRICE_SYMBOL_SIZE),
-        ));
-    }
-    spans.push(span(format::money_amount(public.btc_price, 0), ()));
     paragraph(
         style!(size: PRICE_SIZE, weight: FontWeight::BOLD, color: WHITE),
-        spans,
+        format::money(public.btc_price).spans((), style!(size: PRICE_SYMBOL_SIZE)),
     )
 }
 
@@ -61,13 +53,7 @@ fn bitcoin_band(public: &PublicData, metrics: layout::BlockLayout) -> Node {
     row(
         props!(cross_align: CrossAlign::Center),
         [
-            block(
-                "Bitcoin (24h)",
-                format::signed_percent_unit(public.btc_change_24h, 2).into(),
-                metrics,
-                change_color(public.btc_change_24h),
-                FontWeight::BOLD,
-            ),
+            bitcoin_change(public.btc_change_24h, metrics),
             spacer(1.0),
             price_chart(&public.btc_price_history, CHART_WIDTH, CHART_HEIGHT),
             spacer(1.0),
@@ -115,19 +101,13 @@ pub fn mining(miner: &MinerData) -> Node {
         Panel::Bmm101,
         &icons::MINING,
         "Miner Info - Mining",
-        vec![
-            text_line("Current Hashrate", format::fixed(miner.hashrate, 2), sizes),
-            text_line("Temperature", format::temperature(miner.temperature), sizes),
-            text_line("Power Consumption", format::fixed(miner.power, 0), sizes),
-            text_line("MCR", format::fixed(miner.mcr, 1), sizes),
-            text_line("Fan Speed", format::fixed(miner.fan_speed, 0), sizes),
-            ip_line(miner, sizes),
-        ],
+        mining_lines(miner, sizes),
     )
 }
 
 #[cfg(test)]
 mod tests {
+    use bmc_wasm_sdk::typography::NBSP;
     use bmc_wasm_sdk::wasm_test;
 
     use super::*;
@@ -139,6 +119,24 @@ mod tests {
     fn an_unknown_price_wears_no_symbol() {
         let unknown = texts(&price(&public(Reported::Nothing, PriceMove::Up)));
         assert_eq!(unknown, [format::NOT_AVAILABLE]);
+    }
+
+    #[wasm_test]
+    fn the_price_sign_is_smaller_than_its_amount() {
+        let Node::Paragraph { spans, .. } = price(&public(Reported::All, PriceMove::Up)) else {
+            panic!("BUG: the price is one paragraph");
+        };
+        let sizes: Vec<_> = spans
+            .into_iter()
+            .map(|span| (span.text, span.size))
+            .collect();
+        assert_eq!(
+            sizes,
+            [
+                ("$".to_owned(), Some(PRICE_SYMBOL_SIZE)),
+                (format!("101{NBSP}754"), None)
+            ]
+        );
     }
 
     /// The rows spread by flex spacers, so the grid takes whatever height

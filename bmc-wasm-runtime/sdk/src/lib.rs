@@ -187,6 +187,7 @@
 //! state (timezone, formats, next-alarm, night-mode, …) and needs to
 //! react to mid-life changes rather than just re-reading
 //! [`system::current`] on every `render`.
+//! That includes the device language, [`system::Snapshot::language`].
 //!
 //! ### `on_credentials_update`
 //!
@@ -341,6 +342,77 @@ pub(crate) fn ffi_u32(value: usize) -> u32 {
     u32::try_from(value).expect("BUG: wasm32 addresses and lengths fit in u32")
 }
 
+/// Read what a host import writes through `call`, which reports the full byte length
+/// whatever buffer it got, and a negative value for nothing to write.
+/// The first buffer holds `hint` bytes, and a longer value costs one more call.
+///
+/// A value that changed length between the calls is dropped, not truncated.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn read_host_bytes(
+    hint: usize,
+    mut call: impl FnMut(*mut u8, u32) -> i32,
+) -> Option<Vec<u8>> {
+    let mut write =
+        |buf: &mut Vec<u8>| usize::try_from(call(buf.as_mut_ptr(), ffi_u32(buf.len()))).ok();
+    let mut buf = vec![0_u8; hint];
+    let len = write(&mut buf)?;
+    if len > buf.len() {
+        buf = vec![0_u8; len];
+        if write(&mut buf)? != len {
+            return None;
+        }
+    }
+    buf.truncate(len);
+    Some(buf)
+}
+
+/// [`read_host_bytes`] for a UTF-8 value.
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn read_host_string(
+    hint: usize,
+    call: impl FnMut(*mut u8, u32) -> i32,
+) -> Option<String> {
+    String::from_utf8(read_host_bytes(hint, call)?).ok()
+}
+
+#[cfg(all(test, target_arch = "wasm32"))]
+mod read_host_tests {
+    use super::read_host_bytes;
+    use crate::wasm_test;
+
+    /// Answers as a host import does: as much of `value` as fits, and its full length.
+    fn host(value: &[u8], out_ptr: *mut u8, out_len: u32) -> i32 {
+        let room = usize::try_from(out_len).expect("BUG: wasm32 lengths fit in usize");
+        let copied = value.len().min(room);
+        unsafe { core::ptr::copy_nonoverlapping(value.as_ptr(), out_ptr, copied) };
+        i32::try_from(value.len()).expect("BUG: a test value fits i32")
+    }
+
+    #[wasm_test]
+    fn a_value_past_the_hint_arrives_whole_from_a_second_call() {
+        let value: Vec<u8> = (0..100).collect();
+        let mut calls = 0;
+        let read = read_host_bytes(64, |out_ptr, out_len| {
+            calls += 1;
+            host(&value, out_ptr, out_len)
+        });
+        assert_eq!(read, Some(value));
+        assert_eq!(calls, 2);
+    }
+
+    #[wasm_test]
+    fn a_value_that_changed_length_between_the_calls_is_dropped() {
+        let (first, second) = ([1_u8; 100], [2_u8; 80]);
+        let mut calls = 0;
+        let read = read_host_bytes(64, |out_ptr, out_len| {
+            calls += 1;
+            let value: &[u8] = if calls == 1 { &first } else { &second };
+            host(value, out_ptr, out_len)
+        });
+        assert_eq!(read, None);
+    }
+}
+
 // `#[wasm_test]` names the SDK as `::bmc_wasm_sdk`, which the SDK's own tests reach through this.
 #[cfg(test)]
 extern crate self as bmc_wasm_sdk;
@@ -437,6 +509,16 @@ pub mod url;
 pub mod widget;
 pub mod ws;
 pub mod xml;
+
+/// The methods that write a value as the device language does,
+/// and the shapes they take: `use bmc_wasm_sdk::prelude::*;`.
+pub mod prelude {
+    pub use crate::figure::Width;
+    pub use crate::format::{
+        CalendarDateExt, DateShape, DurationExt, FigureExt, LocalDateTimeExt, NameWidth,
+        SystemTimeExt, TimePrecision, WrittenExt,
+    };
+}
 
 pub use bmc_ui::*;
 pub use bmc_wasm_protocol::*;

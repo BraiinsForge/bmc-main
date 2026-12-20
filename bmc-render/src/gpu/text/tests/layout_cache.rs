@@ -269,6 +269,7 @@ fn profile_separates_paragraph_lookups_from_single_line_lookups() {
         italic: false,
         underline: false,
         strikethrough: false,
+        text_transform: None,
     }];
     cache.enable_profiling();
     cache.begin_frame();

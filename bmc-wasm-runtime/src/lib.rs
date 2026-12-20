@@ -131,6 +131,8 @@ pub use package_assets::{PackageAssetError, PackageAssetStore};
 #[cfg(feature = "fixtures")]
 pub mod capture_config;
 #[cfg(feature = "fixtures")]
+pub mod fixture_languages;
+#[cfg(feature = "fixtures")]
 pub mod fixtures;
 #[cfg(feature = "hermetic-host")]
 pub mod hermetic_host;
@@ -149,7 +151,8 @@ pub use network::NetworkInfo;
 pub use runtime::{
     BoundCredential, CredentialView, EntryPolicy, FetchAgent, InterceptedReply, RenderStatus,
     RendererAssetRestorationObservation, RendererAssetSuspensionObservation, RuntimeConfig,
-    RuntimeDisplayInfo, RuntimeResourceLimits, TargetContents, WasmWidgetModule, WasmWidgetRuntime,
+    RuntimeDisplayInfo, RuntimeResourceLimits, SystemDelivered, TargetContents, WasmWidgetModule,
+    WasmWidgetRuntime,
 };
 #[cfg(any(test, feature = "hermetic-host"))]
 pub use runtime::{GuestLogSink, GuestPanic, TestExportError};

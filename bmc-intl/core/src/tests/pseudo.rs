@@ -57,7 +57,7 @@ fn speaking(sources: &[&str]) -> Intl {
         .map(|(source, spoken)| (*source, *source, Some(spoken.as_str())))
         .collect();
     let root = Root::new();
-    root.write_bytes("en-XA", "cldr.postcard", &base_blob())
+    root.cldr("en-XA", &base_blob())
         .write("en-XA", "system.json", &translator_file(&entries));
     let (translations, report) = Translations::load(&[root.path()]);
     assert!(report.is_clean(), "{report}");

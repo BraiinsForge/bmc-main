@@ -99,16 +99,17 @@ captures everything that would otherwise be ambient state on a real device:
 - `time` — ISO 8601 wall-clock start (with timezone offset), passed to the widget as `system_time`.
 - `initial_params` — the manifest params snapshot the widget sees before the first `ParamDelivery` event. Recorded from
   whatever the operator selected in the testbed's Params panel at the moment they hit Record.
-- `initial_system` — the deck-wide system snapshot (timezone, formats, night mode, …) at record start. Same provenance:
-  testbed System panel at the moment of Record.
+- `initial_system` — the deck-wide system snapshot (timezone, formats, language, night mode, …) at record start. Same
+  provenance: testbed System panel at the moment of Record. A snapshot without a language starts in `en-GB`.
 - `kv` — pre-seeded KV store entries.
 
 Timeline events (`fetch`, `ws_message`, `click`, `param_delivery`, `system_delivery`, `capture`, …) drive everything
 that happens after the first frame.
 
-The practical consequence: if your widget reacts to params or system settings, set them in the testbed sidebars **before
-pressing Record**. They become the fixture header's `initial_params` / `initial_system` and replay deterministically in
-CI.
+The practical consequence: if your widget reacts to params, system settings or the language, set them in the testbed
+sidebars **before pressing Record**. They become the fixture header's `initial_params` / `initial_system` and replay
+deterministically in CI. The testbed and `capture` load the same language packs from the repository, and `capture`
+refuses a fixture in a language other than English that has none, and every fixture while a pack is damaged.
 
 A blockheight excerpt for reference:
 

@@ -32,11 +32,13 @@ use yoke::{Yoke, Yokeable};
 use zerovec::ZeroVec;
 
 mod map;
+mod placement;
 
 pub use map::{Map, Map2d};
+pub use placement::{inside_end_marks, numberless, readable_currency};
 
 /// The layout this code writes and reads.
-pub const FORMAT: u16 = 1;
+pub const FORMAT: u16 = 2;
 
 pub const FILE: &str = "units.postcard";
 
@@ -76,9 +78,6 @@ pub struct Units<'data> {
     /// The plural each part of a compound takes, from `grammaticalFeatures`.
     /// Czech has no entry of its own and takes `und`'s.
     pub derivations: Derivations,
-    /// Where a currency goes beside its number: `#,##0.00 ¤`, `1 234,50 Kč`.
-    #[serde(borrow)]
-    pub currency: Currency<'data>,
 }
 
 /// One width's patterns, keyed by CLDR's own names.
@@ -86,6 +85,8 @@ pub struct Units<'data> {
 pub struct Width<'data> {
     /// `temperature-celsius` → one, few, many, other → `{0} °C`.
     /// A unit may bring `other` alone, as Czech `duration-hour` does: `{0} h`.
+    /// CLDR's compass points are `coordinate-north` and its siblings,
+    /// each with the degree in place of its number: `{0}° N`, Chinese `北纬{0}°`.
     #[serde(borrow)]
     pub units: Map2d<'data>,
     /// `duration-hour` → `{0}/h`, where CLDR has a unit's own form after "per".
@@ -103,7 +104,8 @@ pub struct Width<'data> {
 }
 
 impl Width<'_> {
-    /// The first of this width's maps whose lookups could miss what it holds.
+    /// The first of this width's maps whose lookups could miss what it holds,
+    /// then the first pattern no figure can use.
     fn check(&self, width: &'static str) -> Result<(), Refused> {
         [
             ("units", self.units.check()),
@@ -113,7 +115,44 @@ impl Width<'_> {
             ("powers", self.powers.check()),
         ]
         .into_iter()
-        .try_for_each(|(map, checked)| checked.map_err(|why| Refused::Map { width, map, why }))
+        .try_for_each(|(map, checked)| checked.map_err(|why| Refused::Map { width, map, why }))?;
+
+        let refused = |map: &str, key: &str, pattern: &str, why| Refused::Pattern {
+            at: format!("{width}.{map}.{key}"),
+            pattern: pattern.to_owned(),
+            why,
+        };
+        for (unit, patterns) in self.units.rows() {
+            let mut has_other = false;
+            for (plural, pattern) in patterns {
+                has_other |= plural == Plural::Other;
+                placement::one_number(pattern)
+                    .map_err(|why| refused("units", unit, pattern, why))?;
+            }
+            if !has_other {
+                return Err(Refused::NoOther {
+                    width,
+                    unit: unit.to_owned(),
+                });
+            }
+        }
+        for (power, patterns) in self.powers.rows() {
+            for (_, pattern) in patterns {
+                placement::one_number(pattern)
+                    .map_err(|why| refused("powers", power, pattern, why))?;
+            }
+        }
+        let shapes: [(&str, &Map<'_>, placement::Shape); 3] = [
+            ("per_unit", &self.per_unit, placement::one_number_one_side),
+            ("prefixes", &self.prefixes, placement::one_number),
+            ("compounds", &self.compounds, placement::two_numbers),
+        ];
+        for (map, entries, shape) in shapes {
+            for (key, pattern) in entries.iter() {
+                shape(pattern).map_err(|why| refused(map, key, pattern, why))?;
+            }
+        }
+        Ok(())
     }
 }
 
@@ -140,36 +179,6 @@ pub enum Derive {
     Fixed(Plural),
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Currency<'data> {
-    /// `#,##0.00 ¤`: the number, then the symbol.
-    #[serde(borrow)]
-    pub standard: Cow<'data, str>,
-    /// The form for a symbol of letters, such as `CHF`, beside the number:
-    /// `¤ #,##0.00` in Chinese, where `standard` is `¤#,##0.00`.
-    #[serde(borrow)]
-    pub alpha_next_to_number: Cow<'data, str>,
-    /// The space put between a letter-symbol and the number on either side:
-    /// `Kč` gets a no-break space, a symbol such as `$` none.
-    #[serde(borrow)]
-    pub before: Spacing<'data>,
-    #[serde(borrow)]
-    pub after: Spacing<'data>,
-}
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Spacing<'data> {
-    /// `[[:^S:]&[:^Z:]]`: a symbol that is neither a symbol character nor a space, as `Kč` is.
-    #[serde(borrow)]
-    pub currency_match: Cow<'data, str>,
-    /// `[:digit:]`: the number's digit beside it.
-    #[serde(borrow)]
-    pub surrounding_match: Cow<'data, str>,
-    /// A no-break space, U+00A0.
-    #[serde(borrow)]
-    pub insert_between: Cow<'data, str>,
-}
-
 #[derive(Debug, PartialEq)]
 pub enum Refused {
     Format(u16),
@@ -182,6 +191,17 @@ pub enum Refused {
         map: &'static str,
         why: &'static str,
     },
+    /// A pattern no figure can use, named where it lies: `short.units.length-meter`.
+    Pattern {
+        at: String,
+        pattern: String,
+        why: &'static str,
+    },
+    /// A unit without the `other` pattern every count falls back to.
+    NoOther {
+        width: &'static str,
+        unit: String,
+    },
 }
 
 impl fmt::Display for Refused {
@@ -191,6 +211,10 @@ impl fmt::Display for Refused {
             Self::Malformed(error) => write!(f, "malformed: {error}"),
             Self::Trailing(left) => write!(f, "{left} bytes after the units"),
             Self::Map { width, map, why } => write!(f, "`{width}.{map}`: {why}"),
+            Self::Pattern { at, pattern, why } => write!(f, "`{at}` `{pattern}`: {why}"),
+            Self::NoOther { width, unit } => {
+                write!(f, "`{width}.units.{unit}`: no `other` pattern")
+            }
         }
     }
 }
@@ -207,10 +231,12 @@ impl<'data> Units<'data> {
             .map(|(_, _, range)| range)
     }
 
-    /// Borrowed from `bytes`, their maps checked.
+    /// Borrowed from `bytes`, their maps and patterns checked.
     ///
     /// # Errors
-    /// Bytes in another layout, not units at all, or a map whose lookups could miss what it holds.
+    /// Bytes in another layout or not units at all,
+    /// a map whose lookups could miss what it holds,
+    /// or a pattern no figure can use.
     pub fn from_bytes(bytes: &'data [u8]) -> Result<Self, Refused> {
         let (format, _) = postcard::take_from_bytes::<u16>(bytes).map_err(Refused::Malformed)?;
         if format != FORMAT {
@@ -222,6 +248,11 @@ impl<'data> Units<'data> {
         };
         units.short.check("short")?;
         units.narrow.check("narrow")?;
+        placement::two_numbers(&units.range).map_err(|why| Refused::Pattern {
+            at: "range".to_owned(),
+            pattern: units.range.clone().into_owned(),
+            why,
+        })?;
         Ok(units)
     }
 

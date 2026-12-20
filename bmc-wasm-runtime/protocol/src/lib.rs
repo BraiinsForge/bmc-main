@@ -23,7 +23,9 @@
 //! The design-system vocabulary and tree-wire primitives live in `bmc-ui`.
 
 pub mod assets;
+pub mod date_text;
 pub mod fetch;
+pub mod figure;
 pub mod ids;
 pub mod image_meta;
 pub mod json;
@@ -34,6 +36,7 @@ pub mod time;
 pub mod timer;
 pub mod version;
 pub mod versioned_snapshot;
+mod wire;
 pub mod ws;
 #[cfg(feature = "host")]
 pub mod xml;

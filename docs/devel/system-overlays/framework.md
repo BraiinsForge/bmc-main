@@ -42,8 +42,8 @@ Optional:
     `deck_settings_v1`, before `tick`. A transient overlay retracts on `true`.
   - `drain_settings_requests` — Control requests to send this pass, drained after `render`.
 - `uses_alarm() -> bool` — Whether to bind `deck_alarm_v1`; gates the alarm hooks below.
-  - `on_alarm_ring(time, label, snooze_allowed)` / `on_alarm_stop` — Firing-alarm events from the compositor, delivered
-    before `tick`.
+  - `on_alarm_ring(time, period, label, snooze_allowed)` / `on_alarm_stop` — Firing-alarm events from the compositor,
+    delivered before `tick`.
   - `drain_alarm_requests` — Alarm control requests (dismiss/snooze) to send this pass, drained after `render`.
 - `uses_upgrade() -> bool` — Whether to bind `deck_upgrade_v1`; gates the upgrade hooks below.
   - `on_upgrade_state(snapshot)` — A complete upgrade snapshot, delivered before `tick` once the framework has seen

@@ -35,3 +35,95 @@ frames = 4
 name = "fleet-status-cases"
 scene = "bmc_gallery::fleet::Fleet Status Cases"
 frames = 4
+
+# The levels and their extremes with figures following the language
+# on the Deck and BMM101, in Chinese, which the profile ships,
+# and in Basque, a test pack that writes them unlike the profile's languages.
+
+[[shot]]
+name = "deck-zh"
+scene = "bmc_gallery::fleet::Deck"
+frames = 4
+
+[shot.knobs]
+Numbers = "Follow the language"
+
+[shot.globals]
+Language = "zh"
+
+[[shot]]
+name = "deck-extremes-zh"
+scene = "bmc_gallery::fleet::Deck Extremes"
+frames = 4
+
+[shot.knobs]
+Numbers = "Follow the language"
+
+[shot.globals]
+Language = "zh"
+
+[[shot]]
+name = "bmm101-zh"
+scene = "bmc_gallery::fleet::BMM101"
+frames = 4
+
+[shot.knobs]
+Numbers = "Follow the language"
+
+[shot.globals]
+Language = "zh"
+
+[[shot]]
+name = "bmm101-extremes-zh"
+scene = "bmc_gallery::fleet::BMM101 Extremes"
+frames = 4
+
+[shot.knobs]
+Numbers = "Follow the language"
+
+[shot.globals]
+Language = "zh"
+
+[[shot]]
+name = "deck-eu"
+scene = "bmc_gallery::fleet::Deck"
+frames = 4
+
+[shot.knobs]
+Numbers = "Follow the language"
+
+[shot.globals]
+Language = "eu"
+
+[[shot]]
+name = "deck-extremes-eu"
+scene = "bmc_gallery::fleet::Deck Extremes"
+frames = 4
+
+[shot.knobs]
+Numbers = "Follow the language"
+
+[shot.globals]
+Language = "eu"
+
+[[shot]]
+name = "bmm101-eu"
+scene = "bmc_gallery::fleet::BMM101"
+frames = 4
+
+[shot.knobs]
+Numbers = "Follow the language"
+
+[shot.globals]
+Language = "eu"
+
+[[shot]]
+name = "bmm101-extremes-eu"
+scene = "bmc_gallery::fleet::BMM101 Extremes"
+frames = 4
+
+[shot.knobs]
+Numbers = "Follow the language"
+
+[shot.globals]
+Language = "eu"

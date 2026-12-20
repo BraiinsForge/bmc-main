@@ -73,7 +73,7 @@ type StateFixture = fn(SizeBucket) -> ViewData;
 
 /// Every state at 320x240, which [`size_stages`] cannot reach:
 /// it stages each bucket at its design size, and BMM100 has no bucket of its own.
-const BMM100_STATES: [(&str, StateFixture); 8] = [
+const BMM100_STATES: [(&str, StateFixture); 9] = [
     ("Healthy", fixtures::healthy),
     ("Loading", fixtures::loading),
     ("Failed", fixtures::failed),
@@ -82,6 +82,7 @@ const BMM100_STATES: [(&str, StateFixture); 8] = [
     ("Extremes", fixtures::extremes),
     ("Unit Rollover", fixtures::unit_rollover),
     ("Flat History", fixtures::flat_history),
+    ("Near Adjustment", fixtures::near_adjustment),
 ];
 
 #[scene("BMM100")]
@@ -144,6 +145,16 @@ fn unit_rollover(ctx: &mut SceneCtx, ui: &mut Ui) {
     ui.label("Values just below unit boundaries must promote when rounding would display 1000 of the lower unit.");
     size_stages(ctx, ui, |bucket| {
         move || bitcoin_mining_view(&fixtures::unit_rollover(bucket))
+    });
+}
+
+#[scene]
+fn near_adjustment(ctx: &mut SceneCtx, ui: &mut Ui) {
+    ui.label(
+        "A time within the hour of an adjustment keeps to one line; the row's label gives way.",
+    );
+    size_stages(ctx, ui, |bucket| {
+        move || bitcoin_mining_view(&fixtures::near_adjustment(bucket))
     });
 }
 

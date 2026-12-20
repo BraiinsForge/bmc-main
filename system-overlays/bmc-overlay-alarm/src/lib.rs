@@ -30,7 +30,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 use std::vec;
 
-use bmc_intl::{Intl, format_message};
+use bmc_intl::{Intl, Side, format_message};
 use bmc_render::animation::apply_easing;
 use bmc_render::renderer::Renderer;
 use bmc_render::ui::{
@@ -55,9 +55,10 @@ const RIPPLE_MARKER: &str = "/etc/bmc/alarm-animation";
 /// The firing alarm currently shown, as delivered by the `alarm_ringing` event.
 #[derive(Debug)]
 struct Ring {
-    /// Scheduled alarm time, preformatted for display (e.g. `07:30`).
+    /// Scheduled alarm time, written in the device language (e.g. `7:30`).
     time: String,
-    /// AM/PM marker for 12-hour time; empty in 24-hour mode.
+    /// Day period of a 12-hour time, as the language writes it (`am`, `上午`);
+    /// empty in 24-hour mode.
     period: String,
     /// Alarm label; empty when the alarm has no name, in which case the screen
     /// falls back to "Alarm" (see `build_alarm_ui_tree`).
@@ -105,7 +106,7 @@ pub struct AlarmOverlay {
 #[derive(Debug, Clone)]
 pub struct AlarmView {
     pub time: String,
-    /// AM/PM marker rendered smaller next to the time; empty in 24-hour mode.
+    /// Day period rendered smaller beside the time; empty in 24-hour mode.
     pub period: String,
     /// Alarm label; empty falls back to "Alarm" at render (see `build_alarm_ui_tree`).
     pub label: String,
@@ -339,10 +340,11 @@ fn background_rings(background_size: (u32, u32), motion: RingMotion) -> Node {
     }
 }
 
-/// Build the time row: the large time text with an inline AM/PM marker
+/// Build the time row: the large time text with its day period
 /// vertically centred against it in 12-hour mode. In 24-hour mode
 /// (`view.period` empty) the row is just the time text.
-fn build_time_row(view: &AlarmView) -> Node {
+/// `period_side` is the side of the time the day period goes on, before it in Chinese `上午7:30`.
+fn build_time_row(view: &AlarmView, period_side: Side) -> Node {
     const TIME_FONT_SIZE: u16 = 200;
     let time_node = text(
         view.time.clone(),
@@ -360,9 +362,8 @@ fn build_time_row(view: &AlarmView) -> Node {
     let children = if view.period.is_empty() {
         vec![time_node]
     } else {
-        // 12-hour mode: the AM/PM marker sits smaller to the right of the
-        // time, vertically centred against it — same arrangement as the
-        // clock widget.
+        // 12-hour mode: the day period sits smaller beside the time,
+        // vertically centred against it — same arrangement as the clock widget.
         const PERIOD_TEXT_SIZE: u16 = 40;
         const PERIOD_SLOT_W: f32 = PERIOD_TEXT_SIZE as f32 * 2.4;
         const PERIOD_LIFT: f32 = PERIOD_TEXT_SIZE as f32;
@@ -386,7 +387,8 @@ fn build_time_row(view: &AlarmView) -> Node {
             },
             [period_text, fixed_height(PERIOD_LIFT)],
         );
-        let left_padding = col(
+        // Balances the day period's slot, so the time stays centred.
+        let padding = col(
             PropsData {
                 width: PERIOD_SLOT_W,
                 ..Default::default()
@@ -394,7 +396,10 @@ fn build_time_row(view: &AlarmView) -> Node {
             [],
         );
 
-        vec![left_padding, time_node, period_slot]
+        match period_side {
+            Side::Before => vec![period_slot, time_node, padding],
+            Side::After => vec![padding, time_node, period_slot],
+        }
     };
 
     row(
@@ -433,7 +438,7 @@ pub fn build_alarm_ui_tree(view: &AlarmView, size: (u32, u32), intl: &Intl) -> N
         },
     );
 
-    let time_row = build_time_row(view);
+    let time_row = build_time_row(view, intl.day_period_side());
 
     let stop = format_message!(
         intl,

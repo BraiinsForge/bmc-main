@@ -19,11 +19,9 @@
 // the grant above.
 
 //! Shared infrastructure for the analog-round renderer: palette,
-//! tz helpers, the alarm-row drawer, numeric utilities, and the
-//! typography-knob mapping.
+//! tz helpers, numeric utilities, and the typography-knob mapping.
 
 pub(crate) use bmc_wasm_sdk::format::{TzLabel, push_utc_offset, resolve_tz_for_label};
-use bmc_wasm_sdk::system::TimeFormat;
 use bmc_wasm_sdk::*;
 
 use crate::manifest_params::NumbersFontStyle;
@@ -38,7 +36,7 @@ pub(crate) struct ClockPalette {
     pub(crate) primary: Color,
     /// Second-hand accent (orange in day, red in night).
     pub(crate) second_hand: Color,
-    /// Subdued text: header date/timezone, AM/PM label.
+    /// Subdued text: the timezone line.
     pub(crate) text: Color,
     /// Date-window day-number text and 1px border ring.
     pub(crate) date_window: Color,
@@ -130,10 +128,6 @@ pub(crate) fn f32_from_u32(value: u32) -> f32 {
     f32::from(u16::try_from(value).expect("BUG: widget dimensions and font sizes fit in u16"))
 }
 
-pub(crate) fn f32_from_usize(value: usize) -> f32 {
-    f32::from(u16::try_from(value).expect("BUG: short widget labels fit in u16"))
-}
-
 // ── Typography ─────────────────────────────────────────────────────────
 
 pub(crate) fn font_weight(style: NumbersFontStyle) -> FontWeight {
@@ -142,118 +136,4 @@ pub(crate) fn font_weight(style: NumbersFontStyle) -> FontWeight {
         NumbersFontStyle::SemiBold => FontWeight::SEMIBOLD,
         NumbersFontStyle::Bold => FontWeight::BOLD,
     }
-}
-
-pub(crate) const fn alarm_row_font_family() -> FontFamily {
-    FontFamily::DeckSans
-}
-
-#[cfg(test)]
-mod tests {
-    use bmc_wasm_sdk::wasm_test;
-
-    use super::*;
-
-    #[wasm_test]
-    fn alarm_row_text_uses_deck_sans_family() {
-        assert_eq!(alarm_row_font_family(), FontFamily::DeckSans);
-    }
-}
-
-// ── Alarm row renderer ─────────────────────────────────────────────────
-
-const ALARM_BELL: Svg = include_svg!("assets/alarm-bell.svg");
-
-/// Where the bell+time group sits on the row.
-#[derive(Copy, Clone)]
-pub(crate) enum AlarmAnchor {
-    /// Alarm-time text's right edge sits at x.
-    RightX(f32),
-}
-
-/// Emit the alarm-bell + alarm-time pair at the given vertical
-/// centre `y`, anchored per `AlarmAnchor`.
-///
-/// Bell and text use a single `bell_size` so they share
-/// the same line-box (font size = `bell_size as u32`).
-///
-/// Returns `Some(width)` when an alarm was emitted; `None` when no alarm is set.
-pub(crate) fn alarm_row_draws(
-    anchor: AlarmAnchor,
-    y: f32,
-    bell_size: f32,
-    font_weight: FontWeight,
-    color: Color,
-    draws: &mut Vec<Draw>,
-) -> Option<f32> {
-    let snap = system::current();
-    let alarm = snap.next_alarm()?;
-    let is_12h = matches!(snap.time_format(), Some(TimeFormat::Hour12));
-    let alarm_time = format_alarm_time(alarm, is_12h);
-    let gap = 8.0_f32;
-    // Approximate alarm-time width — the SDK doesn't expose text measurement
-    // to widgets. `0.6 * font` per char is the tightest safe heuristic
-    // for Inter `%H:%M` / `%I:%M %p` digits (each digit ≈ 0.55em,
-    // plus headroom for the wider `M` glyph and trailing space in 12h mode).
-    let approx_char_w = bell_size * 0.6;
-    let approx_time_w = f32_from_usize(alarm_time.len()) * approx_char_w;
-    let total_w = bell_size + gap + approx_time_w;
-    let AlarmAnchor::RightX(rx) = anchor;
-    let x = rx - total_w;
-    #[expect(
-        clippy::cast_possible_truncation,
-        clippy::cast_sign_loss,
-        reason = "bell_size is a positive widget-pixel value well under u32 max"
-    )]
-    let font_size = bell_size as u32;
-    // Optical compensation: the bell's visual mass sits below its viewBox
-    // centre (cy=13/24) and digit glyphs sit above the font's EM-box
-    // centre (where `VerticalAlign::Center` anchors), so geometric
-    // centring leaves the bell visibly lower than the digits.
-    let optical_offset = bell_size * 0.08;
-    draws.push(
-        Draw::svg(
-            x,
-            y - bell_size / 2.0 - optical_offset,
-            bell_size,
-            bell_size,
-            &ALARM_BELL,
-            color,
-        )
-        .with_anti_alias(),
-    );
-    draws.push(Draw::text(
-        x + bell_size + gap,
-        y,
-        alarm_time,
-        style!(
-            size: font_size,
-            weight: font_weight,
-            color: color,
-            family: alarm_row_font_family(),
-            align: TextAlign::Left,
-            valign: VerticalAlign::Center,
-        ),
-    ));
-    Some(total_w)
-}
-
-pub(crate) fn format_alarm_time(
-    alarm: bmc_wasm_sdk::system::NextAlarmView<'_>,
-    is_12h: bool,
-) -> String {
-    let secs = alarm.fire_at_utc_ms / 1000;
-    // Alarms are a system-wide construct (the deck wakes at the
-    // operator-set time); the per-widget `timezone_override` does
-    // not shift the alarm row. Shift the UTC timestamp by the system
-    // tz offset before strftime — `host_format_date` formats through
-    // DateTime::<Utc>, so without the shift an alarm set for
-    // 06:00 CEST would render as 04:00.
-    let offset_secs = system::current()
-        .timezone()
-        .and_then(|name| format::resolve_tz_offset(&Tz::from_runtime(name), secs))
-        .unwrap_or(0);
-    let shifted = secs + i64::from(offset_secs);
-    let pattern = if is_12h { "%I:%M %p" } else { "%H:%M" };
-    strftime(shifted, pattern)
 }

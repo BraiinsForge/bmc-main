@@ -251,7 +251,7 @@ mod tests {
         // fan-out itself needs a live resource and is covered on-device.
         let mut s = AlarmState::default();
         assert!(s.ringing.is_none());
-        s.ring("07:30", "AM", "Wake up", true);
+        s.ring("7:30", "am", "Wake up", true);
         let ring = s.ringing.as_ref().expect("BUG: ringing after ring()");
         assert_eq!(
             (
@@ -260,7 +260,7 @@ mod tests {
                 ring.label.as_str(),
                 ring.snooze_allowed
             ),
-            ("07:30", "AM", "Wake up", true)
+            ("7:30", "am", "Wake up", true)
         );
         s.stop();
         assert!(s.ringing.is_none());

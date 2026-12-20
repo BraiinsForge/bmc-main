@@ -36,8 +36,9 @@ struct Args {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Report what a device makes of the packs under ROOTS, laid over the roots it reads;
-    /// exit 1 unless the load takes everything.
+    /// Report what a device makes of the packs under ROOTS, laid over the roots it reads.
+    /// Exit 1 unless the load takes everything and each language
+    /// has a fixed date layout and a fixed number format near its own.
     Check {
         /// Directories holding one `<lang>/` directory per pack.
         roots: Vec<PathBuf>,
@@ -68,8 +69,49 @@ fn check(roots: &[PathBuf]) -> Result<ExitCode, String> {
         .map(|language| console::lit(&language.tag()))
         .collect();
     console::ok(&format!("languages: {}", taken.join(", ")));
-    if report.is_clean() {
+    // An older widget or peer reads only the fixed layouts and formats,
+    // so a language needs one of each near its own.
+    let lacking = |lacks: fn(&bmc_intl::Intl) -> bool, shown: &str| -> Vec<String> {
+        translations
+            .languages()
+            .into_iter()
+            .filter(|&language| lacks(&translations.formatter(language)))
+            .map(|language| format!("{}: {shown}", console::name(&language.tag())))
+            .collect()
+    };
+    let unmatched = [
+        (
+            "without a fixed date layout",
+            lacking(
+                |intl| intl.legacy_date_format().is_none(),
+                "no fixed date layout has its numeric date's order and separator, \
+                 so older widgets show DD.MM.YYYY",
+            ),
+        ),
+        (
+            "without a fixed number format",
+            lacking(
+                |intl| intl.legacy_number_format().is_none(),
+                "no fixed number format has its grouping and decimal separators, \
+                 so older widgets show 1 234 567,89",
+            ),
+        ),
+    ];
+    let matched = unmatched.iter().all(|(_, languages)| languages.is_empty());
+    if report.is_clean() && matched {
         return Ok(ExitCode::SUCCESS);
+    }
+    for (lack, languages) in &unmatched {
+        if !languages.is_empty() {
+            console::error(&format!(
+                "{} {lack}",
+                console::lit(&languages.len().to_string())
+            ));
+            console::details("unmatched", languages);
+        }
+    }
+    if report.is_clean() {
+        return Ok(ExitCode::FAILURE);
     }
     let refused: Vec<String> = report
         .refused

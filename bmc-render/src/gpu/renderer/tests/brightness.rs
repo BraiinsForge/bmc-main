@@ -172,6 +172,7 @@ fn a_span_colour_dims() {
             italic: false,
             underline: false,
             strikethrough: false,
+            text_transform: None,
         }];
         let px = render(|r| {
             r.set_brightness(brightness);

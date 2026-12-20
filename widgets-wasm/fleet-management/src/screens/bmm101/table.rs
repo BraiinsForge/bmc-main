@@ -28,9 +28,9 @@ use crate::screens::bmm101::{
 };
 use crate::screens::icons;
 use crate::screens::parts::{
-    Cell, Column, CountSlot, CountStyle, DEGRADED, Fit, OFF, OK, column_table, pager,
-    si_parts_or_dash, status_item,
+    Cell, Column, CountSlot, CountStyle, DEGRADED, Fit, OFF, OK, column_table, pager, status_item,
 };
+use crate::screens::reading;
 use crate::screens::table::{ModelRow, TableViewData};
 use crate::view::{PagerScope, model_detail_click_id};
 
@@ -51,10 +51,7 @@ pub fn table_view(m: Bmm101, data: &TableViewData) -> Node {
     let degraded =
         |r: &ModelRow| Cell::Node(status_item(&icons::PERF_LOW, r.degraded, DEGRADED, count));
     let off = |r: &ModelRow| Cell::Node(status_item(&icons::PERF_OFF, r.off, OFF, count));
-    let hashrate = |r: &ModelRow| {
-        let (v, u) = si_parts_or_dash(r.hashrate.map(|h| h.format_si_parts(3)));
-        Cell::Node(value_text(m, &v, &u))
-    };
+    let hashrate = |r: &ModelRow| Cell::Node(value_text(m, &reading::hashrate(r.hashrate)));
     let spark = |r: &ModelRow| Cell::Node(sparkline(m, &r.series, data.window));
     let states: [&dyn Fn(&ModelRow) -> Cell; 3] = [&ok, &degraded, &off];
     let columns = vec![

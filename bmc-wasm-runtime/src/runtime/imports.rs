@@ -25,6 +25,7 @@ pub(crate) mod credentials;
 mod data;
 mod eviction;
 pub(crate) mod files;
+mod format;
 mod guards;
 mod led;
 mod network;
@@ -61,6 +62,7 @@ pub(super) fn register_host_functions(
     render::register(linker)?;
     network::register(linker)?;
     data::register(linker)?;
+    format::register(linker)?;
     system::register(linker)?;
     audio::register(linker)?;
     led::register(linker)?;

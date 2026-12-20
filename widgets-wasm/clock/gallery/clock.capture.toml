@@ -240,3 +240,644 @@ frames = 48
 name = "bfm100"
 scene = "bmc_gallery::clock::BFM100"
 frames = 48
+
+# Every face at every design size in each shipped language, its dates following
+# the language and its clock at 12 hours, where the languages part most.
+# Each takes the moment with its longest date: British English
+# in September, its one month of four letters, the others in December.
+
+[[shot]]
+name = "digital-full-zh"
+scene = "bmc_gallery::clock::Digital"
+frames = 48
+
+[shot.knobs]
+Size = "Fullscreen"
+Clock = "12-hour"
+Dates = "Follow the language"
+Moment = "Wed 24 Dec 2025, 00:39:30"
+
+[shot.globals]
+Language = "zh"
+
+[[shot]]
+name = "digital-large-zh"
+scene = "bmc_gallery::clock::Digital"
+frames = 48
+
+[shot.knobs]
+Size = "Large"
+Clock = "12-hour"
+Dates = "Follow the language"
+Moment = "Wed 24 Dec 2025, 00:39:30"
+
+[shot.globals]
+Language = "zh"
+
+[[shot]]
+name = "digital-medium-zh"
+scene = "bmc_gallery::clock::Digital"
+frames = 48
+
+[shot.knobs]
+Size = "Medium"
+Clock = "12-hour"
+Dates = "Follow the language"
+Moment = "Wed 24 Dec 2025, 00:39:30"
+
+[shot.globals]
+Language = "zh"
+
+[[shot]]
+name = "digital-small-zh"
+scene = "bmc_gallery::clock::Digital"
+frames = 48
+
+[shot.knobs]
+Size = "Small"
+Clock = "12-hour"
+Dates = "Follow the language"
+Moment = "Wed 24 Dec 2025, 00:39:30"
+
+[shot.globals]
+Language = "zh"
+
+[[shot]]
+name = "digital-bmm101-zh"
+scene = "bmc_gallery::clock::Digital"
+frames = 48
+
+[shot.knobs]
+Size = "BMM101"
+Clock = "12-hour"
+Dates = "Follow the language"
+Moment = "Wed 24 Dec 2025, 00:39:30"
+
+[shot.globals]
+Language = "zh"
+
+[[shot]]
+name = "analog-rect-full-zh"
+scene = "bmc_gallery::clock::Analog Rect"
+frames = 48
+
+[shot.knobs]
+Size = "Fullscreen"
+Clock = "12-hour"
+"Next alarm" = true
+Dates = "Follow the language"
+Moment = "Wed 24 Dec 2025, 00:39:30"
+
+[shot.globals]
+Language = "zh"
+
+[[shot]]
+name = "analog-rect-large-zh"
+scene = "bmc_gallery::clock::Analog Rect"
+frames = 48
+
+[shot.knobs]
+Size = "Large"
+Clock = "12-hour"
+Dates = "Follow the language"
+Moment = "Wed 24 Dec 2025, 00:39:30"
+
+[shot.globals]
+Language = "zh"
+
+[[shot]]
+name = "analog-rect-medium-zh"
+scene = "bmc_gallery::clock::Analog Rect"
+frames = 48
+
+[shot.knobs]
+Size = "Medium"
+Clock = "12-hour"
+Dates = "Follow the language"
+Moment = "Wed 24 Dec 2025, 00:39:30"
+
+[shot.globals]
+Language = "zh"
+
+[[shot]]
+name = "analog-rect-small-zh"
+scene = "bmc_gallery::clock::Analog Rect"
+frames = 48
+
+[shot.knobs]
+Size = "Small"
+Clock = "12-hour"
+Dates = "Follow the language"
+Moment = "Wed 24 Dec 2025, 00:39:30"
+
+[shot.globals]
+Language = "zh"
+
+[[shot]]
+name = "analog-rect-bmm101-zh"
+scene = "bmc_gallery::clock::Analog Rect"
+frames = 48
+
+[shot.knobs]
+Size = "BMM101"
+Clock = "12-hour"
+Dates = "Follow the language"
+Moment = "Wed 24 Dec 2025, 00:39:30"
+
+[shot.globals]
+Language = "zh"
+
+[[shot]]
+name = "analog-round-full-zh"
+scene = "bmc_gallery::clock::Analog Round"
+frames = 48
+
+[shot.knobs]
+Size = "Fullscreen"
+Clock = "12-hour"
+"Next alarm" = true
+Dates = "Follow the language"
+Moment = "Wed 24 Dec 2025, 00:39:30"
+
+[shot.globals]
+Language = "zh"
+
+[[shot]]
+name = "analog-round-large-zh"
+scene = "bmc_gallery::clock::Analog Round"
+frames = 48
+
+[shot.knobs]
+Size = "Large"
+Clock = "12-hour"
+Dates = "Follow the language"
+Moment = "Wed 24 Dec 2025, 00:39:30"
+
+[shot.globals]
+Language = "zh"
+
+[[shot]]
+name = "analog-round-medium-zh"
+scene = "bmc_gallery::clock::Analog Round"
+frames = 48
+
+[shot.knobs]
+Size = "Medium"
+Clock = "12-hour"
+Dates = "Follow the language"
+Moment = "Wed 24 Dec 2025, 00:39:30"
+
+[shot.globals]
+Language = "zh"
+
+[[shot]]
+name = "analog-round-small-zh"
+scene = "bmc_gallery::clock::Analog Round"
+frames = 48
+
+[shot.knobs]
+Size = "Small"
+Clock = "12-hour"
+Dates = "Follow the language"
+Moment = "Wed 24 Dec 2025, 00:39:30"
+
+[shot.globals]
+Language = "zh"
+
+[[shot]]
+name = "analog-round-bmm101-zh"
+scene = "bmc_gallery::clock::Analog Round"
+frames = 48
+
+[shot.knobs]
+Size = "BMM101"
+Clock = "12-hour"
+Dates = "Follow the language"
+Moment = "Wed 24 Dec 2025, 00:39:30"
+
+[shot.globals]
+Language = "zh"
+
+[[shot]]
+name = "digital-full-en-gb"
+scene = "bmc_gallery::clock::Digital"
+frames = 48
+
+[shot.knobs]
+Size = "Fullscreen"
+Clock = "12-hour"
+Dates = "Follow the language"
+Moment = "Mon 14 Sept 2026, 12:30:00"
+
+[shot.globals]
+Language = "en-GB"
+
+[[shot]]
+name = "digital-large-en-gb"
+scene = "bmc_gallery::clock::Digital"
+frames = 48
+
+[shot.knobs]
+Size = "Large"
+Clock = "12-hour"
+Dates = "Follow the language"
+Moment = "Mon 14 Sept 2026, 12:30:00"
+
+[shot.globals]
+Language = "en-GB"
+
+[[shot]]
+name = "digital-medium-en-gb"
+scene = "bmc_gallery::clock::Digital"
+frames = 48
+
+[shot.knobs]
+Size = "Medium"
+Clock = "12-hour"
+Dates = "Follow the language"
+Moment = "Mon 14 Sept 2026, 12:30:00"
+
+[shot.globals]
+Language = "en-GB"
+
+[[shot]]
+name = "digital-small-en-gb"
+scene = "bmc_gallery::clock::Digital"
+frames = 48
+
+[shot.knobs]
+Size = "Small"
+Clock = "12-hour"
+Dates = "Follow the language"
+Moment = "Mon 14 Sept 2026, 12:30:00"
+
+[shot.globals]
+Language = "en-GB"
+
+[[shot]]
+name = "digital-bmm101-en-gb"
+scene = "bmc_gallery::clock::Digital"
+frames = 48
+
+[shot.knobs]
+Size = "BMM101"
+Clock = "12-hour"
+Dates = "Follow the language"
+Moment = "Mon 14 Sept 2026, 12:30:00"
+
+[shot.globals]
+Language = "en-GB"
+
+[[shot]]
+name = "analog-rect-full-en-gb"
+scene = "bmc_gallery::clock::Analog Rect"
+frames = 48
+
+[shot.knobs]
+Size = "Fullscreen"
+Clock = "12-hour"
+"Next alarm" = true
+Dates = "Follow the language"
+Moment = "Mon 14 Sept 2026, 12:30:00"
+
+[shot.globals]
+Language = "en-GB"
+
+[[shot]]
+name = "analog-rect-large-en-gb"
+scene = "bmc_gallery::clock::Analog Rect"
+frames = 48
+
+[shot.knobs]
+Size = "Large"
+Clock = "12-hour"
+Dates = "Follow the language"
+Moment = "Mon 14 Sept 2026, 12:30:00"
+
+[shot.globals]
+Language = "en-GB"
+
+[[shot]]
+name = "analog-rect-medium-en-gb"
+scene = "bmc_gallery::clock::Analog Rect"
+frames = 48
+
+[shot.knobs]
+Size = "Medium"
+Clock = "12-hour"
+Dates = "Follow the language"
+Moment = "Mon 14 Sept 2026, 12:30:00"
+
+[shot.globals]
+Language = "en-GB"
+
+[[shot]]
+name = "analog-rect-small-en-gb"
+scene = "bmc_gallery::clock::Analog Rect"
+frames = 48
+
+[shot.knobs]
+Size = "Small"
+Clock = "12-hour"
+Dates = "Follow the language"
+Moment = "Mon 14 Sept 2026, 12:30:00"
+
+[shot.globals]
+Language = "en-GB"
+
+[[shot]]
+name = "analog-rect-bmm101-en-gb"
+scene = "bmc_gallery::clock::Analog Rect"
+frames = 48
+
+[shot.knobs]
+Size = "BMM101"
+Clock = "12-hour"
+Dates = "Follow the language"
+Moment = "Mon 14 Sept 2026, 12:30:00"
+
+[shot.globals]
+Language = "en-GB"
+
+[[shot]]
+name = "analog-round-full-en-gb"
+scene = "bmc_gallery::clock::Analog Round"
+frames = 48
+
+[shot.knobs]
+Size = "Fullscreen"
+Clock = "12-hour"
+"Next alarm" = true
+Dates = "Follow the language"
+Moment = "Mon 14 Sept 2026, 12:30:00"
+
+[shot.globals]
+Language = "en-GB"
+
+[[shot]]
+name = "analog-round-large-en-gb"
+scene = "bmc_gallery::clock::Analog Round"
+frames = 48
+
+[shot.knobs]
+Size = "Large"
+Clock = "12-hour"
+Dates = "Follow the language"
+Moment = "Mon 14 Sept 2026, 12:30:00"
+
+[shot.globals]
+Language = "en-GB"
+
+[[shot]]
+name = "analog-round-medium-en-gb"
+scene = "bmc_gallery::clock::Analog Round"
+frames = 48
+
+[shot.knobs]
+Size = "Medium"
+Clock = "12-hour"
+Dates = "Follow the language"
+Moment = "Mon 14 Sept 2026, 12:30:00"
+
+[shot.globals]
+Language = "en-GB"
+
+[[shot]]
+name = "analog-round-small-en-gb"
+scene = "bmc_gallery::clock::Analog Round"
+frames = 48
+
+[shot.knobs]
+Size = "Small"
+Clock = "12-hour"
+Dates = "Follow the language"
+Moment = "Mon 14 Sept 2026, 12:30:00"
+
+[shot.globals]
+Language = "en-GB"
+
+[[shot]]
+name = "analog-round-bmm101-en-gb"
+scene = "bmc_gallery::clock::Analog Round"
+frames = 48
+
+[shot.knobs]
+Size = "BMM101"
+Clock = "12-hour"
+Dates = "Follow the language"
+Moment = "Mon 14 Sept 2026, 12:30:00"
+
+[shot.globals]
+Language = "en-GB"
+
+[[shot]]
+name = "digital-full-en-us"
+scene = "bmc_gallery::clock::Digital"
+frames = 48
+
+[shot.knobs]
+Size = "Fullscreen"
+Clock = "12-hour"
+Dates = "Follow the language"
+Moment = "Wed 24 Dec 2025, 00:39:30"
+
+[shot.globals]
+Language = "en-US"
+
+[[shot]]
+name = "digital-large-en-us"
+scene = "bmc_gallery::clock::Digital"
+frames = 48
+
+[shot.knobs]
+Size = "Large"
+Clock = "12-hour"
+Dates = "Follow the language"
+Moment = "Wed 24 Dec 2025, 00:39:30"
+
+[shot.globals]
+Language = "en-US"
+
+[[shot]]
+name = "digital-medium-en-us"
+scene = "bmc_gallery::clock::Digital"
+frames = 48
+
+[shot.knobs]
+Size = "Medium"
+Clock = "12-hour"
+Dates = "Follow the language"
+Moment = "Wed 24 Dec 2025, 00:39:30"
+
+[shot.globals]
+Language = "en-US"
+
+[[shot]]
+name = "digital-small-en-us"
+scene = "bmc_gallery::clock::Digital"
+frames = 48
+
+[shot.knobs]
+Size = "Small"
+Clock = "12-hour"
+Dates = "Follow the language"
+Moment = "Wed 24 Dec 2025, 00:39:30"
+
+[shot.globals]
+Language = "en-US"
+
+[[shot]]
+name = "digital-bmm101-en-us"
+scene = "bmc_gallery::clock::Digital"
+frames = 48
+
+[shot.knobs]
+Size = "BMM101"
+Clock = "12-hour"
+Dates = "Follow the language"
+Moment = "Wed 24 Dec 2025, 00:39:30"
+
+[shot.globals]
+Language = "en-US"
+
+[[shot]]
+name = "analog-rect-full-en-us"
+scene = "bmc_gallery::clock::Analog Rect"
+frames = 48
+
+[shot.knobs]
+Size = "Fullscreen"
+Clock = "12-hour"
+"Next alarm" = true
+Dates = "Follow the language"
+Moment = "Wed 24 Dec 2025, 00:39:30"
+
+[shot.globals]
+Language = "en-US"
+
+[[shot]]
+name = "analog-rect-large-en-us"
+scene = "bmc_gallery::clock::Analog Rect"
+frames = 48
+
+[shot.knobs]
+Size = "Large"
+Clock = "12-hour"
+Dates = "Follow the language"
+Moment = "Wed 24 Dec 2025, 00:39:30"
+
+[shot.globals]
+Language = "en-US"
+
+[[shot]]
+name = "analog-rect-medium-en-us"
+scene = "bmc_gallery::clock::Analog Rect"
+frames = 48
+
+[shot.knobs]
+Size = "Medium"
+Clock = "12-hour"
+Dates = "Follow the language"
+Moment = "Wed 24 Dec 2025, 00:39:30"
+
+[shot.globals]
+Language = "en-US"
+
+[[shot]]
+name = "analog-rect-small-en-us"
+scene = "bmc_gallery::clock::Analog Rect"
+frames = 48
+
+[shot.knobs]
+Size = "Small"
+Clock = "12-hour"
+Dates = "Follow the language"
+Moment = "Wed 24 Dec 2025, 00:39:30"
+
+[shot.globals]
+Language = "en-US"
+
+[[shot]]
+name = "analog-rect-bmm101-en-us"
+scene = "bmc_gallery::clock::Analog Rect"
+frames = 48
+
+[shot.knobs]
+Size = "BMM101"
+Clock = "12-hour"
+Dates = "Follow the language"
+Moment = "Wed 24 Dec 2025, 00:39:30"
+
+[shot.globals]
+Language = "en-US"
+
+[[shot]]
+name = "analog-round-full-en-us"
+scene = "bmc_gallery::clock::Analog Round"
+frames = 48
+
+[shot.knobs]
+Size = "Fullscreen"
+Clock = "12-hour"
+"Next alarm" = true
+Dates = "Follow the language"
+Moment = "Wed 24 Dec 2025, 00:39:30"
+
+[shot.globals]
+Language = "en-US"
+
+[[shot]]
+name = "analog-round-large-en-us"
+scene = "bmc_gallery::clock::Analog Round"
+frames = 48
+
+[shot.knobs]
+Size = "Large"
+Clock = "12-hour"
+Dates = "Follow the language"
+Moment = "Wed 24 Dec 2025, 00:39:30"
+
+[shot.globals]
+Language = "en-US"
+
+[[shot]]
+name = "analog-round-medium-en-us"
+scene = "bmc_gallery::clock::Analog Round"
+frames = 48
+
+[shot.knobs]
+Size = "Medium"
+Clock = "12-hour"
+Dates = "Follow the language"
+Moment = "Wed 24 Dec 2025, 00:39:30"
+
+[shot.globals]
+Language = "en-US"
+
+[[shot]]
+name = "analog-round-small-en-us"
+scene = "bmc_gallery::clock::Analog Round"
+frames = 48
+
+[shot.knobs]
+Size = "Small"
+Clock = "12-hour"
+Dates = "Follow the language"
+Moment = "Wed 24 Dec 2025, 00:39:30"
+
+[shot.globals]
+Language = "en-US"
+
+[[shot]]
+name = "analog-round-bmm101-en-us"
+scene = "bmc_gallery::clock::Analog Round"
+frames = 48
+
+[shot.knobs]
+Size = "BMM101"
+Clock = "12-hour"
+Dates = "Follow the language"
+Moment = "Wed 24 Dec 2025, 00:39:30"
+
+[shot.globals]
+Language = "en-US"
