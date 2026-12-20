@@ -18,7 +18,8 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
-//! The dialog in each size its viewports give it, and as a form over the whole Deck.
+//! The dialog in each size its viewports give it, with a switch under its text,
+//! and as a form over the whole Deck.
 
 use std::time::Duration;
 
@@ -27,12 +28,12 @@ use bmc_forge_ui::motion::{Ripple, RippleSample};
 use bmc_forge_ui::pill_button::Emphasis;
 use bmc_forge_ui::shape::RADIUS_LARGE;
 use bmc_forge_ui::spacing::{BLOCK_GAP, GAP_SMALL};
-use bmc_forge_ui::{Availability, Dialog, PillButton, Theme, TypeRole, icons};
+use bmc_forge_ui::{Availability, Dialog, PillButton, Switch, Theme, Toggle, TypeRole, icons};
 use bmc_gallery::prelude::*;
 
 scene_meta! { title: "Forge UI / Dialog" }
 
-const LAYOUTS: [&str; 3] = ["large-and-round", "medium-and-small", "form"];
+const LAYOUTS: [&str; 4] = ["large-and-round", "medium-and-small", "control", "form"];
 /// The form's Save, disabled as it is until the form is valid.
 const SAVE: [&str; 2] = ["enabled", "disabled"];
 const DECK: (f32, f32) = (1_280.0, 480.0);
@@ -146,6 +147,41 @@ fn sizes(theme: &Theme, layout: &str) -> Node {
     )
 }
 
+/// A confirmation with a switch and its label under the text, where it fits and where it fills.
+fn with_control(theme: &Theme) -> Node {
+    let scheme = &theme.scheme;
+    let viewports = [rectangle(638.0, 480.0), rectangle(638.0, 238.0)];
+    row(
+        props!(gap: BLOCK_GAP, flex: 1, background: scheme.surface_container_low),
+        viewports.map(|viewport| {
+            let label_role = DialogSize::with_control(viewport).body_role();
+            let control = row(
+                props!(gap: GAP_SMALL, cross_align: CrossAlign::Center),
+                [
+                    Switch {
+                        state: Toggle::On,
+                        availability: Availability::Enabled,
+                        key: "keep-a-copy",
+                    }
+                    .view(theme),
+                    text(
+                        "Keep a copy of the alarm in the archive",
+                        label_role.style(scheme.on_surface),
+                    ),
+                ],
+            );
+            let dialog = Dialog {
+                body: DialogBody::TextAndControl {
+                    text: "The 06:30 alarm will be removed.",
+                    control,
+                },
+                ..confirmation(None, None)
+            };
+            in_viewport(theme, viewport, &dialog)
+        }),
+    )
+}
+
 /// A form dialog of an editor's size, with placeholders for what its content draws itself.
 fn form(theme: &Theme, save: Availability) -> Node {
     let scheme = &theme.scheme;
@@ -221,11 +257,9 @@ fn dialog(ctx: &mut SceneCtx, ui: &mut Ui) {
         Availability::Enabled
     };
     let theme = Theme::default();
-    ctx.node_stage(ui, Full, move || {
-        if layout == "form" {
-            form(&theme, save)
-        } else {
-            sizes(&theme, layout)
-        }
+    ctx.node_stage(ui, Full, move || match layout {
+        "form" => form(&theme, save),
+        "control" => with_control(&theme),
+        _ => sizes(&theme, layout),
     });
 }

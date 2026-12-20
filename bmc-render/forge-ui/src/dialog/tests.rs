@@ -331,3 +331,64 @@ fn a_pressed_dialog_button_masks_its_ends_in_the_dialogs_colour() {
     assert_eq!(crate::test_support::mask_count(&node), 0);
     assert!(crate::test_support::mask_count_in(&node, theme.scheme.surface_container) > 0);
 }
+
+#[test]
+fn a_control_sits_under_the_text_above_the_actions() {
+    let dialog = Dialog {
+        body: DialogBody::TextAndControl {
+            text: "The 06:30 alarm will be removed.",
+            control: touchable("keep-a-copy", props!(width: 64.0, height: 36.0), []),
+        },
+        ..confirmation(None)
+    };
+    let keys = interaction_keys(&dialog.view(&Theme::default(), page(), DECK));
+    let at = |key: &str| {
+        keys.iter()
+            .position(|k| k == key)
+            .unwrap_or_else(|| panic!("BUG: {key} is in the dialog: {keys:?}"))
+    };
+    assert!(at("keep-a-copy") < at("cancel"), "{keys:?}");
+}
+
+#[test]
+fn a_text_and_control_dialog_sizes_its_panel_as_text_does() {
+    let with_control = Dialog {
+        body: DialogBody::TextAndControl {
+            text: "The 06:30 alarm will be removed.",
+            control: touchable("keep-a-copy", props!(), []),
+        },
+        ..confirmation(None)
+    };
+    let panel_props = |dialog: &Dialog<'_>| {
+        let node = dialog.view(&Theme::default(), page(), DECK);
+        let [_, _, Node::Center(_, panel)] = layers(&node) else {
+            panic!("the page, the scrim and the centred panel");
+        };
+        let [Node::Column(props, _)] = panel.as_slice() else {
+            panic!("one panel");
+        };
+        (props.width, props.height, props.max_height)
+    };
+    assert_eq!(panel_props(&with_control), panel_props(&confirmation(None)));
+}
+
+#[test]
+fn a_viewport_too_short_for_a_control_fills() {
+    let deck_medium = rectangle(638.0, 238.0);
+    let sizes = [DECK, rectangle(480.0, 320.0), deck_medium].map(DialogSize::with_control);
+    assert_eq!(
+        sizes,
+        [DialogSize::Regular, DialogSize::Fill, DialogSize::Fill]
+    );
+}
+
+#[test]
+fn a_tall_enough_compact_viewport_keeps_compact_for_a_control() {
+    let round = Viewport {
+        width: 480.0,
+        height: 480.0,
+        shape: ViewportShape::Round,
+    };
+    let sizes = [rectangle(420.0, 480.0), round].map(DialogSize::with_control);
+    assert_eq!(sizes, [DialogSize::Compact, DialogSize::Compact]);
+}
