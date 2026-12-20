@@ -415,3 +415,73 @@ fn installed_names_are_read_under_the_lock() {
     assert_eq!(stdout(&output), "already installed");
     assert_eq!(env.generations(), 2, "no generation may be built");
 }
+
+fn record_removed(env: &TestEnv, name: &str) {
+    tokio::runtime::Runtime::new()
+        .expect("BUG: runtime")
+        .block_on(async {
+            let lock = bmc_nix::profile::lock_profile(&env.profile_dir)
+                .await
+                .expect("BUG: lock the profile");
+            bmc_nix::removed_by_user::record_removed(&lock, &env.profile_dir, &[name.to_owned()])
+                .expect("BUG: record the removal");
+        });
+}
+
+#[test]
+#[serial]
+fn a_package_the_user_removed_is_not_added_back() {
+    let (env, _) = seeded();
+    record_removed(&env, "widget-x");
+    let widget = env.store("widget-1");
+
+    let out = stdout(&env.run(&[("widget-x", "1.0.0", &widget)], &["--if-missing"]));
+
+    assert_eq!(
+        out,
+        "nothing to add: the user removed every missing package"
+    );
+    assert_eq!(env.generations(), 1, "no generation may be built");
+}
+
+#[test]
+#[serial]
+fn a_removed_package_does_not_hold_back_the_others() {
+    let (env, _) = seeded();
+    record_removed(&env, "widget-x");
+    let removed = env.store("widget-1");
+    let other = env.store("widget-2");
+
+    let out = stdout(&env.run(
+        &[
+            ("widget-x", "1.0.0", &removed),
+            ("widget-y", "1.0.0", &other),
+        ],
+        &["--if-missing"],
+    ));
+
+    let generation = PathBuf::from(out.lines().last().expect("BUG: generation path printed"));
+    let after = read_manifest(&generation).expect("BUG: read manifest");
+    assert_eq!(
+        (
+            after.packages.contains_key("widget-x"),
+            after.packages.contains_key("widget-y")
+        ),
+        (false, true),
+        "got {out}"
+    );
+}
+
+#[test]
+#[serial]
+fn an_explicit_add_installs_a_package_the_user_removed() {
+    let (env, _) = seeded();
+    record_removed(&env, "widget-x");
+    let widget = env.store("widget-1");
+
+    let out = stdout(&env.run(&[("widget-x", "1.0.0", &widget)], &[]));
+
+    let generation = PathBuf::from(out.lines().last().expect("BUG: generation path printed"));
+    let after = read_manifest(&generation).expect("BUG: read manifest");
+    assert!(after.packages.contains_key("widget-x"), "got {out}");
+}

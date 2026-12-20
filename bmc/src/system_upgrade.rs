@@ -1081,6 +1081,58 @@ impl<T: FirmwareIndex, U: BmcManager> SystemUpgradeService<T, U> {
         .await
     }
 
+    /// Names of the installed widget packages a user may remove.
+    pub(crate) async fn removable_widget_packages(
+        &self,
+    ) -> Result<Vec<String>, CatalogueChangeError> {
+        self.package_backend
+            .removable_widget_packages()
+            .await
+            .map_err(|error| {
+                error!(%error, "Cannot list the removable widget packages");
+                CatalogueChangeError::Failed
+            })
+    }
+
+    /// Removes an installed widget package from the profile once `before` succeeds,
+    /// both under the run gate, so a refused or failed `before` leaves the package installed
+    /// and a busy gate runs neither. Settings and credentials stay.
+    pub(crate) async fn uninstall_widget_package(
+        &self,
+        package: String,
+        before: impl Future<Output = Result<(), CatalogueChangeError>> + Send + 'static,
+    ) -> Result<(), CatalogueChangeError> {
+        let service = self.clone();
+        self.change_catalogue_widget(async move {
+            if !service
+                .removable_widget_packages()
+                .await?
+                .contains(&package)
+            {
+                return Err(CatalogueChangeError::NotInstalled);
+            }
+            before.await?;
+            match service
+                .package_backend
+                .remove_packages(std::slice::from_ref(&package))
+                .await
+            {
+                Ok(()) => {
+                    info!(package, "Widget package removed");
+                    Ok(())
+                }
+                Err(error) => {
+                    error!(
+                        error = &error as &dyn std::error::Error,
+                        package, "Widget package removal failed"
+                    );
+                    Err(CatalogueChangeError::Failed)
+                }
+            }
+        })
+        .await
+    }
+
     /// Runs `change` under the run gate, like any other upgrade,
     /// and makes the widget registry match the profile once it succeeds.
     async fn change_catalogue_widget(
@@ -1621,13 +1673,16 @@ impl SystemUpgradeState {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Error, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CatalogueChangeError {
-    /// Another upgrade or install holds the profile.
+    #[error("another upgrade or install holds the profile")]
     Busy,
-    /// Only the index for a newer firmware carries the package.
+    #[error("only the index for a newer firmware carries the package")]
     NotForThisFirmware,
+    #[error("the change failed")]
     Failed,
+    #[error("the package is not an installed widget a user may remove")]
+    NotInstalled,
 }
 
 #[derive(Debug, Error, Clone, PartialEq)]
@@ -2861,6 +2916,7 @@ mod tests {
         mod display_id;
         mod firmware_pause;
         mod widget_install;
+        mod widget_uninstall;
 
         const UNREACHABLE: &str = "BUG: a gated auto-upgrade must not reach the service's stubs";
 

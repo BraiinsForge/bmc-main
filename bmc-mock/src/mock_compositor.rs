@@ -477,8 +477,8 @@ mod tests {
     use bmc::compositor::{
         ActiveScene, Compositor, CredentialSecrets, InstallAnswer, InstallOrigin, InstallPrompt,
         Position, SceneLayout, Size, UpgradeGeneration, UpgradeKind, UpgradeRunSnapshot,
-        UpgradeRunStatus, WidgetConnectionMode, WidgetInitialConfig, WidgetInstanceKey,
-        WidgetPlacement, WidgetRegistration,
+        UpgradeRunStatus, WidgetChange, WidgetConnectionMode, WidgetInitialConfig,
+        WidgetInstanceKey, WidgetPlacement, WidgetRegistration,
     };
     use bmc::scene::SceneId;
     use bmc_platform::{DisplayShape, Product};
@@ -508,8 +508,10 @@ mod tests {
             .ask_install_confirmation(InstallPrompt {
                 request_id: 7,
                 name: "Weather".to_owned(),
-                version: "1.0.0".to_owned(),
-                origin: InstallOrigin::Catalogue,
+                change: WidgetChange::Install {
+                    version: "1.0.0".to_owned(),
+                    origin: InstallOrigin::Catalogue,
+                },
                 requester: "App Store".to_owned(),
                 timeout: std::time::Duration::from_secs(10),
                 offer_block: false,

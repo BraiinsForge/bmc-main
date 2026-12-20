@@ -70,6 +70,9 @@ pub(super) async fn cmd_add_missing_packages(
             }
         }
         AddMissingOutcome::AlreadyInstalled => println!("already installed"),
+        AddMissingOutcome::RemovedByUser => {
+            println!("nothing to add: the user removed every missing package");
+        }
         AddMissingOutcome::NextBootStaged => println!("next-boot generation staged"),
         AddMissingOutcome::ProfileChanged {
             current: Some(current),

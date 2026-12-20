@@ -19,9 +19,9 @@
 // the grant above.
 
 //! Browse the device's signed widget catalogue and install its widgets,
-//! or install a widget package file the widget fetched.
+//! install a widget package file the widget fetched, or uninstall an installed widget.
 //!
-//! The device asks its user before each install, and one prompt shows at a time.
+//! The device asks its user before each install or uninstall, and one prompt shows at a time.
 //! A request ends in one of these refusals:
 //!
 //! - [`WidgetInstallStatus::Busy`]: another prompt, upgrade or install is running.
@@ -32,6 +32,17 @@
 //!   The block covers every instance of the app, lasts an hour, and ends when the device restarts.
 //!   A second request within a minute of a refusal offers the user that block,
 //!   so ask again only after the user acts, never in a loop.
+//!
+//! An uninstall may also end in:
+//!
+//! - [`WidgetInstallStatus::Unavailable`]: the package is not an installed widget a user may remove.
+//!   A system package, a package that is not installed and an unknown name all read the same, and show no prompt.
+//! - [`WidgetInstallStatus::Failed`]: the user allowed it, but a scene or the package could not be changed.
+//!   A failed scene change leaves everything as it was. The widget is off its scenes before the package goes,
+//!   so a failed package removal leaves it off them, with the package still installed.
+//! - [`WidgetInstallStatus::Busy`] may also come after the user allowed it,
+//!   when an upgrade, an install or a scene edit holds the device meanwhile.
+//!   It leaves everything as it was, so asking again is safe.
 //!
 //! Every request answers later, as system snapshot fields.
 //! Read [`installable`] and [`latest_install`] in `on_system_update`,
@@ -84,13 +95,28 @@ pub fn install_fetched(body: &crate::net::FetchBodyRef<'_>) -> Option<u32> {
     (request_id != 0).then_some(request_id)
 }
 
+/// Uninstall the installed widget `package`, as [`installable`] names it
+/// (`installed` is `true`, which includes a widget installed from a package file):
+/// the widget comes off every scene, then its package goes.
+/// A fullscreen scene of it is removed, and a combined scene loses its instances and is removed once empty.
+/// The widget's settings and credentials stay, so a later install finds them; there is no undo.
+/// A widget may name its own package; it is then stopped before the last status.
+/// Returns the id [`latest_install`] reports under, `None` when the host has no store.
+#[cfg(target_arch = "wasm32")]
+#[must_use]
+pub fn uninstall(package: &str) -> Option<u32> {
+    let len = u32::try_from(package.len()).ok()?;
+    let request_id = unsafe { wasm::host_store_uninstall(package.as_ptr(), len) };
+    (request_id != 0).then_some(request_id)
+}
+
 /// The catalogue from the latest answer, `None` until one arrives.
 #[must_use]
 pub fn installable() -> Option<Vec<InstallableWidget>> {
     Some(parse(crate::system::current().installable_widgets()?))
 }
 
-/// The latest status of the latest install.
+/// The latest status of the latest install or uninstall.
 #[must_use]
 pub fn latest_install() -> Option<WidgetInstallView> {
     crate::system::current().widget_install()
@@ -127,6 +153,7 @@ mod wasm {
         pub(super) fn host_store_list() -> u32;
         pub(super) fn host_store_install(package_ptr: *const u8, package_len: u32) -> u32;
         pub(super) fn host_store_install_fetched(fetch_request_id: u32) -> u32;
+        pub(super) fn host_store_uninstall(package_ptr: *const u8, package_len: u32) -> u32;
     }
 }
 

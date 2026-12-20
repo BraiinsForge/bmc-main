@@ -59,8 +59,8 @@ use wayland_protocols::wp::linux_dmabuf::zv1::client::{
 use wayland_protocols_wlr::layer_shell::v1::client::{zwlr_layer_shell_v1, zwlr_layer_surface_v1};
 
 use crate::overlay::{
-    AlarmEvent, InputRegion, InstallConfirmEvent, InstallConfirmRequest, InstallOrigin,
-    InstallRequested, LayerConfig, RestartDeclined, ScreenEdge, WifiJoinTicket,
+    AlarmEvent, ConfirmKind, InputRegion, InstallConfirmEvent, InstallConfirmRequest,
+    InstallOrigin, InstallRequested, LayerConfig, RestartDeclined, ScreenEdge, WifiJoinTicket,
 };
 use ::deck_settings_v1::client::deck_settings_v1::{self, Capability, DeckSettingsV1};
 use bmc_widget::egl::DmaBufInfo;
@@ -1532,11 +1532,34 @@ fn install_confirm_event(event: deck_widget_confirm_v1::Event) -> Option<Install
         } => Some(InstallConfirmEvent::Requested(InstallRequested {
             request_id,
             name,
-            version,
-            origin: match origin {
-                WEnum::Value(deck_widget_confirm_v1::Origin::Catalogue) => InstallOrigin::Catalogue,
-                // Anything else is shown as the origin vouched for least.
-                WEnum::Value(_) | WEnum::Unknown(_) => InstallOrigin::PackageFile,
+            kind: ConfirmKind::Install {
+                version,
+                origin: match origin {
+                    WEnum::Value(deck_widget_confirm_v1::Origin::Catalogue) => {
+                        InstallOrigin::Catalogue
+                    }
+                    // Anything else is shown as the origin vouched for least.
+                    WEnum::Value(_) | WEnum::Unknown(_) => InstallOrigin::PackageFile,
+                },
+            },
+            requester,
+            timeout: Duration::from_millis(u64::from(timeout_ms)),
+            span: Duration::from_millis(u64::from(span_ms)),
+            offer_block: offer_block != 0,
+        })),
+        deck_widget_confirm_v1::Event::UninstallRequested {
+            request_id,
+            name,
+            scenes,
+            requester,
+            timeout_ms,
+            span_ms,
+            offer_block,
+        } => Some(InstallConfirmEvent::Requested(InstallRequested {
+            request_id,
+            name,
+            kind: ConfirmKind::Uninstall {
+                scenes: usize::try_from(scenes).unwrap_or(usize::MAX),
             },
             requester,
             timeout: Duration::from_millis(u64::from(timeout_ms)),
@@ -2737,12 +2760,40 @@ mod tests {
             Some(InstallConfirmEvent::Requested(InstallRequested {
                 request_id: 7,
                 name: "Weather".to_owned(),
-                version: "1.0.0".to_owned(),
-                origin: InstallOrigin::Catalogue,
+                kind: ConfirmKind::Install {
+                    version: "1.0.0".to_owned(),
+                    origin: InstallOrigin::Catalogue,
+                },
                 requester: "App Store".to_owned(),
                 timeout: Duration::from_millis(4_500),
                 span: Duration::from_secs(10),
                 offer_block: true,
+            }))
+        );
+    }
+
+    #[test]
+    fn an_uninstall_request_decodes_with_its_scene_count() {
+        let event = install_confirm_event(deck_widget_confirm_v1::Event::UninstallRequested {
+            request_id: 7,
+            name: "Weather".to_owned(),
+            scenes: 2,
+            requester: "App Store".to_owned(),
+            timeout_ms: 4_500,
+            span_ms: 10_000,
+            offer_block: 0,
+        });
+
+        assert_eq!(
+            event,
+            Some(InstallConfirmEvent::Requested(InstallRequested {
+                request_id: 7,
+                name: "Weather".to_owned(),
+                kind: ConfirmKind::Uninstall { scenes: 2 },
+                requester: "App Store".to_owned(),
+                timeout: Duration::from_millis(4_500),
+                span: Duration::from_secs(10),
+                offer_block: false,
             }))
         );
     }

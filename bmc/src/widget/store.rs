@@ -18,7 +18,8 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
-//! Lets a widget browse the signed catalogue and, once the user allows it, install from it.
+//! Lets a widget browse the signed catalogue and, once the user allows it,
+//! install from it or uninstall a widget.
 
 use bmc_upgrade::firmware::FirmwareIndex;
 use bmc_upgrade::packages::{InstalledWidget, WidgetInstallError};
@@ -32,10 +33,10 @@ use tracing::{info, warn};
 
 use super::install_confirm::{InstallConfirm, PromptTurn, Refusal, Requester};
 use crate::BmcManager;
-use crate::compositor::{InstallOrigin, InstanceId, WidgetReply};
+use crate::compositor::{InstallOrigin, InstanceId, WidgetChange, WidgetReply};
 use crate::installable_widgets::{InstallableCategory, InstallableWidget};
 use crate::system_upgrade::{CatalogueChangeError, SystemUpgradeError, SystemUpgradeService};
-use crate::web::SceneManagementService;
+use crate::web::{SceneEditError, SceneManagementService};
 
 pub(crate) trait WidgetStore: Send + Sync {
     /// Answers with one `WidgetReply::InstallableWidgets`,
@@ -47,6 +48,9 @@ pub(crate) trait WidgetStore: Send + Sync {
 
     /// Answers like [`WidgetStore::install`].
     fn install_file(&self, instance_id: InstanceId, request_id: u32, package: PackageFile);
+
+    /// Answers like [`WidgetStore::install`].
+    fn uninstall(&self, instance_id: InstanceId, request_id: u32, package: String);
 }
 
 pub(crate) struct UpgradeWidgetStore<T: FirmwareIndex, U: BmcManager> {
@@ -80,19 +84,37 @@ impl<T: FirmwareIndex, U: BmcManager> WidgetStore for UpgradeWidgetStore<T, U> {
             return;
         };
         let service = self.service.clone();
+        let scenes = self.scenes.clone();
         let reply_tx = self.reply_tx.clone();
         tokio::spawn(async move {
             let _running = running;
-            let widgets = match service.list_catalogue_widgets().await {
-                Ok(widgets) => widgets
-                    .into_iter()
-                    .map(|(widget, installed)| entry(widget, installed))
-                    .collect(),
+            let (mut widgets, catalogued) = match service.list_catalogue_widgets().await {
+                Ok(widgets) => {
+                    let catalogued: Vec<String> = widgets
+                        .iter()
+                        .map(|(widget, _)| widget.package_name.clone())
+                        .collect();
+                    let entries: Vec<_> = widgets
+                        .into_iter()
+                        .map(|(widget, installed)| entry(widget, installed))
+                        .collect();
+                    (entries, catalogued)
+                }
                 Err(error) => {
                     warn!(%error, widget = %instance_id, "listing catalogue widgets failed");
-                    Vec::new()
+                    (Vec::new(), Vec::new())
                 }
             };
+            match service.removable_widget_packages().await {
+                Ok(removable) => {
+                    widgets.extend(uploaded_entries(&catalogued, removable, |package| {
+                        scenes.installed_widget_summary(package)
+                    }));
+                }
+                Err(error) => {
+                    warn!(%error, widget = %instance_id, "listing uploaded widgets failed");
+                }
+            }
             send(
                 &reply_tx,
                 WidgetReply::InstallableWidgets {
@@ -104,7 +126,7 @@ impl<T: FirmwareIndex, U: BmcManager> WidgetStore for UpgradeWidgetStore<T, U> {
     }
 
     fn install(&self, instance_id: InstanceId, request_id: u32, package: String) {
-        let Some(running) = start_install(&self.running, &self.reply_tx, &instance_id, request_id)
+        let Some(running) = start_change(&self.running, &self.reply_tx, &instance_id, request_id)
         else {
             return;
         };
@@ -126,8 +148,10 @@ impl<T: FirmwareIndex, U: BmcManager> WidgetStore for UpgradeWidgetStore<T, U> {
             if !turn
                 .ask(
                     listed.display_name,
-                    listed.version,
-                    InstallOrigin::Catalogue,
+                    WidgetChange::Install {
+                        version: listed.version,
+                        origin: InstallOrigin::Catalogue,
+                    },
                 )
                 .await
             {
@@ -143,7 +167,7 @@ impl<T: FirmwareIndex, U: BmcManager> WidgetStore for UpgradeWidgetStore<T, U> {
     }
 
     fn install_file(&self, instance_id: InstanceId, request_id: u32, package: PackageFile) {
-        let Some(running) = start_install(&self.running, &self.reply_tx, &instance_id, request_id)
+        let Some(running) = start_change(&self.running, &self.reply_tx, &instance_id, request_id)
         else {
             return;
         };
@@ -168,8 +192,10 @@ impl<T: FirmwareIndex, U: BmcManager> WidgetStore for UpgradeWidgetStore<T, U> {
                     Box::pin(async move {
                         turn.ask(
                             preview.display_name,
-                            preview.version,
-                            InstallOrigin::PackageFile,
+                            WidgetChange::Install {
+                                version: preview.version,
+                                origin: InstallOrigin::PackageFile,
+                            },
                         )
                         .await
                         .then_some(())
@@ -184,12 +210,160 @@ impl<T: FirmwareIndex, U: BmcManager> WidgetStore for UpgradeWidgetStore<T, U> {
             report(file_install_status(&installed));
         });
     }
+
+    fn uninstall(&self, instance_id: InstanceId, request_id: u32, package: String) {
+        let Some(running) = start_change(&self.running, &self.reply_tx, &instance_id, request_id)
+        else {
+            return;
+        };
+        let profile = Profile {
+            service: self.service.clone(),
+            scenes: self.scenes.clone(),
+        };
+        let confirm = Arc::clone(&self.confirm);
+        let reply_tx = self.reply_tx.clone();
+        tokio::spawn(async move {
+            let _running = running;
+            info!(widget = %instance_id, package, "widget asked to uninstall a package");
+            let report = reporter(&reply_tx, &instance_id, request_id);
+            uninstall(&profile, &confirm, report, &instance_id, package).await;
+        });
+    }
+}
+
+/// What an uninstall reads and changes.
+trait WidgetRemoval {
+    async fn requester(&self, instance_id: &InstanceId) -> Option<Requester>;
+    async fn removable_packages(&self) -> Result<Vec<String>, CatalogueChangeError>;
+    /// The uid and name of the widget `package` installed, if the registry shows one.
+    fn installed_widget(&self, package: &str) -> Option<(uuid::Uuid, String)>;
+    async fn scenes_with_widget(&self, uid: uuid::Uuid) -> usize;
+    /// Takes the widget `uid`, if any, off every scene, then removes `package`,
+    /// holding the profile throughout so a refusal changes nothing.
+    async fn remove(
+        &self,
+        package: String,
+        uid: Option<uuid::Uuid>,
+    ) -> Result<(), CatalogueChangeError>;
+}
+
+struct Profile<T: FirmwareIndex, U: BmcManager> {
+    service: SystemUpgradeService<T, U>,
+    scenes: SceneManagementService,
+}
+
+impl<T: FirmwareIndex, U: BmcManager> WidgetRemoval for Profile<T, U> {
+    async fn requester(&self, instance_id: &InstanceId) -> Option<Requester> {
+        self.scenes.requester(instance_id).await
+    }
+
+    async fn removable_packages(&self) -> Result<Vec<String>, CatalogueChangeError> {
+        self.service.removable_widget_packages().await
+    }
+
+    fn installed_widget(&self, package: &str) -> Option<(uuid::Uuid, String)> {
+        self.scenes.installed_widget(package)
+    }
+
+    async fn scenes_with_widget(&self, uid: uuid::Uuid) -> usize {
+        self.scenes.scenes_with_widget(uid).await
+    }
+
+    async fn remove(
+        &self,
+        package: String,
+        uid: Option<uuid::Uuid>,
+    ) -> Result<(), CatalogueChangeError> {
+        let scenes = self.scenes.clone();
+        let off_its_scenes = async move {
+            let Some(uid) = uid else {
+                return Ok(());
+            };
+            scenes
+                .remove_widget_everywhere(uid)
+                .await
+                .map(drop)
+                .map_err(|error| {
+                    warn!(?error, %uid, "could not take the widget off its scenes");
+                    match error {
+                        SceneEditError::Busy => CatalogueChangeError::Busy,
+                        SceneEditError::SaveFailed => CatalogueChangeError::Failed,
+                    }
+                })
+        };
+        self.service
+            .uninstall_widget_package(package, off_its_scenes)
+            .await
+    }
+}
+
+/// Uninstall `package` for the widget `instance_id` once the user allows it,
+/// taking the widget off its scenes first.
+/// Nothing here waits on the requester, which may be the widget it stops.
+async fn uninstall(
+    profile: &impl WidgetRemoval,
+    confirm: &Arc<InstallConfirm>,
+    report: impl Fn(WidgetInstallStatus),
+    instance_id: &InstanceId,
+    package: String,
+) {
+    let Some(requester) = profile.requester(instance_id).await else {
+        return report(WidgetInstallStatus::Unavailable);
+    };
+    if confirm.is_blocked(requester.uid) {
+        return report(WidgetInstallStatus::Blocked);
+    }
+    match profile.removable_packages().await {
+        Ok(removable) if removable.contains(&package) => {}
+        Ok(_) => {
+            warn!(widget = %instance_id, package, "refused to uninstall a package that is no widget a user installed");
+            return report(WidgetInstallStatus::Unavailable);
+        }
+        Err(error) => {
+            warn!(%error, widget = %instance_id, "listing the removable packages failed");
+            return report(WidgetInstallStatus::Unavailable);
+        }
+    }
+    let widget = profile.installed_widget(&package);
+    if widget.is_none() {
+        info!(
+            package,
+            "no widget in the registry belongs to the package to remove"
+        );
+    }
+    let turn = match take_turn(confirm, Some(requester)) {
+        Ok(turn) => turn,
+        Err(refused) => return report(refused),
+    };
+    report(WidgetInstallStatus::Accepted);
+    let (name, scenes) = match &widget {
+        Some((uid, name)) => (name.clone(), profile.scenes_with_widget(*uid).await),
+        None => (package.clone(), 0),
+    };
+    if !turn.ask(name, WidgetChange::Uninstall { scenes }).await {
+        return report(WidgetInstallStatus::Declined);
+    }
+    info!(widget = %instance_id, package, "the user allowed the uninstall");
+    let uid = widget.map(|(uid, _)| uid);
+    report(uninstall_status(profile.remove(package, uid).await));
+}
+
+fn uninstall_status(removed: Result<(), CatalogueChangeError>) -> WidgetInstallStatus {
+    match removed {
+        Ok(()) => WidgetInstallStatus::Succeeded,
+        Err(CatalogueChangeError::Busy) => WidgetInstallStatus::Busy,
+        Err(CatalogueChangeError::NotInstalled) => WidgetInstallStatus::Unavailable,
+        Err(CatalogueChangeError::Failed | CatalogueChangeError::NotForThisFirmware) => {
+            WidgetInstallStatus::Failed
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Errand {
     List,
-    Install,
+    /// An install, from the catalogue or a package file, or an uninstall.
+    Change,
 }
 
 /// The errands each widget instance has running, one of each kind at most,
@@ -227,15 +401,15 @@ impl Drop for RunningErrand {
     }
 }
 
-/// Holds the instance's one install, catalogue or package file, until the guard drops,
+/// Holds the instance's one install or uninstall until the guard drops,
 /// or answers `request_id` busy while another runs.
-fn start_install(
+fn start_change(
     running: &Errands,
     reply_tx: &mpsc::UnboundedSender<WidgetReply>,
     instance_id: &InstanceId,
     request_id: u32,
 ) -> Option<RunningErrand> {
-    let started = running.start(instance_id, Errand::Install);
+    let started = running.start(instance_id, Errand::Change);
     if started.is_none() {
         reporter(reply_tx, instance_id, request_id)(WidgetInstallStatus::Busy);
     }
@@ -377,8 +551,36 @@ fn install_status(installed: Result<(), CatalogueChangeError>) -> WidgetInstallS
         Err(CatalogueChangeError::Busy) => WidgetInstallStatus::Busy,
         // The running firmware's index dropped the package after the store checked it.
         Err(CatalogueChangeError::NotForThisFirmware) => WidgetInstallStatus::NeedsFirmware,
-        Err(CatalogueChangeError::Failed) => WidgetInstallStatus::Failed,
+        Err(CatalogueChangeError::Failed | CatalogueChangeError::NotInstalled) => {
+            WidgetInstallStatus::Failed
+        }
     }
+}
+
+/// Entries for the removable widget packages the catalogue does not list,
+/// such as one installed from an uploaded package file.
+/// `installed` gives a package's manifest name and version.
+fn uploaded_entries(
+    catalogued: &[String],
+    removable: Vec<String>,
+    installed: impl Fn(&str) -> Option<(String, String)>,
+) -> Vec<InstallableWidgetEntry> {
+    removable
+        .into_iter()
+        .filter(|package| !catalogued.contains(package))
+        .map(|package| {
+            let (name, version) =
+                installed(&package).unwrap_or_else(|| (package.clone(), String::new()));
+            InstallableWidgetEntry {
+                package,
+                name,
+                description: String::new(),
+                category: String::new(),
+                version,
+                installed: true,
+            }
+        })
+        .collect()
 }
 
 fn entry(widget: InstallableWidget, installed: bool) -> InstallableWidgetEntry {
@@ -437,6 +639,10 @@ impl WidgetStore for NoWidgetStore {
     }
 
     fn install_file(&self, instance_id: InstanceId, request_id: u32, _package: PackageFile) {
+        self.refuse(instance_id, request_id);
+    }
+
+    fn uninstall(&self, instance_id: InstanceId, request_id: u32, _package: String) {
         self.refuse(instance_id, request_id);
     }
 }
@@ -506,43 +712,43 @@ mod tests {
     fn a_repeated_errand_waits_for_the_running_one() {
         let errands = Errands::default();
         let instance = "app-store-1".to_owned();
-        let _running = errands.start(&instance, Errand::Install);
+        let _running = errands.start(&instance, Errand::Change);
 
-        assert!(errands.start(&instance, Errand::Install).is_none());
+        assert!(errands.start(&instance, Errand::Change).is_none());
     }
 
     #[test]
     fn a_finished_errand_lets_the_next_one_run() {
         let errands = Errands::default();
         let instance = "app-store-1".to_owned();
-        drop(errands.start(&instance, Errand::Install));
+        drop(errands.start(&instance, Errand::Change));
 
-        assert!(errands.start(&instance, Errand::Install).is_some());
+        assert!(errands.start(&instance, Errand::Change).is_some());
     }
 
     #[test]
     fn a_running_errand_holds_back_no_other_errand_or_instance() {
         let errands = Errands::default();
-        let _running = errands.start(&"app-store-1".to_owned(), Errand::Install);
+        let _running = errands.start(&"app-store-1".to_owned(), Errand::Change);
 
         assert!(
             errands
                 .start(&"app-store-1".to_owned(), Errand::List)
                 .is_some()
                 && errands
-                    .start(&"app-store-2".to_owned(), Errand::Install)
+                    .start(&"app-store-2".to_owned(), Errand::Change)
                     .is_some()
         );
     }
 
     #[test]
-    fn an_install_running_turns_the_next_one_away_busy() {
+    fn a_change_running_turns_the_next_one_away_busy() {
         let errands = Errands::default();
         let (reply_tx, mut replies) = mpsc::unbounded_channel();
         let instance = "app-store-1".to_owned();
-        let _running = start_install(&errands, &reply_tx, &instance, 1);
+        let _running = start_change(&errands, &reply_tx, &instance, 1);
 
-        assert!(start_install(&errands, &reply_tx, &instance, 2).is_none());
+        assert!(start_change(&errands, &reply_tx, &instance, 2).is_none());
         assert!(matches!(
             replies.try_recv(),
             Ok(WidgetReply::WidgetInstallStatus {
@@ -585,8 +791,10 @@ mod tests {
             let turn = take_turn(&confirm, Some(app(1))).expect("BUG: nothing is blocked yet");
             let asking = turn.ask(
                 "Weather".to_owned(),
-                "1".to_owned(),
-                InstallOrigin::Catalogue,
+                WidgetChange::Install {
+                    version: "1".to_owned(),
+                    origin: InstallOrigin::Catalogue,
+                },
             );
             let answering = async {
                 tokio::task::yield_now().await;
@@ -667,6 +875,459 @@ mod tests {
             another_app,
             Some(None),
             "an app looping on a package nobody offers must not keep the others busy"
+        );
+    }
+
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    enum Removal {
+        Scenes(uuid::Uuid),
+        Package(String),
+    }
+
+    /// A profile holding [`WEATHER`], the widget [`weather_uid`] on 2 scenes,
+    /// which `app(1)` asks to remove.
+    struct FakeProfile {
+        requester: std::sync::Mutex<Option<Requester>>,
+        removable: Vec<String>,
+        widget: Option<(uuid::Uuid, String)>,
+        profile_held: bool,
+        scene_removal: Result<(), CatalogueChangeError>,
+        package_removal: Result<(), CatalogueChangeError>,
+        lookups: std::sync::atomic::AtomicUsize,
+        removals: std::sync::Mutex<Vec<Removal>>,
+    }
+
+    const WEATHER: &str = "widget-weather";
+
+    fn weather_uid() -> uuid::Uuid {
+        uuid::Uuid::from_u128(3)
+    }
+
+    impl Default for FakeProfile {
+        fn default() -> Self {
+            Self {
+                requester: std::sync::Mutex::new(Some(app(1))),
+                removable: vec![WEATHER.to_owned()],
+                widget: Some((weather_uid(), "Weather".to_owned())),
+                profile_held: false,
+                scene_removal: Ok(()),
+                package_removal: Ok(()),
+                lookups: std::sync::atomic::AtomicUsize::new(0),
+                removals: std::sync::Mutex::default(),
+            }
+        }
+    }
+
+    impl FakeProfile {
+        fn removals(&self) -> Vec<Removal> {
+            self.removals.lock().expect("BUG: removals lock").clone()
+        }
+    }
+
+    impl WidgetRemoval for FakeProfile {
+        async fn requester(&self, _instance_id: &InstanceId) -> Option<Requester> {
+            self.requester.lock().expect("BUG: requester lock").clone()
+        }
+
+        async fn removable_packages(&self) -> Result<Vec<String>, CatalogueChangeError> {
+            self.lookups
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Ok(self.removable.clone())
+        }
+
+        fn installed_widget(&self, package: &str) -> Option<(uuid::Uuid, String)> {
+            (package == WEATHER).then(|| self.widget.clone()).flatten()
+        }
+
+        async fn scenes_with_widget(&self, uid: uuid::Uuid) -> usize {
+            if uid == weather_uid() { 2 } else { 0 }
+        }
+
+        async fn remove(
+            &self,
+            package: String,
+            uid: Option<uuid::Uuid>,
+        ) -> Result<(), CatalogueChangeError> {
+            if self.profile_held {
+                return Err(CatalogueChangeError::Busy);
+            }
+            if let Some(uid) = uid {
+                let mut requester = self.requester.lock().expect("BUG: requester lock");
+                if requester
+                    .as_ref()
+                    .is_some_and(|requester| requester.uid == uid)
+                {
+                    // The requester's own instance is stopped and leaves the config.
+                    *requester = None;
+                }
+                self.removals
+                    .lock()
+                    .expect("BUG: removals lock")
+                    .push(Removal::Scenes(uid));
+                self.scene_removal?;
+            }
+            self.removals
+                .lock()
+                .expect("BUG: removals lock")
+                .push(Removal::Package(package));
+            self.package_removal
+        }
+    }
+
+    struct Prompts {
+        confirm: Arc<InstallConfirm>,
+        compositor: Arc<crate::compositor::testing::RecordingCompositor>,
+        answers: mpsc::UnboundedSender<InstallConfirmAnswer>,
+    }
+
+    impl Prompts {
+        fn new() -> Self {
+            let (answers, rx) = mpsc::unbounded_channel();
+            let compositor = Arc::new(crate::compositor::testing::RecordingCompositor::default());
+            let confirm = Arc::new(InstallConfirm::new(
+                Arc::clone(&compositor) as Arc<dyn crate::compositor::Compositor>,
+                rx,
+            ));
+            Self {
+                confirm,
+                compositor,
+                answers,
+            }
+        }
+
+        fn shown(&self) -> Vec<crate::compositor::InstallPrompt> {
+            self.compositor
+                .install_prompts
+                .lock()
+                .expect("BUG: install prompt lock")
+                .clone()
+        }
+
+        /// Run an uninstall of `package`, giving `answer` to the prompt it shows, if any.
+        async fn uninstall(
+            &self,
+            profile: &FakeProfile,
+            package: &str,
+            answer: Option<InstallAnswer>,
+        ) -> Vec<WidgetInstallStatus> {
+            let statuses = std::sync::Mutex::new(Vec::new());
+            let instance_id = "instance-1".to_owned();
+            let uninstalling = uninstall(
+                profile,
+                &self.confirm,
+                |status| statuses.lock().expect("BUG: statuses lock").push(status),
+                &instance_id,
+                package.to_owned(),
+            );
+            let answering = async {
+                let Some(answer) = answer else {
+                    return;
+                };
+                let request_id = loop {
+                    if let Some(prompt) = self.shown().first() {
+                        break prompt.request_id;
+                    }
+                    tokio::task::yield_now().await;
+                };
+                self.answers
+                    .send(InstallConfirmAnswer { request_id, answer })
+                    .expect("BUG: the router listens");
+            };
+            tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                tokio::join!(uninstalling, answering)
+            })
+            .await
+            .expect("BUG: an uninstall must finish once its prompt is answered");
+            statuses.into_inner().expect("BUG: statuses lock")
+        }
+    }
+
+    #[tokio::test]
+    async fn uninstalling_removes_scenes_then_the_package() {
+        let profile = FakeProfile::default();
+
+        let statuses = Prompts::new()
+            .uninstall(&profile, WEATHER, Some(InstallAnswer::Accept))
+            .await;
+
+        assert_eq!(
+            (statuses, profile.removals()),
+            (
+                vec![
+                    WidgetInstallStatus::Accepted,
+                    WidgetInstallStatus::Succeeded
+                ],
+                vec![
+                    Removal::Scenes(weather_uid()),
+                    Removal::Package(WEATHER.to_owned())
+                ],
+            ),
+            "a scene left holding a removed widget would show nothing"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_prompt_names_the_widget_and_counts_its_scenes() {
+        let prompts = Prompts::new();
+
+        prompts
+            .uninstall(
+                &FakeProfile::default(),
+                WEATHER,
+                Some(InstallAnswer::Decline),
+            )
+            .await;
+
+        let shown = prompts.shown();
+        assert_eq!(
+            (shown[0].name.as_str(), &shown[0].change),
+            ("Weather", &WidgetChange::Uninstall { scenes: 2 })
+        );
+    }
+
+    #[tokio::test]
+    async fn a_package_no_widget_shows_is_removed_under_its_own_name() {
+        let profile = FakeProfile {
+            widget: None,
+            ..FakeProfile::default()
+        };
+        let prompts = Prompts::new();
+
+        let statuses = prompts
+            .uninstall(&profile, WEATHER, Some(InstallAnswer::Accept))
+            .await;
+
+        assert_eq!(
+            (
+                statuses.last(),
+                prompts.shown()[0].name.as_str(),
+                profile.removals()
+            ),
+            (
+                Some(&WidgetInstallStatus::Succeeded),
+                WEATHER,
+                vec![Removal::Package(WEATHER.to_owned())]
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn a_declined_uninstall_removes_nothing() {
+        let profile = FakeProfile::default();
+
+        let statuses = Prompts::new()
+            .uninstall(&profile, WEATHER, Some(InstallAnswer::Decline))
+            .await;
+
+        assert_eq!(
+            (statuses, profile.removals()),
+            (
+                vec![WidgetInstallStatus::Accepted, WidgetInstallStatus::Declined],
+                Vec::new()
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn an_unremovable_package_is_never_prompted() {
+        let prompts = Prompts::new();
+        let profile = FakeProfile::default();
+
+        let statuses = [
+            prompts.uninstall(&profile, "core", None).await,
+            prompts.uninstall(&profile, "widget-unknown", None).await,
+        ];
+
+        assert_eq!(
+            (statuses, prompts.shown().len()),
+            (
+                [
+                    vec![WidgetInstallStatus::Unavailable],
+                    vec![WidgetInstallStatus::Unavailable]
+                ],
+                0
+            )
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_blocked_app_cannot_uninstall() {
+        let prompts = Prompts {
+            confirm: blocking_app().await,
+            ..Prompts::new()
+        };
+        let profile = FakeProfile::default();
+
+        let statuses = prompts.uninstall(&profile, WEATHER, None).await;
+
+        assert_eq!(
+            (
+                statuses,
+                profile.lookups.load(std::sync::atomic::Ordering::SeqCst)
+            ),
+            (vec![WidgetInstallStatus::Blocked], 0),
+            "an app looping on requests while blocked must cost no profile read"
+        );
+    }
+
+    #[tokio::test]
+    async fn uninstall_waits_its_turn() {
+        let prompts = Prompts::new();
+        let _standing =
+            take_turn(&prompts.confirm, Some(app(9))).expect("BUG: nothing holds the turn yet");
+
+        let statuses = prompts
+            .uninstall(&FakeProfile::default(), WEATHER, None)
+            .await;
+
+        assert_eq!(statuses, vec![WidgetInstallStatus::Busy]);
+    }
+
+    #[tokio::test]
+    async fn a_widget_can_remove_itself() {
+        let profile = FakeProfile {
+            requester: std::sync::Mutex::new(Some(Requester {
+                uid: weather_uid(),
+                name: "Weather".to_owned(),
+            })),
+            ..FakeProfile::default()
+        };
+
+        let statuses = Prompts::new()
+            .uninstall(&profile, WEATHER, Some(InstallAnswer::Accept))
+            .await;
+
+        assert_eq!(
+            (statuses.last(), profile.removals().last()),
+            (
+                Some(&WidgetInstallStatus::Succeeded),
+                Some(&Removal::Package(WEATHER.to_owned()))
+            ),
+            "the package must go once the requester itself is stopped"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_failed_removal_reports_failed() {
+        let profile = FakeProfile {
+            package_removal: Err(CatalogueChangeError::Failed),
+            ..FakeProfile::default()
+        };
+
+        let statuses = Prompts::new()
+            .uninstall(&profile, WEATHER, Some(InstallAnswer::Accept))
+            .await;
+
+        assert_eq!(
+            (statuses, profile.removals().first()),
+            (
+                vec![WidgetInstallStatus::Accepted, WidgetInstallStatus::Failed],
+                Some(&Removal::Scenes(weather_uid()))
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn a_failed_scene_removal_keeps_the_package() {
+        let profile = FakeProfile {
+            scene_removal: Err(CatalogueChangeError::Failed),
+            ..FakeProfile::default()
+        };
+
+        let statuses = Prompts::new()
+            .uninstall(&profile, WEATHER, Some(InstallAnswer::Accept))
+            .await;
+
+        assert_eq!(
+            (statuses, profile.removals()),
+            (
+                vec![WidgetInstallStatus::Accepted, WidgetInstallStatus::Failed],
+                vec![Removal::Scenes(weather_uid())]
+            ),
+            "a package removed under scenes still holding it would leave them showing nothing"
+        );
+    }
+
+    #[tokio::test]
+    async fn busy_scenes_read_as_busy_and_keep_the_package() {
+        let profile = FakeProfile {
+            scene_removal: Err(CatalogueChangeError::Busy),
+            ..FakeProfile::default()
+        };
+
+        let statuses = Prompts::new()
+            .uninstall(&profile, WEATHER, Some(InstallAnswer::Accept))
+            .await;
+
+        assert_eq!(
+            (statuses, profile.removals()),
+            (
+                vec![WidgetInstallStatus::Accepted, WidgetInstallStatus::Busy],
+                vec![Removal::Scenes(weather_uid())]
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn a_held_profile_reads_as_busy_and_keeps_the_scenes() {
+        let profile = FakeProfile {
+            profile_held: true,
+            ..FakeProfile::default()
+        };
+
+        let statuses = Prompts::new()
+            .uninstall(&profile, WEATHER, Some(InstallAnswer::Accept))
+            .await;
+
+        assert_eq!(
+            (statuses, profile.removals()),
+            (
+                vec![WidgetInstallStatus::Accepted, WidgetInstallStatus::Busy],
+                Vec::new()
+            )
+        );
+    }
+
+    #[test]
+    fn a_package_gone_before_its_removal_reads_as_unavailable() {
+        assert_eq!(
+            uninstall_status(Err(CatalogueChangeError::NotInstalled)),
+            WidgetInstallStatus::Unavailable
+        );
+    }
+
+    fn installed_summary(package: &str) -> Option<(String, String)> {
+        (package == "widget-uploaded").then(|| ("Uploaded".to_owned(), "0.3.1".to_owned()))
+    }
+
+    #[test]
+    fn an_uploaded_widget_is_listed_as_installed() {
+        let entries = uploaded_entries(
+            &["widget-weather".to_owned()],
+            vec!["widget-weather".to_owned(), "widget-uploaded".to_owned()],
+            installed_summary,
+        );
+
+        assert_eq!(
+            entries,
+            vec![InstallableWidgetEntry {
+                package: "widget-uploaded".to_owned(),
+                name: "Uploaded".to_owned(),
+                description: String::new(),
+                category: String::new(),
+                version: "0.3.1".to_owned(),
+                installed: true,
+            }]
+        );
+    }
+
+    #[test]
+    fn an_uploaded_widget_the_registry_lacks_is_listed_under_its_package() {
+        let entries = uploaded_entries(&[], vec!["widget-orphan".to_owned()], installed_summary);
+
+        assert_eq!(
+            entries.first().map(|entry| entry.name.as_str()),
+            Some("widget-orphan")
         );
     }
 }

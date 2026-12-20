@@ -41,11 +41,21 @@ fn weather_due(deadline: Instant) -> Prompt {
     Prompt {
         request_id: 7,
         name: "Weather".to_owned(),
-        origin: InstallOrigin::Catalogue,
+        kind: ConfirmKind::Install {
+            version: "1.2.0".to_owned(),
+            origin: InstallOrigin::Catalogue,
+        },
         requester: "App Store".to_owned(),
         deadline,
         span: SPAN,
         offer_block: false,
+    }
+}
+
+fn package_file() -> ConfirmKind {
+    ConfirmKind::Install {
+        version: "1.2.0".to_owned(),
+        origin: InstallOrigin::PackageFile,
     }
 }
 
@@ -285,7 +295,7 @@ fn a_tap_meant_for_the_previous_prompt_answers_nothing() {
 fn a_package_file_never_reads_as_coming_from_the_catalogue() {
     let intl = bmc_intl::formatter(Language::default());
     let file = Prompt {
-        origin: InstallOrigin::PackageFile,
+        kind: package_file(),
         ..weather()
     };
 
@@ -311,10 +321,105 @@ fn the_body_names_the_widget_that_asks() {
     );
 }
 
+fn removing_weather(scenes: usize) -> Prompt {
+    Prompt {
+        kind: ConfirmKind::Uninstall { scenes },
+        ..weather()
+    }
+}
+
+fn uninstall_body(scenes: usize) -> String {
+    prompt_body(
+        &removing_weather(scenes),
+        NAME_CHARS,
+        &bmc_intl::formatter(Language::default()),
+    )
+}
+
+#[test]
+fn an_uninstall_prompt_asks_to_remove() {
+    assert_eq!(
+        uninstall_body(0),
+        "App Store asks to remove Weather from this Deck. This cannot be undone."
+    );
+}
+
+#[test]
+fn an_uninstall_prompt_counts_its_scenes() {
+    assert_eq!(
+        uninstall_body(2),
+        "App Store asks to remove Weather from this Deck. It is on 2 scenes, which will lose it. This cannot be undone."
+    );
+}
+
+#[test]
+fn an_uninstall_prompt_on_one_scene_says_scene() {
+    let body = uninstall_body(1);
+
+    assert!(
+        body.contains("It is on 1 scene, which will lose it."),
+        "{body}"
+    );
+}
+
+/// Every text the tree draws, in order.
+fn texts(node: &Node) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Node::Paragraph { spans, .. } = node {
+        out.extend(spans.iter().map(|span| span.text.clone()));
+    }
+    out.extend(children(node).iter().flat_map(texts));
+    out
+}
+
+/// The label of the pill whose touch area is keyed `key`.
+fn pill_label(node: &Node, key: &str) -> Option<Vec<String>> {
+    let children = children(node);
+    if children.iter().any(|child| is_keyed(child, key)) {
+        return Some(texts(node));
+    }
+    children.iter().find_map(|child| pill_label(child, key))
+}
+
+#[test]
+fn an_uninstall_prompt_is_titled_by_the_removal() {
+    let node = tree(&removing_weather(2), Toggle::Off, Instant::now());
+
+    assert_eq!(
+        texts(&node).first().map(String::as_str),
+        Some("Remove Weather?")
+    );
+}
+
+#[test]
+fn an_uninstall_prompt_confirms_with_remove() {
+    let node = tree(&removing_weather(2), Toggle::Off, Instant::now());
+
+    assert_eq!(
+        pill_label(&node, INSTALL_KEY),
+        Some(vec!["Remove".to_owned()])
+    );
+}
+
+#[test]
+fn accept_on_an_uninstall_prompt_sends_accept() {
+    let mut overlay = InstallConfirmOverlay::new(Instant::now());
+    overlay.show(removing_weather(2));
+    frame(&mut overlay);
+    let armed = Instant::now() + TAP_GUARD;
+
+    tap(&mut overlay, INSTALL_KEY, armed, armed);
+
+    assert_eq!(
+        overlay.drain_install_confirm_requests(),
+        vec![InstallConfirmRequest::Accept { request_id: 7 }]
+    );
+}
+
 #[test]
 fn a_package_file_body_names_the_widget_that_supplied_it() {
     let file = Prompt {
-        origin: InstallOrigin::PackageFile,
+        kind: package_file(),
         ..weather()
     };
 
@@ -357,8 +462,10 @@ fn a_prompt_replayed_with_no_time_left_shows_cancel_full() {
         InstallRequested {
             request_id: 7,
             name: "Weather".to_owned(),
-            version: "1.2.0".to_owned(),
-            origin: InstallOrigin::Catalogue,
+            kind: ConfirmKind::Install {
+                version: "1.2.0".to_owned(),
+                origin: InstallOrigin::Catalogue,
+            },
             requester: "App Store".to_owned(),
             timeout: Duration::ZERO,
             span: SPAN,
@@ -662,14 +769,14 @@ const SMALL_PANEL: OverlayViewport = OverlayViewport {
     shape: bmc_system_overlay::DisplayShape::Rectangular,
 };
 
-/// How far the Install pill's bottom edge lies above the small panel's,
-/// for a package file with names longer than any limit.
-fn room_below_the_actions(offer_block: bool) -> f32 {
+/// How far the confirm pill's bottom edge lies above the small panel's,
+/// for a prompt of `kind` with names longer than any limit.
+fn room_below_the_actions(kind: ConfirmKind, offer_block: bool) -> f32 {
     let mut overlay = InstallConfirmOverlay::new(Instant::now());
     overlay.show(Prompt {
         name: "Weather Forecast and Radar with Hourly Detail Plus".to_owned(),
         requester: "The Community Widget Exchange for Deck Owners 2026".to_owned(),
-        origin: InstallOrigin::PackageFile,
+        kind,
         offer_block,
         ..weather()
     });
@@ -698,14 +805,21 @@ const ROOM_BELOW_THE_ACTIONS: f32 = 12.0;
 
 #[test]
 fn the_actions_stay_on_a_small_panel_with_the_block_offered() {
-    let room = room_below_the_actions(true);
+    let room = room_below_the_actions(package_file(), true);
 
     assert!(room >= ROOM_BELOW_THE_ACTIONS, "{room} px below Install");
 }
 
 #[test]
 fn the_actions_stay_on_a_small_panel_without_the_block() {
-    let room = room_below_the_actions(false);
+    let room = room_below_the_actions(package_file(), false);
 
     assert!(room >= ROOM_BELOW_THE_ACTIONS, "{room} px below Install");
+}
+
+#[test]
+fn the_uninstall_prompt_keeps_its_actions_on_the_bmm101() {
+    let room = room_below_the_actions(ConfirmKind::Uninstall { scenes: 3 }, true);
+
+    assert!(room >= ROOM_BELOW_THE_ACTIONS, "{room} px below Remove");
 }

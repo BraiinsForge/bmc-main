@@ -54,10 +54,10 @@ use bmc_overlay_settings_tray::{
 use bmc_overlay_upgrade::{Surface, SurfaceTier, UpgradeRenderState, UpgradeView, render_upgrade};
 use bmc_platform::{HardwareProfile, Product};
 use bmc_system_overlay::{
-    AccessPoint, AlarmNextRing, Days, DeclineReason, DisplayShape, DownloadProgress, FrameKind,
-    InstallOrigin, Language, Layering, ListedAlarm, NextFrame, OverlayFrame, OverlayViewport,
-    RestartDeclined, RingKind, SettingsCaps, TreeUi, UpgradeKind, UpgradePhase, Weekday,
-    WifiConnectDeclineReason, WifiConnectDeclined, WifiNetworkId, WifiSecurity,
+    AccessPoint, AlarmNextRing, ConfirmKind, Days, DeclineReason, DisplayShape, DownloadProgress,
+    FrameKind, InstallOrigin, Language, Layering, ListedAlarm, NextFrame, OverlayFrame,
+    OverlayViewport, RestartDeclined, RingKind, SettingsCaps, TreeUi, UpgradeKind, UpgradePhase,
+    Weekday, WifiConnectDeclineReason, WifiConnectDeclined, WifiNetworkId, WifiSecurity,
 };
 
 scene_meta! { title: "Overlays" }
@@ -503,6 +503,8 @@ thread_local! {
 
 const INSTALL_FILLS: [&str; 3] = ["empty", "half", "full"];
 const INSTALL_PANELS: [&str; 2] = ["Deck", "BMM101"];
+/// How many scenes the widget to remove is on: the knob's index is the count.
+const UNINSTALL_SCENES: [&str; 4] = ["0", "1", "2", "3"];
 /// bmc's answer deadline, which the prompt's Cancel fill spans.
 const INSTALL_SPAN: Duration = Duration::from_secs(10);
 
@@ -513,6 +515,15 @@ fn install_confirm(ctx: &mut SceneCtx, ui: &mut Ui) {
         InstallOrigin::PackageFile
     } else {
         InstallOrigin::Catalogue
+    };
+    let scenes = ctx.select("Scenes", &UNINSTALL_SCENES, 2).get();
+    let kind = if ctx.toggle("Uninstall", false).get() {
+        ConfirmKind::Uninstall { scenes }
+    } else {
+        ConfirmKind::Install {
+            version: "1.2.0".to_owned(),
+            origin,
+        }
     };
     let offer_block = ctx.toggle("Offer block", false).get();
     let block = Toggle::from(ctx.toggle("Block on", false).get());
@@ -532,8 +543,8 @@ fn install_confirm(ctx: &mut SceneCtx, ui: &mut Ui) {
 
     ui.heading("Install confirmation");
     ui.label(
-        "a widget asks to install another one, from the catalogue or a package file; \
-         a repeated ask offers to block the widget",
+        "a widget asks to install another one, from the catalogue or a package file, \
+         or to remove an installed one; a repeated ask offers to block the widget",
     );
     ctx.custom_stage(
         ui,
@@ -552,7 +563,7 @@ fn install_confirm(ctx: &mut SceneCtx, ui: &mut Ui) {
             let prompt = Prompt {
                 request_id: 1,
                 name: name.to_owned(),
-                origin,
+                kind: kind.clone(),
                 requester: requester.to_owned(),
                 deadline: now + left,
                 span: INSTALL_SPAN,

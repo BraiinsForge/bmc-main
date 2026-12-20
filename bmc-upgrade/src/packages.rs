@@ -360,6 +360,20 @@ pub trait PackageBackend: Send + Sync + std::fmt::Debug + 'static {
             "this backend installs only through an upgrade".to_owned(),
         ))
     }
+    /// Remove `remove` from the profile, leaving every other installed package as it is,
+    /// and record them as removed by the user, so no auto-install adds them back.
+    async fn remove_packages(&self, _remove: &[String]) -> Result<(), ApplyError> {
+        Err(ApplyError::Failed(
+            "this backend removes no packages".to_owned(),
+        ))
+    }
+    /// Installed widget packages a user may remove, any not installed by the system:
+    /// category `widget`, or no category and a widget package's name,
+    /// as a package added outside the catalogue has.
+    /// A backend that cannot read the profile lists none.
+    async fn removable_widget_packages(&self) -> Result<Vec<String>, PackageProbeError> {
+        Ok(Vec::new())
+    }
     /// Validate an uploaded widget archive and install it into the profile.
     /// A rejected or failed upload leaves the profile as it was,
     /// unless undoing a failed activation fails as well.
@@ -428,6 +442,8 @@ impl<N> PackageUpgrader<N> {
         .await
         .map_err(|error| ApplyError::Install(bmc_nix::upgrade::InstallError::Lock(error)))?
         .ok_or(ApplyError::ProfileBusy)?;
+        let names: Vec<String> = add.iter().map(|package| package.name.clone()).collect();
+        self.forget_removed(&lock, &names);
         let installed = bmc_nix::manifest::read_base_manifest(&self.config.profile_dir)
             .map_err(|error| ApplyError::Install(error.into()))?;
         let missing: Vec<_> = add
@@ -456,6 +472,31 @@ impl<N> PackageUpgrader<N> {
         .await
         .map(|_| ())
         .map_err(ApplyError::Install)
+    }
+
+    /// Lets the auto-install add `packages` again, logging a record it cannot change.
+    fn forget_removed(&self, lock: &bmc_nix::profile::ProfileLock, packages: &[String]) {
+        if let Err(error) =
+            bmc_nix::removed_by_user::forget_removed(lock, &self.config.profile_dir, packages)
+        {
+            warn!(%error, ?packages, "Cannot clear the record of removed packages");
+        }
+    }
+
+    fn read_profile_manifest(&self) -> Result<bmc_nix::types::Manifest, PackageProbeError> {
+        match bmc_nix::manifest::read_current_manifest(&self.config.profile_dir) {
+            Ok(manifest) => Ok(manifest),
+            Err(bmc_nix::manifest::ReadManifestError::CurrentNotFound { .. }) => {
+                bmc_nix::manifest::read_latest_manifest(&self.config.profile_dir).map_err(|err| {
+                    warn!(error = %err, "Failed to read the profile manifest");
+                    PackageProbeError::ManifestReadFailed(err.to_string())
+                })
+            }
+            Err(err) => {
+                warn!(error = %err, "Failed to read the profile manifest");
+                Err(PackageProbeError::ManifestReadFailed(err.to_string()))
+            }
+        }
     }
 
     /// Fetch merged indexes and the current manifest, falling back to the latest manifest.
@@ -535,21 +576,7 @@ impl<N> PackageUpgrader<N> {
             }
         };
 
-        let base = match bmc_nix::manifest::read_current_manifest(&self.config.profile_dir) {
-            Ok(manifest) => manifest,
-            Err(bmc_nix::manifest::ReadManifestError::CurrentNotFound { .. }) => {
-                bmc_nix::manifest::read_latest_manifest(&self.config.profile_dir).map_err(
-                    |err| {
-                        warn!(error = %err, "Failed to read the profile manifest");
-                        PackageProbeError::ManifestReadFailed(err.to_string())
-                    },
-                )?
-            }
-            Err(err) => {
-                warn!(error = %err, "Failed to read the profile manifest");
-                return Err(PackageProbeError::ManifestReadFailed(err.to_string()));
-            }
-        };
+        let base = self.read_profile_manifest()?;
 
         Ok((merged, base))
     }
@@ -740,6 +767,67 @@ impl<N: bmc_nix::store::StoreOperations> PackageBackend for PackageUpgrader<N> {
         self.add_packages(&installs).await
     }
 
+    async fn remove_packages(&self, remove: &[String]) -> Result<(), ApplyError> {
+        let lock = bmc_nix::profile::lock_profile_with_timeout(
+            &self.config.profile_dir,
+            self.profile_lock_timeout,
+        )
+        .await
+        .map_err(|error| ApplyError::Install(bmc_nix::upgrade::InstallError::Lock(error)))?
+        .ok_or(ApplyError::ProfileBusy)?;
+        let already_removed = bmc_nix::removed_by_user::removed_by_user(&self.config.profile_dir);
+        let newly_removed: Vec<String> = remove
+            .iter()
+            .filter(|package| !already_removed.contains(*package))
+            .cloned()
+            .collect();
+        // Recorded before the activation that registers the auto-install,
+        // which waits for this lock and then reads the record.
+        if let Err(error) =
+            bmc_nix::removed_by_user::record_removed(&lock, &self.config.profile_dir, remove)
+        {
+            warn!(%error, ?remove, "Cannot record the removal; the auto-install may add the packages back");
+        }
+        let result = bmc_nix::upgrade::apply_locked_profile_change(
+            &lock,
+            &self.nix,
+            &self.config.profile_dir,
+            None,
+            None,
+            &[],
+            bmc_nix::manifest::DowngradePolicy::KeepInstalled,
+            remove,
+            bmc_nix::upgrade::ActivationMode::Activate,
+            None,
+            None,
+            &self.config.hooks_dir,
+            self.config.hooks_override_path.as_deref(),
+        )
+        .await
+        .map(|_| ())
+        .map_err(ApplyError::Install);
+        if result.is_err() {
+            self.forget_removed(&lock, &newly_removed);
+        }
+        result
+    }
+
+    async fn removable_widget_packages(&self) -> Result<Vec<String>, PackageProbeError> {
+        let manifest = self.read_profile_manifest()?;
+        Ok(manifest
+            .packages
+            .into_iter()
+            .filter(|(name, package)| {
+                let is_widget = match package.category.as_deref() {
+                    Some(category) => category == "widget",
+                    None => crate::widget_package::is_widget_package_name(name),
+                };
+                is_widget && package.installed_by == bmc_nix::types::InstalledBy::User
+            })
+            .map(|(name, _)| name)
+            .collect())
+    }
+
     fn store_free_bytes(&self) -> std::io::Result<u64> {
         // The profile directory lives on the same filesystem as the store.
         bmc_nix::store::statvfs_free_bytes(&self.config.profile_dir)
@@ -770,6 +858,7 @@ impl<N: bmc_nix::store::StoreOperations> PackageBackend for PackageUpgrader<N> {
             generations_before,
         } = added?;
         let package_name = package.package_name();
+        self.forget_removed(&lock, std::slice::from_ref(&package_name));
 
         let result = bmc_nix::upgrade::apply_locked_profile_change(
             &lock,

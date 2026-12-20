@@ -49,7 +49,7 @@ use anyhow::Result;
 use axum::{ServiceExt, extract::Request, http::header::CONTENT_TYPE};
 use bmc_platform::HardwareCapabilities;
 use bmc_upgrade::firmware::FirmwareIndex;
-pub(crate) use grpc::SceneManagementService;
+pub(crate) use grpc::{SceneEditError, SceneManagementService};
 use std::{io, net::SocketAddr, path::PathBuf, sync::Arc};
 use tokio::net::TcpListener;
 use tokio::sync::{RwLock, oneshot};

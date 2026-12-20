@@ -207,14 +207,14 @@ fallback ([`compositor-integration.md`](compositor-integration.md)).
 
 New for the install confirmation overlay (`bmc-overlay-install-confirm`). A widget may ask bmc to install another widget
 from the signed catalogue, but only the person at the device can allow it: bmc asks through this protocol and installs
-nothing until the overlay answers `accept`.
+nothing until the overlay answers `accept`. The same protocol carries a widget's request to uninstall an installed one.
 
 ### `deck_widget_confirm_v1` (version 1)
 
 Requests:
 
 - `destroy` — Destructor.
-- `accept(request_id: uint)` — The user allowed the install the prompt names.
+- `accept(request_id: uint)` — The user allowed the install or removal the prompt names.
 - `decline(request_id: uint)` — The user refused it.
 - `decline_and_block(request_id: uint)` — The user refused it and blocked the requester's next requests for a while.
   Sent only for a prompt that offered it.
@@ -228,14 +228,19 @@ Events:
   `span_ms` unchanged. `origin` is `catalogue` for the signed widget catalogue and `package_file` for a package file the
   requesting widget supplied, whose name and version are whatever its author wrote; an overlay shows an origin it does
   not know as `package_file`.
+- `uninstall_requested(request_id: uint, name: string, scenes: uint, requester: string, timeout_ms: uint, span_ms: uint, offer_block: uint)`
+  — Show a removal prompt for the installed widget `name`; `scenes` is how many scenes hold it and lose it. On `accept`
+  bmc takes the widget off every scene first and removes its package after; the widget's settings and credentials stay,
+  and there is no undo. The other arguments, the deadline and the answers are those of `install_requested`: the two
+  prompts share one turn, one deadline, the repeat-ask switch and the blocklist below.
 - `install_withdrawn(request_id: uint)` — The prompt ended without this overlay's answer: it timed out, or another
-  overlay answered. The overlay unmaps.
+  overlay answered. The overlay unmaps. It ends an `uninstall_requested` prompt too.
 
 **The blocklist.** bmc owns it and keeps it in memory, so a restart clears it. It keys on the requesting widget's uid,
 so a block covers every instance of the app. A prompt unanswered for `timeout_ms` or refused with `decline` blocks
 nothing; the next request prompts at once. A prompt shown within 60 seconds of the same widget's previous refusal sets
 `offer_block`, and `decline_and_block` then blocks the widget for an hour: only the user blocks a widget, never bmc on
-its own. A blocked widget's install ends as `blocked` and shows no prompt.
+its own. A blocked widget's install or uninstall ends as `blocked` and shows no prompt.
 
 **Why a widget cannot answer its own prompt.** A wasm widget has no Wayland connection of its own: `bmc-wasm-host` owns
 its surface and hands it only the store imports, which can ask but not answer. The compositor does not restrict which

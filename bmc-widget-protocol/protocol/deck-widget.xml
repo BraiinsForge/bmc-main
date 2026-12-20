@@ -180,6 +180,19 @@
       <arg name="size" type="uint" summary="byte length of the archive"/>
     </request>
 
+    <request name="uninstall_widget" since="4">
+      <description summary="remove an installed widget package">
+        Remove the named installed widget package once the person at the device allows it:
+        first the widget comes off every scene, then its package goes.
+        Its settings and credentials stay.
+        A widget may name its own package; it is then stopped before the last status arrives.
+        A package that is not an installed widget is refused with unavailable.
+        Each step is reported in widget_install_status events under `request_id`.
+      </description>
+      <arg name="request_id" type="uint" summary="widget-chosen id echoed in widget_install_status"/>
+      <arg name="package" type="string" summary="package name, as installable_widgets lists it"/>
+    </request>
+
     <!-- Events (Compositor → Widget) -->
 
     <event name="configure">
@@ -462,8 +475,9 @@
     </event>
 
     <event name="widget_install_status" since="4">
-      <description summary="progress of an install_widget request">
-        `request_id` echoes the value the widget supplied.
+      <description summary="progress of an install or uninstall request">
+        `request_id` echoes the value the widget supplied to install_widget,
+        install_widget_file or uninstall_widget.
       </description>
       <arg name="request_id" type="uint" summary="echoed widget request id"/>
       <arg name="status" type="uint" enum="widget_install_status"/>

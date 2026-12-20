@@ -18,11 +18,11 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
-//! Full-screen prompt that asks the person at the device to allow a widget install.
+//! Full-screen prompt that asks the person at the device to allow a widget install or removal.
 //!
-//! A widget may ask bmc to install another widget from the signed catalogue;
-//! bmc installs it only once the user taps Install here.
-//! The prompt maps on `deck_widget_confirm_v1`'s `install_requested`
+//! A widget may ask bmc to install another widget from the signed catalogue or a package file,
+//! or to remove an installed one; bmc goes ahead only once the user taps Install or Remove here.
+//! The prompt maps on `deck_widget_confirm_v1`'s `install_requested` or `uninstall_requested`
 //! and unmaps on an answer or on `install_withdrawn`.
 //! Cancel fills as bmc's deadline runs; bmc withdraws the prompt once it passes,
 //! and the overlay sends no answer of its own.
@@ -39,9 +39,9 @@ use bmc_render::ui::{
     BLACK, CrossAlign, Node, PropsData, ViewportShape, col, props, row, text, touchable,
 };
 use bmc_system_overlay::{
-    Anchor, FrameKind, InputRegion, InstallConfirmRequest, InstallOrigin, InstallRequested, Layer,
-    LayerConfig, OverlayFrame, OverlayViewport, RenderOutcome, SystemOverlay, TickOutcome,
-    TouchEvent, TreeUi,
+    Anchor, ConfirmKind, FrameKind, InputRegion, InstallConfirmRequest, InstallOrigin,
+    InstallRequested, Layer, LayerConfig, OverlayFrame, OverlayViewport, RenderOutcome,
+    SystemOverlay, TickOutcome, TouchEvent, TreeUi,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -60,12 +60,12 @@ const FILL_STEP: Duration = Duration::from_millis(125);
 /// half a second is longer than such a tap lasts.
 pub const TAP_GUARD: Duration = Duration::from_millis(500);
 
-/// The install the prompt asks about.
+/// The install or removal the prompt asks about.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Prompt {
     pub request_id: u32,
     pub name: String,
-    pub origin: InstallOrigin,
+    pub kind: ConfirmKind,
     /// Display name of the widget that asks.
     pub requester: String,
     /// When bmc stops waiting for an answer.
@@ -84,7 +84,7 @@ impl Prompt {
         Self {
             request_id: requested.request_id,
             name: requested.name,
-            origin: requested.origin,
+            kind: requested.kind,
             requester: requested.requester,
             deadline: received + requested.timeout,
             span: requested.span,
@@ -253,18 +253,36 @@ pub fn prompt_body(prompt: &Prompt, name_chars: usize, intl: &Intl) -> String {
     let name = shown_name(&prompt.name, name_chars);
     let requester = shown_name(&prompt.requester, name_chars);
     let (name, requester) = (name.as_str(), requester.as_str());
-    match prompt.origin {
-        InstallOrigin::Catalogue => format_message!(
+    match prompt.kind {
+        ConfirmKind::Install {
+            origin: InstallOrigin::Catalogue,
+            ..
+        } => format_message!(
             intl,
             default_message: "{requester} asks to install {name} from the widget catalogue.",
             description: "Install confirmation screen, the text of the dialog titled \"Install {name}?\"; requester is the name of the widget that asks, name the name of the widget to install",
             values: { requester: requester, name: name },
         ),
-        InstallOrigin::PackageFile => format_message!(
+        ConfirmKind::Install {
+            origin: InstallOrigin::PackageFile,
+            ..
+        } => format_message!(
             intl,
             default_message: "{requester} asks to install {name} from a package file it supplied. It does not come from the widget catalogue.",
             description: "Install confirmation screen, the text of the dialog titled \"Install {name}?\" when the widget to install comes from a file the asking widget supplied rather than the official catalogue; requester is the name of the widget that asks, name the name of the widget to install",
             values: { requester: requester, name: name },
+        ),
+        ConfirmKind::Uninstall { scenes: 0 } => format_message!(
+            intl,
+            default_message: "{requester} asks to remove {name} from this Deck. This cannot be undone.",
+            description: "Widget removal confirmation screen, the text of the dialog titled \"Remove {name}?\" when the widget is on no scene; the removal has no undo; requester is the name of the widget that asks, name the name of the installed widget to remove",
+            values: { requester: requester, name: name },
+        ),
+        ConfirmKind::Uninstall { scenes } => format_message!(
+            intl,
+            default_message: "{requester} asks to remove {name} from this Deck. It is on {scenes, plural, one {{scenes} scene} other {{scenes} scenes}}, which will lose it. This cannot be undone.",
+            description: "Widget removal confirmation screen, the text of the dialog titled \"Remove {name}?\" when the widget is on one or more scenes, which lose it once it is removed; the removal has no undo; requester is the name of the widget that asks, name the name of the installed widget to remove, scenes how many scenes it is on, at least 1",
+            values: { requester: requester, name: name, scenes: u64::try_from(scenes).expect("BUG: a scene count fits in u64") },
         ),
     }
 }
@@ -345,23 +363,38 @@ pub fn build_prompt_tree(
     };
     let name_chars = name_chars(viewport);
     let name = shown_name(&prompt.name, name_chars);
-    let title = format_message!(
-        intl,
-        default_message: "Install {name}?",
-        description: "Install confirmation screen, the title of the dialog asking whether to install a widget another widget asked for; name is the widget's name",
-        values: { name: name.as_str() },
-    );
+    let title = match prompt.kind {
+        ConfirmKind::Install { .. } => format_message!(
+            intl,
+            default_message: "Install {name}?",
+            description: "Install confirmation screen, the title of the dialog asking whether to install a widget another widget asked for; name is the widget's name",
+            values: { name: name.as_str() },
+        ),
+        ConfirmKind::Uninstall { .. } => format_message!(
+            intl,
+            default_message: "Remove {name}?",
+            description: "Widget removal confirmation screen, the title of the dialog asking whether to remove an installed widget another widget asked to remove; name is the widget's name",
+            values: { name: name.as_str() },
+        ),
+    };
     let wording = prompt_body(prompt, name_chars, intl);
     let cancel = format_message!(
         intl,
         default_message: "Cancel",
-        description: "Install confirmation screen, the button that refuses the install; keep it short",
+        description: "Install and widget removal confirmation screens, the button that refuses to install or remove the widget; keep it short",
     );
-    let install = format_message!(
-        intl,
-        default_message: "Install",
-        description: "Install confirmation screen, the button that allows the install; keep it short",
-    );
+    let install = match prompt.kind {
+        ConfirmKind::Install { .. } => format_message!(
+            intl,
+            default_message: "Install",
+            description: "Install confirmation screen, the button that allows the install; keep it short",
+        ),
+        ConfirmKind::Uninstall { .. } => format_message!(
+            intl,
+            default_message: "Remove",
+            description: "Widget removal confirmation screen, the button that allows removing the widget; keep it short",
+        ),
+    };
     let theme = Theme::default();
     let body = if prompt.offer_block {
         block_form(
@@ -424,7 +457,7 @@ fn block_form<'a>(
     let label = format_message!(
         intl,
         default_message: "Don't let {requester} ask again for an hour",
-        description: "Install confirmation screen, the label beside a switch under the dialog's text; turned on, Cancel also stops the widget that asked from asking to install anything for an hour; requester is that widget's name",
+        description: "Install and widget removal confirmation screens, the label beside a switch under the dialog's text; turned on, Cancel also stops the widget that asked from asking to install or remove anything for an hour; requester is that widget's name",
         values: { requester: requester },
     );
     let role = DialogSize::with_control(viewport).body_role();

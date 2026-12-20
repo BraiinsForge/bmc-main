@@ -437,19 +437,30 @@ pub enum AlarmCommand {
     Snooze,
 }
 
-/// An install the person at the device is asked to allow over `deck_widget_confirm_v1`.
+/// A change to the installed widgets the person at the device is asked to allow
+/// over `deck_widget_confirm_v1`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstallPrompt {
     pub request_id: u32,
     pub name: String,
-    pub version: String,
-    pub origin: InstallOrigin,
-    /// Who asks to install, as the person at the device knows it.
+    pub change: WidgetChange,
+    /// Who asks for the change, as the person at the device knows it.
     pub requester: String,
     /// How long the prompt waits before it counts as a decline.
     pub timeout: std::time::Duration,
     /// Whether to offer blocking `requester` for asking again.
     pub offer_block: bool,
+}
+
+/// What a prompt asks to do to the widget it names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WidgetChange {
+    Install {
+        version: String,
+        origin: InstallOrigin,
+    },
+    /// Remove the package, taking the widget off the `scenes` it is on.
+    Uninstall { scenes: usize },
 }
 
 /// Where a package to install comes from.

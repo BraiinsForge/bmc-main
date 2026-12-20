@@ -18,7 +18,7 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
-//! Widget requests to browse the device's catalogue and install widgets.
+//! Widget requests to browse the device's catalogue and install or uninstall widgets.
 
 /// One store request the runtime publishes on the host-side channel.
 /// The longest package name an install may give; longer is refused before it is read.
@@ -36,5 +36,9 @@ pub enum StoreRequest {
     InstallFile {
         request_id: u32,
         package: bmc_widget_protocol::PackageFile,
+    },
+    Uninstall {
+        request_id: u32,
+        package: String,
     },
 }

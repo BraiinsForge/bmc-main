@@ -794,6 +794,48 @@ frames = 2
 Fill = "half"
 
 [[shot]]
+name = "uninstall-confirm"
+scene = "bmc_gallery::overlays::Install Confirm"
+frames = 2
+
+[shot.knobs]
+Uninstall = true
+Fill = "half"
+
+[[shot]]
+name = "uninstall-confirm-no-scenes"
+scene = "bmc_gallery::overlays::Install Confirm"
+frames = 2
+
+[shot.knobs]
+Uninstall = true
+Scenes = "0"
+Fill = "half"
+
+[[shot]]
+name = "uninstall-confirm-offer-block"
+scene = "bmc_gallery::overlays::Install Confirm"
+frames = 2
+
+[shot.knobs]
+Uninstall = true
+"Offer block" = true
+Fill = "half"
+
+[[shot]]
+name = "uninstall-confirm-bmm101"
+scene = "bmc_gallery::overlays::Install Confirm"
+frames = 2
+
+[shot.knobs]
+Uninstall = true
+Scenes = "3"
+"Offer block" = true
+"Long names" = true
+Panel = "BMM101"
+Fill = "half"
+
+[[shot]]
 name = "upgrade-bmc100"
 scene = "bmc_gallery::overlays::upgrade_bmc100::Upgrade Progress"
 frames = 2

@@ -224,3 +224,231 @@ async fn an_install_gives_up_on_a_profile_another_writer_keeps_locked() {
         "nothing is fetched before the profile is locked"
     );
 }
+
+fn manifest_package(
+    store_path: &str,
+    category: Option<&str>,
+    installed_by: bmc_nix::types::InstalledBy,
+) -> bmc_nix::types::ManifestPackage {
+    bmc_nix::types::ManifestPackage {
+        version: "1.0.0".to_owned(),
+        store_path: store_path.to_owned(),
+        category: category.map(str::to_owned),
+        description: None,
+        upgrade_strategy: None,
+        install_strategy: None,
+        installed_by,
+        installed_from: "srv".to_owned(),
+        pinned: None,
+    }
+}
+
+/// A profile holding a system package, a user widget, a system widget and a user tool.
+fn write_mixed_profile(dir: &Path) {
+    use bmc_nix::types::InstalledBy::{System, User};
+    let generation = dir.join("profile").join("1-link");
+    std::fs::create_dir_all(&generation).expect("BUG: create generation dir");
+    let packages = BTreeMap::from([
+        (
+            "core".to_owned(),
+            manifest_package("/nix/store/core", None, System),
+        ),
+        (
+            "widget-weather".to_owned(),
+            manifest_package("/nix/store/widget-weather", Some("widget"), User),
+        ),
+        (
+            "widget-clock".to_owned(),
+            manifest_package("/nix/store/widget-clock", Some("widget"), System),
+        ),
+        (
+            "tool".to_owned(),
+            manifest_package("/nix/store/tool", Some("tool"), User),
+        ),
+    ]);
+    bmc_nix::manifest::write_manifest(&generation, &Manifest { packages })
+        .expect("BUG: write manifest");
+}
+
+#[tokio::test]
+async fn only_user_installed_widgets_are_removable() {
+    let dir = tempfile::tempdir().expect("BUG: tempdir");
+    write_mixed_profile(dir.path());
+    let upgrader = PackageUpgrader::with_store(
+        test_nix_config(dir.path(), &dir.path().join("servers.json")),
+        RecordingStore::default(),
+    );
+
+    let removable = upgrader
+        .removable_widget_packages()
+        .await
+        .expect("BUG: the manifest is readable");
+
+    assert_eq!(removable, vec!["widget-weather".to_owned()]);
+}
+
+/// The packages a Deck holds, each as its manifest records it.
+fn write_deck_profile(dir: &Path) {
+    use bmc_nix::types::InstalledBy::{System, User};
+    let generation = dir.join("profile").join("1-link");
+    std::fs::create_dir_all(&generation).expect("BUG: create generation dir");
+    let packages = BTreeMap::from([
+        (
+            "core".to_owned(),
+            manifest_package("/nix/store/core", None, System),
+        ),
+        (
+            "nix".to_owned(),
+            manifest_package("/nix/store/nix", None, System),
+        ),
+        (
+            "bmc-nix-cli".to_owned(),
+            manifest_package("/nix/store/bmc-nix-cli", Some("core"), User),
+        ),
+        (
+            "widget-weather".to_owned(),
+            manifest_package("/nix/store/widget-weather", Some("widget"), User),
+        ),
+        (
+            "widget-photo-frame".to_owned(),
+            manifest_package("/nix/store/widget-photo-frame", None, User),
+        ),
+        (
+            "widget-app-store".to_owned(),
+            manifest_package("/nix/store/widget-app-store", None, User),
+        ),
+    ]);
+    bmc_nix::manifest::write_manifest(&generation, &Manifest { packages })
+        .expect("BUG: write manifest");
+}
+
+#[tokio::test]
+async fn an_added_widget_without_a_category_is_removable() {
+    let dir = tempfile::tempdir().expect("BUG: tempdir");
+    write_deck_profile(dir.path());
+    let upgrader = PackageUpgrader::with_store(
+        test_nix_config(dir.path(), &dir.path().join("servers.json")),
+        RecordingStore::default(),
+    );
+
+    let removable = upgrader
+        .removable_widget_packages()
+        .await
+        .expect("BUG: the manifest is readable");
+
+    assert_eq!(
+        removable,
+        vec![
+            "widget-app-store".to_owned(),
+            "widget-photo-frame".to_owned(),
+            "widget-weather".to_owned(),
+        ],
+        "core, nix and bmc-nix-cli stay"
+    );
+}
+
+#[tokio::test]
+async fn a_removal_keeps_every_other_package_at_its_installed_build() {
+    let dir = tempfile::tempdir().expect("BUG: tempdir");
+    write_mixed_profile(dir.path());
+    let store = RecordingStore::default();
+    let upgrader = PackageUpgrader::with_store(
+        test_nix_config(dir.path(), &dir.path().join("servers.json")),
+        store.clone(),
+    );
+
+    let result = upgrader
+        .remove_packages(&["widget-weather".to_owned()])
+        .await;
+
+    assert!(
+        matches!(result, Err(ApplyError::Install(_))),
+        "the scripted store fails the realization, got {result:?}"
+    );
+    let mut realized = store.realized();
+    realized.sort();
+    assert_eq!(
+        realized,
+        vec![
+            "/nix/store/core".to_owned(),
+            "/nix/store/tool".to_owned(),
+            "/nix/store/widget-clock".to_owned(),
+        ],
+        "the removed package is not realized, the rest are"
+    );
+}
+
+#[tokio::test]
+async fn a_failed_removal_is_not_recorded_as_removed_by_the_user() {
+    let dir = tempfile::tempdir().expect("BUG: tempdir");
+    write_mixed_profile(dir.path());
+    let upgrader = PackageUpgrader::with_store(
+        test_nix_config(dir.path(), &dir.path().join("servers.json")),
+        RecordingStore::default(),
+    );
+
+    let result = upgrader
+        .remove_packages(&["widget-weather".to_owned()])
+        .await;
+
+    assert!(result.is_err(), "the scripted store fails the realization");
+    assert!(
+        bmc_nix::removed_by_user::removed_by_user(&dir.path().join("profile")).is_empty(),
+        "the widget is still installed"
+    );
+}
+
+#[tokio::test]
+async fn a_removal_gives_up_on_a_profile_another_writer_keeps_locked() {
+    let dir = tempfile::tempdir().expect("BUG: tempdir");
+    write_mixed_profile(dir.path());
+    let store = RecordingStore::default();
+    let mut upgrader = PackageUpgrader::with_store(
+        test_nix_config(dir.path(), &dir.path().join("servers.json")),
+        store.clone(),
+    );
+    upgrader.profile_lock_timeout = Duration::from_millis(50);
+    let _held = bmc_nix::profile::lock_profile(&upgrader.config.profile_dir)
+        .await
+        .expect("BUG: profile lock");
+
+    let result = upgrader
+        .remove_packages(&["widget-weather".to_owned()])
+        .await;
+
+    assert!(
+        matches!(result, Err(ApplyError::ProfileBusy)),
+        "got {result:?}"
+    );
+    assert!(
+        store.realized().is_empty(),
+        "nothing is realized before the profile is locked"
+    );
+}
+
+#[tokio::test]
+async fn asking_for_a_removed_package_clears_its_record() {
+    let dir = tempfile::tempdir().expect("BUG: tempdir");
+    let config = feed_with_a_rebuilt_core(dir.path()).await;
+    {
+        let lock = bmc_nix::profile::lock_profile(&config.profile_dir)
+            .await
+            .expect("BUG: lock the profile");
+        bmc_nix::removed_by_user::record_removed(
+            &lock,
+            &config.profile_dir,
+            &["widget-weather".to_owned()],
+        )
+        .expect("BUG: record the removal");
+    }
+    let upgrader = PackageUpgrader::with_store(config, RecordingStore::default());
+
+    let _ = upgrader
+        .install_packages(None, &["widget-weather".to_owned()])
+        .await;
+
+    assert!(
+        bmc_nix::removed_by_user::removed_by_user(&dir.path().join("profile")).is_empty(),
+        "the user asked for it, whether or not this install succeeds"
+    );
+}

@@ -471,6 +471,10 @@ prompt, and the prompt covers the blocker. `uses_install_confirm()` is `true`.
 - **`on_install_requested(InstallRequested)`** maps the prompt. A second request replaces the first; bmc withdraws one
   before asking the next. For `InstallOrigin::PackageFile` the text adds that the widget does not come from the widget
   catalogue.
+- **`on_install_requested`** maps a removal prompt too, from `uninstall_requested`: a dialog titled **Remove {name}?**
+  with **Cancel** and **Remove**, saying how many scenes lose the widget. It shares the install prompt's deadline,
+  repeat-ask switch, answers and touch guard. bmc removes the widget from its scenes, then its package, only once it
+  reads **Remove** back; the widget's settings and credentials stay, and a removal cannot be undone.
 - The prompt has a deadline, `timeout_ms` from the event. The overlay shows it only as a fill growing across the
   **Cancel** button over the event's `span_ms`; when it ends, bmc withdraws the prompt and counts it as unanswered. That
   blocks nothing; it only makes the requester's next prompt within a minute offer the switch below.

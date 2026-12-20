@@ -73,8 +73,9 @@ use crate::render_target::{EglRenderTarget, RenderTarget, RenderTargetFactory};
 /// `wants_next_frame() == true` every iteration at ~120 fps.
 pub const MIN_INTER_FRAME: std::time::Duration = std::time::Duration::from_millis(8);
 
-/// Store requests a widget may have waiting between flushes: one list and one install,
-/// all the store runs for a widget at once. A widget asking for more is refused at once.
+/// Store requests a widget may have waiting between flushes:
+/// one list and one install or uninstall, all the store runs for a widget at once.
+/// A widget asking for more is refused at once.
 const STORE_REQUESTS_QUEUED: usize = 2;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -1346,6 +1347,13 @@ fn store_request_to_action(req: StoreRequest) -> ActionPayload {
             request_id,
             package,
         } => ActionPayload::InstallWidgetFile {
+            request_id,
+            package,
+        },
+        StoreRequest::Uninstall {
+            request_id,
+            package,
+        } => ActionPayload::UninstallWidget {
             request_id,
             package,
         },

@@ -539,6 +539,21 @@ fn parse_update_widget_shape(
 /// That took under 40 ms on the mock. The margin is for a slower Deck, which is unmeasured.
 const PREVIEW_RELEASE_WAIT: Duration = Duration::from_secs(2);
 
+/// Why a scene edit made outside a gRPC call did not happen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum SceneEditError {
+    /// The widgets are being set up, or a scene to change is still previewed.
+    Busy,
+    SaveFailed,
+}
+
+fn holds_widget(scene: &scene::Scene, uid: Uuid) -> bool {
+    scene
+        .widgets
+        .values()
+        .any(|widget| widget.widget_type_id == uid)
+}
+
 #[derive(Clone)]
 pub(crate) struct SceneManagementService {
     widget_registry: Arc<WidgetRegistry>,
@@ -598,11 +613,132 @@ impl SceneManagementService {
             .flat_map(|scene| scene.widgets.values())
             .find(|widget| widget.id.as_uuid() == widget_id)?
             .widget_type_id;
-        let info = self.widget_registry.get(&widget_uid)?;
+        let name = self.widget_name(widget_uid)?;
         Some(Requester {
             uid: widget_uid,
-            name: info.manifest.name.clone(),
+            name,
         })
+    }
+
+    /// The manifest name of the installed widget `uid`.
+    pub(crate) fn widget_name(&self, uid: Uuid) -> Option<String> {
+        let info = self.widget_registry.get(&uid)?;
+        Some(info.manifest.name.clone())
+    }
+
+    /// The uid and manifest name of the widget the package `package` installed.
+    pub(crate) fn installed_widget(&self, package: &str) -> Option<(Uuid, String)> {
+        let info = self.widget_registry.installed_by_package(package)?;
+        Some((info.manifest.uid, info.manifest.name))
+    }
+
+    /// The manifest name and version of the widget the package `package` installed.
+    pub(crate) fn installed_widget_summary(&self, package: &str) -> Option<(String, String)> {
+        let info = self.widget_registry.installed_by_package(package)?;
+        Some((info.manifest.name, info.manifest.version.to_string()))
+    }
+
+    /// How many scenes hold at least one instance of the widget `uid`.
+    pub(crate) async fn scenes_with_widget(&self, uid: Uuid) -> usize {
+        self.config_handle
+            .read()
+            .await
+            .scenes()
+            .values()
+            .filter(|scene| holds_widget(scene, uid))
+            .count()
+    }
+
+    /// Takes the widget `uid` off every scene and returns how many scenes that touched.
+    /// A fullscreen scene of it goes, a combined one loses its instances and goes only once empty.
+    pub(crate) async fn remove_widget_everywhere(
+        &self,
+        uid: Uuid,
+    ) -> Result<usize, SceneEditError> {
+        let affected: Vec<scene::SceneId> = self
+            .config_handle
+            .read()
+            .await
+            .scenes()
+            .values()
+            .filter(|scene| holds_widget(scene, uid))
+            .map(|scene| scene.id)
+            .collect();
+        for scene_id in &affected {
+            self.wait_for_preview_release(*scene_id).await;
+        }
+
+        let _edit = self
+            .coordinator
+            .begin_scene_edit()
+            .await
+            .map_err(|_| SceneEditError::Busy)?;
+        let preview = self.preview_scene_id.lock().await;
+        let mut stops = Vec::new();
+        let touched = {
+            let mut config = self.config_handle.write().await;
+            let affected: Vec<scene::SceneId> = config
+                .scenes()
+                .values()
+                .filter(|scene| holds_widget(scene, uid))
+                .map(|scene| scene.id)
+                .collect();
+            if affected.is_empty() {
+                return Ok(0);
+            }
+            if affected.iter().any(|id| preview.as_ref() == Some(id)) {
+                return Err(SceneEditError::Busy);
+            }
+
+            let saved = config.scenes().clone();
+            let mut removed_scenes = Vec::new();
+            let mut removed_instances = Vec::new();
+            for scene_id in &affected {
+                let scenes = config.scenes_mut();
+                let scene = scenes
+                    .get_mut(scene_id)
+                    .expect("BUG: the scene was listed from this same locked config");
+                if scene.kind == scene::SceneKind::Combined {
+                    let (gone, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut scene.widgets)
+                        .into_iter()
+                        .partition(|(_, widget)| widget.widget_type_id == uid);
+                    scene.widgets = kept.into_iter().collect();
+                    removed_instances.extend(gone.into_iter().map(|(id, _)| id));
+                    if !scene.widgets.is_empty() {
+                        continue;
+                    }
+                }
+                removed_scenes.push(
+                    scenes
+                        .shift_remove(scene_id)
+                        .expect("BUG: the scene was just looked up"),
+                );
+            }
+
+            if let Err(e) = config.save().await {
+                tracing::warn!("Failed to save the scenes: {e}");
+                *config.scenes_mut() = saved;
+                return Err(SceneEditError::SaveFailed);
+            }
+            for scene in &removed_scenes {
+                stops.push(self.coordinator.enqueue_scene_delete(scene).await);
+            }
+            for id in removed_instances {
+                stops.push(
+                    self.coordinator
+                        .enqueue_widget_delete(WidgetInstanceKey::new(id.as_uuid()))
+                        .await,
+                );
+            }
+            affected.len()
+        };
+        drop(preview);
+
+        for stop in stops {
+            stop.wait().await;
+        }
+        self.refresh_compositor_scenes().await;
+        Ok(touched)
     }
 
     /// Shows a just-installed widget on a fullscreen scene of its own, with its default params.
@@ -2423,6 +2559,7 @@ mod tests {
     mod refused_add;
     mod refused_update;
     mod reload_gate;
+    mod remove_everywhere;
 
     fn wrapped_string(value: &str) -> StringValue {
         StringValue {

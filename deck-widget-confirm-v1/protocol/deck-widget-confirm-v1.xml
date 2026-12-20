@@ -18,29 +18,29 @@
     </request>
 
     <request name="accept">
-      <description summary="the user allowed the install">
+      <description summary="the user allowed the change">
         Answer the prompt `request_id` names. An answer to a prompt that no
         longer stands is ignored.
       </description>
-      <arg name="request_id" type="uint" summary="id from install_requested"/>
+      <arg name="request_id" type="uint" summary="id from install_requested or uninstall_requested"/>
     </request>
 
     <request name="decline">
-      <description summary="the user refused the install">
+      <description summary="the user refused the change">
         Answer the prompt `request_id` names. An answer to a prompt that no
         longer stands is ignored.
       </description>
-      <arg name="request_id" type="uint" summary="id from install_requested"/>
+      <arg name="request_id" type="uint" summary="id from install_requested or uninstall_requested"/>
     </request>
 
     <request name="decline_and_block">
-      <description summary="the user refused the install and blocked the requester">
-        Answer the prompt `request_id` names, refusing the install and every
+      <description summary="the user refused the change and blocks the asking widget">
+        Answer the prompt `request_id` names, refusing the change and every
         request from the same requester for a while. An overlay sends it
         only for a prompt that offered it. An answer to a prompt that no
         longer stands is ignored.
       </description>
-      <arg name="request_id" type="uint" summary="id from install_requested"/>
+      <arg name="request_id" type="uint" summary="id from install_requested or uninstall_requested"/>
     </request>
 
     <event name="install_requested">
@@ -66,8 +66,28 @@
       <description summary="the prompt no longer stands">
         Sent when the prompt ends without an answer from this overlay:
         it timed out, or another overlay answered it. The overlay unmaps.
+        It ends an uninstall_requested prompt as well.
       </description>
-      <arg name="request_id" type="uint" summary="id from install_requested"/>
+      <arg name="request_id" type="uint" summary="id from install_requested or uninstall_requested"/>
+    </event>
+
+    <event name="uninstall_requested">
+      <description summary="a widget asks to remove an installed widget">
+        The overlay maps a full-screen prompt naming the widget to remove
+        and is answered and withdrawn as install_requested is;
+        on accept, the widget is taken off every scene it is on
+        and its package is removed.
+        A newly bound overlay receives the standing prompt at once,
+        with timeout_ms counting only the time the prompt has left
+        and span_ms still its whole deadline.
+      </description>
+      <arg name="request_id" type="uint" summary="id the answer carries"/>
+      <arg name="name" type="string" summary="display name of the widget to remove"/>
+      <arg name="scenes" type="uint" summary="how many scenes the widget is on; they lose it"/>
+      <arg name="requester" type="string" summary="display name of the widget that asks"/>
+      <arg name="timeout_ms" type="uint" summary="milliseconds before the prompt counts as declined"/>
+      <arg name="span_ms" type="uint" summary="the prompt's whole deadline in milliseconds, which timeout_ms counts down from"/>
+      <arg name="offer_block" type="uint" summary="1 to offer decline_and_block, 0 not to"/>
     </event>
 
     <enum name="origin">

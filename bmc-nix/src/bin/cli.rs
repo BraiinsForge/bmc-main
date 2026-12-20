@@ -292,8 +292,8 @@ enum Commands {
         #[arg(long, default_value = "current")]
         base: BaseSelector,
 
-        /// Install only the names the profile does not have yet, and
-        /// change nothing while a next-boot generation is staged.
+        /// Install only the names the profile does not have yet and the user
+        /// did not remove, and change nothing while a next-boot generation is staged.
         #[arg(long, conflicts_with_all = ["base", "no_activate"])]
         if_missing: bool,
 

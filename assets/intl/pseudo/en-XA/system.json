@@ -734,6 +734,11 @@
     "translation": "[Ƈȧȧƞ'ŧ řḗḗşŧȧȧřŧ ƞǿǿẇ: {reason}]",
     "description": "Asked before Settings restarts the Deck, in place of the text under the question once the Deck refused; reason is the Deck's own sentence, such as An upgrade is in progress"
   },
+  "IRTtd0mVRl": {
+    "source": "Remove {name}?",
+    "translation": "[Řḗḗḿǿǿṽḗḗ {name}?]",
+    "description": "Widget removal confirmation screen, the title of the dialog asking whether to remove an installed widget another widget asked to remove; name is the widget's name"
+  },
   "IguTkPDg/H": {
     "source": "Choose a snooze duration",
     "translation": "[Ƈħǿǿǿǿşḗḗ ȧȧ şƞǿǿǿǿẑḗḗ ḓŭŭřȧȧŧīǿǿƞ]",
@@ -758,6 +763,11 @@
     "source": "{page} / {count}",
     "translation": "[{page} / {count}]",
     "description": "Device-info Wi-Fi list, between the pager's arrows: the page shown and how many pages there are"
+  },
+  "JMdhXNUZAD": {
+    "source": "{requester} asks to remove {name} from this Deck. It is on {scenes, plural, one {{scenes} scene} other {{scenes} scenes}}, which will lose it. This cannot be undone.",
+    "translation": "[{requester} ȧȧşķş ŧǿǿ řḗḗḿǿǿṽḗḗ {name} ƒřǿǿḿ ŧħīş Ḓḗḗƈķ. Īŧ īş ǿǿƞ {scenes, plural, one {{scenes} şƈḗḗƞḗḗ} other {{scenes} şƈḗḗƞḗḗş}}, ẇħīƈħ ẇīŀŀ ŀǿǿşḗḗ īŧ. Ŧħīş ƈȧȧƞƞǿǿŧ ƀḗḗ ŭŭƞḓǿǿƞḗḗ.]",
+    "description": "Widget removal confirmation screen, the text of the dialog titled \"Remove {name}?\" when the widget is on one or more scenes, which lose it once it is removed; the removal has no undo; requester is the name of the widget that asks, name the name of the installed widget to remove, scenes how many scenes it is on, at least 1"
   },
   "JaclmV/9sO": {
     "source": "Must be an absolute path",
@@ -798,11 +808,6 @@
     "source": "Saving took too long",
     "translation": "[Şȧȧṽīƞɠ ŧǿǿǿǿķ ŧǿǿǿǿ ŀǿǿƞɠ]",
     "description": "Alarm editor, under the day chips after the Deck did not answer the save in time; the changes are kept and may still have been saved"
-  },
-  "L+NysxzbVA": {
-    "source": "Cancel",
-    "translation": "[Ƈȧȧƞƈḗḗŀ]",
-    "description": "Install confirmation screen, the button that refuses the install; keep it short"
   },
   "L/dnAG21CY": {
     "source": "Failed to set the night mode screen-off timeout!",
@@ -1049,6 +1054,11 @@
     "translation": "[Ƒȧȧīŀḗḗḓ ŧǿǿ ḓḗḗŧḗḗƈŧ ƈŭŭřřḗḗƞŧ ṽḗḗřşīǿǿƞ!]",
     "description": "Error when the device cannot tell which firmware version it runs"
   },
+  "SHKRTPlFP0": {
+    "source": "Don't let {requester} ask again for an hour",
+    "translation": "[Ḓǿǿƞ'ŧ ŀḗḗŧ {requester} ȧȧşķ ȧȧɠȧȧīƞ ƒǿǿř ȧȧƞ ħǿǿŭŭř]",
+    "description": "Install and widget removal confirmation screens, the label beside a switch under the dialog's text; turned on, Cancel also stops the widget that asked from asking to install or remove anything for an hour; requester is that widget's name"
+  },
   "SRD3jRV1NY": {
     "source": "Upgrade failed!",
     "translation": "[Ŭƥɠřȧȧḓḗḗ ƒȧȧīŀḗḗḓ!]",
@@ -1233,6 +1243,11 @@
     "source": "Th",
     "translation": "[Ŧħ]",
     "description": "Thursday, shortened to fit a small round button and a row of seven day letters; two letters, or one character"
+  },
+  "VzAD34Zc4g": {
+    "source": "Cancel",
+    "translation": "[Ƈȧȧƞƈḗḗŀ]",
+    "description": "Install and widget removal confirmation screens, the button that refuses to install or remove the widget; keep it short"
   },
   "WHbVPT51W7": {
     "source": "Your device is being set up...",
@@ -1959,6 +1974,11 @@
     "translation": "[īƞ {duration}]",
     "description": "Settings › Alarms, in an alarm's row: how long until it rings next; duration is abbreviated hours and minutes such as 9h 30m"
   },
+  "mcwgPJNdek": {
+    "source": "Remove",
+    "translation": "[Řḗḗḿǿǿṽḗḗ]",
+    "description": "Widget removal confirmation screen, the button that allows removing the widget; keep it short"
+  },
   "miWTwyBX3v": {
     "source": "Incorrect username or password!",
     "translation": "[Īƞƈǿǿřřḗḗƈŧ ŭŭşḗḗřƞȧȧḿḗḗ ǿǿř ƥȧȧşşẇǿǿřḓ!]",
@@ -1993,11 +2013,6 @@
     "source": "Rebooting",
     "translation": "[Řḗḗƀǿǿǿǿŧīƞɠ]",
     "description": "Upgrade overlay title while the device restarts into the upgrade"
-  },
-  "nArXhwi2gc": {
-    "source": "Don't let {requester} ask again for an hour",
-    "translation": "[Ḓǿǿƞ'ŧ ŀḗḗŧ {requester} ȧȧşķ ȧȧɠȧȧīƞ ƒǿǿř ȧȧƞ ħǿǿŭŭř]",
-    "description": "Install confirmation screen, the label beside a switch under the dialog's text; turned on, Cancel also stops the widget that asked from asking to install anything for an hour; requester is that widget's name"
   },
   "nQBiEek1ql": {
     "source": "{days} {hours}",
@@ -2048,6 +2063,11 @@
     "source": "{limit, plural, one {Widget package rejected: \"{path}\" holds more than {limit} entry.} other {Widget package rejected: \"{path}\" holds more than {limit} entries.}}",
     "translation": "[{limit, plural, one {Ẇīḓɠḗḗŧ ƥȧȧƈķȧȧɠḗḗ řḗḗĵḗḗƈŧḗḗḓ: \"{path}\" ħǿǿŀḓş ḿǿǿřḗḗ ŧħȧȧƞ {limit} ḗḗƞŧřẏ.} other {Ẇīḓɠḗḗŧ ƥȧȧƈķȧȧɠḗḗ řḗḗĵḗḗƈŧḗḗḓ: \"{path}\" ħǿǿŀḓş ḿǿǿřḗḗ ŧħȧȧƞ {limit} ḗḗƞŧřīḗḗş.}}]",
     "description": "Error on an uploaded widget package with too many files in one folder; path is that folder's path in the package; limit is the most entries a folder may hold"
+  },
+  "oBtXQZSp2W": {
+    "source": "{requester} asks to remove {name} from this Deck. This cannot be undone.",
+    "translation": "[{requester} ȧȧşķş ŧǿǿ řḗḗḿǿǿṽḗḗ {name} ƒřǿǿḿ ŧħīş Ḓḗḗƈķ. Ŧħīş ƈȧȧƞƞǿǿŧ ƀḗḗ ŭŭƞḓǿǿƞḗḗ.]",
+    "description": "Widget removal confirmation screen, the text of the dialog titled \"Remove {name}?\" when the widget is on no scene; the removal has no undo; requester is the name of the widget that asks, name the name of the installed widget to remove"
   },
   "oSUU8Z+Lff": {
     "source": "{minutes, plural, one {Upload did not finish within {minutes} minute!} other {Upload did not finish within {minutes} minutes!}}",

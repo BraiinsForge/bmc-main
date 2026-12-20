@@ -31,7 +31,7 @@ use tracing::warn;
 use uuid::Uuid;
 
 use crate::compositor::{
-    Compositor, InstallAnswer, InstallConfirmAnswer, InstallOrigin, InstallPrompt,
+    Compositor, InstallAnswer, InstallConfirmAnswer, InstallPrompt, WidgetChange,
 };
 
 /// How long the prompt waits for an answer before the install counts as refused.
@@ -163,13 +163,7 @@ impl InstallConfirm {
             .expect("BUG: install history lock poisoned")
     }
 
-    async fn ask(
-        &self,
-        requester: Requester,
-        name: String,
-        version: String,
-        origin: InstallOrigin,
-    ) -> bool {
+    async fn ask(&self, requester: Requester, name: String, change: WidgetChange) -> bool {
         let repeated = self
             .histories()
             .get(&requester.uid)
@@ -177,8 +171,7 @@ impl InstallConfirm {
         let prompt = InstallPrompt {
             request_id: self.next_id.fetch_add(1, Ordering::Relaxed),
             name,
-            version,
-            origin,
+            change,
             requester: requester.name,
             timeout: ANSWER_TIMEOUT,
             offer_block: repeated,
@@ -247,19 +240,17 @@ pub(crate) struct PromptTurn {
 }
 
 impl PromptTurn {
-    /// Whether the user allowed installing `name`. Silence until [`ANSWER_TIMEOUT`] is a no.
-    pub(crate) async fn ask(self, name: String, version: String, origin: InstallOrigin) -> bool {
-        self.confirm
-            .ask(self.requester, name, version, origin)
-            .await
+    /// Whether the user allowed `change` to `name`. Silence until [`ANSWER_TIMEOUT`] is a no.
+    pub(crate) async fn ask(self, name: String, change: WidgetChange) -> bool {
+        self.confirm.ask(self.requester, name, change).await
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::compositor::InstallAnswer;
     use crate::compositor::testing::RecordingCompositor;
+    use crate::compositor::{InstallAnswer, InstallOrigin};
 
     struct Fixture {
         confirm: Arc<InstallConfirm>,
@@ -304,11 +295,7 @@ mod tests {
                     self.answers.send(reply).expect("BUG: the router listens");
                 }
             };
-            let asked = turn.ask(
-                "Weather".to_owned(),
-                "1.2.0".to_owned(),
-                InstallOrigin::Catalogue,
-            );
+            let asked = turn.ask("Weather".to_owned(), weather_install());
             let (asked, ()) = tokio::join!(asked, answering);
             asked
         }
@@ -337,11 +324,7 @@ mod tests {
                         .expect("BUG: the router listens");
                 }
             };
-            let asked = turn.ask(
-                "Weather".to_owned(),
-                "1.2.0".to_owned(),
-                InstallOrigin::Catalogue,
-            );
+            let asked = turn.ask("Weather".to_owned(), weather_install());
             let (asked, ()) = tokio::join!(asked, answering);
             asked
         }
@@ -358,6 +341,13 @@ mod tests {
         Requester {
             uid: Uuid::from_u128(2),
             name: "Launcher".to_owned(),
+        }
+    }
+
+    fn weather_install() -> WidgetChange {
+        WidgetChange::Install {
+            version: "1.2.0".to_owned(),
+            origin: InstallOrigin::Catalogue,
         }
     }
 
@@ -426,6 +416,23 @@ mod tests {
         assert_eq!(
             (prompt.timeout, prompt.requester.as_str()),
             (ANSWER_TIMEOUT, "App Store")
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_uninstall_prompt_carries_its_scene_count() {
+        let fixture = Fixture::new();
+        let turn = fixture
+            .confirm
+            .reserve(app_store())
+            .expect("BUG: nothing waits yet");
+
+        turn.ask("Weather".to_owned(), WidgetChange::Uninstall { scenes: 2 })
+            .await;
+
+        assert_eq!(
+            fixture.last_prompt().change,
+            WidgetChange::Uninstall { scenes: 2 }
         );
     }
 
@@ -666,11 +673,7 @@ mod tests {
                 .send(answer(request_id, InstallAnswer::DeclineAndBlock))
                 .expect("BUG: the router listens");
         };
-        let asked = turn.ask(
-            "Weather".to_owned(),
-            "1.2.0".to_owned(),
-            InstallOrigin::Catalogue,
-        );
+        let asked = turn.ask("Weather".to_owned(), weather_install());
         tokio::join!(asked, answering);
 
         tokio::time::advance(

@@ -18,7 +18,7 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
-//! Catalogue browse and widget install guest imports.
+//! Catalogue browse and widget install and uninstall guest imports.
 //!
 //! Answers reach the guest as system snapshot fields,
 //! so a list or a status fires `on_system_update`.
@@ -47,33 +47,22 @@ pub(super) fn register(linker: &mut Linker<HostState>) -> Result<()> {
     )?;
     linker.func_wrap("env", "host_store_install", install)?;
     linker.func_wrap("env", "host_store_install_fetched", install_fetched)?;
+    linker.func_wrap("env", "host_store_uninstall", uninstall)?;
     Ok(())
 }
 
 /// Asks to install the package under a fresh id: the id, or 0 when refused.
-fn install(mut caller: Caller<'_, HostState>, package_ptr: u32, package_len: u32) -> u32 {
-    if !forbid_unload(&mut caller, "host_store_install") {
-        return 0;
-    }
-    if package_len > MAX_STORE_PACKAGE_NAME_BYTES {
-        return 0;
-    }
-    let Some(package) = read_string(&caller, package_ptr, package_len) else {
-        return 0;
-    };
-    let state = caller.data_mut();
-    let request_id = next_request_id(state);
-    if send(
-        state,
-        StoreRequest::Install {
+fn install(caller: Caller<'_, HostState>, package_ptr: u32, package_len: u32) -> u32 {
+    request_package(
+        caller,
+        "host_store_install",
+        package_ptr,
+        package_len,
+        |request_id, package| StoreRequest::Install {
             request_id,
             package,
         },
-    ) {
-        request_id
-    } else {
-        0
-    }
+    )
 }
 
 /// Asks to install the package archive the fetch `fetch_request_id` kept on the host,
@@ -115,6 +104,45 @@ fn install_fetched(mut caller: Caller<'_, HostState>, fetch_request_id: u32) -> 
             package: PackageFile(package),
         },
     ) {
+        request_id
+    } else {
+        0
+    }
+}
+
+/// Asks to uninstall the package under a fresh id: the id, or 0 when refused.
+fn uninstall(caller: Caller<'_, HostState>, package_ptr: u32, package_len: u32) -> u32 {
+    request_package(
+        caller,
+        "host_store_uninstall",
+        package_ptr,
+        package_len,
+        |request_id, package| StoreRequest::Uninstall {
+            request_id,
+            package,
+        },
+    )
+}
+
+fn request_package(
+    mut caller: Caller<'_, HostState>,
+    import: &'static str,
+    package_ptr: u32,
+    package_len: u32,
+    request: impl FnOnce(u32, String) -> StoreRequest,
+) -> u32 {
+    if !forbid_unload(&mut caller, import) {
+        return 0;
+    }
+    if package_len > MAX_STORE_PACKAGE_NAME_BYTES {
+        return 0;
+    }
+    let Some(package) = read_string(&caller, package_ptr, package_len) else {
+        return 0;
+    };
+    let state = caller.data_mut();
+    let request_id = next_request_id(state);
+    if send(state, request(request_id, package)) {
         request_id
     } else {
         0

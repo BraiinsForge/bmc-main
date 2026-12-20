@@ -335,6 +335,10 @@ fn dispatch_widget_action(
             request_id,
             package,
         } => store.install_file(action.instance_id, request_id, package),
+        ActionPayload::UninstallWidget {
+            request_id,
+            package,
+        } => store.uninstall(action.instance_id, request_id, package),
     }
 }
 

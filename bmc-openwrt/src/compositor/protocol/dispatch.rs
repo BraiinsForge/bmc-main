@@ -357,18 +357,10 @@ where
                     "Widget {} install_widget: req={request_id} package={package}",
                     instance_id
                 );
-                let protocol_state = state.deck_widget_state();
-                if protocol_state.is_file_install(&instance_id, request_id) {
-                    tracing::warn!("refused {instance_id} reusing its package file's request id");
-                    protocol_state.emit_widget_install_status(
-                        &instance_id,
-                        request_id,
-                        bmc_widget_protocol::WidgetInstallStatus::Busy,
-                    );
-                    return;
-                }
-                protocol_state.add_action(
+                queue_package_request(
+                    state.deck_widget_state(),
                     instance_id,
+                    request_id,
                     bmc_widget_protocol::ActionPayload::InstallWidget {
                         request_id,
                         package,
@@ -417,6 +409,24 @@ where
                     }
                 }
             }
+            deck_widget_surface_v2::Request::UninstallWidget {
+                request_id,
+                package,
+            } => {
+                tracing::info!(
+                    "Widget {} uninstall_widget: req={request_id} package={package}",
+                    instance_id
+                );
+                queue_package_request(
+                    state.deck_widget_state(),
+                    instance_id,
+                    request_id,
+                    bmc_widget_protocol::ActionPayload::UninstallWidget {
+                        request_id,
+                        package,
+                    },
+                );
+            }
             other => {
                 // `deck_widget_surface_v2::Request` is `#[non_exhaustive]`,
                 // so the compiler cannot guarantee exhaustiveness. Any
@@ -438,6 +448,26 @@ where
     ) {
         state.detach_widget_surface(&data.instance_id, &client_id, &resource.id());
     }
+}
+
+/// Queue `action`, unless `request_id` names the widget's package file install:
+/// the action's last status would end that install early.
+fn queue_package_request(
+    protocol_state: &mut DeckWidgetProtocolState,
+    instance_id: InstanceId,
+    request_id: u32,
+    action: bmc_widget_protocol::ActionPayload,
+) {
+    if protocol_state.is_file_install(&instance_id, request_id) {
+        tracing::warn!("refused {instance_id} reusing its package file's request id");
+        protocol_state.emit_widget_install_status(
+            &instance_id,
+            request_id,
+            bmc_widget_protocol::WidgetInstallStatus::Busy,
+        );
+        return;
+    }
+    protocol_state.add_action(instance_id, action);
 }
 
 pub fn create_global<D>(display: &DisplayHandle)
@@ -470,6 +500,44 @@ mod tests {
         let package = read_package_file(file_holding(b"nar"), 3).expect("BUG: the size matches");
 
         assert_eq!(package, bmc_widget_protocol::PackageFile(b"nar".to_vec()));
+    }
+
+    #[test]
+    fn an_uninstall_request_becomes_an_action() {
+        let mut state = DeckWidgetProtocolState::new();
+        let uninstall = bmc_widget_protocol::ActionPayload::UninstallWidget {
+            request_id: 7,
+            package: "widget-weather".to_owned(),
+        };
+
+        queue_package_request(&mut state, "widget-1".to_owned(), 7, uninstall.clone());
+
+        assert_eq!(
+            state.drain_actions(),
+            vec![("widget-1".to_owned(), uninstall)]
+        );
+    }
+
+    #[test]
+    fn a_request_reusing_the_package_files_id_is_refused() {
+        let mut state = DeckWidgetProtocolState::new();
+        state.begin_file_install(&"widget-1".to_owned(), 7);
+
+        queue_package_request(
+            &mut state,
+            "widget-1".to_owned(),
+            7,
+            bmc_widget_protocol::ActionPayload::UninstallWidget {
+                request_id: 7,
+                package: "widget-weather".to_owned(),
+            },
+        );
+
+        assert_eq!(
+            state.drain_actions(),
+            Vec::new(),
+            "its status would end the file install early"
+        );
     }
 
     #[test]

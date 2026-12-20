@@ -632,13 +632,23 @@ pub enum InstallOrigin {
     PackageFile,
 }
 
-/// A widget's request to install a package, as the overlay shows it.
+/// What a prompt over `deck_widget_confirm_v1` asks to do to the widget it names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConfirmKind {
+    Install {
+        version: String,
+        origin: InstallOrigin,
+    },
+    /// Remove the widget, taking it off the `scenes` it is on.
+    Uninstall { scenes: usize },
+}
+
+/// A widget's request to install or remove a widget, as the overlay shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstallRequested {
     pub request_id: u32,
     pub name: String,
-    pub version: String,
-    pub origin: InstallOrigin,
+    pub kind: ConfirmKind,
     /// Display name of the widget that asks.
     pub requester: String,
     /// How long the prompt has left before it counts as declined.

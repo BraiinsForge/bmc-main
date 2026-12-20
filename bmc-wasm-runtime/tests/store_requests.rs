@@ -32,6 +32,7 @@ fn store_probe_wat() -> String {
     (module
       (import "env" "host_store_list" (func $list (result i32)))
       (import "env" "host_store_install" (func $install (param i32 i32) (result i32)))
+      (import "env" "host_store_uninstall" (func $uninstall (param i32 i32) (result i32)))
 
       (memory (export "memory") 1)
       (data (i32.const 0) "widget-weather")
@@ -52,7 +53,12 @@ fn store_probe_wat() -> String {
       (func (export "install_overlong") (result i32)
         i32.const 0
         i32.const {overlong}
-        call $install))
+        call $install)
+
+      (func (export "uninstall") (result i32)
+        i32.const 0
+        i32.const 14
+        call $uninstall))
     "#,
         protocol = bmc_wasm_protocol::version_pack(WasmWidgetRuntime::host_protocol_version()),
         overlong = bmc_wasm_runtime::MAX_STORE_PACKAGE_NAME_BYTES + 1,
@@ -108,6 +114,26 @@ fn each_install_gets_an_id_of_its_own() {
 }
 
 #[test]
+fn uninstall_sends_a_store_request_with_a_fresh_id() {
+    let (tx, rx) = mpsc::sync_channel(8);
+    let mut runtime = runtime(Some(tx));
+
+    let ids = [
+        runtime.call_export_i32("install"),
+        runtime.call_export_i32("uninstall"),
+    ];
+
+    assert_eq!(ids, [Some(1), Some(2)]);
+    assert_eq!(
+        rx.try_iter().last(),
+        Some(StoreRequest::Uninstall {
+            request_id: 2,
+            package: "widget-weather".to_owned(),
+        })
+    );
+}
+
+#[test]
 fn a_list_request_reaches_the_host() {
     let (tx, rx) = mpsc::sync_channel(8);
     let mut runtime = runtime(Some(tx));
@@ -120,11 +146,11 @@ fn a_list_request_reaches_the_host() {
 fn a_host_without_a_store_refuses_every_request() {
     let mut runtime = runtime(None);
 
-    let answers = ["list", "install"].map(|export| runtime.call_export_i32(export));
+    let answers = ["list", "install", "uninstall"].map(|export| runtime.call_export_i32(export));
 
     assert_eq!(
         answers,
-        [Some(0); 2],
+        [Some(0); 3],
         "0 tells the guest no answer will come"
     );
 }

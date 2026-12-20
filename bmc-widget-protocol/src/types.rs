@@ -543,6 +543,10 @@ pub enum ActionPayload {
         request_id: u32,
         package: PackageFile,
     },
+    UninstallWidget {
+        request_id: u32,
+        package: String,
+    },
 }
 
 /// The most bytes a widget package file sent with `install_widget_file` may hold.
@@ -559,7 +563,8 @@ impl std::fmt::Debug for PackageFile {
     }
 }
 
-/// Progress of an `InstallWidget` or `InstallWidgetFile` request, as the compositor reports it.
+/// Progress of an `InstallWidget`, `InstallWidgetFile` or `UninstallWidget` request,
+/// as the compositor reports it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WidgetInstallStatus {

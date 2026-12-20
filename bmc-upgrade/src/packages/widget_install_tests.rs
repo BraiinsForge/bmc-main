@@ -1018,3 +1018,48 @@ async fn an_asked_upload_refuses_a_package_another_writer_installed_while_the_us
         Some("1.2.3")
     );
 }
+
+impl Rig {
+    fn removed_by_user(&self) -> std::collections::BTreeSet<String> {
+        bmc_nix::removed_by_user::removed_by_user(&self.profile_dir)
+    }
+}
+
+#[tokio::test]
+async fn a_removed_widget_is_recorded_as_removed_by_the_user() {
+    let rig = Rig::new();
+    rig.install(valid_nar("example", "1.0.0"))
+        .await
+        .expect("BUG: a valid archive installs");
+
+    rig.upgrader
+        .remove_packages(&["widget-example".to_owned()])
+        .await
+        .expect("BUG: an installed widget is removed");
+
+    assert_eq!(
+        rig.removed_by_user(),
+        std::collections::BTreeSet::from(["widget-example".to_owned()])
+    );
+}
+
+#[tokio::test]
+async fn installing_a_removed_widget_again_clears_its_record() {
+    let rig = Rig::new();
+    rig.install(valid_nar("example", "1.0.0"))
+        .await
+        .expect("BUG: a valid archive installs");
+    rig.upgrader
+        .remove_packages(&["widget-example".to_owned()])
+        .await
+        .expect("BUG: an installed widget is removed");
+
+    rig.install(valid_nar("example", "1.0.0"))
+        .await
+        .expect("BUG: a removed widget installs again");
+
+    assert!(
+        rig.removed_by_user().is_empty(),
+        "the auto-install may add back what the user installed again"
+    );
+}

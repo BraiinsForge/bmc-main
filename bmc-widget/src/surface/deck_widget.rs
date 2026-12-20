@@ -95,7 +95,7 @@ pub enum DeckWidgetEvent {
     TransitionIncoming,
     /// Answer to an `ActionPayload::ListInstallableWidgets` request.
     InstallableWidgets(Vec<bmc_widget_protocol::InstallableWidgetEntry>),
-    /// Progress of an `ActionPayload::InstallWidget` or `InstallWidgetFile` request.
+    /// Progress of an `ActionPayload::InstallWidget`, `InstallWidgetFile` or `UninstallWidget` request.
     WidgetInstallStatus {
         request_id: u32,
         status: bmc_widget_protocol::WidgetInstallStatus,
@@ -801,6 +801,15 @@ impl DeckWidgetSurfaceClient {
                 }
                 let (fd, size) = sealed_package_file(&package.0)?;
                 surface.install_widget_file(*request_id, fd.as_fd(), size);
+            }
+            ActionPayload::UninstallWidget {
+                request_id,
+                package,
+            } => {
+                if surface.version() < deck_widget_surface_v2::REQ_UNINSTALL_WIDGET_SINCE {
+                    return Ok(());
+                }
+                surface.uninstall_widget(*request_id, package.clone());
             }
         }
         self.conn.flush().context("Wayland flush after action")?;

@@ -19,12 +19,14 @@
 // the grant above.
 
 //! `deck_widget_confirm_v1`: the prompt that lets the person at the device
-//! allow or refuse a widget install another widget asked for.
+//! allow or refuse a widget install or removal another widget asked for.
 
 use std::time::{Duration, Instant};
 
 use ::deck_widget_confirm_v1::server::deck_widget_confirm_v1::{self, DeckWidgetConfirmV1};
-use bmc::compositor::{InstallAnswer, InstallConfirmAnswer, InstallOrigin, InstallPrompt};
+use bmc::compositor::{
+    InstallAnswer, InstallConfirmAnswer, InstallOrigin, InstallPrompt, WidgetChange,
+};
 use smithay::reexports::wayland_server::{
     Client, DataInit, Dispatch, DisplayHandle, GlobalDispatch, New, Resource,
 };
@@ -49,13 +51,13 @@ struct StandingPrompt {
 
 impl InstallConfirmState {
     /// Show the prompt, asked at `now`, on every overlay.
-    /// With no overlay to show it, the install is declined at once: nobody can allow it.
+    /// With no overlay to show it, the prompt is declined at once: nobody can allow it.
     pub fn ask(&mut self, prompt: InstallPrompt, now: Instant) {
         self.resources.retain(Resource::is_alive);
         if self.resources.is_empty() {
             tracing::warn!(
                 prompt.request_id,
-                "no install confirmation overlay; declining the install"
+                "no install confirmation overlay; declining the prompt"
             );
             self.answers.push(InstallConfirmAnswer {
                 request_id: prompt.request_id,
@@ -127,20 +129,33 @@ impl InstallConfirmState {
 }
 
 fn send_prompt(resource: &DeckWidgetConfirmV1, prompt: &InstallPrompt, timeout: Duration) {
-    let origin = match prompt.origin {
-        InstallOrigin::Catalogue => deck_widget_confirm_v1::Origin::Catalogue,
-        InstallOrigin::PackageFile => deck_widget_confirm_v1::Origin::PackageFile,
-    };
-    resource.install_requested(
-        prompt.request_id,
-        wire_text(prompt.name.as_str()),
-        wire_text(prompt.version.as_str()),
-        origin,
-        wire_text(prompt.requester.as_str()),
-        millis(timeout),
-        millis(prompt.timeout),
-        u32::from(prompt.offer_block),
-    );
+    let name = wire_text(prompt.name.as_str());
+    let requester = wire_text(prompt.requester.as_str());
+    let offer_block = u32::from(prompt.offer_block);
+    match &prompt.change {
+        WidgetChange::Install { version, origin } => resource.install_requested(
+            prompt.request_id,
+            name,
+            wire_text(version.as_str()),
+            match origin {
+                InstallOrigin::Catalogue => deck_widget_confirm_v1::Origin::Catalogue,
+                InstallOrigin::PackageFile => deck_widget_confirm_v1::Origin::PackageFile,
+            },
+            requester,
+            millis(timeout),
+            millis(prompt.timeout),
+            offer_block,
+        ),
+        WidgetChange::Uninstall { scenes } => resource.uninstall_requested(
+            prompt.request_id,
+            name,
+            u32::try_from(*scenes).unwrap_or(u32::MAX),
+            requester,
+            millis(timeout),
+            millis(prompt.timeout),
+            offer_block,
+        ),
+    }
 }
 
 fn millis(duration: Duration) -> u32 {
@@ -211,8 +226,10 @@ mod tests {
         InstallPrompt {
             request_id: 7,
             name: "Weather".to_owned(),
-            version: "1.0.0".to_owned(),
-            origin: InstallOrigin::Catalogue,
+            change: WidgetChange::Install {
+                version: "1.0.0".to_owned(),
+                origin: InstallOrigin::Catalogue,
+            },
             requester: "App Store".to_owned(),
             timeout: Duration::from_secs(10),
             offer_block: false,
@@ -269,7 +286,9 @@ mod wire_test {
     use std::time::{Duration, Instant};
 
     use ::deck_widget_confirm_v1::client::deck_widget_confirm_v1::{self as client_api};
-    use bmc::compositor::{InstallAnswer, InstallConfirmAnswer, InstallOrigin, InstallPrompt};
+    use bmc::compositor::{
+        InstallAnswer, InstallConfirmAnswer, InstallOrigin, InstallPrompt, WidgetChange,
+    };
     use smithay::reexports::wayland_server::Display;
     use wayland_client::protocol::{wl_callback, wl_registry};
     use wayland_client::{Connection, Dispatch, EventQueue, QueueHandle};
@@ -286,10 +305,21 @@ mod wire_test {
         offer_block: u32,
     }
 
+    /// The `uninstall_requested` arguments these tests check.
+    #[derive(Debug, PartialEq, Eq)]
+    struct UninstallRequested {
+        request_id: u32,
+        name: String,
+        scenes: u32,
+        timeout_ms: u32,
+        span_ms: u32,
+    }
+
     #[derive(Default)]
     struct TestClient {
         confirm: Option<client_api::DeckWidgetConfirmV1>,
         requested: Vec<Requested>,
+        uninstalls: Vec<UninstallRequested>,
     }
 
     impl Dispatch<wl_registry::WlRegistry, ()> for TestClient {
@@ -339,22 +369,37 @@ mod wire_test {
             _: &Connection,
             _: &QueueHandle<Self>,
         ) {
-            if let client_api::Event::InstallRequested {
-                request_id,
-                requester,
-                timeout_ms,
-                span_ms,
-                offer_block,
-                ..
-            } = event
-            {
-                state.requested.push(Requested {
+            match event {
+                client_api::Event::InstallRequested {
                     request_id,
                     requester,
                     timeout_ms,
                     span_ms,
                     offer_block,
-                });
+                    ..
+                } => state.requested.push(Requested {
+                    request_id,
+                    requester,
+                    timeout_ms,
+                    span_ms,
+                    offer_block,
+                }),
+                client_api::Event::UninstallRequested {
+                    request_id,
+                    name,
+                    scenes,
+                    timeout_ms,
+                    span_ms,
+                    ..
+                } => state.uninstalls.push(UninstallRequested {
+                    request_id,
+                    name,
+                    scenes,
+                    timeout_ms,
+                    span_ms,
+                }),
+                client_api::Event::InstallWithdrawn { .. } => {}
+                other => panic!("BUG: unexpected event {other:?}"),
             }
         }
     }
@@ -450,12 +495,72 @@ mod wire_test {
         InstallPrompt {
             request_id: 7,
             name: "Weather".to_owned(),
-            version: "1.0.0".to_owned(),
-            origin: InstallOrigin::Catalogue,
+            change: WidgetChange::Install {
+                version: "1.0.0".to_owned(),
+                origin: InstallOrigin::Catalogue,
+            },
             requester: "App Store".to_owned(),
             timeout: Duration::from_secs(10),
             offer_block: true,
         }
+    }
+
+    fn remove_weather() -> InstallPrompt {
+        InstallPrompt {
+            change: WidgetChange::Uninstall { scenes: 2 },
+            ..weather()
+        }
+    }
+
+    #[test]
+    fn an_uninstall_prompt_is_sent_as_uninstall_requested() {
+        let (mut display, mut compositor) = compositor();
+        let mut overlay = bind(&mut display, &mut compositor);
+
+        compositor
+            .install_confirm
+            .ask(remove_weather(), Instant::now());
+        overlay.round(&mut display, &mut compositor);
+
+        assert_eq!(
+            (overlay.client.requested.len(), overlay.client.uninstalls),
+            (
+                0,
+                vec![UninstallRequested {
+                    request_id: 7,
+                    name: "Weather".to_owned(),
+                    scenes: 2,
+                    timeout_ms: 10_000,
+                    span_ms: 10_000,
+                }]
+            )
+        );
+    }
+
+    #[test]
+    fn a_late_overlay_is_replayed_an_uninstall_prompt() {
+        let (mut display, mut compositor) = compositor();
+        let _first = bind(&mut display, &mut compositor);
+        let asked = Instant::now()
+            .checked_sub(Duration::from_secs(6))
+            .expect("BUG: the monotonic clock has run for longer than six seconds");
+        compositor.install_confirm.ask(remove_weather(), asked);
+
+        let late = bind(&mut display, &mut compositor);
+
+        let ([], [replayed]) = (
+            late.client.requested.as_slice(),
+            late.client.uninstalls.as_slice(),
+        ) else {
+            panic!(
+                "BUG: one standing uninstall prompt replays once as itself: {:?} {:?}",
+                late.client.uninstalls, late.client.requested
+            );
+        };
+        assert!(
+            (3_000..=4_000).contains(&replayed.timeout_ms) && replayed.span_ms == 10_000,
+            "six of the ten seconds are gone, the span is whole: {replayed:?}"
+        );
     }
 
     #[test]
