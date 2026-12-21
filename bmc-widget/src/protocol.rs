@@ -121,6 +121,23 @@ pub(crate) mod from_protocol {
         }
     }
 
+    pub fn widget_install_status(
+        value: WEnum<p::WidgetInstallStatus>,
+    ) -> Option<bmc_widget_protocol::WidgetInstallStatus> {
+        use bmc_widget_protocol::WidgetInstallStatus as S;
+        match value.into_result().ok()? {
+            p::WidgetInstallStatus::Accepted => Some(S::Accepted),
+            p::WidgetInstallStatus::Succeeded => Some(S::Succeeded),
+            p::WidgetInstallStatus::Failed => Some(S::Failed),
+            p::WidgetInstallStatus::NeedsFirmware => Some(S::NeedsFirmware),
+            p::WidgetInstallStatus::Busy => Some(S::Busy),
+            p::WidgetInstallStatus::Unavailable => Some(S::Unavailable),
+            p::WidgetInstallStatus::Declined => Some(S::Declined),
+            p::WidgetInstallStatus::Blocked => Some(S::Blocked),
+            _ => None,
+        }
+    }
+
     pub fn lifecycle_state(value: WEnum<p::LifecycleState>) -> Option<p::LifecycleState> {
         match value.into_result() {
             Ok(state) => Some(state),
@@ -137,6 +154,17 @@ mod tests {
     use super::from_protocol;
     use bmc_widget_protocol::client::deck_widget_surface_v2 as protocol;
     use bmc_widget_protocol::wayland_client::WEnum;
+
+    #[test]
+    fn blocked_round_trips_through_the_wire() {
+        assert_eq!(
+            from_protocol::widget_install_status(WEnum::Value(
+                protocol::WidgetInstallStatus::Blocked
+            )),
+            Some(bmc_widget_protocol::WidgetInstallStatus::Blocked),
+        );
+        assert_eq!(protocol::WidgetInstallStatus::Blocked as u32, 7);
+    }
 
     #[test]
     fn known_lifecycle_state_is_preserved() {

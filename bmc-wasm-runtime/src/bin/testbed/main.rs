@@ -1517,8 +1517,7 @@ impl TestbedApp {
                 timezone: "Europe/Prague".to_owned(),
                 ..bmc_wasm_runtime::SystemSettings::default()
             },
-            next_alarm: None,
-            night_mode: false,
+            ..SystemSnapshot::default()
         };
 
         let pinned = cli.platform_id.is_some();

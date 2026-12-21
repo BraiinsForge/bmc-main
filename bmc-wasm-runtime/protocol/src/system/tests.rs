@@ -33,6 +33,8 @@ fn system_field_kind_round_trips_every_tag() {
         (7, SystemFieldKind::NextAlarm),
         (8, SystemFieldKind::NightMode),
         (9, SystemFieldKind::Language),
+        (10, SystemFieldKind::InstallableWidgets),
+        (11, SystemFieldKind::WidgetInstall),
     ];
     for (tag, variant) in expected {
         assert_eq!(
@@ -42,7 +44,7 @@ fn system_field_kind_round_trips_every_tag() {
         );
         assert_eq!(variant as u8, tag);
     }
-    assert_eq!(SystemFieldKind::try_from(10), Err(10));
+    assert_eq!(SystemFieldKind::try_from(12), Err(12));
     assert_eq!(SystemFieldKind::try_from(255), Err(255));
 }
 
@@ -389,4 +391,58 @@ fn truncated_buffer_yields_none_past_the_cut() {
     // removes its payload byte, so the accessor yields None.
     assert_eq!(s.timezone(), Some("Europe/Bratislava"));
     assert_eq!(s.time_format(), None);
+}
+
+#[test]
+fn install_fields_read_back_after_the_older_fields() {
+    let s = SnapshotBuilder::new()
+        .language("en-GB")
+        .installable_widgets(r#"[{"package":"weather"}]"#)
+        .widget_install(7, WidgetInstallStatus::NeedsFirmware)
+        .build();
+    assert_eq!(s.installable_widgets(), Some(r#"[{"package":"weather"}]"#));
+    assert_eq!(
+        s.widget_install(),
+        Some(WidgetInstallView {
+            request_id: 7,
+            status: WidgetInstallStatus::NeedsFirmware,
+        })
+    );
+}
+
+#[test]
+fn every_install_status_reads_back_from_its_tag() {
+    use WidgetInstallStatus as S;
+    for status in [
+        S::Accepted,
+        S::Succeeded,
+        S::Failed,
+        S::NeedsFirmware,
+        S::Busy,
+        S::Unavailable,
+        S::Declined,
+        S::Blocked,
+    ] {
+        assert_eq!(S::try_from(status as u8), Ok(status));
+    }
+}
+
+#[test]
+fn blocked_round_trips_through_the_wire() {
+    assert_eq!(
+        WidgetInstallStatus::try_from(7),
+        Ok(WidgetInstallStatus::Blocked)
+    );
+    assert_eq!(WidgetInstallStatus::try_from(8), Err(8));
+}
+
+#[test]
+fn an_unknown_install_status_reads_as_absent() {
+    let mut bytes = SnapshotBuilder::new()
+        .widget_install(7, WidgetInstallStatus::Busy)
+        .build_bytes();
+    *bytes
+        .last_mut()
+        .expect("BUG: the entry ends in its status byte") = 200;
+    assert_eq!(Snapshot::from_bytes(bytes).widget_install(), None);
 }

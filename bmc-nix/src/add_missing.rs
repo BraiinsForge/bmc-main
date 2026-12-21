@@ -26,7 +26,7 @@ use std::path::Path;
 use crate::manifest::DowngradePolicy;
 use crate::types::{InstallResult, ResolvedPackage};
 use crate::upgrade::{self, ActivationMode, InstallError, UpgradeProgress};
-use crate::{activation, profile, store};
+use crate::{activation, profile, removed_by_user, store};
 
 /// What [`add_missing_packages`] did.
 #[derive(Debug)]
@@ -35,6 +35,8 @@ pub enum AddMissingOutcome {
     Installed(Box<InstallResult>),
     /// Every requested name is already in the profile; nothing changed.
     AlreadyInstalled,
+    /// Every requested name the profile lacks is one the user removed; nothing changed.
+    RemovedByUser,
     /// A deferred-boot marker exists; nothing changed so the staged
     /// generation boots as planned.
     NextBootStaged,
@@ -50,7 +52,8 @@ pub enum AddMissingError {
     ScanMarkers(#[source] io::Error),
 }
 
-/// Add each of `packages` whose name the profile does not have yet, under
+/// Add each of `packages` whose name the profile does not have yet
+/// and the user did not remove (see [`crate::removed_by_user`]), under
 /// one profile-lock acquisition. Nothing is applied when `current` is not
 /// `expected_current` (if given) or a next-boot generation is staged.
 ///
@@ -88,6 +91,19 @@ pub async fn add_missing_packages(
         .collect();
     if missing.is_empty() {
         return Ok(AddMissingOutcome::AlreadyInstalled);
+    }
+    let removed = removed_by_user::removed_by_user(profile_dir);
+    let (skipped, missing): (Vec<_>, Vec<_>) = missing
+        .into_iter()
+        .partition(|package| removed.contains(&package.name));
+    for package in &skipped {
+        tracing::info!(
+            package = package.name,
+            "Not adding a package the user removed"
+        );
+    }
+    if missing.is_empty() {
+        return Ok(AddMissingOutcome::RemovedByUser);
     }
 
     let result = upgrade::apply_locked_profile_change(

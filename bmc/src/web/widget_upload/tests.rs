@@ -86,6 +86,7 @@ impl WidgetPackageInstaller for ScriptedInstaller {
 fn installed() -> InstalledWidget {
     InstalledWidget {
         package_name: "widget-flip-clock".to_owned(),
+        uid: uuid::Uuid::nil(),
         display_name: "Flip clock".to_owned(),
         version: "1.2.0".to_owned(),
         outcome: WidgetInstallOutcome::Replaced {
@@ -569,6 +570,10 @@ fn every_install_failure() -> Vec<WidgetInstallError> {
             uploaded: "1".into(),
             installed: "2".into(),
         }],
+        InstallName::AlreadyInstalled => vec![WidgetInstallError::AlreadyInstalled {
+            package_name: "1".to_owned(),
+        }],
+        InstallName::NotConfirmed => vec![WidgetInstallError::NotConfirmed],
         InstallName::UploadStalled => vec![WidgetInstallError::UploadStalled],
         InstallName::ProfileBusy => vec![WidgetInstallError::ProfileBusy],
         InstallName::UploadAborted => vec![WidgetInstallError::UploadAborted],
@@ -604,6 +609,8 @@ fn repeated_sentence(intl: &bmc_intl::Intl, error: &WidgetInstallError) -> Optio
         | WidgetInstallError::UploadStalled
         | WidgetInstallError::ProfileBusy
         | WidgetInstallError::UploadAborted
+        | WidgetInstallError::AlreadyInstalled { .. }
+        | WidgetInstallError::NotConfirmed
         | WidgetInstallError::Failed(_) => None,
         WidgetInstallError::Rejected(rejected) => Some(wording::package_rejected(intl, rejected)),
         WidgetInstallError::ReadProfile(_)
@@ -689,6 +696,8 @@ fn restates_its_display(error: &WidgetInstallError) -> bool {
         | WidgetInstallError::UidTaken { .. }
         | WidgetInstallError::UploadAborted => true,
         WidgetInstallError::Rejected(_)
+        | WidgetInstallError::AlreadyInstalled { .. }
+        | WidgetInstallError::NotConfirmed
         | WidgetInstallError::UploadStalled
         | WidgetInstallError::ProfileBusy
         | WidgetInstallError::ReadProfile(_)

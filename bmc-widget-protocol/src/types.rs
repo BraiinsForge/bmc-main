@@ -534,6 +534,60 @@ pub enum ActionPayload {
         /// just that request.
         request_id: LedRequestId,
     },
+    ListInstallableWidgets {},
+    InstallWidget {
+        request_id: u32,
+        package: String,
+    },
+    InstallWidgetFile {
+        request_id: u32,
+        package: PackageFile,
+    },
+    UninstallWidget {
+        request_id: u32,
+        package: String,
+    },
+}
+
+/// The most bytes a widget package file sent with `install_widget_file` may hold.
+/// The compositor reads it whole on its own thread before handing it on.
+pub const MAX_PACKAGE_FILE_BYTES: u32 = 16 * 1024 * 1024;
+
+/// A widget package archive's bytes, which a log shows by their length only.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PackageFile(pub Vec<u8>);
+
+impl std::fmt::Debug for PackageFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "PackageFile({} bytes)", self.0.len())
+    }
+}
+
+/// Progress of an `InstallWidget`, `InstallWidgetFile` or `UninstallWidget` request,
+/// as the compositor reports it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WidgetInstallStatus {
+    Accepted,
+    Succeeded,
+    Failed,
+    NeedsFirmware,
+    Busy,
+    Unavailable,
+    Declined,
+    /// Refused: the user blocked this widget from asking, for an hour.
+    Blocked,
+}
+
+/// One entry of the `installable_widgets` event's JSON array.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct InstallableWidgetEntry {
+    pub package: String,
+    pub name: String,
+    pub description: String,
+    pub category: String,
+    pub version: String,
+    pub installed: bool,
 }
 
 #[cfg(test)]

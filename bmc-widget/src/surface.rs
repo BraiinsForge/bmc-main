@@ -31,9 +31,9 @@ mod xdg;
 
 pub use common::{
     BufferDamage, BufferSlotMap, DamageRegion, LifecycleState, PollOutcome, ReleasedBuffer,
-    ReleasedBufferSet, SettingUpdate, WidgetEvent, WidgetSurface, create_buffer_from_dmabuf,
-    drain_released_buffer_slots, drain_released_buffers, poll_dispatch, record_released_buffer,
-    submit_buffer_to_surface, unregister_wl_buffer_slot,
+    ReleasedBufferSet, SettingUpdate, StoreReply, WidgetEvent, WidgetSurface,
+    create_buffer_from_dmabuf, drain_released_buffer_slots, drain_released_buffers, poll_dispatch,
+    record_released_buffer, submit_buffer_to_surface, unregister_wl_buffer_slot,
 };
 pub use deck_widget::{
     DeckWidgetEvent, DeckWidgetSurfaceClient, DeckWidgetSurfaceState, InitialState,

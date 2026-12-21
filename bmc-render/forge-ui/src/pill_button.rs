@@ -21,10 +21,11 @@
 //! A pill-shaped button with a label and an optional leading icon, such as Settings or Add alarm.
 //!
 //! Its width follows the localised label, which only the host can measure,
-//! so the host lays the pill out and the press is drawn in canvases laid over it:
-//! one over the whole pill for the ripple, and one pinned to each end for its corner masks.
+//! so the host lays the pill out and what changes over it is drawn in layers laid over it:
+//! a progress fill sharing the pill's width, a canvas over the whole pill for the ripple,
+//! and one pinned to each end for the corner masks that cut both to the pill's shape.
 
-use bmc_ui::{Color, CrossAlign, Node, SvgId, canvas, props, row, text, typography};
+use bmc_ui::{Color, CrossAlign, Node, SvgId, canvas, col, props, row, text, typography};
 
 use crate::layout::{hit_area, icon_slot, over_the_whole, space};
 use crate::motion::RippleSample;
@@ -43,6 +44,10 @@ const PADDING: f32 = 24.0;
 const DISABLED_BODY: f32 = 0.12;
 /// How much of `on_surface` a disabled pill's label shows over what the pill lies on.
 const DISABLED_LABEL: f32 = 0.38;
+/// How much of the label's colour the progress fill shows over the body:
+/// at least 1.5:1 against the body, so a full fill is told from an empty one,
+/// while the label keeps 4.5:1 over it on either emphasis.
+const PROGRESS_FILL: f32 = 0.25;
 
 /// How strongly a button stands out from the buttons beside it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -65,6 +70,9 @@ pub struct PillButton<'a> {
     pub availability: Availability,
     /// The press under the finger. A disabled button shows none.
     pub ripple: Option<RippleSample>,
+    /// How far a deadline has run, filling that share of the width from the leading end,
+    /// clamped to 0 to 1; `None` draws no fill. A disabled button shows none.
+    pub progress: Option<f32>,
     pub key: &'a str,
 }
 
@@ -79,6 +87,7 @@ impl<'a> PillButton<'a> {
             pending: None,
             availability: Availability::Enabled,
             ripple: None,
+            progress: None,
             key,
         }
     }
@@ -96,24 +105,31 @@ impl PillButton<'_> {
     #[must_use]
     pub fn view_on(&self, theme: &Theme, backdrop: Color) -> Node {
         let scheme = &theme.scheme;
-        let (fill, content, ripple_sample) = match (self.availability, self.emphasis) {
+        let (fill, content, ripple_sample, progress) = match (self.availability, self.emphasis) {
             (Availability::Enabled, Emphasis::Tonal) => (
                 scheme.surface_container_highest,
                 scheme.on_surface,
                 self.ripple,
+                self.progress,
             ),
             (Availability::Enabled, Emphasis::Filled) => (
                 theme.accent.primary_container,
                 theme.accent.on_primary_container,
                 self.ripple,
+                self.progress,
             ),
             (Availability::Disabled, _) => (
                 Scheme::faded_over(backdrop, scheme.on_surface, DISABLED_BODY),
                 Scheme::faded_over(backdrop, scheme.on_surface, DISABLED_LABEL),
                 None,
+                None,
             ),
         };
         let mut children = Vec::new();
+        let fill_share = progress.map_or(0.0, |share| share.clamp(0.0, 1.0));
+        if fill_share > 0.0 {
+            children.push(progress_fill(fill_share, fill, content));
+        }
         if let Some(icon) = self.icon {
             children.push(space(LEADING_PADDING_BESIDE_ICON));
             children.push(icon_slot(Some(icon), ICON_SIZE, content));
@@ -123,8 +139,8 @@ impl PillButton<'_> {
         }
         children.push(words(self.pending.unwrap_or(self.label), content));
         children.push(space(PADDING));
-        if let Some(sample) = ripple_sample {
-            children.extend(press(sample, theme, backdrop));
+        if fill_share > 0.0 || ripple_sample.is_some() {
+            children.extend(press(ripple_sample, theme, backdrop));
         }
         children.push(hit_area(self.key));
         row(
@@ -143,10 +159,22 @@ fn words(label: &str, color: Color) -> Node {
     text(typography::unbroken(label), TypeRole::LABEL.style(color))
 }
 
-/// The ripple over the pill, then the masks at its two ends in `backdrop`.
+/// The first `share` of the pill's width, drawn first so the label lies over it, in `content` tinted over the body `fill`.
+/// The host splits the width between the two parts by their `flex` weights,
+/// as the pill's own width is known only after it lays the label out.
+fn progress_fill(share: f32, fill: Color, content: Color) -> Node {
+    let tint = Scheme::faded_over(fill, content, PROGRESS_FILL);
+    let mut parts = vec![col(props!(flex: share, background: tint), [])];
+    if share < 1.0 {
+        parts.push(col(props!(flex: 1.0 - share), []));
+    }
+    row(over_the_whole(), parts)
+}
+
+/// The ripple, if any, over the pill, then the masks at its two ends in `backdrop`.
 /// Each pinned canvas is one end wide and draws the masks of a pill two ends wide,
 /// so only that end's masks fall inside it.
-fn press(sample: RippleSample, theme: &Theme, backdrop: Color) -> [Node; 3] {
+fn press(sample: Option<RippleSample>, theme: &Theme, backdrop: Color) -> Vec<Node> {
     let radius = pill(HEIGHT);
     let end = |origin_x| {
         corner_masks(
@@ -157,8 +185,11 @@ fn press(sample: RippleSample, theme: &Theme, backdrop: Color) -> [Node; 3] {
             backdrop,
         )
     };
-    [
-        canvas(over_the_whole(), [ripple(sample, theme)]),
+    let mut layers = Vec::new();
+    if let Some(sample) = sample {
+        layers.push(canvas(over_the_whole(), [ripple(sample, theme)]));
+    }
+    layers.extend([
         canvas(
             props!(inset_top: 0.0, inset_left: 0.0, width: radius, height: HEIGHT),
             end(0.0),
@@ -167,16 +198,19 @@ fn press(sample: RippleSample, theme: &Theme, backdrop: Color) -> [Node; 3] {
             props!(inset_top: 0.0, inset_right: 0.0, width: radius, height: HEIGHT),
             end(-radius),
         ),
-    ]
+    ]);
+    layers
 }
 
 #[cfg(test)]
 mod tests {
     use bmc_ui::{Color, Node, PropsData, interaction_keys};
 
-    use super::{Emphasis, HEIGHT, ICON_SIZE, PillButton};
+    use super::{Emphasis, HEIGHT, ICON_SIZE, PROGRESS_FILL, PillButton};
+    use crate::Scheme;
     use crate::Theme;
     use crate::contrast::wcag_ratio;
+    use crate::layout::over_the_whole;
     use crate::motion::RippleSample;
     use crate::shape::pill;
     use crate::state::Availability;
@@ -335,5 +369,166 @@ mod tests {
         };
         assert_eq!(icon_slots(with_icon), 1);
         assert_eq!(icon_slots(button(Availability::Enabled, None)), 0);
+    }
+
+    /// The pill's children that lie over it as rows, which the progress fill is the only one of.
+    fn fill_rows(node: &Node) -> Vec<(&PropsData, &Vec<Node>)> {
+        let Node::Row(_, children) = node else {
+            panic!("a pill is a row the host lays out");
+        };
+        children
+            .iter()
+            .filter_map(|child| {
+                if let Node::Row(props, parts) = child {
+                    Some((props, parts))
+                } else {
+                    None
+                }
+            })
+            .collect()
+    }
+
+    fn weights(parts: &[Node]) -> Vec<f32> {
+        parts
+            .iter()
+            .map(|part| {
+                let Node::Column(props, _) = part else {
+                    panic!("a part of the fill is a column");
+                };
+                props.flex
+            })
+            .collect()
+    }
+
+    fn with_progress(progress: Option<f32>, emphasis: Emphasis) -> PillButton<'static> {
+        PillButton {
+            emphasis,
+            progress,
+            ..button(Availability::Enabled, None)
+        }
+    }
+
+    #[test]
+    fn no_progress_draws_as_before() {
+        let node = with_progress(None, Emphasis::Tonal).view(&Theme::default());
+        let Node::Row(_, children) = &node else {
+            panic!("a pill is a row the host lays out");
+        };
+        // The leading space, the label, the trailing space and the hit area.
+        assert_eq!(children.len(), 4);
+        assert!(fill_rows(&node).is_empty());
+        assert_eq!(mask_count(&node), 0);
+    }
+
+    #[test]
+    fn progress_fills_that_share_of_the_width() {
+        let node = with_progress(Some(0.25), Emphasis::Tonal).view(&Theme::default());
+        let rows = fill_rows(&node);
+        let [(_, parts)] = rows.as_slice() else {
+            panic!("one fill");
+        };
+        let [fill, rest] = weights(parts)[..] else {
+            panic!("a fill and what is left");
+        };
+        assert!((fill / (fill + rest) - 0.25).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn the_fill_spans_the_whole_pill_beside_an_icon() {
+        let node = PillButton {
+            icon: bmc_ui::SvgId::from_wire(1),
+            ..with_progress(Some(0.25), Emphasis::Tonal)
+        }
+        .view(&Theme::default());
+        let rows = fill_rows(&node);
+        let [(props, parts)] = rows.as_slice() else {
+            panic!("one fill");
+        };
+        let whole = over_the_whole();
+        assert_eq!(
+            [
+                props.inset_top,
+                props.inset_right,
+                props.inset_bottom,
+                props.inset_left
+            ],
+            [
+                whole.inset_top,
+                whole.inset_right,
+                whole.inset_bottom,
+                whole.inset_left
+            ],
+            "out of the padded flow, over the whole pill"
+        );
+        let [fill, rest] = weights(parts)[..] else {
+            panic!("a fill and what is left");
+        };
+        assert!((fill / (fill + rest) - 0.25).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn the_fill_is_drawn_before_the_label_so_the_label_lies_over_it() {
+        let node = with_progress(Some(0.5), Emphasis::Tonal).view(&Theme::default());
+        let Node::Row(_, children) = &node else {
+            panic!("a pill is a row the host lays out");
+        };
+        assert!(matches!(children.first(), Some(Node::Row(..))));
+    }
+
+    #[test]
+    fn progress_is_clamped() {
+        let theme = Theme::default();
+        let over = with_progress(Some(1.5), Emphasis::Tonal).view(&theme);
+        let rows = fill_rows(&over);
+        let [(_, parts)] = rows.as_slice() else {
+            panic!("one fill");
+        };
+        assert_eq!(weights(parts), [1.0], "the whole width");
+        let under = with_progress(Some(-1.0), Emphasis::Tonal).view(&theme);
+        assert!(fill_rows(&under).is_empty());
+    }
+
+    #[test]
+    fn a_pill_with_progress_masks_its_ends_without_a_ripple() {
+        let theme = Theme::default();
+        let node = with_progress(Some(0.5), Emphasis::Tonal)
+            .view_on(&theme, theme.scheme.surface_container);
+        assert!(mask_count_in(&node, theme.scheme.surface_container) > 0);
+        let ripples = crate::test_support::ripples_in(&node);
+        assert!(ripples.is_empty(), "nothing presses the pill");
+    }
+
+    #[test]
+    fn a_disabled_pill_shows_no_progress() {
+        let node = PillButton {
+            progress: Some(0.5),
+            ..button(Availability::Disabled, None)
+        }
+        .view(&Theme::default());
+        assert!(fill_rows(&node).is_empty());
+    }
+
+    #[test]
+    fn the_label_stays_readable_over_the_fill() {
+        let theme = Theme::default();
+        let cases = [
+            (
+                theme.scheme.surface_container_highest,
+                theme.scheme.on_surface,
+            ),
+            (
+                theme.accent.primary_container,
+                theme.accent.on_primary_container,
+            ),
+        ];
+        for (body, label) in cases {
+            let filled = Scheme::faded_over(body, label, PROGRESS_FILL);
+            let ratio = wcag_ratio(label, filled);
+            assert!(ratio >= 4.5, "a label at {ratio:.2}:1 over the fill");
+            assert!(
+                wcag_ratio(body, filled) >= 1.5,
+                "a full fill is told from an empty one"
+            );
+        }
     }
 }

@@ -81,6 +81,8 @@ const REGULAR_MIN_VIEWPORT: (f32, f32) = (480.0, 320.0);
 /// Between the widest viewport the table fills (BMM100, 320)
 /// and the narrowest it gives Compact (Deck Medium, 638).
 const COMPACT_MIN_WIDTH: f32 = 400.0;
+/// The height a control under the text adds: a label wrapped to two lines beside a switch.
+const CONTROL_ROOM: f32 = 80.0;
 
 impl DialogSize {
     /// Creates the size the sizes table gives `viewport`.
@@ -99,10 +101,33 @@ impl DialogSize {
         }
     }
 
+    /// The size a dialog with a control under its text takes:
+    /// a rectangle shorter than Regular's least height with [`CONTROL_ROOM`] more takes Fill,
+    /// as neither Regular's nor Compact's margin and padding leave room there
+    /// for three lines of text over a two-line label.
+    #[must_use]
+    pub fn with_control(viewport: Viewport) -> Self {
+        let (_, min_height) = REGULAR_MIN_VIEWPORT;
+        match (Self::from_viewport(viewport), viewport.shape) {
+            (Self::Regular | Self::Compact, ViewportShape::Rectangular)
+                if viewport.height < min_height + CONTROL_ROOM =>
+            {
+                Self::Fill
+            }
+            (size, ViewportShape::Rectangular | ViewportShape::Round) => size,
+        }
+    }
+
     /// The dialog title's type, for a form that draws its own header.
     #[must_use]
     pub fn title_role(self) -> TypeRole {
         self.look().title
+    }
+
+    /// The dialog text's type, for a control that words itself as the text does.
+    #[must_use]
+    pub fn body_role(self) -> TypeRole {
+        self.look().body
     }
 
     fn look(self) -> Look {
@@ -144,6 +169,9 @@ struct Look {
 pub enum DialogBody<'a> {
     /// A question or a notice, wrapped within the panel.
     Text(&'a str),
+    /// [`Self::Text`] with a control under it, just above the actions, such as a switch and its label.
+    /// The panel fits both as it fits text alone, in [`DialogSize::with_control`].
+    TextAndControl { text: &'a str, control: Node },
     /// The caller's own content, in a panel of the stated outer size;
     /// the caller builds it only where that size fits.
     /// `content` lies over the whole area under the title, the actions' row included,
@@ -207,7 +235,9 @@ impl Dialog<'_> {
     /// Whether the panel leaves part of the viewport uncovered.
     fn leaves_an_outside(&self, viewport: Viewport) -> bool {
         match self.body {
-            DialogBody::Text(_) => DialogSize::from_viewport(viewport) != DialogSize::Fill,
+            DialogBody::Text(_) | DialogBody::TextAndControl { .. } => {
+                self.size(viewport) != DialogSize::Fill
+            }
             DialogBody::Form {
                 size: (width, height),
                 ..
@@ -215,8 +245,15 @@ impl Dialog<'_> {
         }
     }
 
+    fn size(&self, viewport: Viewport) -> DialogSize {
+        match self.body {
+            DialogBody::TextAndControl { .. } => DialogSize::with_control(viewport),
+            DialogBody::Text(_) | DialogBody::Form { .. } => DialogSize::from_viewport(viewport),
+        }
+    }
+
     fn panel(&self, theme: &Theme, viewport: Viewport) -> Node {
-        let size = DialogSize::from_viewport(viewport);
+        let size = self.size(viewport);
         let look = size.look();
         let scheme = &theme.scheme;
         let title = self
@@ -230,13 +267,17 @@ impl Dialog<'_> {
         // First, so the panel's own controls lie over it: a tap answers to the region on top.
         let mut children = vec![touchable(&self.inert_key("panel"), over_the_whole(), [])];
         match &self.body {
-            DialogBody::Text(body) => {
+            DialogBody::Text(body) | DialogBody::TextAndControl { text: body, .. } => {
                 panel.gap = ACTIONS_GAP;
                 size_text_panel(&mut panel, size, viewport);
                 let body = text(*body, look.body.style(scheme.on_surface_variant));
+                let control = match &self.body {
+                    DialogBody::TextAndControl { control, .. } => Some(control.clone()),
+                    DialogBody::Text(_) | DialogBody::Form { .. } => None,
+                };
                 children.push(col(
                     props!(gap: TITLE_GAP, flex: 1),
-                    title.into_iter().chain([body]),
+                    title.into_iter().chain([body]).chain(control),
                 ));
                 children.push(self.actions_row(theme, props!()));
             }
@@ -259,8 +300,11 @@ impl Dialog<'_> {
                 ));
             }
         }
-        let over_the_viewport =
-            size == DialogSize::Fill && matches!(self.body, DialogBody::Text(_));
+        let over_the_viewport = size == DialogSize::Fill
+            && matches!(
+                self.body,
+                DialogBody::Text(_) | DialogBody::TextAndControl { .. }
+            );
         if over_the_viewport {
             col(panel, children)
         } else {

@@ -30,9 +30,9 @@ use crate::widget_package::fixtures::{
     widget_dir,
 };
 
-const OTHER_UID: &str = "6ba7b810-9dad-41d1-80b4-00c04fd430c8";
+pub(super) const OTHER_UID: &str = "6ba7b810-9dad-41d1-80b4-00c04fd430c8";
 
-fn widget_with_uid(name: &str, version: &str, uid: &str) -> BTreeMap<String, Node> {
+pub(super) fn widget_with_uid(name: &str, version: &str, uid: &str) -> BTreeMap<String, Node> {
     let mut dir = widget_dir(name, version);
     let manifest = manifest_json(name, version).replace(UID, uid);
     set(&mut dir, "manifest.json", file(manifest.as_bytes()));

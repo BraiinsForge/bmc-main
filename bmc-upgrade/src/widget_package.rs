@@ -53,6 +53,9 @@ pub const WASM_PROTOCOL_MAJOR: u16 = bmc_wasm_protocol::PROTOCOL_VERSION.0;
 /// Package-name prefix shared with `nix/packages.nix`.
 pub const PACKAGE_NAME_PREFIX: &str = "widget-";
 
+/// The folder below a package's root that holds its widget folder.
+const WIDGETS_ROOT: [&str; 2] = ["lib", "bmc-widgets"];
+
 const WASM_MAGIC: &[u8] = b"\0asm\x01\0\0\0";
 const ELF_MAGIC: &[u8] = b"\x7fELF";
 const ICON_EXTENSIONS: [&str; 5] = ["svg", "png", "webp", "jpg", "jpeg"];
@@ -204,12 +207,50 @@ pub type ArchiveStream = std::pin::Pin<Box<dyn tokio::io::AsyncRead + Send>>;
 pub struct WidgetUpload {
     pub nar: ArchiveStream,
     pub announced_bytes: Option<u64>,
+    /// Set for an install nobody chose in the web app.
+    /// Such an install never replaces an installed package,
+    /// which would inherit its tiles and the credentials bound to them,
+    /// and runs only once this allows the checked package.
+    pub confirm: Option<ConfirmUpload>,
 }
+
+/// The checked package an install asks about.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UploadPreview {
+    pub package_name: String,
+    pub display_name: String,
+    pub version: String,
+}
+
+impl UploadPreview {
+    #[must_use]
+    pub fn of(package: &WidgetPackage) -> Self {
+        Self {
+            package_name: package.package_name(),
+            display_name: package.manifest().name.clone(),
+            version: package.manifest().version.to_string(),
+        }
+    }
+}
+
+/// Whether to install the previewed package; an error installs nothing and is the install's.
+/// It runs with no profile lock held, so the answer may take as long as the user does.
+pub type ConfirmUpload = Box<
+    dyn FnOnce(
+            UploadPreview,
+        ) -> std::pin::Pin<
+            Box<
+                dyn std::future::Future<Output = Result<(), crate::packages::WidgetInstallError>>
+                    + Send,
+            >,
+        > + Send,
+>;
 
 impl std::fmt::Debug for WidgetUpload {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("WidgetUpload")
             .field("announced_bytes", &self.announced_bytes)
+            .field("confirm", &self.confirm.is_some())
             .finish_non_exhaustive()
     }
 }
@@ -220,6 +261,7 @@ impl WidgetUpload {
         Self {
             nar,
             announced_bytes: None,
+            confirm: None,
         }
     }
 }
@@ -381,10 +423,7 @@ impl WidgetPackage {
     /// neither name can contain `_`, so no two folders share a package.
     #[must_use]
     pub fn package_name(&self) -> String {
-        match &self.maintainer {
-            Some(maintainer) => format!("{PACKAGE_NAME_PREFIX}{maintainer}_{}", self.name),
-            None => format!("{PACKAGE_NAME_PREFIX}{}", self.name),
-        }
+        package_name(self.maintainer.as_deref(), &self.name)
     }
 
     /// The profile entry for this package once it sits at `store_path`.
@@ -419,13 +458,51 @@ struct WidgetDir {
     path: PathBuf,
 }
 
+fn package_name(maintainer: Option<&str>, name: &str) -> String {
+    match maintainer {
+        Some(maintainer) => format!("{PACKAGE_NAME_PREFIX}{maintainer}_{name}"),
+        None => format!("{PACKAGE_NAME_PREFIX}{name}"),
+    }
+}
+
+/// Whether `name` is one [`WidgetPackage::package_name`] could give.
+#[must_use]
+pub fn is_widget_package_name(name: &str) -> bool {
+    let Some(folders) = name.strip_prefix(PACKAGE_NAME_PREFIX) else {
+        return false;
+    };
+    match folders.split_once('_') {
+        Some((maintainer, name)) => is_widget_name(maintainer) && is_widget_name(name),
+        None => is_widget_name(folders),
+    }
+}
+
+/// The package holding the installed widget folder `widget_dir`,
+/// read from its path inside that package: `lib/bmc-widgets/[<maintainer>/]<name>`.
+#[must_use]
+pub fn installed_package_name(widget_dir: &Path) -> Option<String> {
+    let parts: Vec<&str> = widget_dir
+        .iter()
+        .map(std::ffi::OsStr::to_str)
+        .collect::<Option<_>>()?;
+    match parts.as_slice() {
+        [.., lib, widgets, name] if [*lib, *widgets] == WIDGETS_ROOT => {
+            Some(package_name(None, name))
+        }
+        [.., lib, widgets, maintainer, name] if [*lib, *widgets] == WIDGETS_ROOT => {
+            Some(package_name(Some(maintainer), name))
+        }
+        _ => None,
+    }
+}
+
 /// `lib/bmc-widgets/<name>/` or `lib/bmc-widgets/<maintainer>/<name>/`
 /// below `root`, the only thing a widget package may contain. A folder
 /// without a manifest is a maintainer folder once a folder below it has one.
 fn single_widget_dir(root: &Path) -> Result<WidgetDir, WidgetPackageError> {
     let mut dir = directory(root, "")?;
     let mut rel = String::new();
-    for segment in ["lib", "bmc-widgets"] {
+    for segment in WIDGETS_ROOT {
         let (name, path) = only_entry(&dir, &rel, Some(segment))?;
         rel = format!("{rel}{name}/");
         dir = directory(&path, &rel)?;

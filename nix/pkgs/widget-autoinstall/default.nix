@@ -25,6 +25,10 @@
 # Each activation or boot runs the step, which only registers a procd
 # instance: an activation script runs under the profile lock, so it cannot
 # change the profile itself.
+#
+# A widget the user removed stays removed: `--if-missing` skips the names
+# recorded in the profile directory when the user removes a widget
+# (`bmc_nix::removed_by_user`); installing one again clears its name.
 { bmc, armv7Pkgs, widgets, bmcNixCli, orchestratorService }:
 let
   inherit (armv7Pkgs) lib;

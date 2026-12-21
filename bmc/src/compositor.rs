@@ -38,8 +38,8 @@ pub use crate::data::{SceneCycling, SceneCyclingTransition};
 pub use bmc_platform::{DisplayInfo, DisplayShape, HardwareCapabilities, SlotGrid};
 pub use bmc_upgrade_types::{DownloadProgress, ExecutionId, UpgradeKind};
 pub use bmc_widget_protocol::{
-    ActionPayload, CredentialSecrets, LedRequestId, LedRequestStatus, SettingUpdate,
-    WidgetInitialConfig, WidgetInstanceKey,
+    ActionPayload, CredentialSecrets, InstallableWidgetEntry, LedRequestId, LedRequestStatus,
+    SettingUpdate, WidgetInitialConfig, WidgetInstallStatus, WidgetInstanceKey,
 };
 
 #[cfg(test)]
@@ -301,6 +301,22 @@ pub struct LedRequestStatusEvent {
     pub status: LedRequestStatus,
 }
 
+/// A reply flowing back to the widget that made a request: bmc emits,
+/// the compositor relays it as an event on that widget's surface.
+#[derive(Debug, Clone)]
+pub enum WidgetReply {
+    LedRequestStatus(LedRequestStatusEvent),
+    InstallableWidgets {
+        instance_id: InstanceId,
+        widgets: Vec<InstallableWidgetEntry>,
+    },
+    WidgetInstallStatus {
+        instance_id: InstanceId,
+        request_id: u32,
+        status: WidgetInstallStatus,
+    },
+}
+
 /// Latest active-scene snapshot, delivered over a `watch` channel so a
 /// consumer always sees current truth instead of a lossy event stream.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -419,6 +435,57 @@ pub enum AlarmCommand {
     Dismiss,
     /// Alarm snooze requested by the alarm overlay.
     Snooze,
+}
+
+/// A change to the installed widgets the person at the device is asked to allow
+/// over `deck_widget_confirm_v1`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InstallPrompt {
+    pub request_id: u32,
+    pub name: String,
+    pub change: WidgetChange,
+    /// Who asks for the change, as the person at the device knows it.
+    pub requester: String,
+    /// How long the prompt waits before it counts as a decline.
+    pub timeout: std::time::Duration,
+    /// Whether to offer blocking `requester` for asking again.
+    pub offer_block: bool,
+}
+
+/// What a prompt asks to do to the widget it names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WidgetChange {
+    Install {
+        version: String,
+        origin: InstallOrigin,
+    },
+    /// Remove the package, taking the widget off the `scenes` it is on.
+    Uninstall { scenes: usize },
+}
+
+/// Where a package to install comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InstallOrigin {
+    /// The device's signed widget catalogue.
+    Catalogue,
+    /// A widget package file the requesting widget supplied.
+    PackageFile,
+}
+
+/// The user's answer to an install prompt, from the overlay over `deck_widget_confirm_v1`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InstallConfirmAnswer {
+    pub request_id: u32,
+    pub answer: InstallAnswer,
+}
+
+/// What the user chose on an install prompt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InstallAnswer {
+    Accept,
+    Decline,
+    /// Decline, and refuse the requester's next requests for a while.
+    DeclineAndBlock,
 }
 
 /// Commands the device-info overlay sends over `deck_device_info_v1`.
@@ -797,6 +864,19 @@ pub trait Compositor: Send + Sync {
         Ok(())
     }
 
+    /// Ask the person at the device to allow the install `prompt` names;
+    /// the answer arrives on [`Compositor::install_confirm_receiver`].
+    /// Default: no-op, so no answer ever comes.
+    fn ask_install_confirmation(&self, _prompt: InstallPrompt) -> Result<(), CompositorError> {
+        Ok(())
+    }
+
+    /// Take the prompt `request_id` off the screen, unanswered.
+    /// Default: no-op.
+    fn withdraw_install_confirmation(&self, _request_id: u32) -> Result<(), CompositorError> {
+        Ok(())
+    }
+
     /// Push fresh params to a single running widget without stopping
     /// its process. Only valid when geometry (size) is unchanged —
     /// callers route through `unregister_widget` + `register_widget`
@@ -844,6 +924,9 @@ pub trait Compositor: Send + Sync {
     /// an overlay sends over `deck_alarm_management_v1`.
     fn alarm_management_receiver(&self) -> mpsc::UnboundedReceiver<AlarmManagementCommand>;
 
+    /// Get a receiver for the user's answers to install prompts.
+    fn install_confirm_receiver(&self) -> mpsc::UnboundedReceiver<InstallConfirmAnswer>;
+
     /// Get a receiver for the Wi-Fi setup commands
     /// the device-info overlay sends over `deck_wifi_setup_v1`.
     fn wifi_setup_receiver(&self) -> mpsc::UnboundedReceiver<WifiSetupCommand>;
@@ -852,10 +935,10 @@ pub trait Compositor: Send + Sync {
     /// the device-info overlay sends over `deck_device_info_v1`.
     fn device_info_receiver(&self) -> mpsc::UnboundedReceiver<DeviceInfoCommand>;
 
-    /// Get a sender for LED request status updates flowing back to the
-    /// originating widget. The compositor owns the receiver and emits
-    /// `led_request_status` events on the matching widget surface.
-    fn request_status_sender(&self) -> mpsc::UnboundedSender<LedRequestStatusEvent>;
+    /// Get a sender for replies flowing back to the originating widget.
+    /// The compositor owns the receiver and emits each reply as an event
+    /// on the matching widget surface.
+    fn request_status_sender(&self) -> mpsc::UnboundedSender<WidgetReply>;
 
     /// This stream carries screen activity only;
     /// scene and connection state use watch receivers.

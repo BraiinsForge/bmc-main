@@ -31,6 +31,7 @@ mod led;
 mod network;
 pub(crate) mod params;
 mod render;
+mod store;
 mod system;
 #[cfg(any(test, feature = "hermetic-host"))]
 mod test_support;
@@ -65,6 +66,7 @@ pub(super) fn register_host_functions(
     system::register(linker)?;
     audio::register(linker)?;
     led::register(linker)?;
+    store::register(linker)?;
     eviction::register(linker)?;
     files::register(linker)?;
     params::register(linker)?;

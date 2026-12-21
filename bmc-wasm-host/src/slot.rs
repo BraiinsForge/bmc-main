@@ -32,15 +32,16 @@ use bmc_render::gpu::FemtoVgRenderer;
 use bmc_render::renderer::FrameBackground;
 use bmc_render::renderer::{RenderAssets, Renderer};
 use bmc_render::repaint::RepaintProfile;
+use bmc_wasm_protocol::system::{WidgetInstallStatus as WireInstallStatus, WidgetInstallView};
 use bmc_wasm_runtime::{
     DiskCache, LedEffect, LedRequest, LedScope, NetworkInfo, NextAlarm as RuntimeNextAlarm,
-    RenderStatus, RuntimeConfig, SystemSnapshot, WasmWidgetRuntime,
+    RenderStatus, RuntimeConfig, StoreRequest, SystemSnapshot, WasmWidgetRuntime,
 };
 use bmc_wasm_thin_protocol::{WIDGET_CACHE_BUCKET_MAX_BYTES, WIDGET_CACHE_DIR};
 
 use bmc_widget::surface::{
-    BufferDamage, DamageRegion, DeckWidgetSurfaceClient, InitialState, ReleasedBuffer, WidgetEvent,
-    WidgetSurface,
+    BufferDamage, DamageRegion, DeckWidgetSurfaceClient, InitialState, ReleasedBuffer, StoreReply,
+    WidgetEvent, WidgetSurface,
 };
 use bmc_widget_protocol::{
     ActionPayload, LedEffect as ProtoEffect, LedScope as ProtoScope, NextAlarm as WireNextAlarm,
@@ -71,6 +72,11 @@ use crate::render_target::{EglRenderTarget, RenderTarget, RenderTargetFactory};
 /// Per-slot inter-frame floor — caps a misbehaving widget that returns
 /// `wants_next_frame() == true` every iteration at ~120 fps.
 pub const MIN_INTER_FRAME: std::time::Duration = std::time::Duration::from_millis(8);
+
+/// Store requests a widget may have waiting between flushes:
+/// one list and one install or uninstall, all the store runs for a widget at once.
+/// A widget asking for more is refused at once.
+const STORE_REQUESTS_QUEUED: usize = 2;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum RenderGate {
@@ -299,6 +305,8 @@ pub struct WidgetSlot<S = DeckWidgetSurfaceClient> {
     /// Receiver for LED requests the runtime emits on the guest's behalf;
     /// drained each loop iteration and forwarded as `deck_widget` actions.
     led_rx: mpsc::Receiver<LedRequest>,
+    /// Receiver for the guest's catalogue requests, forwarded like `led_rx`.
+    store_rx: Option<mpsc::Receiver<StoreRequest>>,
 }
 
 #[derive(Default)]
@@ -310,6 +318,7 @@ struct SlotIdentity {
     peer_pid: Option<libc::pid_t>,
     wasm_basename: String,
     cache_token: Option<String>,
+    store_rx: Option<mpsc::Receiver<StoreRequest>>,
 }
 
 fn instantiate_cached_runtime(
@@ -392,7 +401,8 @@ impl WidgetSlot {
         let cache_dir = PathBuf::from(WIDGET_CACHE_DIR).join(&token);
         // What orphans a temp is a crash, and a crash ends in this restart.
         bmc_wasm_runtime::reclaim_orphaned_temps(&cache_dir);
-        let (led_tx, led_rx) = mpsc::channel();
+        let ((led_tx, led_rx), (store_tx, store_rx)) =
+            (mpsc::channel(), mpsc::sync_channel(STORE_REQUESTS_QUEUED));
         let (runtime, module_lease) = instantiate_cached_runtime(
             module_load.lease,
             initial.width,
@@ -413,6 +423,7 @@ impl WidgetSlot {
                 credential_secrets: credential_secrets.clone(),
                 files: bmc_wasm_runtime::parse_files_json(&initial.files),
                 led_request_sender: Some(led_tx),
+                store_request_sender: Some(store_tx),
                 image_decode_lock_path: Some(shared.image_decode_lock_path.clone()),
                 asset_cache: Some(DiskCache::new(cache_dir, WIDGET_CACHE_BUCKET_MAX_BYTES)),
                 package_assets: asset_root.map(bmc_wasm_runtime::PackageAssetStore::new),
@@ -439,6 +450,7 @@ impl WidgetSlot {
                 .map(|s| s.to_string_lossy().into_owned())
                 .unwrap_or_default(),
             cache_token: Some(token),
+            store_rx: Some(store_rx),
         };
         Ok(WidgetSlot::from_parts_with_identity(
             surface,
@@ -509,15 +521,19 @@ impl<S: SlotSurface> WidgetSlot<S> {
             forced_render_pending: false,
             touch_drop_logged: false,
             led_rx,
+            store_rx: identity.store_rx,
         }
     }
 
-    /// Drain LED requests from the runtime and forward each one as a
-    /// `deck_widget` action on this slot's surface.
-    pub fn flush_led_requests(&mut self) -> Result<()> {
+    /// Drain LED and store requests from the runtime and forward each one
+    /// as a `deck_widget` action on this slot's surface.
+    pub fn flush_action_requests(&mut self) -> Result<()> {
         while let Ok(req) = self.led_rx.try_recv() {
             let action = led_request_to_action(&req);
             self.surface.request_action(&action)?;
+        }
+        while let Some(req) = self.store_rx.as_ref().and_then(|rx| rx.try_recv().ok()) {
+            self.surface.request_action(&store_request_to_action(req))?;
         }
         Ok(())
     }
@@ -627,6 +643,10 @@ impl<S: SlotSurface> WidgetSlot<S> {
                 WidgetEvent::CredentialsUpdate(view) => latest_credentials = Some(view),
                 WidgetEvent::SecretsUpdate(secrets) => latest_secrets = Some(secrets),
                 WidgetEvent::FilesUpdate(files) => latest_files = Some(files),
+                WidgetEvent::Store(reply) => {
+                    apply_store_reply(&mut self.pending_system, reply);
+                    system_dirty = true;
+                }
                 event @ (WidgetEvent::Lifecycle(_)
                 | WidgetEvent::TransitionIncoming
                 | WidgetEvent::Shutdown) => {
@@ -1216,6 +1236,7 @@ impl<S: SlotSurface> WidgetSlot<S> {
             | WidgetEvent::CredentialsUpdate(_)
             | WidgetEvent::SecretsUpdate(_)
             | WidgetEvent::FilesUpdate(_)
+            | WidgetEvent::Store(_)
             | WidgetEvent::TouchDown { .. }
             | WidgetEvent::TouchMotion { .. }
             | WidgetEvent::TouchUp { .. }
@@ -1306,6 +1327,66 @@ fn led_request_to_action(req: &LedRequest) -> ActionPayload {
             request_id: *request_id,
         },
     }
+}
+
+fn store_request_to_action(req: StoreRequest) -> ActionPayload {
+    match req {
+        StoreRequest::ListInstallable => ActionPayload::ListInstallableWidgets {},
+        StoreRequest::Install {
+            request_id,
+            package,
+        } => ActionPayload::InstallWidget {
+            request_id,
+            package,
+        },
+        StoreRequest::InstallFile {
+            request_id,
+            package,
+        } => ActionPayload::InstallWidgetFile {
+            request_id,
+            package,
+        },
+        StoreRequest::Uninstall {
+            request_id,
+            package,
+        } => ActionPayload::UninstallWidget {
+            request_id,
+            package,
+        },
+    }
+}
+
+fn apply_store_reply(snap: &mut SystemSnapshot, reply: StoreReply) {
+    match reply {
+        StoreReply::Catalogue(widgets) => {
+            snap.installable_widgets = Some(installable_json(&widgets));
+        }
+        StoreReply::Status { request_id, status } => {
+            snap.widget_install = Some(install_view(request_id, status));
+        }
+    }
+}
+
+fn installable_json(widgets: &[bmc_widget_protocol::InstallableWidgetEntry]) -> String {
+    serde_json::to_string(widgets).expect("BUG: an installable widget list always serializes")
+}
+
+fn install_view(
+    request_id: u32,
+    status: bmc_widget_protocol::WidgetInstallStatus,
+) -> WidgetInstallView {
+    use bmc_widget_protocol::WidgetInstallStatus as S;
+    let status = match status {
+        S::Accepted => WireInstallStatus::Accepted,
+        S::Succeeded => WireInstallStatus::Succeeded,
+        S::Failed => WireInstallStatus::Failed,
+        S::NeedsFirmware => WireInstallStatus::NeedsFirmware,
+        S::Busy => WireInstallStatus::Busy,
+        S::Unavailable => WireInstallStatus::Unavailable,
+        S::Declined => WireInstallStatus::Declined,
+        S::Blocked => WireInstallStatus::Blocked,
+    };
+    WidgetInstallView { request_id, status }
 }
 
 fn apply_setting_update(snap: &mut SystemSnapshot, update: &SettingUpdate) {
@@ -1624,7 +1705,7 @@ pub(crate) fn normalize_gl_state(egl: &bmc_widget::egl::EglContext, w: u32, h: u
 mod tests {
     use super::{
         FrameTimings, HostRenderFrameContext, RendererAssetEvictor, RepaintProfile, SystemSnapshot,
-        apply_setting_update, evict_renderer_assets, instantiate_cached_runtime,
+        apply_setting_update, evict_renderer_assets, install_view, instantiate_cached_runtime,
         led_request_to_action, release_runtime_and_module,
     };
     use crate::module_cache::ModuleCache;
@@ -1692,6 +1773,12 @@ mod tests {
             chrono::Local::now().fixed_offset(),
             RuntimeConfig::default(),
         )
+    }
+
+    #[test]
+    fn blocked_round_trips_through_the_wire() {
+        let view = install_view(3, bmc_widget_protocol::WidgetInstallStatus::Blocked);
+        assert_eq!(view.status as u8, 7);
     }
 
     #[test]

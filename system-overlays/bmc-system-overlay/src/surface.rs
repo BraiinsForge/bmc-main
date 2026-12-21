@@ -43,6 +43,7 @@ use ::deck_platform_v1::client::deck_platform_v1::{
 };
 use ::deck_upgrade_v1::UpgradeDecoder;
 use ::deck_upgrade_v1::client::deck_upgrade_v1::{self, DeckUpgradeV1};
+use ::deck_widget_confirm_v1::client::deck_widget_confirm_v1::{self, DeckWidgetConfirmV1};
 use ::deck_wifi_setup_v1::client::deck_wifi_join_v1::{self, DeckWifiJoinV1};
 use ::deck_wifi_setup_v1::client::deck_wifi_setup_v1::{self, DeckWifiSetupV1};
 use anyhow::Context;
@@ -58,7 +59,8 @@ use wayland_protocols::wp::linux_dmabuf::zv1::client::{
 use wayland_protocols_wlr::layer_shell::v1::client::{zwlr_layer_shell_v1, zwlr_layer_surface_v1};
 
 use crate::overlay::{
-    AlarmEvent, InputRegion, LayerConfig, RestartDeclined, ScreenEdge, WifiJoinTicket,
+    AlarmEvent, ConfirmKind, InputRegion, InstallConfirmEvent, InstallConfirmRequest,
+    InstallOrigin, InstallRequested, LayerConfig, RestartDeclined, ScreenEdge, WifiJoinTicket,
 };
 use ::deck_settings_v1::client::deck_settings_v1::{self, Capability, DeckSettingsV1};
 use bmc_widget::egl::DmaBufInfo;
@@ -147,6 +149,10 @@ struct State {
     /// (not separate ring/stop flags) so a `stop` then `ring` arriving in one
     /// round keeps the ring — the trailing event wins, preserving wire order.
     pending_alarm_event: Option<AlarmEvent>,
+
+    wants_install_confirm: bool,
+    install_confirm: Option<DeckWidgetConfirmV1>,
+    pending_install_confirm_event: Option<InstallConfirmEvent>,
 
     localization: Option<DeckLocalizationV1>,
     pending_localization: crate::overlay::LocalizationEvents,
@@ -265,6 +271,9 @@ impl Default for State {
             wants_alarm: false,
             alarm: None,
             pending_alarm_event: None,
+            wants_install_confirm: false,
+            install_confirm: None,
+            pending_install_confirm_event: None,
             localization: None,
             pending_localization: crate::overlay::LocalizationEvents::default(),
             wants_upgrade: false,
@@ -512,6 +521,7 @@ impl std::fmt::Debug for LayerSurfaceClient {
 pub struct ProtocolOptIns {
     pub settings: bool,
     pub alarm: bool,
+    pub install_confirm: bool,
     pub upgrade: bool,
     pub device_info: bool,
     pub alarm_management: bool,
@@ -523,6 +533,7 @@ impl ProtocolOptIns {
         Self {
             settings: overlay.uses_settings(),
             alarm: overlay.uses_alarm(),
+            install_confirm: overlay.uses_install_confirm(),
             upgrade: overlay.uses_upgrade(),
             device_info: overlay.uses_device_info(),
             alarm_management: overlay.uses_alarm_management(),
@@ -547,6 +558,7 @@ impl LayerSurfaceClient {
         let mut state = State {
             wants_settings: opt_ins.settings,
             wants_alarm: opt_ins.alarm,
+            wants_install_confirm: opt_ins.install_confirm,
             wants_upgrade: opt_ins.upgrade,
             wants_device_info: opt_ins.device_info,
             wants_alarm_management: opt_ins.alarm_management,
@@ -888,6 +900,10 @@ impl LayerSurfaceClient {
         self.state.pending_alarm_event.take()
     }
 
+    pub fn take_install_confirm_event(&mut self) -> Option<InstallConfirmEvent> {
+        self.state.pending_install_confirm_event.take()
+    }
+
     pub(crate) fn take_localization(&mut self) -> crate::overlay::LocalizationEvents {
         std::mem::take(&mut self.state.pending_localization)
     }
@@ -971,6 +987,22 @@ impl LayerSurfaceClient {
                 tracing::warn!(?req, "dropping v2 settings request on a v1 compositor");
             }
             SettingsRequest::ReconfigureWifi => settings.reconfigure_wifi(),
+        }
+        self.flush()
+    }
+
+    pub fn send_install_confirm_request(&self, req: InstallConfirmRequest) -> anyhow::Result<()> {
+        let confirm = self
+            .state
+            .install_confirm
+            .as_ref()
+            .context("deck_widget_confirm_v1 not bound")?;
+        match req {
+            InstallConfirmRequest::Accept { request_id } => confirm.accept(request_id),
+            InstallConfirmRequest::Decline { request_id } => confirm.decline(request_id),
+            InstallConfirmRequest::DeclineAndBlock { request_id } => {
+                confirm.decline_and_block(request_id);
+            }
         }
         self.flush()
     }
@@ -1209,65 +1241,77 @@ impl Dispatch<wl_registry::WlRegistry, ()> for State {
                     let seat = registry.bind::<wl_seat::WlSeat, _, _>(name, version.min(9), qh, ());
                     state.seat = Some(seat);
                 }
-                "deck_screen_edge_manager_v1" => {
-                    let manager = registry.bind::<DeckScreenEdgeManagerV1, _, _>(
-                        name,
-                        version.min(1),
-                        qh,
-                        (),
-                    );
-                    state.screen_edge_manager = Some(manager);
-                }
-                "deck_settings_v1" if state.wants_settings => {
-                    let settings =
-                        registry.bind::<DeckSettingsV1, _, _>(name, version.min(4), qh, ());
-                    state.settings = Some(settings);
-                }
-                "deck_alarm_v1" if state.wants_alarm => {
-                    let alarm = registry.bind::<DeckAlarmV1, _, _>(name, version.min(1), qh, ());
-                    state.alarm = Some(alarm);
-                }
-                // Not opt-in like the protocols around it: every overlay renders copy.
-                "deck_localization_v1" => {
-                    let localization =
-                        registry.bind::<DeckLocalizationV1, _, _>(name, version.min(2), qh, ());
-                    state.localization = Some(localization);
-                }
-                "deck_upgrade_v1" if state.wants_upgrade => {
-                    let upgrade =
-                        registry.bind::<DeckUpgradeV1, _, _>(name, version.min(3), qh, ());
-                    state.upgrade = Some(upgrade);
-                }
-                "deck_device_info_v1" if state.wants_device_info => {
-                    let device_info =
-                        registry.bind::<DeckDeviceInfoV1, _, _>(name, version.min(3), qh, ());
-                    state.pending_finish_setup_offered =
-                        device_info.version() >= deck_device_info_v1::REQ_FINISH_SETUP_SINCE;
-                    state.device_info = Some(device_info);
-                }
-                "deck_alarm_management_v1" if state.wants_alarm_management => {
-                    let alarms =
-                        registry.bind::<DeckAlarmManagementV1, _, _>(name, version.min(1), qh, ());
-                    state.alarm_management = Some(alarms);
-                    state
-                        .pending_alarm_management
-                        .push(crate::overlay::AlarmManagementEvent::Offered);
-                }
-                "deck_wifi_setup_v1" if state.wants_wifi_setup => {
-                    let wifi_setup =
-                        registry.bind::<DeckWifiSetupV1, _, _>(name, version.min(1), qh, ());
-                    state.wifi_setup = Some(wifi_setup);
-                    state
-                        .pending_wifi_setup
-                        .push(crate::overlay::WifiSetupEvent::Offered);
-                }
-                "deck_platform_v1" => {
-                    let platform =
-                        registry.bind::<DeckPlatformV1, _, _>(name, version.min(5), qh, ());
-                    state.platform = Some(platform);
-                }
-                _ => {}
+                deck => state.bind_deck_global(registry, deck, name, version, qh),
             }
+        }
+    }
+}
+
+impl State {
+    /// Binds a `deck_*` global the overlay opted into, and ignores any other global.
+    fn bind_deck_global(
+        &mut self,
+        registry: &wl_registry::WlRegistry,
+        interface: &str,
+        name: u32,
+        version: u32,
+        qh: &QueueHandle<Self>,
+    ) {
+        match interface {
+            "deck_screen_edge_manager_v1" => {
+                let manager =
+                    registry.bind::<DeckScreenEdgeManagerV1, _, _>(name, version.min(1), qh, ());
+                self.screen_edge_manager = Some(manager);
+            }
+            "deck_settings_v1" if self.wants_settings => {
+                let settings = registry.bind::<DeckSettingsV1, _, _>(name, version.min(4), qh, ());
+                self.settings = Some(settings);
+            }
+            "deck_alarm_v1" if self.wants_alarm => {
+                let alarm = registry.bind::<DeckAlarmV1, _, _>(name, version.min(1), qh, ());
+                self.alarm = Some(alarm);
+            }
+            "deck_widget_confirm_v1" if self.wants_install_confirm => {
+                let confirm =
+                    registry.bind::<DeckWidgetConfirmV1, _, _>(name, version.min(1), qh, ());
+                self.install_confirm = Some(confirm);
+            }
+            // Not opt-in like the protocols around it: every overlay renders copy.
+            "deck_localization_v1" => {
+                let localization =
+                    registry.bind::<DeckLocalizationV1, _, _>(name, version.min(2), qh, ());
+                self.localization = Some(localization);
+            }
+            "deck_upgrade_v1" if self.wants_upgrade => {
+                let upgrade = registry.bind::<DeckUpgradeV1, _, _>(name, version.min(3), qh, ());
+                self.upgrade = Some(upgrade);
+            }
+            "deck_device_info_v1" if self.wants_device_info => {
+                let device_info =
+                    registry.bind::<DeckDeviceInfoV1, _, _>(name, version.min(3), qh, ());
+                self.pending_finish_setup_offered =
+                    device_info.version() >= deck_device_info_v1::REQ_FINISH_SETUP_SINCE;
+                self.device_info = Some(device_info);
+            }
+            "deck_alarm_management_v1" if self.wants_alarm_management => {
+                let alarms =
+                    registry.bind::<DeckAlarmManagementV1, _, _>(name, version.min(1), qh, ());
+                self.alarm_management = Some(alarms);
+                self.pending_alarm_management
+                    .push(crate::overlay::AlarmManagementEvent::Offered);
+            }
+            "deck_wifi_setup_v1" if self.wants_wifi_setup => {
+                let wifi_setup =
+                    registry.bind::<DeckWifiSetupV1, _, _>(name, version.min(1), qh, ());
+                self.wifi_setup = Some(wifi_setup);
+                self.pending_wifi_setup
+                    .push(crate::overlay::WifiSetupEvent::Offered);
+            }
+            "deck_platform_v1" => {
+                let platform = registry.bind::<DeckPlatformV1, _, _>(name, version.min(5), qh, ());
+                self.platform = Some(platform);
+            }
+            _ => {}
         }
     }
 }
@@ -1456,6 +1500,79 @@ impl Dispatch<DeckLocalizationV1, ()> for State {
         _: &QueueHandle<Self>,
     ) {
         state.note_localization_event(event);
+    }
+}
+
+impl Dispatch<DeckWidgetConfirmV1, ()> for State {
+    fn event(
+        state: &mut Self,
+        _: &DeckWidgetConfirmV1,
+        event: deck_widget_confirm_v1::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        if let Some(event) = install_confirm_event(event) {
+            state.pending_install_confirm_event = Some(event);
+        }
+    }
+}
+
+fn install_confirm_event(event: deck_widget_confirm_v1::Event) -> Option<InstallConfirmEvent> {
+    match event {
+        deck_widget_confirm_v1::Event::InstallRequested {
+            request_id,
+            name,
+            version,
+            origin,
+            requester,
+            timeout_ms,
+            span_ms,
+            offer_block,
+        } => Some(InstallConfirmEvent::Requested(InstallRequested {
+            request_id,
+            name,
+            kind: ConfirmKind::Install {
+                version,
+                origin: match origin {
+                    WEnum::Value(deck_widget_confirm_v1::Origin::Catalogue) => {
+                        InstallOrigin::Catalogue
+                    }
+                    // Anything else is shown as the origin vouched for least.
+                    WEnum::Value(_) | WEnum::Unknown(_) => InstallOrigin::PackageFile,
+                },
+            },
+            requester,
+            timeout: Duration::from_millis(u64::from(timeout_ms)),
+            span: Duration::from_millis(u64::from(span_ms)),
+            offer_block: offer_block != 0,
+        })),
+        deck_widget_confirm_v1::Event::UninstallRequested {
+            request_id,
+            name,
+            scenes,
+            requester,
+            timeout_ms,
+            span_ms,
+            offer_block,
+        } => Some(InstallConfirmEvent::Requested(InstallRequested {
+            request_id,
+            name,
+            kind: ConfirmKind::Uninstall {
+                scenes: usize::try_from(scenes).unwrap_or(usize::MAX),
+            },
+            requester,
+            timeout: Duration::from_millis(u64::from(timeout_ms)),
+            span: Duration::from_millis(u64::from(span_ms)),
+            offer_block: offer_block != 0,
+        })),
+        deck_widget_confirm_v1::Event::InstallWithdrawn { request_id } => {
+            Some(InstallConfirmEvent::Withdrawn { request_id })
+        }
+        other => {
+            tracing::debug!(?other, "unhandled deck_widget_confirm_v1 event");
+            None
+        }
     }
 }
 
@@ -2623,5 +2740,61 @@ mod tests {
         state.note_alarm_stop();
 
         assert_eq!(state.pending_alarm_event, Some(AlarmEvent::Stop));
+    }
+
+    #[test]
+    fn an_install_request_arrives_with_its_deadline_and_offer_to_block() {
+        let event = install_confirm_event(deck_widget_confirm_v1::Event::InstallRequested {
+            request_id: 7,
+            name: "Weather".to_owned(),
+            version: "1.0.0".to_owned(),
+            origin: WEnum::Value(deck_widget_confirm_v1::Origin::Catalogue),
+            requester: "App Store".to_owned(),
+            timeout_ms: 4_500,
+            span_ms: 10_000,
+            offer_block: 1,
+        });
+
+        assert_eq!(
+            event,
+            Some(InstallConfirmEvent::Requested(InstallRequested {
+                request_id: 7,
+                name: "Weather".to_owned(),
+                kind: ConfirmKind::Install {
+                    version: "1.0.0".to_owned(),
+                    origin: InstallOrigin::Catalogue,
+                },
+                requester: "App Store".to_owned(),
+                timeout: Duration::from_millis(4_500),
+                span: Duration::from_secs(10),
+                offer_block: true,
+            }))
+        );
+    }
+
+    #[test]
+    fn an_uninstall_request_decodes_with_its_scene_count() {
+        let event = install_confirm_event(deck_widget_confirm_v1::Event::UninstallRequested {
+            request_id: 7,
+            name: "Weather".to_owned(),
+            scenes: 2,
+            requester: "App Store".to_owned(),
+            timeout_ms: 4_500,
+            span_ms: 10_000,
+            offer_block: 0,
+        });
+
+        assert_eq!(
+            event,
+            Some(InstallConfirmEvent::Requested(InstallRequested {
+                request_id: 7,
+                name: "Weather".to_owned(),
+                kind: ConfirmKind::Uninstall { scenes: 2 },
+                requester: "App Store".to_owned(),
+                timeout: Duration::from_millis(4_500),
+                span: Duration::from_secs(10),
+                offer_block: false,
+            }))
+        );
     }
 }

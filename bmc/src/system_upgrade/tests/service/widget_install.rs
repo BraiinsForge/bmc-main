@@ -20,7 +20,9 @@
 
 use super::*;
 use bmc_upgrade::packages::{InstalledWidget, WidgetInstallError, WidgetInstallOutcome};
-use bmc_upgrade::widget_package::{FolderClash, WidgetPackageError};
+use bmc_upgrade::widget_package::{
+    ConfirmUpload, FolderClash, UploadPreview, WidgetPackageError, WidgetUpload,
+};
 use tokio::io::AsyncReadExt as _;
 use tokio::sync::oneshot;
 
@@ -91,6 +93,14 @@ impl PackageBackend for ScriptedBackend {
             .lock()
             .expect("BUG: uploads poisoned")
             .push(bytes);
+        if let Some(confirm) = upload.confirm {
+            confirm(UploadPreview {
+                package_name: "widget-flip-clock".to_owned(),
+                display_name: "Flip clock".to_owned(),
+                version: "1.2.0".to_owned(),
+            })
+            .await?;
+        }
         let hold = self.hold.lock().expect("BUG: hold poisoned").take();
         if let Some(hold) = hold {
             hold.started
@@ -137,7 +147,7 @@ impl PackageBackend for ScriptedBackend {
 }
 
 #[derive(Debug, Default)]
-struct RefreshCounter(std::sync::atomic::AtomicUsize);
+pub(super) struct RefreshCounter(pub(super) std::sync::atomic::AtomicUsize);
 
 #[async_trait::async_trait]
 impl WidgetLifecycle for RefreshCounter {
@@ -152,8 +162,8 @@ impl WidgetLifecycle for RefreshCounter {
     }
 }
 
-async fn service_with(
-    backend: Arc<ScriptedBackend>,
+pub(super) async fn service_with(
+    backend: Arc<dyn PackageBackend>,
     lifecycle: Arc<RefreshCounter>,
 ) -> (
     SystemUpgradeService<StubFirmwareIndex, StubManager>,
@@ -179,6 +189,7 @@ async fn service_with(
 fn installed() -> InstalledWidget {
     InstalledWidget {
         package_name: "widget-flip-clock".to_owned(),
+        uid: uuid::Uuid::nil(),
         display_name: "Flip clock".to_owned(),
         version: "1.2.0".to_owned(),
         outcome: WidgetInstallOutcome::Installed,
@@ -438,4 +449,96 @@ async fn a_full_store_is_reported_as_the_widget_install_not_an_upgrade() {
         error,
         WidgetInstallError::Install(bmc_nix::upgrade::InstallError::NotEnoughSpace { .. })
     ));
+}
+
+fn asking(confirm: ConfirmUpload) -> WidgetUpload {
+    let mut upload = archive(b"nar");
+    upload.confirm = Some(confirm);
+    upload
+}
+
+#[tokio::test]
+async fn the_run_gate_is_free_while_the_user_answers() {
+    let backend = ScriptedBackend::answering(Ok(installed()));
+    let (service, _timezone) = service_with(backend, Arc::new(RefreshCounter::default())).await;
+    let run_gate = Arc::clone(&service.run_gate);
+    let (free_tx, free) = oneshot::channel();
+
+    let installed = service
+        .install_widget_package(asking(Box::new(move |_preview| {
+            Box::pin(async move {
+                free_tx
+                    .send(run_gate.try_lock().is_ok())
+                    .expect("BUG: the test reads the gate");
+                Ok(())
+            })
+        })))
+        .await;
+
+    assert!(installed.is_ok(), "{installed:?}");
+    assert!(
+        free.await.expect("BUG: the upload is put to the user"),
+        "a prompt nobody answers must not hold off upgrades and other installs"
+    );
+}
+
+#[tokio::test]
+async fn an_allowed_upload_installs_under_the_run_gate() {
+    let (backend, started, release) = ScriptedBackend::holding(Ok(installed()));
+    let (service, _timezone) = service_with(backend, Arc::new(RefreshCounter::default())).await;
+
+    let install =
+        service.install_widget_package(asking(Box::new(|_preview| Box::pin(async { Ok(()) }))));
+    let installing = async {
+        started.await.expect("BUG: the backend reports the start");
+        let held = service.run_gate.try_lock().is_err();
+        release.send(()).expect("BUG: the install waits");
+        held
+    };
+    let (installed, held) = tokio::join!(install, installing);
+
+    assert!(installed.is_ok(), "{installed:?}");
+    assert!(
+        held,
+        "an allowed install must not interleave with an upgrade"
+    );
+}
+
+#[tokio::test]
+async fn a_running_upgrade_turns_an_asking_upload_away_before_the_prompt() {
+    let backend = ScriptedBackend::answering(Ok(installed()));
+    let (service, _timezone) =
+        service_with(backend.clone(), Arc::new(RefreshCounter::default())).await;
+    let _running = service.run_gate.try_lock().expect("BUG: fresh gate");
+
+    let error = service
+        .install_widget_package(asking(Box::new(|_preview| {
+            Box::pin(async { panic!("BUG: the user is asked about an install that cannot run") })
+        })))
+        .await
+        .expect_err("BUG: a held gate must refuse");
+
+    assert!(matches!(error, WidgetInstallError::ProfileBusy), "{error}");
+}
+
+#[tokio::test]
+async fn an_upgrade_started_while_the_user_answers_leaves_the_upload_busy() {
+    let backend = ScriptedBackend::answering(Ok(installed()));
+    let (service, _timezone) = service_with(backend, Arc::new(RefreshCounter::default())).await;
+    let run_gate = Arc::clone(&service.run_gate);
+    let upgrade = Arc::new(std::sync::Mutex::new(None));
+    let started = Arc::clone(&upgrade);
+
+    let error = service
+        .install_widget_package(asking(Box::new(move |_preview| {
+            Box::pin(async move {
+                let gate = run_gate.try_lock_owned().expect("BUG: the gate is free");
+                *started.lock().expect("BUG: upgrade poisoned") = Some(gate);
+                Ok(())
+            })
+        })))
+        .await
+        .expect_err("BUG: a held gate must refuse");
+
+    assert!(matches!(error, WidgetInstallError::ProfileBusy), "{error}");
 }

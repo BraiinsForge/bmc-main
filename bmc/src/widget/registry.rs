@@ -341,6 +341,31 @@ impl WidgetRegistry {
             .collect()
     }
 
+    /// The widget the package `package` installed,
+    /// or `None` when none or several map to it, rather than guess one.
+    #[must_use]
+    pub fn installed_by_package(&self, package: &str) -> Option<WidgetInfo> {
+        let widgets = self
+            .widgets
+            .read()
+            .expect("BUG: widget registry lock poisoned");
+        let mut matches = widgets.values().filter(|info| {
+            bmc_upgrade::widget_package::installed_package_name(&info.identity.canonical_dir)
+                .is_some_and(|name| name == package)
+        });
+        let found = matches.next()?;
+        let extra = matches.count();
+        if extra > 0 {
+            warn!(
+                package,
+                widgets = extra + 1,
+                "more than one widget maps to the package, refusing to pick one"
+            );
+            return None;
+        }
+        Some(found.clone())
+    }
+
     /// True when the widget's manifest declares at least one viewport
     /// constraint covering `descriptor`.
     #[must_use]
@@ -424,6 +449,39 @@ mod tests {
             widget_dir.join("bin/widget"),
             None,
         )
+    }
+
+    #[test]
+    fn a_widget_is_found_by_the_package_that_installed_it() {
+        let mut weather =
+            make_widget_info("00000000-0000-0000-0000-000000000003", "weather", vec![]);
+        weather.identity.canonical_dir =
+            PathBuf::from("/nix/store/abc-widget-weather/lib/bmc-widgets/weather");
+        let registry = WidgetRegistry::new([
+            weather,
+            make_widget_info("00000000-0000-0000-0000-000000000004", "clock", vec![]),
+        ]);
+
+        let found = registry
+            .installed_by_package("widget-weather")
+            .map(|info| info.manifest.name);
+
+        assert_eq!(found, Some("weather".to_owned()));
+    }
+
+    #[test]
+    fn no_widget_is_picked_when_two_map_to_the_same_package() {
+        let mut weather =
+            make_widget_info("00000000-0000-0000-0000-000000000003", "weather", vec![]);
+        weather.identity.canonical_dir =
+            PathBuf::from("/nix/store/abc-widget-weather/lib/bmc-widgets/weather");
+        let mut impostor =
+            make_widget_info("00000000-0000-0000-0000-000000000005", "impostor", vec![]);
+        impostor.identity.canonical_dir =
+            PathBuf::from("/nix/store/def-widget-weather/lib/bmc-widgets/weather");
+        let registry = WidgetRegistry::new([weather, impostor]);
+
+        assert!(registry.installed_by_package("widget-weather").is_none());
     }
 
     #[tokio::test]

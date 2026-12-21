@@ -216,6 +216,36 @@ fn a_hyphen_cannot_move_the_maintainer_boundary() {
 }
 
 #[test]
+fn an_installed_widget_folder_names_the_package_that_holds_it() {
+    let flat = validate(&package_tree("example", widget_dir("example", "1.0.0")))
+        .expect("BUG: valid fixture");
+    let maintained = validate(&maintained_package_tree(
+        "acme",
+        "example",
+        widget_dir("example", "1.0.0"),
+    ))
+    .expect("BUG: a maintainer folder is a valid layout");
+    let installed = |package: &WidgetPackage| {
+        installed_package_name(
+            &Path::new("/nix/store/abc-package/lib/bmc-widgets").join(package.relative_dir()),
+        )
+    };
+
+    assert_eq!(
+        [installed(&flat), installed(&maintained)],
+        [Some(flat.package_name()), Some(maintained.package_name())]
+    );
+}
+
+#[test]
+fn a_folder_outside_a_packages_widgets_root_names_no_package() {
+    assert_eq!(
+        installed_package_name(Path::new("/test/widgets/example")),
+        None
+    );
+}
+
+#[test]
 fn a_flat_package_sits_directly_below_the_widgets_root() {
     let package = validate(&package_tree("example", widget_dir("example", "1.0.0")))
         .expect("BUG: valid fixture");
@@ -875,4 +905,28 @@ fn an_empty_programs_block_is_refused() {
 #[test]
 fn the_same_package_without_the_declaration_is_accepted() {
     assert!(validate_dir(widget_dir("example", "1.0.0")).is_ok());
+}
+
+#[test]
+fn a_widget_package_name_is_the_prefix_and_widget_folder_names() {
+    let names = [
+        "widget-fleet-management",
+        "widget-acme_clock",
+        "widget-",
+        "widget-acme_",
+        "widget-Clock",
+        "widget-a_b_c",
+        "bmc-nix-cli",
+        "core",
+    ];
+
+    let accepted: Vec<bool> = names
+        .iter()
+        .map(|name| is_widget_package_name(name))
+        .collect();
+
+    assert_eq!(
+        accepted,
+        [true, true, false, false, false, false, false, false]
+    );
 }

@@ -45,6 +45,7 @@ pub mod pending_install;
 pub mod profile;
 pub mod progress;
 pub mod registration;
+pub mod removed_by_user;
 pub mod servers_config;
 pub mod service_orchestrator;
 pub mod signature;

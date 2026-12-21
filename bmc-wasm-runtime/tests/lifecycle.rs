@@ -1229,6 +1229,8 @@ fn sample_system_snapshot() -> SystemSnapshot {
             name: "Wake up".into(),
         }),
         night_mode: false,
+        installable_widgets: None,
+        widget_install: None,
     }
 }
 

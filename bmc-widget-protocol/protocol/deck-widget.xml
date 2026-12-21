@@ -145,6 +145,54 @@
       <arg name="request_id" type="uint" summary="widget request id to cancel, 0 for all of this widget's"/>
     </request>
 
+    <request name="list_installable_widgets" since="4">
+      <description summary="ask for the widgets the catalogue offers">
+        Ask for the widget packages the device's signed catalogue offers, installed or not.
+        The compositor answers with one installable_widgets event.
+      </description>
+    </request>
+
+    <request name="install_widget" since="4">
+      <description summary="install a widget package from the catalogue">
+        Install the named package from the device's signed catalogue once the
+        person at the device allows it, leaving every installed package as it
+        is, and show it on a scene of its own.
+        A package only a newer firmware's catalogue carries is refused with needs_firmware.
+        Each step is reported in widget_install_status events under `request_id`.
+      </description>
+      <arg name="request_id" type="uint" summary="widget-chosen id echoed in widget_install_status"/>
+      <arg name="package" type="string" summary="catalogue package name"/>
+    </request>
+
+    <request name="install_widget_file" since="4">
+      <description summary="install a widget package file the widget supplies">
+        Install the widget package archive in `fd` once the person at the device
+        allows it, and show it on a scene of its own.
+        The prompt names the package as its own manifest does and says it does not
+        come from the catalogue.
+        A package that is installed already is refused with unavailable:
+        a widget may add a widget, never replace one.
+        `size` above 16 MiB, or an fd holding another size, is refused with unavailable.
+        Each step is reported in widget_install_status events under `request_id`.
+      </description>
+      <arg name="request_id" type="uint" summary="widget-chosen id echoed in widget_install_status"/>
+      <arg name="fd" type="fd" summary="sealed memfd holding the package archive (NAR)"/>
+      <arg name="size" type="uint" summary="byte length of the archive"/>
+    </request>
+
+    <request name="uninstall_widget" since="4">
+      <description summary="remove an installed widget package">
+        Remove the named installed widget package once the person at the device allows it:
+        first the widget comes off every scene, then its package goes.
+        Its settings and credentials stay.
+        A widget may name its own package; it is then stopped before the last status arrives.
+        A package that is not an installed widget is refused with unavailable.
+        Each step is reported in widget_install_status events under `request_id`.
+      </description>
+      <arg name="request_id" type="uint" summary="widget-chosen id echoed in widget_install_status"/>
+      <arg name="package" type="string" summary="package name, as installable_widgets lists it"/>
+    </request>
+
     <!-- Events (Compositor → Widget) -->
 
     <event name="configure">
@@ -427,6 +475,26 @@
       <arg name="size" type="uint" summary="byte length of the JSON"/>
     </event>
 
+    <event name="installable_widgets" since="4">
+      <description summary="the widgets the catalogue offers">
+        Answer to list_installable_widgets,
+        in the sealed-memfd form the params event uses: a JSON array of
+        {"package", "name", "description", "category", "version", "installed"} objects.
+        An empty array when the catalogue cannot be read.
+      </description>
+      <arg name="fd" type="fd" summary="sealed memfd holding the JSON array"/>
+      <arg name="size" type="uint" summary="byte length of the JSON"/>
+    </event>
+
+    <event name="widget_install_status" since="4">
+      <description summary="progress of an install or uninstall request">
+        `request_id` echoes the value the widget supplied to install_widget,
+        install_widget_file or uninstall_widget.
+      </description>
+      <arg name="request_id" type="uint" summary="echoed widget request id"/>
+      <arg name="status" type="uint" enum="widget_install_status"/>
+    </event>
+
     <!-- Touch input is handled via standard wl_seat/wl_touch rather than
          custom protocol events. The compositor performs hit-testing and
          surface-relative coordinate transformation, and sends wl_touch
@@ -543,6 +611,17 @@
     <enum name="presence">
       <entry name="absent" value="0"/>
       <entry name="present" value="1"/>
+    </enum>
+
+    <enum name="widget_install_status" since="4">
+      <entry name="accepted" value="0" summary="the install waits for the user's answer, then runs"/>
+      <entry name="succeeded" value="1" summary="the widget is installed"/>
+      <entry name="failed" value="2" summary="the install failed"/>
+      <entry name="needs_firmware" value="3" summary="refused: only a newer firmware's catalogue carries the package"/>
+      <entry name="busy" value="4" summary="refused: another prompt, upgrade or install is running"/>
+      <entry name="unavailable" value="5" summary="refused: the catalogue offers no such widget, or this device cannot install"/>
+      <entry name="declined" value="6" summary="the user refused the install, or did not answer in time"/>
+      <entry name="blocked" value="7" summary="refused: the user blocked this widget from asking, for an hour"/>
     </enum>
   </interface>
 </protocol>

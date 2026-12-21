@@ -28,9 +28,10 @@ use std::path::PathBuf;
 use bmc::compositor::{
     ActiveScene, AlarmCommand, AlarmManagementCommand, Compositor, CompositorError,
     CompositorEvent, CompositorReceipt, CredentialSecrets, CredentialUpdateReceipt,
-    DeviceInfoCommand, HardwareCapabilities, InstanceId, LedRequestStatusEvent, SceneCycling,
-    SceneLayout, SettingUpdate, SettingsCommand, UpgradeRunSnapshot, WidgetAction,
-    WidgetConnectionMode, WidgetInstanceKey, WidgetRegistration, WifiSetupCommand,
+    DeviceInfoCommand, HardwareCapabilities, InstallAnswer, InstallConfirmAnswer, InstallPrompt,
+    InstanceId, SceneCycling, SceneLayout, SettingUpdate, SettingsCommand, UpgradeRunSnapshot,
+    WidgetAction, WidgetConnectionMode, WidgetInstanceKey, WidgetRegistration, WidgetReply,
+    WifiSetupCommand,
 };
 use bmc_platform::{HardwareProfile, Product};
 use tokio::sync::{broadcast, mpsc, watch};
@@ -103,10 +104,12 @@ pub struct MockCompositor {
     settings_rx: std::sync::Mutex<Option<mpsc::UnboundedReceiver<SettingsCommand>>>,
     alarm_rx: std::sync::Mutex<Option<mpsc::UnboundedReceiver<AlarmCommand>>>,
     alarm_management_rx: std::sync::Mutex<Option<mpsc::UnboundedReceiver<AlarmManagementCommand>>>,
+    install_confirm_tx: mpsc::UnboundedSender<InstallConfirmAnswer>,
+    install_confirm_rx: std::sync::Mutex<Option<mpsc::UnboundedReceiver<InstallConfirmAnswer>>>,
     wifi_setup_rx: std::sync::Mutex<Option<mpsc::UnboundedReceiver<WifiSetupCommand>>>,
     device_info_rx: std::sync::Mutex<Option<mpsc::UnboundedReceiver<DeviceInfoCommand>>>,
     event_tx: broadcast::Sender<CompositorEvent>,
-    status_tx: mpsc::UnboundedSender<LedRequestStatusEvent>,
+    status_tx: mpsc::UnboundedSender<WidgetReply>,
     active_scene_tx: watch::Sender<Option<ActiveScene>>,
     connected_widgets_tx: watch::Sender<BTreeSet<InstanceId>>,
     product: Product,
@@ -122,18 +125,14 @@ impl MockCompositor {
         let (_settings_tx, settings_rx) = mpsc::unbounded_channel();
         let (_alarm_tx, alarm_rx) = mpsc::unbounded_channel();
         let (_alarm_management_tx, alarm_management_rx) = mpsc::unbounded_channel();
+        let (install_confirm_tx, install_confirm_rx) = mpsc::unbounded_channel();
         let (_wifi_setup_tx, wifi_setup_rx) = mpsc::unbounded_channel();
         let (_device_info_tx, device_info_rx) = mpsc::unbounded_channel();
         let (event_tx, _) = broadcast::channel(64);
-        let (status_tx, mut status_rx) = mpsc::unbounded_channel::<LedRequestStatusEvent>();
+        let (status_tx, mut status_rx) = mpsc::unbounded_channel::<WidgetReply>();
         tokio::spawn(async move {
-            while let Some(status) = status_rx.recv().await {
-                tracing::info!(
-                    "MockCompositor: led_request_status widget={} req={} status={:?}",
-                    status.instance_id,
-                    status.request_id,
-                    status.status
-                );
+            while let Some(reply) = status_rx.recv().await {
+                tracing::info!("MockCompositor: widget reply {reply:?}");
             }
         });
         let (active_scene_tx, _) = watch::channel(None);
@@ -143,6 +142,8 @@ impl MockCompositor {
             settings_rx: std::sync::Mutex::new(Some(settings_rx)),
             alarm_rx: std::sync::Mutex::new(Some(alarm_rx)),
             alarm_management_rx: std::sync::Mutex::new(Some(alarm_management_rx)),
+            install_confirm_tx,
+            install_confirm_rx: std::sync::Mutex::new(Some(install_confirm_rx)),
             wifi_setup_rx: std::sync::Mutex::new(Some(wifi_setup_rx)),
             device_info_rx: std::sync::Mutex::new(Some(device_info_rx)),
             event_tx,
@@ -399,6 +400,24 @@ impl Compositor for MockCompositor {
             .expect("BUG: settings_receiver already taken")
     }
 
+    /// Declines at once, as the device does with no overlay to show the prompt.
+    fn ask_install_confirmation(&self, prompt: InstallPrompt) -> Result<(), CompositorError> {
+        self.install_confirm_tx
+            .send(InstallConfirmAnswer {
+                request_id: prompt.request_id,
+                answer: InstallAnswer::Decline,
+            })
+            .map_err(|e| CompositorError::SendError(e.to_string()))
+    }
+
+    fn install_confirm_receiver(&self) -> mpsc::UnboundedReceiver<InstallConfirmAnswer> {
+        self.install_confirm_rx
+            .lock()
+            .expect("BUG: install_confirm_rx lock poisoned")
+            .take()
+            .expect("BUG: install_confirm_receiver already taken")
+    }
+
     fn alarm_receiver(&self) -> mpsc::UnboundedReceiver<AlarmCommand> {
         self.alarm_rx
             .lock()
@@ -431,7 +450,7 @@ impl Compositor for MockCompositor {
             .expect("BUG: device_info_receiver already taken")
     }
 
-    fn request_status_sender(&self) -> mpsc::UnboundedSender<LedRequestStatusEvent> {
+    fn request_status_sender(&self) -> mpsc::UnboundedSender<WidgetReply> {
         self.status_tx.clone()
     }
 
@@ -456,9 +475,10 @@ impl Compositor for MockCompositor {
 #[cfg(test)]
 mod tests {
     use bmc::compositor::{
-        ActiveScene, Compositor, CredentialSecrets, Position, SceneLayout, Size, UpgradeGeneration,
-        UpgradeKind, UpgradeRunSnapshot, UpgradeRunStatus, WidgetConnectionMode,
-        WidgetInitialConfig, WidgetInstanceKey, WidgetPlacement, WidgetRegistration,
+        ActiveScene, Compositor, CredentialSecrets, InstallAnswer, InstallOrigin, InstallPrompt,
+        Position, SceneLayout, Size, UpgradeGeneration, UpgradeKind, UpgradeRunSnapshot,
+        UpgradeRunStatus, WidgetChange, WidgetConnectionMode, WidgetInitialConfig,
+        WidgetInstanceKey, WidgetPlacement, WidgetRegistration,
     };
     use bmc::scene::SceneId;
     use bmc_platform::{DisplayShape, Product};
@@ -477,6 +497,32 @@ mod tests {
             }))
             .expect("BUG: test widget config should deserialize"),
         }
+    }
+
+    #[tokio::test]
+    async fn an_install_prompt_is_declined_at_once_with_no_overlay_to_show_it() {
+        let compositor = MockCompositor::new(Product::Bmc100);
+        let mut answers = compositor.install_confirm_receiver();
+
+        compositor
+            .ask_install_confirmation(InstallPrompt {
+                request_id: 7,
+                name: "Weather".to_owned(),
+                change: WidgetChange::Install {
+                    version: "1.0.0".to_owned(),
+                    origin: InstallOrigin::Catalogue,
+                },
+                requester: "App Store".to_owned(),
+                timeout: std::time::Duration::from_secs(10),
+                offer_block: false,
+            })
+            .expect("BUG: the mock takes the prompt");
+
+        let answer = answers
+            .try_recv()
+            .expect("BUG: the decline is sent before ask returns");
+        assert_eq!(answer.request_id, 7);
+        assert_eq!(answer.answer, InstallAnswer::Decline);
     }
 
     #[tokio::test]

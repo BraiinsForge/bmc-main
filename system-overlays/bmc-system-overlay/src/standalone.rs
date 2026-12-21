@@ -108,6 +108,11 @@ pub fn run_standalone(mut overlay: Box<dyn SystemOverlay>) -> anyhow::Result<()>
         );
         deliver_settings_events(&mut client, &mut *overlay);
         deliver_alarm_events(&mut client, &mut *overlay);
+        if overlay.uses_install_confirm()
+            && let Some(event) = client.take_install_confirm_event()
+        {
+            event.deliver(&mut *overlay);
+        }
         deliver_device_info_events(&mut client, &mut *overlay);
         deliver_alarm_management_events(&mut client, &mut *overlay);
         deliver_wifi_setup_events(&mut client, &mut *overlay);
@@ -167,6 +172,7 @@ pub fn run_standalone(mut overlay: Box<dyn SystemOverlay>) -> anyhow::Result<()>
         forward_settings_requests(&mut client, &mut *overlay);
         forward_alarm_requests(&mut client, &mut *overlay);
         forward_alarm_management_requests(&mut client, &mut *overlay);
+        forward_install_confirm_requests(&mut client, &mut *overlay);
         forward_wifi_setup_requests(&mut client, &mut *overlay);
         forward_localization_requests(&mut client, &mut *overlay);
         forward_device_info_requests(&mut client, &mut *overlay);
@@ -335,6 +341,20 @@ fn forward_wifi_setup_requests(client: &mut LayerSurfaceClient, overlay: &mut dy
     for req in overlay.drain_wifi_setup_requests() {
         if let Err(e) = client.send_wifi_setup_request(req) {
             tracing::warn!("Wi-Fi setup request failed: {e}");
+        }
+    }
+}
+
+fn forward_install_confirm_requests(
+    client: &mut LayerSurfaceClient,
+    overlay: &mut dyn SystemOverlay,
+) {
+    if !overlay.uses_install_confirm() {
+        return;
+    }
+    for req in overlay.drain_install_confirm_requests() {
+        if let Err(e) = client.send_install_confirm_request(req) {
+            tracing::warn!("install confirmation answer failed: {e}");
         }
     }
 }

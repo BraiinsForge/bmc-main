@@ -42,9 +42,9 @@ use super::{
 use bmc::compositor::{
     AccessPointInfo, ActiveScene, AlarmCommand, AlarmListItem, AlarmManagementCommand,
     AlarmOutcome, AlarmTicket, Compositor, CompositorError, CompositorEvent, DeclineReason,
-    DeviceInfoCommand, InstanceId, LedRequestStatusEvent, SceneLayout, SettingsCommand,
-    SetupProgress, WidgetAction, WidgetInstanceKey, WidgetRegistration, WifiJoinAnswer, WifiJoinId,
-    WifiScanAnswer, WifiSetupCommand,
+    DeviceInfoCommand, InstallConfirmAnswer, InstanceId, SceneLayout, SettingsCommand,
+    SetupProgress, WidgetAction, WidgetInstanceKey, WidgetRegistration, WidgetReply,
+    WifiJoinAnswer, WifiJoinId, WifiScanAnswer, WifiSetupCommand,
 };
 use bmc::manager::BmcState;
 use bmc_platform::TouchTransform;
@@ -250,8 +250,8 @@ pub struct EglCompositor {
     /// `status_rx` is taken into the compositor thread on
     /// [`Self::start`]; `status_tx` is cloned out via
     /// [`Self::request_status_sender`].
-    status_tx: mpsc::UnboundedSender<LedRequestStatusEvent>,
-    status_rx: Mutex<Option<mpsc::UnboundedReceiver<LedRequestStatusEvent>>>,
+    status_tx: mpsc::UnboundedSender<WidgetReply>,
+    status_rx: Mutex<Option<mpsc::UnboundedReceiver<WidgetReply>>>,
     /// Latest active scene; consumers subscribe via [`Self::active_scene_watch`].
     active_scene_tx: watch::Sender<Option<ActiveScene>>,
     /// Currently connected widgets; consumers subscribe via
@@ -264,6 +264,8 @@ pub struct EglCompositor {
     alarm_rx: Mutex<Option<mpsc::UnboundedReceiver<AlarmCommand>>>,
     alarm_management_tx: mpsc::UnboundedSender<AlarmManagementCommand>,
     alarm_management_rx: Mutex<Option<mpsc::UnboundedReceiver<AlarmManagementCommand>>>,
+    install_confirm_tx: mpsc::UnboundedSender<InstallConfirmAnswer>,
+    install_confirm_rx: Mutex<Option<mpsc::UnboundedReceiver<InstallConfirmAnswer>>>,
     wifi_setup_tx: mpsc::UnboundedSender<WifiSetupCommand>,
     wifi_setup_rx: Mutex<Option<mpsc::UnboundedReceiver<WifiSetupCommand>>>,
     device_info_tx: mpsc::UnboundedSender<DeviceInfoCommand>,
@@ -338,6 +340,7 @@ impl EglCompositor {
         let (settings_tx, settings_rx) = mpsc::unbounded_channel();
         let (alarm_tx, alarm_rx) = mpsc::unbounded_channel();
         let (alarm_management_tx, alarm_management_rx) = mpsc::unbounded_channel();
+        let (install_confirm_tx, install_confirm_rx) = mpsc::unbounded_channel();
         let (wifi_setup_tx, wifi_setup_rx) = mpsc::unbounded_channel();
         let (device_info_tx, device_info_rx) = mpsc::unbounded_channel();
 
@@ -358,6 +361,8 @@ impl EglCompositor {
             alarm_rx: Mutex::new(Some(alarm_rx)),
             alarm_management_tx,
             alarm_management_rx: Mutex::new(Some(alarm_management_rx)),
+            install_confirm_tx,
+            install_confirm_rx: Mutex::new(Some(install_confirm_rx)),
             wifi_setup_tx,
             wifi_setup_rx: Mutex::new(Some(wifi_setup_rx)),
             device_info_tx,
@@ -417,9 +422,10 @@ impl EglCompositor {
         settings_tx: mpsc::UnboundedSender<SettingsCommand>,
         alarm_tx: mpsc::UnboundedSender<AlarmCommand>,
         alarm_management_tx: mpsc::UnboundedSender<AlarmManagementCommand>,
+        install_confirm_tx: mpsc::UnboundedSender<InstallConfirmAnswer>,
         wifi_setup_tx: mpsc::UnboundedSender<WifiSetupCommand>,
         device_info_tx: mpsc::UnboundedSender<DeviceInfoCommand>,
-        status_rx: mpsc::UnboundedReceiver<LedRequestStatusEvent>,
+        status_rx: mpsc::UnboundedReceiver<WidgetReply>,
         active_scene_tx: watch::Sender<Option<ActiveScene>>,
         connected_widgets_tx: watch::Sender<BTreeSet<InstanceId>>,
         runtime: &tokio::runtime::Handle,
@@ -582,6 +588,7 @@ impl EglCompositor {
             settings_tx,
             alarm_tx,
             alarm_management_tx,
+            install_confirm_tx,
             wifi_setup_tx,
             device_info_tx,
             status_rx,
@@ -1116,9 +1123,10 @@ struct AppState {
     settings_tx: mpsc::UnboundedSender<SettingsCommand>,
     alarm_tx: mpsc::UnboundedSender<AlarmCommand>,
     alarm_management_tx: mpsc::UnboundedSender<AlarmManagementCommand>,
+    install_confirm_tx: mpsc::UnboundedSender<InstallConfirmAnswer>,
     wifi_setup_tx: mpsc::UnboundedSender<WifiSetupCommand>,
     device_info_tx: mpsc::UnboundedSender<DeviceInfoCommand>,
-    status_rx: mpsc::UnboundedReceiver<LedRequestStatusEvent>,
+    status_rx: mpsc::UnboundedReceiver<WidgetReply>,
     /// Latest active scene, published to consumers via a `watch` channel.
     active_scene_tx: watch::Sender<Option<ActiveScene>>,
     /// Connected-widget set, published to consumers via a `watch` channel.
@@ -2758,6 +2766,12 @@ fn handle_command(state: &mut AppState, cmd: CompositorCommand) {
             state.compositor.alarm.stop();
             state.cancel_alarm_fallback();
         }
+        CompositorCommand::AskInstallConfirmation(prompt) => {
+            state.compositor.install_confirm.ask(prompt, Instant::now());
+        }
+        CompositorCommand::WithdrawInstallConfirmation { request_id } => {
+            state.compositor.install_confirm.withdraw(request_id);
+        }
         CompositorCommand::SetDeviceState { state: device } => {
             state.compositor.device_info.set_device_state(device);
         }
@@ -2930,6 +2944,12 @@ fn process_protocol_events(state: &mut AppState) {
         }
     }
 
+    for answer in state.compositor.install_confirm.drain_answers() {
+        if let Err(e) = state.install_confirm_tx.send(answer) {
+            tracing::error!(?e, "dropped an install answer: its receiver closed");
+        }
+    }
+
     for cmd in state.compositor.wifi_setup.drain_commands() {
         if let Err(e) = state.wifi_setup_tx.send(cmd) {
             tracing::error!(?e, "dropped Wi-Fi setup command: handler receiver closed");
@@ -2950,18 +2970,38 @@ fn process_protocol_events(state: &mut AppState) {
     // unconditional), so delivery is bounded to one tick; the channel is
     // unbounded, so nothing is dropped while queued. If the tick ever becomes
     // conditional, give this channel its own wake source instead.
-    while let Ok(status) = state.status_rx.try_recv() {
-        tracing::debug!(
-            "Widget {} led_request_status: req={} status={:?}",
-            status.instance_id,
-            status.request_id,
-            status.status
-        );
-        state.compositor.deck_widget_state.emit_led_request_status(
-            &status.instance_id,
-            status.request_id,
-            status.status,
-        );
+    while let Ok(reply) = state.status_rx.try_recv() {
+        let widgets = &mut state.compositor.deck_widget_state;
+        match reply {
+            WidgetReply::LedRequestStatus(status) => {
+                tracing::debug!(
+                    "Widget {} led_request_status: req={} status={:?}",
+                    status.instance_id,
+                    status.request_id,
+                    status.status
+                );
+                widgets.emit_led_request_status(
+                    &status.instance_id,
+                    status.request_id,
+                    status.status,
+                );
+            }
+            WidgetReply::InstallableWidgets {
+                instance_id,
+                widgets: list,
+            } => widgets.emit_installable_widgets(&instance_id, &list),
+            WidgetReply::WidgetInstallStatus {
+                instance_id,
+                request_id,
+                status,
+            } => {
+                tracing::info!(
+                    "Widget {instance_id} widget_install_status: req={request_id} status={status:?}"
+                );
+                widgets.note_install_status(&instance_id, request_id, status);
+                widgets.emit_widget_install_status(&instance_id, request_id, status);
+            }
+        }
     }
 }
 
@@ -3005,6 +3045,7 @@ impl Compositor for EglCompositor {
         let settings_tx = self.settings_tx.clone();
         let alarm_tx = self.alarm_tx.clone();
         let alarm_management_tx = self.alarm_management_tx.clone();
+        let install_confirm_tx = self.install_confirm_tx.clone();
         let wifi_setup_tx = self.wifi_setup_tx.clone();
         let device_info_tx = self.device_info_tx.clone();
         let status_rx = self
@@ -3036,6 +3077,7 @@ impl Compositor for EglCompositor {
                     settings_tx,
                     alarm_tx,
                     alarm_management_tx,
+                    install_confirm_tx,
                     wifi_setup_tx,
                     device_info_tx,
                     status_rx,
@@ -3301,6 +3343,21 @@ impl Compositor for EglCompositor {
             .map_err(|e| CompositorError::SendError(e.to_string()))
     }
 
+    fn ask_install_confirmation(
+        &self,
+        prompt: bmc::compositor::InstallPrompt,
+    ) -> Result<(), CompositorError> {
+        self.command_tx
+            .send(CompositorCommand::AskInstallConfirmation(prompt))
+            .map_err(|e| CompositorError::SendError(e.to_string()))
+    }
+
+    fn withdraw_install_confirmation(&self, request_id: u32) -> Result<(), CompositorError> {
+        self.command_tx
+            .send(CompositorCommand::WithdrawInstallConfirmation { request_id })
+            .map_err(|e| CompositorError::SendError(e.to_string()))
+    }
+
     fn broadcast_device_state(&self, state: BmcState) -> Result<(), CompositorError> {
         self.command_tx
             .send(CompositorCommand::SetDeviceState { state })
@@ -3376,6 +3433,14 @@ impl Compositor for EglCompositor {
             .expect("BUG: settings_receiver already taken")
     }
 
+    fn install_confirm_receiver(&self) -> mpsc::UnboundedReceiver<InstallConfirmAnswer> {
+        self.install_confirm_rx
+            .lock()
+            .expect("BUG: install_confirm_rx lock poisoned")
+            .take()
+            .expect("BUG: install_confirm_receiver already taken")
+    }
+
     fn alarm_receiver(&self) -> mpsc::UnboundedReceiver<AlarmCommand> {
         self.alarm_rx
             .lock()
@@ -3408,7 +3473,7 @@ impl Compositor for EglCompositor {
             .expect("BUG: device_info_receiver already taken")
     }
 
-    fn request_status_sender(&self) -> mpsc::UnboundedSender<LedRequestStatusEvent> {
+    fn request_status_sender(&self) -> mpsc::UnboundedSender<WidgetReply> {
         self.status_tx.clone()
     }
 
