@@ -118,6 +118,7 @@ The neutral roles make up the **scheme**. Only a dark scheme exists:
 | `on_surface`                | `#F8F4F2`   | text, icons, the QR pattern                                                 |
 | `on_surface_variant`        | `#C8C8C8`   | secondary text, info icons, an unselected category                          |
 | `alarm`                     | `#EB6307`   | provisional, see [Not decided yet](#not-decided-yet)                        |
+| `error`                     | `#FF5C5C`   | what stands in the way of a refused action, such as a widget blinking       |
 | `scrim`                     | `#00000099` | black at 60 %, laid over the page under a dialog                            |
 
 One role is our own, added in Material's style:

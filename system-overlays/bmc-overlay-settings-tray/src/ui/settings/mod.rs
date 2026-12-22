@@ -248,6 +248,7 @@ impl SettingsScreen<'_> {
             Category::Alarms => alarms::header_action(self),
             Category::Network | Category::System => None,
         };
+        let actions: Vec<_> = action.iter().map(|action| action.button(self)).collect();
         row(
             props!(width: width),
             [
@@ -255,7 +256,7 @@ impl SettingsScreen<'_> {
                 HeaderBar {
                     back: None,
                     title: &title,
-                    action: action.as_ref().map(|action| action.button(self)),
+                    actions: &actions,
                     close: IconButton {
                         icon: self.icons.close,
                         availability: Availability::Enabled,
