@@ -27,13 +27,13 @@ use crate::i18n::{I18nMarker, Languages};
 use crate::initial_setup::InitialSetup;
 use crate::led::LedController;
 use crate::led_coordinator::LedCoordinatorHandle;
+use crate::scene_controller::SceneController;
 use crate::secret_store::SecretStoreHandle;
 use crate::sound::SoundController;
 use crate::system_manager::SystemManager;
 use crate::system_upgrade::boser::UpgradeRoute;
 use crate::web::SessionManager;
 use crate::web::session::extract_session;
-use crate::widget::{Coordinator, WidgetRegistry};
 use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::middleware::Next;
@@ -229,8 +229,7 @@ pub(crate) struct GrpcWeb<
     secret_store: Arc<RwLock<SecretStoreHandle>>,
     initial_setup: InitialSetup<T, U>,
     led_controller: LedController<T>,
-    widget_registry: Arc<WidgetRegistry>,
-    widget_coordinator: Arc<Coordinator>,
+    scene_controller: Arc<SceneController>,
     led_coordinator: LedCoordinatorHandle,
     system_manager: SystemManager<V>,
     sound_controller: SoundController,
@@ -238,7 +237,6 @@ pub(crate) struct GrpcWeb<
     hardware_capabilities: HardwareCapabilities,
     upgrade_route: UpgradeRoute,
     i18n: I18nMarker,
-    upload_store: Arc<crate::uploads::UploadStore>,
 }
 
 impl<T: BmcManager, S: SessionManager, U: FirmwareIndex, V: DisplayBacklightDriver>
@@ -253,8 +251,7 @@ impl<T: BmcManager, S: SessionManager, U: FirmwareIndex, V: DisplayBacklightDriv
         secret_store: Arc<RwLock<SecretStoreHandle>>,
         initial_setup: InitialSetup<T, U>,
         led_controller: LedController<T>,
-        widget_registry: Arc<WidgetRegistry>,
-        widget_coordinator: Arc<Coordinator>,
+        scene_controller: Arc<SceneController>,
         led_coordinator: LedCoordinatorHandle,
         system_manager: SystemManager<V>,
         sound_controller: SoundController,
@@ -262,7 +259,6 @@ impl<T: BmcManager, S: SessionManager, U: FirmwareIndex, V: DisplayBacklightDriv
         hardware_capabilities: HardwareCapabilities,
         upgrade_route: UpgradeRoute,
         i18n: I18nMarker,
-        upload_store: Arc<crate::uploads::UploadStore>,
     ) -> Self {
         Self {
             manager,
@@ -272,8 +268,7 @@ impl<T: BmcManager, S: SessionManager, U: FirmwareIndex, V: DisplayBacklightDriv
             secret_store,
             initial_setup,
             led_controller,
-            widget_registry,
-            widget_coordinator,
+            scene_controller,
             led_coordinator,
             system_manager,
             sound_controller,
@@ -281,7 +276,6 @@ impl<T: BmcManager, S: SessionManager, U: FirmwareIndex, V: DisplayBacklightDriv
             hardware_capabilities,
             upgrade_route,
             i18n,
-            upload_store,
         }
     }
 
@@ -322,13 +316,8 @@ impl<T: BmcManager, S: SessionManager, U: FirmwareIndex, V: DisplayBacklightDriv
                 self.i18n.clone(),
             )))
             .add_service(Arc::new(scene_management::SceneManagementService::new(
-                self.widget_registry,
-                self.config_handle.clone(),
-                self.secret_store.clone(),
-                self.widget_coordinator,
-                self.hardware_capabilities,
+                self.scene_controller,
                 self.led_coordinator,
-                self.upload_store,
             )))
             .add_service(Arc::new(account_management::AccountManagementService::new(
                 self.config_handle,

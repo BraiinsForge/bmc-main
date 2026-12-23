@@ -9,7 +9,8 @@ Widget-runtime protocol details (`deck_widget`) are documented separately in
 Primary sources:
 
 - `bmc-grpc/proto/web/scene_management.proto`
-- `bmc/src/web/grpc/scene_management.rs`
+- `bmc/src/web/grpc/scene_management.rs`, which parses the requests and words the refusals
+- `bmc/src/scene_controller/`, which holds the rules and makes the edits
 
 ## Key RPCs
 

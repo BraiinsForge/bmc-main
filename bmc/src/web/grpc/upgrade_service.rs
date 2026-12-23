@@ -44,12 +44,12 @@ use tracing::{error, warn};
 
 use super::SystemUpgradeService;
 use super::intl::intl;
-use super::scene_management::{PlatformDescriptor, supported_sizes_for_constraints};
 use super::shared::{StatusExt as _, ToStatus, version_undetected};
 use crate::BmcManager;
 use crate::compositor::UpgradePhase;
 use crate::config::ConfigHandle;
 use crate::installable_widgets;
+use crate::scene_controller::PlatformDescriptor;
 use crate::session::{Handle as _, Manager as SessionManager};
 use crate::system_upgrade::boser::UpgradeRoute;
 use crate::system_upgrade::{
@@ -310,9 +310,10 @@ fn map_installable_widget(
     platform: &PlatformDescriptor,
     w: crate::installable_widgets::InstallableWidget,
 ) -> InstallableWidget {
-    let supported_sizes = supported_sizes_for_constraints(platform, &w.supported_viewports)
+    let supported_sizes = platform
+        .supported_sizes(&w.supported_viewports)
         .into_iter()
-        .map(Into::into)
+        .map(|size| bmc_grpc::web::WidgetSize::from(size).into())
         .collect();
     InstallableWidget {
         package_name: w.package_name,
@@ -704,7 +705,7 @@ mod tests {
         let capabilities =
             bmc_platform::HardwareProfile::for_product(bmc_platform::Product::Bmc100)
                 .capabilities();
-        let platform = super::super::scene_management::PlatformDescriptor::from(&capabilities);
+        let platform = PlatformDescriptor::from(&capabilities);
         let widget = crate::installable_widgets::InstallableWidget {
             package_name: "widget-fullscreen".to_owned(),
             uid: "uid-fullscreen".to_owned(),
