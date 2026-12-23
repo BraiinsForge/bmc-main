@@ -35,6 +35,7 @@ mod dismiss;
 mod fsm;
 mod icons;
 mod motion;
+mod scenes;
 mod slide;
 mod slider_value;
 mod tree;
@@ -48,9 +49,10 @@ use bmc_intl::{Intl, format_lazy};
 use bmc_render::renderer::Renderer;
 use bmc_shared_utils::typography::NARROW_NBSP;
 use bmc_system_overlay::{
-    AlarmManagementRequest, AlarmResult, Anchor, DraftRing, FrameKind, InputRegion, Layer,
-    LayerConfig, Layering, ListedAlarm, NextFrame, OverlayFrame, OverlayViewport, PlatformCaps,
-    RenderOutcome, RestartDeclined, SURFACE_LAYERING, ScreenEdge, SettingsRequest, SnapshotVersion,
+    AlarmManagementRequest, AlarmResult, Anchor, DraftRing, FrameKind, InputRegion,
+    InstalledWidget, Layer, LayerConfig, Layering, ListedAlarm, ListedScene, NextFrame,
+    OverlayFrame, OverlayViewport, PlatformCaps, RenderOutcome, RestartDeclined, SURFACE_LAYERING,
+    SceneManagementRequest, SceneResult, ScreenEdge, SettingsRequest, SlotGrid, SnapshotVersion,
     SystemOverlay, TickOutcome, TimeSystem, TouchEvent, TouchInput, TreeUi, VersionedSnapshot,
 };
 
@@ -149,6 +151,7 @@ pub struct SettingsTrayView {
     pub alarm_list: AlarmListView,
     /// The alarm editor, while it is open.
     pub editor: Option<EditorView>,
+    pub scenes: crate::ui::settings::scenes::SceneData,
     pub restart: RestartHint,
     /// The product's name as the compositor gives it, such as "Braiins Deck".
     pub product_name: Option<String>,
@@ -191,6 +194,10 @@ impl SettingsTrayView {
             alarm_data: AlarmData::default(),
             alarm_list: AlarmListView::default(),
             editor: None,
+            scenes: crate::ui::settings::scenes::SceneData {
+                scenes: Some(Vec::new()),
+                ..crate::ui::settings::scenes::SceneData::default()
+            },
             restart: RestartHint::default(),
             product_name: None,
             press: None,
@@ -510,11 +517,21 @@ pub struct SettingsTrayOverlay {
 
     pending_requests: Vec<SettingsRequest>,
     pending_alarm_requests: Vec<AlarmManagementRequest>,
+    pending_scene_requests: Vec<SceneManagementRequest>,
 
     screen: Screen,
     product_name: Option<String>,
     alarm_data: AlarmData,
     alarms: alarms::Alarms,
+    /// `None` until the first list arrives.
+    scene_list: Option<Vec<ListedScene>>,
+    /// The installed widgets as bmc last listed them.
+    installed_widgets: Option<Vec<InstalledWidget>>,
+    /// How many more widgets the Deck can run, as bmc last said.
+    widget_room: Option<usize>,
+    /// The grid a combined scene is laid out on, which the compositor sends ahead of any list.
+    slot_grid: Option<SlotGrid>,
+    scenes: scenes::Scenes,
     /// When the alarm screens next change with time alone, so a tick then repaints them.
     alarm_edge: Option<Instant>,
     press: Option<Press>,
@@ -566,10 +583,16 @@ impl SettingsTrayOverlay {
             alarms_offered: false,
             pending_requests: Vec::new(),
             pending_alarm_requests: Vec::new(),
+            pending_scene_requests: Vec::new(),
             screen: Screen::Main,
             product_name: None,
             alarm_data: AlarmData::default(),
             alarms: alarms::Alarms::new(now),
+            scene_list: None,
+            slot_grid: None,
+            installed_widgets: None,
+            widget_room: None,
+            scenes: scenes::Scenes::default(),
             alarm_edge: None,
             press: None,
             motion_clock: MotionClock::new(now),
@@ -609,6 +632,13 @@ impl SettingsTrayOverlay {
         view.offers_alarms = self.alarms_offered;
         view.alarm_list = self.alarms.list_view(now);
         view.editor = self.alarms.editor_view(now);
+        view.scenes = crate::ui::settings::scenes::SceneData {
+            scenes: self.scene_list.clone(),
+            installed: self.installed_widgets.clone(),
+            widget_room: self.widget_room,
+            list: self.scenes.view(),
+            editor: self.scenes.editor_view(),
+        };
         view.alarm_data = AlarmData {
             now: self.env.wall_clock(),
             draft_ring: self.alarms.draft_ring(now),
@@ -1015,13 +1045,21 @@ impl SettingsTrayOverlay {
         if let Some(nav) = input.nav {
             self.question = None;
             self.screen = match nav {
-                Nav::OpenSettings => match Category::offered(self.alarms_offered).first() {
-                    Some(&category) => Screen::Settings(category),
-                    None => Screen::Main,
-                },
+                Nav::OpenSettings => {
+                    match Category::offered(self.alarms_offered, self.scene_list.is_some()).first()
+                    {
+                        Some(&category) => Screen::Settings(category),
+                        None => Screen::Main,
+                    }
+                }
                 Nav::Back => Screen::Main,
                 Nav::Category(category) => Screen::Settings(category),
             };
+            if self.screen == Screen::Settings(Category::Scenes) {
+                self.scenes.open(self.scene_list.as_deref());
+                self.pending_scene_requests
+                    .push(SceneManagementRequest::List);
+            }
         }
     }
 
@@ -1045,6 +1083,11 @@ impl SettingsTrayOverlay {
         if self.alarm_edge.is_some_and(|edge| now >= edge) {
             self.content_dirty = true;
         }
+        let shown = (self.scenes.view(), self.scenes.editor_view());
+        self.scenes.tick(now);
+        if (self.scenes.view(), self.scenes.editor_view()) != shown {
+            self.content_dirty = true;
+        }
         self.alarm_edge = self
             .alarms_offered
             .then(|| {
@@ -1061,6 +1104,27 @@ impl SettingsTrayOverlay {
     fn ask_draft_ring(&mut self, now: Instant) {
         let question = self.alarms.ask_draft_ring(now, self.env.wall_clock());
         self.pending_alarm_requests.extend(question);
+    }
+
+    /// Queue what a tap on the scene list or its editor asks for.
+    fn tap_scenes(&mut self, key: &str, now: Instant) {
+        let Some(grid) = self.slot_grid else {
+            tracing::warn!("a tap on the scenes before the compositor sent the slot grid");
+            return;
+        };
+        let scenes = self.scene_list.as_deref().unwrap_or_default();
+        let installed = self.installed_widgets.as_deref().unwrap_or_default();
+        let shown = (self.scenes.view(), self.scenes.editor_view());
+        let request = self
+            .scenes
+            .tap(key, scenes, installed, self.widget_room, grid, now);
+        if (self.scenes.view(), self.scenes.editor_view()) != shown {
+            self.content_dirty = true;
+        }
+        let Some(request) = request else {
+            return;
+        };
+        self.pending_scene_requests.push(request);
     }
 
     /// Whether this Deck can start Wi-Fi setup from the tray.
@@ -1210,6 +1274,7 @@ impl SystemOverlay for SettingsTrayOverlay {
         }
         self.screen = Screen::Main;
         self.alarms.start_over();
+        self.scenes.start_over();
         self.press = None;
         self.question = None;
         self.slide.start_reveal();
@@ -1416,6 +1481,7 @@ impl SystemOverlay for SettingsTrayOverlay {
                 restart_pending_shows,
                 night_edge,
                 self.alarm_edge,
+                self.scenes.next_wake(),
             ]
             .into_iter()
             .flatten()
@@ -1490,6 +1556,12 @@ impl SystemOverlay for SettingsTrayOverlay {
             self.pending_alarm_requests.extend(request);
             self.ask_draft_ring(now);
         }
+        if self.screen == Screen::Settings(Category::Scenes)
+            && self.slide.accepts_input()
+            && let Some((key, _)) = touches.click.as_ref()
+        {
+            self.tap_scenes(key, now);
+        }
         let layout = TrayLayout::from_viewport(viewport);
         match layout {
             TrayLayout::Deck => self.advance_motion(&touches, now),
@@ -1534,6 +1606,43 @@ impl SystemOverlay for SettingsTrayOverlay {
 
     fn drain_alarm_management_requests(&mut self) -> Vec<AlarmManagementRequest> {
         std::mem::take(&mut self.pending_alarm_requests)
+    }
+
+    fn uses_scene_management(&self) -> bool {
+        true
+    }
+
+    fn on_slot_grid(&mut self, grid: SlotGrid) {
+        self.slot_grid = Some(grid);
+    }
+
+    fn on_scenes(&mut self, scenes: &[ListedScene]) {
+        let shown = self.scenes.view();
+        self.scenes.on_list(scenes);
+        if self.scene_list.as_deref() != Some(scenes) || self.scenes.view() != shown {
+            self.scene_list = Some(scenes.to_vec());
+            self.content_dirty = true;
+        }
+    }
+
+    fn on_installed_widgets(&mut self, widgets: &[InstalledWidget], widget_room: usize) {
+        if self.installed_widgets.as_deref() != Some(widgets)
+            || self.widget_room != Some(widget_room)
+        {
+            self.installed_widgets = Some(widgets.to_vec());
+            self.widget_room = Some(widget_room);
+            self.content_dirty = true;
+        }
+    }
+
+    fn on_scene_result(&mut self, result: SceneResult) {
+        let scenes = self.scene_list.as_deref().unwrap_or_default();
+        self.scenes.on_result(&result, scenes, Instant::now());
+        self.content_dirty = true;
+    }
+
+    fn drain_scene_management_requests(&mut self) -> Vec<SceneManagementRequest> {
+        std::mem::take(&mut self.pending_scene_requests)
     }
 
     /// Retract when a modal full-screen overlay (a firing alarm, startup) takes

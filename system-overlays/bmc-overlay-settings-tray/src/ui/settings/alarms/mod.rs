@@ -39,7 +39,7 @@ use bmc_system_overlay::{AlarmNextRing, Days, ListedAlarm, RingKind};
 use super::SettingsScreen;
 use super::clock::{self, HourFormat, Weekday};
 use crate::alarm_list::{self, ADD_KEY, PAGE_DOWN_KEY, PAGE_SIZE, PAGE_UP_KEY};
-use crate::ui::parts::line;
+use crate::ui::parts::{gap, line};
 
 /// An alarm's row draws its own content over the library's tall row.
 const ROW_HEIGHT: f32 = RowSize::Tall.height();
@@ -598,9 +598,4 @@ fn skeleton(theme: &Theme, width: f32) -> Node {
         width,
     }
     .view(theme)
-}
-
-/// Empty space `size` along a row or down a column.
-fn gap(size: f32) -> Node {
-    col(props!(width: size, height: size), [])
 }

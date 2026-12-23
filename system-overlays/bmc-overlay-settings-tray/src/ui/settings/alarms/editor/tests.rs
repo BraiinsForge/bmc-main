@@ -90,7 +90,7 @@ fn screen(editor: &EditorView, alarms: &AlarmData) -> Node {
         width: 1_280.0,
         height: 480.0,
         category: Category::Alarms,
-        categories: Category::offered(true),
+        categories: Category::offered(true, true),
         icons: ForgeIcons::default(),
         press: None,
         network: NetworkPage {
@@ -103,6 +103,7 @@ fn screen(editor: &EditorView, alarms: &AlarmData) -> Node {
         alarms,
         alarm_list: &AlarmListView::default(),
         editor: Some(editor),
+        scenes: &crate::ui::settings::scenes::SceneData::default(),
         system: &SystemView::default(),
         confirm: None,
     }

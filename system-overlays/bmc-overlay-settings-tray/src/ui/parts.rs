@@ -31,7 +31,7 @@ use bmc_intl::{Intl, format_message};
 use bmc_render::ui::{
     AnimProperty, AnimationDef, BLACK, Color, ColorSpace, CrossAlign, Draw, Easing, Fill,
     FontWeight, GRAY_40, GREEN_50, LoopMode, Node, PropsData, QrStyle, SvgId, TRANSPARENT,
-    TextAlign, TextOverflow, TextStyle, WHITE, col, row, text,
+    TextAlign, TextOverflow, TextStyle, WHITE, col, props, row, text,
 };
 use bmc_system_overlay::DisplayShape;
 
@@ -51,6 +51,11 @@ pub(super) fn text_style(size: u32, color: Color) -> TextStyle {
         color,
         ..TextStyle::default()
     }
+}
+
+/// Empty space `size` along a row or down a column.
+pub(crate) fn gap(size: f32) -> Node {
+    col(props!(width: size, height: size), [])
 }
 
 pub(super) fn fixed_width(width: f32) -> Node {

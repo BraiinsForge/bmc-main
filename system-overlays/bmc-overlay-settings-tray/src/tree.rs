@@ -162,7 +162,7 @@ fn settings_tree(
         width,
         height,
         category,
-        categories: Category::offered(view.offers_alarms),
+        categories: Category::offered(view.offers_alarms, view.scenes.scenes.is_some()),
         icons: icons.main.forge,
         press: view.press.as_ref(),
         network: NetworkPage {
@@ -179,6 +179,7 @@ fn settings_tree(
         alarms: &view.alarm_data,
         alarm_list: &view.alarm_list,
         editor: view.editor.as_ref(),
+        scenes: &view.scenes,
         system: &SystemView {
             icons: icons.system,
             hint: if view.show_restart {

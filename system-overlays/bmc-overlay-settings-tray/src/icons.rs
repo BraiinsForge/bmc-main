@@ -46,6 +46,7 @@ const WIFI_SIGNAL_PROBLEM: Svg = include_svg!("assets/icons/wifi/signal-problem.
 const WIFI_SIGNAL_LOW: Svg = include_svg!("assets/icons/wifi/signal-low.svg");
 const WIFI_SIGNAL_FAIR: Svg = include_svg!("assets/icons/wifi/signal-fair.svg");
 const WIFI_SIGNAL_STRONG: Svg = include_svg!("assets/icons/wifi/signal-strong.svg");
+const SCENES: Svg = include_svg!("assets/settings/scenes.svg");
 /// The Deck as Settings › System draws it.
 pub(crate) const DECK_ABOUT: Svg = include_svg!("assets/system/deck-about.svg");
 
@@ -126,6 +127,13 @@ pub fn register_icons(renderer: &mut dyn Renderer, layout: TrayLayout) -> TrayIc
                 cog: reg(&forge::COG),
                 delete: reg(&forge::DELETE),
                 ethernet: reg(&forge::ETHERNET),
+                move_down: reg(&forge::ARROW_DOWN),
+                move_left: reg(&forge::ARROW_LEFT),
+                move_right: reg(&forge::ARROW_RIGHT),
+                move_to_bottom: reg(&forge::ARROW_COLLAPSE_DOWN),
+                move_to_top: reg(&forge::ARROW_COLLAPSE_UP),
+                move_up: reg(&forge::ARROW_UP),
+                scenes: reg(&SCENES),
                 tag: reg(&forge::TAG_OUTLINE),
                 web: reg(&forge::WEB),
                 wifi: reg(&forge::WIFI),

@@ -35,9 +35,9 @@ use crate::alarm_list::{AlarmList, AlarmListAction};
 use crate::ui::settings::alarms::editor::EditorView;
 use crate::ui::settings::alarms::{AlarmListView, Failure};
 
-/// An alarm change is a config write and a list; one unanswered this long is taken as failed,
+/// An alarm or scene change is a config write and a list; one unanswered this long is taken as failed,
 /// as is a restart request (`fsm::RESTART_TIMEOUT`).
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 /// How long past its timeout a request still takes a late answer,
 /// so an edit that did go through closes its editor.
 const LATE_ANSWER_KEPT: Duration = Duration::from_secs(60);
