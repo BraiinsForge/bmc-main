@@ -34,10 +34,10 @@ versus rectangular is display *shape*, part of the geometry, not a product gate:
 Capabilities — whether the board has a speaker, or drives its setup AP through a radio the overlay can speak to — are
 not readable off a screen size either, and an overlay does not derive them from `Product`. The compositor sends them:
 the tray's controls as `caps` over `deck_settings_v1`, and any other board capability over `deck_platform_v1`. A
-capability that comes with a protocol of its own is that protocol's global: the compositor offers `deck_wifi_setup_v1`
-and `deck_alarm_management_v1` only on a board that has the function. `deck_platform_v1`'s bitfield carries the subset
-of `bmc_platform::HardwareCapabilities` consumed by system overlays; the corner status gates its mining poller on the
-`mining` bit and never reads the product.
+capability that comes with a protocol of its own is that protocol's global: the compositor offers `deck_wifi_setup_v1`,
+`deck_alarm_management_v1` and `deck_scene_management_v1` only on a board that has the function, the last where the
+display has a slot grid. `deck_platform_v1`'s bitfield carries the subset of `bmc_platform::HardwareCapabilities`
+consumed by system overlays; the corner status gates its mining poller on the `mining` bit and never reads the product.
 
 ### Where the numbers come from
 

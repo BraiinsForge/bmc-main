@@ -3,7 +3,7 @@
 This document describes the compositor-side support for system overlays: advertising `wlr-layer-shell`, compositing
 layer surfaces above the active scene, tracking and reclaiming their buffers, hit-testing touch, suppressing scene
 navigation while an overlay is up, preempting the settings tray for a modal overlay, recognizing the edge-reveal
-gesture, and relaying the alarm, upgrade progress and Wi-Fi setup. The protocols are covered in
+gesture, and relaying the alarm, scene management, upgrade progress and Wi-Fi setup. The protocols are covered in
 [`protocols.md`](protocols.md), and the client side is in [`framework.md`](framework.md).
 
 All of this lives under `bmc-openwrt/src/compositor/`.
@@ -293,6 +293,22 @@ that decides whether bmc runs its alarm backend at all (`alarm_management/`). It
 `broadcast_alarms` is cached and replayed on bind. On bmc's side one task (`bmc/src/alarm_management/`) follows the
 alarm list watch and carries out the requests, so the list that shows a change always goes out before its answer, and
 lists never overtake each other.
+
+## `deck_scene_management_v1` dispatch
+
+The compositor creates the `deck_scene_management_v1` global where the hardware has a `slot_grid`, and sends that grid
+first on bind. It mirrors the alarm management dispatch:
+
+- Incoming: the requests are buffered as `SceneManagementCommand`s and drained each loop pass into a dedicated mpsc
+  channel to bmc, each under a ticket of the compositor's own. A `save_scene` carries the widgets its
+  `deck_scene_layout_v1` held when the save was sent; the layout object itself never reaches bmc.
+- Outgoing: bmc hands the ticket back with `answer_scene_request`, so the answer goes to the client that asked. A
+  request the compositor could not hand to bmc is answered here as `failed`.
+
+`broadcast_installed_widgets` and `broadcast_scenes` are cached and replayed on bind. On bmc's side one task
+(`bmc/src/scene_management/`), spawned only where the display has a slot grid, sends both lists after every change to
+the scenes or the installed widgets and whenever the scene on screen changes, and carries out the requests through the
+scene controller the web app shares, so the list that shows a change always goes out before its answer.
 
 ## `deck_wifi_setup_v1` dispatch
 

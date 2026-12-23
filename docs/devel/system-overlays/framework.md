@@ -84,6 +84,13 @@ Optional:
     order they arrived, so the list that shows a change comes before its answer. Every answer is delivered, one per
     request the overlay sent.
   - `drain_alarm_management_requests` — Requests to send this pass, drained after `render`.
+- `uses_scene_management() -> bool` — Whether to bind `deck_scene_management_v1`, which gates the hooks below. The
+  compositor advertises it only where the display has a slot grid.
+  - `on_slot_grid` — The grid a combined scene is laid out on, once on bind, ahead of any list.
+  - `on_installed_widgets` / `on_scenes` / `on_scene_result` — The installed widgets, the scene list and the answers,
+    delivered before `tick` in the order they arrived, so the list that shows a change comes before its answer.
+  - `drain_scene_management_requests` — Requests to send this pass, drained after `render`. A save carries the draft's
+    widgets, which the framework puts in a `deck_scene_layout_v1` it creates for that one save.
 - `uses_wifi_setup() -> bool` — Whether to bind `deck_wifi_setup_v1`, which gates the Wi-Fi setup hooks below.
   - `on_wifi_setup_offered` — The global was bound, which the compositor advertises only where the screen sets the Wi-Fi
     up. Delivered before the global's first event.

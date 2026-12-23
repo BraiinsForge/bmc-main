@@ -103,6 +103,30 @@ On the Deck it also opens Settings, where the alarms are managed.
   wheels, so nothing moves under the finger; saving over a change to its time or days made in the web UI meanwhile asks
   first: "Save anyway?"
 
+### Manage scenes from the Deck
+
+> As a user, I want to switch, reorder, lay out and delete my scenes on the Deck itself so that I do not need the web UI
+> to change what the screen shows.
+
+- Settings › Scenes lists every scene in its cycling order, five at a time with arrows for more, each with its widgets
+  and a switch; the page opens on the scene on screen.
+- A switch turns a scene on or off at once, the last one on included, which leaves the screen showing the logo alone. If
+  the device refuses, the switch flips back and the row says why: the Deck is busy, it runs as many widgets as it can,
+  or the switch did not turn.
+- Reorder lets the owner pick a scene and move it up, down, to the top or to the bottom.
+- "New scene" and a tap on a scene open the editor: the Deck's screen drawn large with its slot grid, a + on each free
+  slot, and arrows that move the tapped widget a slot at a time. A + opens a picker of the installed widgets, greying
+  those with no room there; a tapped widget offers the sizes it supports and Delete widget.
+- A widget at full size makes the scene a full screen scene; shrinking it makes the scene combined again.
+- Edits stay in the editor until Add or Save, which the Deck saves whole or not at all; ✕ drops them. Deleting a scene
+  asks first.
+- A save the device refuses keeps the editor and its changes, and says why: the Deck is busy, it runs as many widgets as
+  it can, a widget is no longer installed or cannot be that size, the widgets do not fit the screen, or the change could
+  not be saved.
+- Changes made in the web UI, and widgets installed or removed, show in the list at once. Saving over a scene changed
+  elsewhere since the editor opened is refused: the editor shows the scene as it is now and says so, and the owner makes
+  the change again.
+
 ### See only the controls the device supports
 
 > As a user, I want the tray to show only controls my device actually has so that nothing on screen is a dead end.
@@ -110,6 +134,7 @@ On the Deck it also opens Settings, where the alarms are managed.
 - Devices without sound hardware show no volume controls.
 - Devices whose Wi-Fi is not managed directly by the system show no Wi-Fi button.
 - Devices without alarms show no Alarms in Settings.
+- Devices without a slot grid show no Scenes in Settings.
 - The available controls are decided by the device itself; the tray never guesses.
 
 ## Constraints

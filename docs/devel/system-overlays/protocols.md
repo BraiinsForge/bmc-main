@@ -2,16 +2,17 @@
 
 System overlays use small Wayland protocols beyond `wlr-layer-shell`, each its own crate at the workspace root
 (`deck-screen-edge-v1/`, `deck-settings-v1/`, `deck-device-info-v1/`, `deck-alarm-v1/`, `deck-upgrade-v1/`,
-`deck-platform-v1/`, `deck-wifi-setup-v1/`, `deck-alarm-management-v1/`, `deck-localization-v1/`) beside
-`bmc-widget-protocol`. They are shared between the compositor and the overlay framework, so they do not live under
-`system-overlays/`. Each crate carries the `.xml` and generates both server and client bindings with `wayland_scanner`
-(`generate_server_code!` / `generate_client_code!`), matching the `bmc-widget-protocol` convention.
+`deck-platform-v1/`, `deck-wifi-setup-v1/`, `deck-alarm-management-v1/`, `deck-scene-management-v1/`,
+`deck-localization-v1/`) beside `bmc-widget-protocol`. They are shared between the compositor and the overlay framework,
+so they do not live under `system-overlays/`. Each crate carries the `.xml` and generates both server and client
+bindings with `wayland_scanner` (`generate_server_code!` / `generate_client_code!`), matching the `bmc-widget-protocol`
+convention.
 
-The first two are forks with deliberately renamed interfaces. The device-info, alarm, alarm management, upgrade,
-platform, localization and Wi-Fi setup protocols are Deck-owned. The `deck_` prefix follows the `deck_widget` precedent
-of not impersonating someone else's protocol: the contracts differ from their upstreams, so keeping the upstream
-interface names would mislead the next reader into assuming upstream semantics. The compositor-side dispatch for each is
-in [`compositor-integration.md`](compositor-integration.md); the client-side binding is in
+The first two are forks with deliberately renamed interfaces. The device-info, alarm, alarm management, scene
+management, upgrade, platform, localization and Wi-Fi setup protocols are Deck-owned. The `deck_` prefix follows the
+`deck_widget` precedent of not impersonating someone else's protocol: the contracts differ from their upstreams, so
+keeping the upstream interface names would mislead the next reader into assuming upstream semantics. The compositor-side
+dispatch for each is in [`compositor-integration.md`](compositor-integration.md); the client-side binding is in
 [`framework.md`](framework.md).
 
 ## `deck_screen_edge_v1`
@@ -407,6 +408,56 @@ as refused, and says it took too long. An add it said that about must not ring l
 the tray answers the late `ok` with a `remove_alarm`, so a second Save leaves one alarm. A late edit stands. The
 new-alarm defaults (sound, snooze, enabled) are bmc's, shared with the web app; an edit changes the time and days and
 turns the alarm on, since a time set for an alarm is one it is meant to ring at.
+
+## `deck_scene_management_v1`
+
+New for managing the device's scenes on its own screen: the settings tray lists them, switches them on and off, changes
+their order, lays out their widgets and deletes them. It is a relay like `deck_alarm_management_v1`. The compositor
+advertises the global only where the display has a slot grid, so binding it is the capability check, and the grid itself
+is the first event a client hears.
+
+### `deck_scene_management_v1` (version 1)
+
+| Member                                                                                                  | Kind    | Notes                                                   |
+| ------------------------------------------------------------------------------------------------------- | ------- | ------------------------------------------------------- |
+| `slot_grid(columns, rows)`                                                                              | event   | Once, on bind, ahead of any list                        |
+| `installed_widgets_begin`, `installed_widget(widget_type, name, sizes)`, `installed_widgets_done(room)` | event   | One complete list, ahead of every scene list            |
+| `scenes_begin`, `scene(scene_id, revision, enabled, current)`, `scene_widget(...)`, `scenes_done`       | event   | One complete list; on bind and after every change       |
+| `list_scenes`                                                                                           | request | Asks for both lists again                               |
+| `set_scene_enabled`, `move_scene`, `delete_scene`                                                       | request | Each carries a `serial`                                 |
+| `create_layout(new_id deck_scene_layout_v1)`, `save_scene(serial, scene_id?, revision, layout)`         | request | Saves the scene, or makes one, holding the layout whole |
+| `scene_result(serial, outcome, scene_id?)`                                                              | event   | Exactly one per request with a serial, to the asker     |
+
+### `deck_scene_layout_v1` (version 1)
+
+A draft, built like `xdg_positioner`: `add_widget(widget_id?, widget_type, size, row, col)` adds one widget, a null id
+for one the scene does not hold yet, and `save_scene` reads the layout as it is when the save is sent. Adding changes
+nothing on the device. A widget of a size the compositor does not know makes the save that reads the layout fail.
+
+**Every change, from anywhere.** bmc sends both lists on bind and again after every change to the scenes or the
+installed widgets, whoever made it: a request here, an edit in the web app, a package installed or removed. It sends
+them too whenever the scene on screen changes. A change a request made is already in the list sent before its answer.
+
+**One save, a revision, a conflict.** The editor drafts a scene's whole layout, overlaps included while the owner moves
+widgets about, so the layout travels in one request and bmc saves it whole or not at all. Each listed scene carries a
+`revision`, which changes whenever its widgets or their places do. `save_scene` names the revision the draft started
+from. When anyone has added, removed, moved or resized one of its widgets since, in the web app or in another save, bmc
+refuses the save with `conflict` and the editor shows the scene as it is now. A change to a widget's settings leaves the
+revision as it is, since a save keeps the settings of the widgets it keeps. Uninstalling a package leaves it as it is
+too: the scene still holds the widget, and a save that keeps it at its size keeps it.
+
+**One set of rules.** bmc owns the scenes and every rule an edit follows, in the scene controller the web app's
+`SceneManagementService` shares, so both clients follow the same rules. A scene whose only widget is full size is a full
+screen scene and any other, an empty one included, is combined, whichever client saved it. Any scene may be switched off
+or deleted, the last one on included, which leaves the display showing the logo alone. A delete waits up to two seconds
+for a preview of the scene to end, in either client, and is refused as `busy` if it has not.
+
+**Outcomes** are kinds the overlay words itself: `ok`, `not_found`, `busy` (a preview is open or the widgets are
+reloading, so the same request may pass shortly), `capacity_full` (the Deck runs as many widgets as it can), `conflict`,
+`unavailable` (a widget is not installed, or does not draw at its size), `invalid` (a widget past the grid's edge, on
+another, or laid out twice), and `failed` for any other. Sizes travel as the `size` enum, `small` (one slot), `medium`
+(two across), `large` (two across and two down) and `full` (the whole screen, a full screen scene), and the sizes an
+installed widget fits as the bitfield `1 << size`.
 
 ## `deck_localization_v1`
 

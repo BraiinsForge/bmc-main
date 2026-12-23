@@ -304,9 +304,9 @@ from the same `decide`, on the bare surface and on a 480×320 BMM101 backdrop.
 
 ## Settings tray (`bmc-overlay-settings-tray`)
 
-The swipe-from-top quick-settings panel: brightness and volume, night mode, the alarms on the Deck, and restart and WiFi
-reconfigure (a question on the Deck, a hold on the compact and round layouts), beside the address and connection info.
-It is the only overlay that uses both vendored protocols.
+The swipe-from-top quick-settings panel: brightness and volume, night mode, the alarms and scenes on the Deck, and
+restart and WiFi reconfigure (a question on the Deck, a hold on the compact and round layouts), beside the address and
+connection info. It is the only overlay that uses both vendored protocols.
 
 The viewport alone picks what it draws. 960 px and up, which only the Deck's 1280 reaches (`ui::TrayLayout`), gets the
 Deck's pages, built from the Forge UI library (`bmc-forge-ui`): a main page of sliders and tiles, and Settings (see
@@ -317,10 +317,10 @@ Deck's pages under `ui/main_page/` and `ui/settings/`.
 
 Its `LayerConfig` is built by hand: `Layer::Overlay`, anchored to all four edges, **full** input region (the tray is
 full-screen and blocks scene swipes while it is up). `screen_edge()` returns `ScreenEdge::Top`, and `uses_settings()`,
-`uses_platform()` and `uses_alarm_management()` are `true`. `covers_scene()` is `true` after a frame of the Deck's
-pages, which paint every pixel: once the slide is down, the compositor parks the widgets under them (see
-[`compositor-integration.md`](compositor-integration.md)). The compact and round layouts leave the scene showing around
-their panel.
+`uses_platform()`, `uses_alarm_management()` and `uses_scene_management()` are `true`. `covers_scene()` is `true` after
+a frame of the Deck's pages, which paint every pixel: once the slide is down, the compositor parks the widgets under
+them (see [`compositor-integration.md`](compositor-integration.md)). The compact and round layouts leave the scene
+showing around their panel.
 
 ### Reveal and dismiss
 
@@ -413,20 +413,26 @@ because a screen-edge overlay is only shown while both revealed *and* `tick`-vis
 ### Settings (the Deck)
 
 The Settings pill on the main page opens a category column and the selected category's page: **Alarms** (only where the
-compositor offers `deck_alarm_management_v1`), **Network** (its info rows and Reconfigure Wi-Fi) and **System** (the
-Deck's name and Restart), both actions asking first. The alarm list and the full-screen alarm editor talk to bmc through
-`deck_alarm_management_v1` (see [`protocols.md`](protocols.md)): `alarms/` sends each request under a serial of its own
-and routes every answer back to what asked, `alarm_list.rs` keeps the page, the switches bmc has not answered and a
-refusal, and `alarm_editor/` keeps the draft and the questions it asks before deleting, dropping changes or saving over
-a change made elsewhere. A list never moves the draft: it updates the stored alarm the draft is compared with, while
-whether ✕ asks follows whether the user touched anything.
+compositor offers `deck_alarm_management_v1`), **Scenes** (only where it offers `deck_scene_management_v1`), **Network**
+(its info rows and Reconfigure Wi-Fi) and **System** (the Deck's name and Restart), both actions asking first. The alarm
+list and the full-screen alarm editor talk to bmc through `deck_alarm_management_v1` (see
+[`protocols.md`](protocols.md)): `alarms/` sends each request under a serial of its own and routes every answer back to
+what asked, `alarm_list.rs` keeps the page, the switches bmc has not answered and a refusal, and `alarm_editor/` keeps
+the draft and the questions it asks before deleting, dropping changes or saving over a change made elsewhere. A list
+never moves the draft: it updates the stored alarm the draft is compared with, while whether ✕ asks follows whether the
+user touched anything.
+
+Scenes talk to bmc through `deck_scene_management_v1` the same way. `scenes/` keeps the list page, the switches bmc has
+not answered and a refusal per row, and `scenes/editor/` keeps the draft layout, with the grid geometry (where a widget
+fits, grows or moves) in `scenes/editor/grid/` and the drawing in `ui/settings/scenes/`. A save sends the draft whole
+under the revision it started from; a `conflict` answer swaps the draft for the scene as it is now.
 
 ### Platform gating
 
 The reconfigure button follows the compositor's `caps.wifi_setup`, and the Alarms category whether it offers
-`deck_alarm_management_v1`. A v1 compositor sends no capabilities, so the tray shows brightness alone there. The tray
-never reads the product: what it draws follows the viewport's size and shape (round vs. the Deck's width vs. narrow
-rectangular).
+`deck_alarm_management_v1`, and the Scenes category whether it offers `deck_scene_management_v1`. A v1 compositor sends
+no capabilities, so the tray shows brightness alone there. The tray never reads the product: what it draws follows the
+viewport's size and shape (round vs. the Deck's width vs. narrow rectangular).
 
 ## Alarm (`bmc-overlay-alarm`)
 

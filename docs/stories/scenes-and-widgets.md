@@ -76,6 +76,23 @@ multiple compatible widgets placed on the shared grid.
 - If the currently displayed scene is still enabled and supported after a reorder, the device keeps showing that scene
   rather than jumping to a different scene.
 
+### Edit scenes on the Deck or in the web UI
+
+> As a user, I want my scenes to follow the same rules whether I change them in the web UI or on the Deck, and neither
+> place to undo what I did in the other.
+
+- Both places edit the same scenes through the same rules: the running-widget limit, the sizes each widget supports, and
+  where on the grid a widget fits.
+- A scene is full screen while its only widget is full size and combined otherwise, whichever place changed it. Removing
+  a full screen scene's widget leaves an empty combined scene, on a device with a slot grid; without one, the widget
+  stays.
+- Any scene may be switched off or deleted, the last one on included; with none on, the screen shows the logo alone.
+- A change made in one place shows in the other at once.
+- Deleting a scene being previewed in the other place waits up to two seconds for the preview to end, then is refused as
+  busy if it has not.
+- A layout saved on the Deck over a scene changed meanwhile in the web UI is refused rather than overwriting it, and the
+  Deck shows the scene as it is now. A change to a widget's settings alone does not count.
+
 ## Scene cycling
 
 Scene cycling is the way the device moves between enabled scenes. It uses the same configured scene order for manual
