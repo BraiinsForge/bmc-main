@@ -18,8 +18,10 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
-//! The scenes' rules, which every edit the web app makes over gRPC goes through.
+//! The scenes' rules, which every edit goes through, whichever client asks for it:
+//! the web app over gRPC, or an overlay over `deck_scene_management_v1`.
 
+mod layout;
 mod platform;
 mod settings;
 mod widgets;
@@ -32,17 +34,18 @@ use bmc_field_schema::FileHash;
 use bmc_platform::HardwareCapabilities;
 use bmc_widget_manifest::{Manifest, ParamKey, ParamValue};
 use indexmap::IndexMap;
-use tokio::sync::{Mutex, Notify, RwLock, RwLockReadGuard};
+use tokio::sync::{Mutex, Notify, RwLock, RwLockReadGuard, broadcast, watch};
 use tokio::time;
 use uuid::Uuid;
 
-use crate::config::{ConfigHandle, MAX_RUNNING_WIDGETS, fits_running_widgets};
+use crate::config::{ConfigHandle, MAX_RUNNING_WIDGETS, WidgetSceneMap, fits_running_widgets};
 use crate::data::{Account, AccountId, SceneCycling};
-use crate::scene::{Scene, SceneId, Widget, WidgetId, WidgetPlacement};
+use crate::scene::{Scene, SceneId, SceneKind, Widget, WidgetId, WidgetPlacement, WidgetSize};
 use crate::secret_store::SecretStoreHandle;
 use crate::uploads::UploadStore;
 use crate::widget::{Coordinator, WidgetInfo, WidgetRegistry};
 
+pub(crate) use layout::{LayoutTarget, LayoutWidget, revision};
 #[cfg(test)]
 pub(crate) use platform::bmc100_platform_descriptor;
 pub(crate) use platform::{PlatformDescriptor, viewport_shape};
@@ -72,6 +75,8 @@ pub(crate) enum SceneError {
     CycleTooShort,
     #[error("position {index} is past the end of {len} scenes")]
     PositionPastEnd { index: usize, len: usize },
+    #[error("the scene changed since the layout saved over it was read")]
+    Conflict,
     #[error("the display has no slot grid")]
     NoSlotGrid,
     #[error("widget {0} is not installed")]
@@ -90,6 +95,14 @@ pub(crate) enum SceneError {
     FullScreenWidgetMoved,
     #[error("a full screen widget keeps its size")]
     FullScreenWidgetResized,
+    #[error("widget {0} is laid out twice")]
+    WidgetTwice(WidgetId),
+    #[error("widget {0} is laid out as another type")]
+    WidgetTypeChanged(WidgetId),
+    #[error("widget {0} has a setting with no default")]
+    DefaultsRefused(Uuid),
+    #[error("a picture widget {0} shows by default is not on the device")]
+    PictureMissing(Uuid),
     #[error("the widget's settings break its schema: {0:?}")]
     ParamsRefused(Vec<bmc_field_schema::Violation>),
     #[error("the widget's accounts cannot be bound: {0:?}")]
@@ -101,6 +114,14 @@ pub(crate) enum SceneError {
 /// How long deleting a scene waits for a preview of it to end before refusing.
 /// A client that closed its preview looks live until the server sees the stream drop.
 pub(crate) const PREVIEW_RELEASE_WAIT: Duration = Duration::from_secs(2);
+
+/// An installed widget, with the sizes it can be placed at on this device.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct InstalledWidget {
+    pub(crate) uid: Uuid,
+    pub(crate) name: String,
+    pub(crate) sizes: Vec<WidgetSize>,
+}
 
 /// Edits the scenes, keeping what runs and what the compositor shows in step with what is saved.
 #[derive(Debug)]
@@ -141,6 +162,11 @@ impl SceneController {
             preview,
             preview_released: Arc::new(Notify::new()),
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn registry(&self) -> &Arc<WidgetRegistry> {
+        &self.registry
     }
 
     #[cfg(test)]
@@ -195,6 +221,53 @@ impl SceneController {
             .begin_scene_edit()
             .await
             .map_err(|_| SceneError::Reloading)
+    }
+
+    /// Every scene in cycling order.
+    pub(crate) async fn scenes(&self) -> Vec<Scene> {
+        self.config
+            .read()
+            .await
+            .scenes()
+            .values()
+            .cloned()
+            .collect()
+    }
+
+    /// Hears of every saved change to the scenes, whoever made it.
+    pub(crate) async fn subscribe_scenes(&self) -> broadcast::Receiver<WidgetSceneMap> {
+        self.config.read().await.subscribe_scenes_change()
+    }
+
+    /// Changes whenever the installed widgets do.
+    pub(crate) fn subscribe_installed(&self) -> watch::Receiver<()> {
+        self.registry.subscribe_swaps()
+    }
+
+    /// The name the widget `uid`'s package gives it, if it is installed.
+    pub(crate) fn widget_name(&self, uid: &Uuid) -> Option<String> {
+        self.registry.name(uid)
+    }
+
+    /// The installed widgets with the sizes this device can place them at.
+    pub(crate) fn installed_widgets(&self) -> Vec<InstalledWidget> {
+        let platform = PlatformDescriptor::from(&self.capabilities);
+        self.registry
+            .list()
+            .into_iter()
+            .map(|info| InstalledWidget {
+                uid: info.manifest.uid,
+                sizes: platform.supported_sizes(&info.manifest.supported_viewports),
+                name: info.manifest.name,
+            })
+            .collect()
+    }
+
+    /// How many more widgets the device can run.
+    pub(crate) async fn widget_room(&self) -> usize {
+        let preview = self.preview.lock().await;
+        let config = self.config.read().await;
+        MAX_RUNNING_WIDGETS.saturating_sub(Self::running_widget_count(&config, *preview))
     }
 
     /// The widgets running: those of the enabled scenes, and of a disabled scene being previewed.
@@ -255,20 +328,41 @@ impl SceneController {
         self.coordinator.refresh_scene_cycling(config.scenes());
     }
 
-    /// Makes `edit` to the scenes and saves them. `edit` checks what it refuses before
-    /// it changes anything, so a refused edit leaves the scenes as they were.
+    /// Makes `edit` to the scenes and saves them. Where either fails, the scenes go back
+    /// to what they were, so what runs stays what the device would load after a restart.
+    /// A failed save has already announced the change, so the scene subscribers
+    /// and the compositor, which shows `preview` as the scene previewed, hear of the scenes as before.
     async fn edit_scenes<T, E>(
         &self,
         config: &mut ConfigHandle,
+        preview: Option<SceneId>,
         edit: impl FnOnce(&mut ConfigHandle) -> Result<T, E>,
         save_failed: impl FnOnce() -> E,
     ) -> Result<T, E> {
-        let edited = edit(config)?;
+        let checkpoint = config.scene_checkpoint();
+        let edited = match edit(config) {
+            Ok(edited) => edited,
+            Err(error) => {
+                config.discard_scene_edit(checkpoint);
+                return Err(error);
+            }
+        };
         if let Err(e) = config.save().await {
             tracing::warn!("Failed to save the scenes: {e}");
+            config.restore_scenes(checkpoint.scenes);
+            self.show_scenes(config, preview);
             return Err(save_failed());
         }
         Ok(edited)
+    }
+
+    /// Switches a scene on or off, starting or stopping its widgets.
+    pub(crate) async fn switch_scene(
+        &self,
+        scene_id: SceneId,
+        enabled: bool,
+    ) -> Result<(), SceneError> {
+        self.set_scene(scene_id, enabled, CycleChange::Keep).await
     }
 
     /// Switches a scene on or off and sets how long it shows, `None` for the default.
@@ -281,6 +375,16 @@ impl SceneController {
         if cycle_duration.is_some_and(|duration| duration < Scene::MIN_CYCLE_DURATION) {
             return Err(SceneError::CycleTooShort);
         }
+        self.set_scene(scene_id, enabled, CycleChange::Set(cycle_duration))
+            .await
+    }
+
+    async fn set_scene(
+        &self,
+        scene_id: SceneId,
+        enabled: bool,
+        cycle: CycleChange,
+    ) -> Result<(), SceneError> {
         let _edit = self.begin_edit().await?;
         let (stop, start) = {
             let preview = self.preview.lock().await;
@@ -289,6 +393,7 @@ impl SceneController {
             let (scene_to_stop, became_enabled) = self
                 .edit_scenes(
                     &mut config,
+                    *preview,
                     |config| {
                         let stored = config
                             .scenes()
@@ -309,7 +414,9 @@ impl SceneController {
                             .expect("BUG: scene existence checked above");
                         let was_enabled = scene.enabled;
                         scene.enabled = enabled;
-                        scene.cycle_duration = cycle_duration;
+                        if let CycleChange::Set(duration) = cycle {
+                            scene.cycle_duration = duration;
+                        }
                         let was_shown = was_enabled || previewing;
                         let is_shown = enabled || previewing;
                         let scene_to_stop = (was_shown && !is_shown).then(|| scene.clone());
@@ -353,6 +460,7 @@ impl SceneController {
             let removed = self
                 .edit_scenes(
                     &mut config,
+                    *preview,
                     |config| {
                         config
                             .scenes_mut()
@@ -379,9 +487,11 @@ impl SceneController {
     ) -> Result<(), SceneError> {
         let _edit = self.begin_edit().await?;
         {
+            let preview = self.preview.lock().await;
             let mut config = self.config.write().await;
             self.edit_scenes(
                 &mut config,
+                *preview,
                 |config| {
                     let from_index = config
                         .scenes()
@@ -468,6 +578,14 @@ impl SceneController {
         Ok(())
     }
 
+    /// Refuses a scene of `kind` that the display has no way to show.
+    fn require_kind(&self, kind: &SceneKind) -> Result<(), SceneError> {
+        match kind {
+            SceneKind::Combined => require_slot_grid(&self.capabilities),
+            SceneKind::Fullscreen => Ok(()),
+        }
+    }
+
     /// Returns once `scene_id` is not being previewed, or after [`PREVIEW_RELEASE_WAIT`].
     /// Holds no lock while waiting, as the release itself needs `preview`.
     async fn wait_for_preview_release(&self, scene_id: SceneId) {
@@ -523,6 +641,27 @@ impl Drop for PreviewHold {
             released.notify_waiters();
         });
     }
+}
+
+/// What a saved layout makes its scene: full screen while a full size widget fills it,
+/// combined otherwise, an empty scene included.
+fn kind_held_by<'a>(widgets: impl IntoIterator<Item = &'a Widget>) -> SceneKind {
+    let filled = widgets
+        .into_iter()
+        .any(|widget| widget.placement == WidgetPlacement::Fullscreen);
+    if filled {
+        SceneKind::Fullscreen
+    } else {
+        SceneKind::Combined
+    }
+}
+
+/// What a switch does to how long the scene shows.
+#[derive(Debug, Clone, Copy)]
+enum CycleChange {
+    Keep,
+    /// `None` for the default.
+    Set(Option<Duration>),
 }
 
 /// Refuses `widget` where it reaches past the grid or onto another widget of `scene`.

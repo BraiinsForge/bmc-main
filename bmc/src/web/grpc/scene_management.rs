@@ -245,6 +245,12 @@ fn scene_status(intl: &Intl, error: SceneError) -> ConnectError {
             bad_request_status(intl, credential_violations(intl, &violations))
         }
         SceneError::PicturesGone(paths) => bad_request_status(intl, pictures_gone(intl, &paths)),
+        // Only a layout saved whole, which the web app does not send, is refused so.
+        error @ (SceneError::Conflict
+        | SceneError::WidgetTwice(_)
+        | SceneError::WidgetTypeChanged(_)
+        | SceneError::DefaultsRefused(_)
+        | SceneError::PictureMissing(_)) => internal_error(intl, &error.to_string()),
     }
 }
 

@@ -73,6 +73,7 @@ impl SceneController {
             let accounts = self.secret_store.read().await;
             self.edit_scenes(
                 &mut config,
+                *preview,
                 |config| {
                     Self::require_widget_capacity(config, *preview, scene.widgets.len())?;
                     let typed_bindings =
@@ -111,9 +112,11 @@ impl SceneController {
         let scene = Scene::combined();
         let scene_id = scene.id;
         {
+            let preview = self.preview.lock().await;
             let mut config = self.config.write().await;
             self.edit_scenes(
                 &mut config,
+                *preview,
                 |config| {
                     config.scenes_mut().insert(scene.id, scene);
                     Ok(())
@@ -147,6 +150,7 @@ impl SceneController {
         let cloned_id = cloned.id;
         self.edit_scenes(
             &mut config,
+            *preview,
             |config| {
                 if cloned.enabled {
                     Self::require_widget_capacity(config, *preview, cloned.widgets.len())?;
@@ -205,6 +209,7 @@ impl SceneController {
             let accounts = self.secret_store.read().await;
             self.edit_scenes(
                 &mut config,
+                *preview,
                 |config| {
                     widget.credential_bindings =
                         credential_bindings(manifest, &requested_bindings, accounts.accounts())?;
@@ -259,6 +264,7 @@ impl SceneController {
             let (update, showing, replaced) = self
                 .edit_scenes(
                     &mut config,
+                    *preview,
                     |config| {
                         let scene = config
                             .edit_scene(&scene_id)
@@ -389,9 +395,11 @@ impl SceneController {
     ) -> Result<(), SceneError> {
         let _edit = self.begin_edit().await?;
         let stop = {
+            let preview = self.preview.lock().await;
             let mut config = self.config.write().await;
             self.edit_scenes(
                 &mut config,
+                *preview,
                 |config| {
                     let scene = config
                         .scenes_mut()

@@ -20,6 +20,7 @@
 
 mod edits;
 mod kind;
+mod layout;
 mod platform;
 
 use std::sync::Arc;
@@ -160,4 +161,12 @@ pub(crate) async fn fixture_with(
             uploads_dir,
         },
     )
+}
+
+/// Turns every later save of the fixture's config into a failure.
+pub(crate) fn block_saves(temp: &tempfile::TempDir) {
+    let config_path = temp.path().join("bmc-config.json");
+    let _ = std::fs::remove_file(&config_path);
+    std::fs::create_dir_all(config_path.join("in-the-way"))
+        .expect("BUG: a directory where the config goes fails the save");
 }

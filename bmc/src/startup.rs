@@ -1161,6 +1161,13 @@ where
             hardware_capabilities,
             Arc::clone(&upload_store),
         ));
+        // The compositor advertises scene management only where the display has a slot grid.
+        if hardware_capabilities.slot_grid.is_some() {
+            crate::scene_management::spawn_scene_management(
+                compositor.clone(),
+                Arc::clone(&scene_controller),
+            );
+        }
         crate::widget::action_handler::spawn_action_handler(
             crate::widget::action_handler::CompositorIo {
                 action_rx: compositor.action_receiver(),

@@ -22,7 +22,7 @@
 
 use std::time::Duration;
 
-use super::fixture;
+use super::{block_saves, fixture};
 use crate::scene::{Scene, SceneId};
 use crate::scene_controller::{PREVIEW_RELEASE_WAIT, SceneError};
 
@@ -99,6 +99,27 @@ async fn a_scene_does_not_show_for_less_than_the_shortest_cycle() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn switching_a_scene_keeps_how_long_it_shows() {
+    let (_temp, fixture) = fixture().await;
+    let shows_for = Scene::MIN_CYCLE_DURATION * 2;
+    fixture
+        .scenes
+        .update_scene(fixture.scene_id, true, Some(shows_for))
+        .await
+        .expect("BUG: a long enough cycle is kept");
+
+    fixture
+        .scenes
+        .switch_scene(fixture.scene_id, false)
+        .await
+        .expect("BUG: a scene may go off");
+
+    let kept = fixture.config.read().await.scenes()[&fixture.scene_id].cycle_duration;
+    assert_eq!(kept, Some(shows_for));
+    fixture.coordinator.shutdown_widget_manager().await;
+}
+
+#[tokio::test(start_paused = true)]
 async fn the_default_cycle_is_no_shorter_than_the_shortest() {
     let (_temp, fixture) = fixture().await;
     let mut cycling = fixture.scenes.scene_cycling().await;
@@ -152,5 +173,49 @@ async fn a_second_preview_is_refused_while_one_is_open() {
     let refused = fixture.scenes.begin_preview(fixture.scene_id).await.err();
 
     assert_eq!(refused, Some(SceneError::PreviewBusy));
+    fixture.coordinator.shutdown_widget_manager().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failed_reorder_shows_the_old_order_again() {
+    let (temp, fixture) = fixture().await;
+    let first = Scene::combined();
+    let second = Scene::combined();
+    let (first_id, second_id) = (first.id, second.id);
+    {
+        let mut config = fixture.config.write().await;
+        config.scenes_mut().insert(first_id, first);
+        config.scenes_mut().insert(second_id, second);
+    }
+    block_saves(&temp);
+    let shown_before = fixture
+        .compositor
+        .scene_cycling_lists
+        .lock()
+        .expect("BUG: poisoned")
+        .len();
+
+    let refused = fixture.scenes.reorder_scene(second_id, 0).await;
+
+    let lists = fixture
+        .compositor
+        .scene_cycling_lists
+        .lock()
+        .expect("BUG: poisoned")
+        .clone();
+    let shown_after: Vec<_> = lists[shown_before..]
+        .last()
+        .map(|layouts| {
+            layouts
+                .iter()
+                .filter_map(|layout| layout.scene_id)
+                .filter(|id| [first_id, second_id].contains(id))
+                .collect()
+        })
+        .unwrap_or_default();
+    assert_eq!(
+        (refused, shown_after),
+        (Err(SceneError::SaveFailed), vec![first_id, second_id])
+    );
     fixture.coordinator.shutdown_widget_manager().await;
 }

@@ -10,7 +10,8 @@ Primary sources:
 
 - `bmc-grpc/proto/web/scene_management.proto`
 - `bmc/src/web/grpc/scene_management.rs`, which parses the requests and words the refusals
-- `bmc/src/scene_controller/`, which holds the rules and makes the edits
+- `bmc/src/scene_controller/`, which holds the rules and makes the edits, for this service and for the Deck's settings
+  tray alike
 
 ## Key RPCs
 

@@ -22,7 +22,7 @@
 
 use bmc_widget_manifest::{ViewportShape, WidgetViewportConstraint};
 
-use super::deck_caps;
+use super::{deck_caps, fixture};
 use crate::compositor::{DisplayShape, SlotGrid};
 use crate::scene::{SlotSpan, WidgetPlacement, WidgetSize};
 use crate::scene_controller::{PlatformDescriptor, bmc100_platform_descriptor, viewport_shape};
@@ -136,6 +136,22 @@ fn a_round_display_gives_round_viewports() {
 #[test]
 fn a_rectangular_display_gives_rectangular_viewports() {
     assert_eq!(viewport_shape(&deck_caps(None)), ViewportShape::Rectangular);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_installed_widget_lists_the_sizes_it_fits() {
+    let (_temp, fixture) = fixture().await;
+
+    let sizes: Vec<_> = fixture
+        .scenes
+        .installed_widgets()
+        .into_iter()
+        .filter(|widget| widget.uid == fixture.widget_uid)
+        .map(|widget| widget.sizes)
+        .collect();
+
+    assert_eq!(sizes, [vec![WidgetSize::Small, WidgetSize::Full]]);
+    fixture.coordinator.shutdown_widget_manager().await;
 }
 
 #[test]

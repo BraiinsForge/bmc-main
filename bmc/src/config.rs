@@ -150,6 +150,13 @@ impl ConfigNotify {
     }
 }
 
+/// The scenes before an edit, as [`ConfigHandle::scene_checkpoint`] took them.
+#[derive(Debug)]
+pub struct ScenesCheckpoint {
+    pub scenes: IndexMap<SceneId, Scene>,
+    dirty: bool,
+}
+
 /// Current on-disk config schema version.
 /// Bump on every breaking shape change and wire
 /// a new migration arm in `crate::config_migration`.
@@ -812,6 +819,29 @@ impl ConfigHandle {
         self.config.widget_scene_map()
     }
 
+    /// The scenes as they are, for [`Self::discard_scene_edit`] to put back.
+    #[must_use]
+    pub fn scene_checkpoint(&self) -> ScenesCheckpoint {
+        ScenesCheckpoint {
+            scenes: self.config.scenes.clone(),
+            dirty: self.scenes_dirty,
+        }
+    }
+
+    /// Puts the scenes back as `checkpoint` found them, before any save told of the change.
+    pub fn discard_scene_edit(&mut self, checkpoint: ScenesCheckpoint) {
+        self.config.scenes = checkpoint.scenes;
+        self.scenes_dirty = checkpoint.dirty;
+    }
+
+    /// Puts `scenes` back after a failed save, and tells the subscribers the save already notified.
+    pub fn restore_scenes(&mut self, scenes: IndexMap<SceneId, Scene>) {
+        self.config.scenes = scenes;
+        self.config_notify
+            .scenes_changed(self.config.widget_scene_map());
+        self.scenes_dirty = false;
+    }
+
     pub async fn save(&mut self) -> Result<()> {
         if self.scenes_dirty {
             self.config_notify
@@ -1377,6 +1407,25 @@ mod tests {
             .await
             .expect("BUG: subscriber must receive snapshot");
         assert_eq!(snapshot, expected);
+    }
+
+    #[tokio::test]
+    async fn restored_scenes_reach_the_subscribers_told_of_the_change() {
+        let (_tmp, mut handle) = fresh_handle().await;
+        let prior = handle.scenes().clone();
+        let expected = handle.widget_scene_map();
+        let mut rx = handle.subscribe_scenes_change();
+        let scene = Scene::fullscreen(uuid::Uuid::new_v4(), std::collections::BTreeMap::new());
+        handle.scenes_mut().insert(scene.id, scene);
+        handle.save().await.expect("BUG: save must succeed");
+
+        handle.restore_scenes(prior);
+
+        let mut last = None;
+        while let Ok(snapshot) = rx.try_recv() {
+            last = Some(snapshot);
+        }
+        assert_eq!(last, Some(expected));
     }
 
     #[tokio::test]
