@@ -644,6 +644,32 @@ render_states!(
     TRAY_ALARM_EDITOR_DISCARD,
     TRAY_ALARM_EDITOR_OVERWRITE,
     TRAY_ALARM_EDITOR_SNOOZED,
+    TRAY_SCENES_THREE,
+    TRAY_SCENES_ONE_OFF,
+    TRAY_SCENES_LAST_ON,
+    TRAY_SCENES_REFUSED,
+    TRAY_SCENES_LONG_LABEL,
+    TRAY_SCENES_TWINS,
+    TRAY_SCENES_SINGLE,
+    TRAY_SCENES_ON_CURRENT,
+    TRAY_SCENES_REORDER,
+    TRAY_SCENES_EDITED,
+    TRAY_SCENE_EDITOR_NEW,
+    TRAY_SCENE_EDITOR_PICKER,
+    TRAY_SCENE_EDITOR_FILLED,
+    TRAY_SCENE_EDITOR_SELECTED,
+    TRAY_SCENE_EDITOR_CONFIRM,
+    TRAY_SCENE_EDITOR_REFUSED,
+    TRAY_SCENE_EDITOR_CONFLICT,
+    TRAY_SCENE_EDITOR_BUSY,
+    TRAY_SCENE_EDITOR_RESIZE_NO_ROOM,
+    TRAY_SCENE_EDITOR_FULL_DECK,
+    TRAY_SCENE_EDITOR_BLINK,
+    TRAY_SCENE_EDITOR_EDGE_BLINK,
+    TRAY_SCENE_EDITOR_PICKER_PAGES,
+    TRAY_SCENE_EDITOR_NEW_DRAFTED,
+    TRAY_SCENE_EDITOR_SAVING,
+    TRAY_SCENE_EDITOR_FULLSCREEN_PICKED,
 );
 
 #[expect(
@@ -2106,6 +2132,479 @@ fn alarm_editor_screens(ctx: &mut SceneCtx, ui: &mut Ui, stage: TrayStage) {
     tray_cards(ctx, ui, stage, flat, "Alarm editor", &cards);
 }
 
+/// A scene for the Settings › Scenes cards.
+fn listed_scene(
+    id: &str,
+    widgets: &[&str],
+    enabled: bool,
+    current: bool,
+) -> bmc_system_overlay::ListedScene {
+    bmc_system_overlay::ListedScene {
+        id: id.to_owned(),
+        revision: 0,
+        widgets: widgets
+            .iter()
+            .zip(0..)
+            .map(|(&name, col)| {
+                placed_widget(
+                    &format!("{id}-{col}"),
+                    name,
+                    bmc_system_overlay::WidgetSize::Small,
+                    0,
+                    col,
+                )
+            })
+            .collect(),
+        enabled,
+        current,
+    }
+}
+
+fn three_scenes() -> Vec<bmc_system_overlay::ListedScene> {
+    vec![
+        listed_scene("1", &["Clock"], true, false),
+        listed_scene("2", &["Weather", "Bitcoin Price"], true, true),
+        listed_scene("3", &["Photo Frame"], true, false),
+    ]
+}
+
+/// Nine scenes, every third off, with the scene on screen seventh.
+fn nine_scenes() -> Vec<bmc_system_overlay::ListedScene> {
+    (1..=9)
+        .map(|n| {
+            let name = format!("Widget {n}");
+            listed_scene(&n.to_string(), &[name.as_str()], n % 3 != 0, n == 7)
+        })
+        .collect()
+}
+
+fn scene_cards(scenes_page: &SettingsTrayView) -> Vec<TrayCard> {
+    use bmc_overlay_settings_tray::ui::settings::scenes::{
+        Refusal, RefusedSwitch, Reorder, SceneData, SceneListView, current_page,
+    };
+    let with = |scenes: Vec<bmc_system_overlay::ListedScene>, list: SceneListView| {
+        let mut view = scenes_page.clone();
+        view.scenes = SceneData {
+            scenes: Some(scenes),
+            installed: Some(installed_widgets()),
+            widget_room: None,
+            list,
+            editor: None,
+        };
+        view
+    };
+    let first_page = SceneListView::default;
+    let mut one_off = three_scenes();
+    one_off[2].enabled = false;
+    let last_on = vec![
+        listed_scene("1", &["Clock"], false, false),
+        listed_scene("2", &["Weather", "Bitcoin Price"], true, true),
+        listed_scene("3", &["Photo Frame"], false, false),
+    ];
+    let refused = SceneListView {
+        refused: vec![RefusedSwitch {
+            id: "2".to_owned(),
+            refusal: Refusal::Busy,
+        }],
+        ..first_page()
+    };
+    let mut long_label = three_scenes();
+    long_label[0] = listed_scene(
+        "1",
+        &[
+            "Clock",
+            "Weather",
+            "Bitcoin Price",
+            "Mining Pool Stats",
+            "Formula 1",
+            "SpaceX Launch",
+        ],
+        true,
+        false,
+    );
+    let twins = vec![
+        listed_scene("1", &["Clock", "Weather"], true, true),
+        listed_scene("2", &["Photo Frame"], true, false),
+        listed_scene("3", &["Clock", "Weather"], true, false),
+    ];
+    let single = vec![listed_scene("1", &["Clock", "Weather"], true, true)];
+    let on_current = SceneListView {
+        page: current_page(&nine_scenes()),
+        ..first_page()
+    };
+    let reordering = SceneListView {
+        reorder: Some(Reorder {
+            selected: Some("4".to_owned()),
+        }),
+        ..first_page()
+    };
+    let edited = SceneListView {
+        page: 1,
+        highlighted: Some("8".to_owned()),
+        ..first_page()
+    };
+    vec![
+        (
+            "Settings › Scenes, three, one on screen",
+            with(three_scenes(), first_page()),
+            &TRAY_SCENES_THREE,
+        ),
+        (
+            "Settings › Scenes, one skipped",
+            with(one_off, first_page()),
+            &TRAY_SCENES_ONE_OFF,
+        ),
+        (
+            "Settings › Scenes, only one on: it may still go off",
+            with(last_on.clone(), first_page()),
+            &TRAY_SCENES_LAST_ON,
+        ),
+        (
+            "Settings › Scenes, a switch refused: the Deck is busy",
+            with(last_on, refused),
+            &TRAY_SCENES_REFUSED,
+        ),
+        (
+            "Settings › Scenes, a long widget list",
+            with(long_label, first_page()),
+            &TRAY_SCENES_LONG_LABEL,
+        ),
+        (
+            "Settings › Scenes, two with the same widgets",
+            with(twins, first_page()),
+            &TRAY_SCENES_TWINS,
+        ),
+        (
+            "Settings › Scenes, a single scene",
+            with(single, first_page()),
+            &TRAY_SCENES_SINGLE,
+        ),
+        (
+            "Settings › Scenes, nine, opened on the one on screen",
+            with(nine_scenes(), on_current),
+            &TRAY_SCENES_ON_CURRENT,
+        ),
+        (
+            "Settings › Scenes, reordering, the fourth selected",
+            with(nine_scenes(), reordering),
+            &TRAY_SCENES_REORDER,
+        ),
+        (
+            "Settings › Scenes, back from editing the eighth: it stands out",
+            with(nine_scenes(), edited),
+            &TRAY_SCENES_EDITED,
+        ),
+    ]
+}
+
+fn placed_widget(
+    id: &str,
+    name: &str,
+    size: bmc_system_overlay::WidgetSize,
+    row: u8,
+    col: u8,
+) -> bmc_system_overlay::ListedWidget {
+    bmc_system_overlay::ListedWidget {
+        id: id.to_owned(),
+        widget_type: name.to_lowercase(),
+        name: name.to_owned(),
+        size,
+        row,
+        col,
+    }
+}
+
+/// The installed widgets the scene editor offers, each with the sizes it fits.
+fn installed_widgets() -> Vec<bmc_system_overlay::InstalledWidget> {
+    use bmc_system_overlay::WidgetSize::{Full, Large, Medium, Small};
+    [
+        ("Clock", vec![Small, Medium, Large, Full]),
+        ("Weather", vec![Medium, Large, Full]),
+        ("Bitcoin Price", vec![Small, Medium]),
+        ("Formula 1", vec![Small, Medium, Large, Full]),
+        ("Photo Frame", vec![Medium, Large, Full]),
+        ("Mining Pool Stats", vec![Medium, Large]),
+        ("SpaceX Launch", vec![Medium, Full]),
+        ("Ticker List", vec![Medium, Large]),
+        ("Fleet Management", vec![Full]),
+    ]
+    .into_iter()
+    .map(|(name, sizes)| bmc_system_overlay::InstalledWidget {
+        id: name.to_lowercase(),
+        name: name.to_owned(),
+        sizes,
+    })
+    .collect()
+}
+
+fn scene_editor_cards(scenes_page: &SettingsTrayView) -> Vec<TrayCard> {
+    use bmc_overlay_settings_tray::ui::settings::scenes::SceneData;
+    use bmc_overlay_settings_tray::ui::settings::scenes::editor::{
+        Cell, EditorRefusal, SceneEditorView,
+    };
+    use bmc_system_overlay::WidgetSize::{Large, Medium, Small};
+    let edited = |widgets: Vec<bmc_system_overlay::ListedWidget>| bmc_system_overlay::ListedScene {
+        id: "e".to_owned(),
+        revision: 0,
+        widgets,
+        enabled: true,
+        current: true,
+    };
+    // An existing scene's draft starts as bmc lists it.
+    let with_data = |scene: Option<bmc_system_overlay::ListedScene>,
+                     editor: SceneEditorView,
+                     installed: Vec<bmc_system_overlay::InstalledWidget>,
+                     widget_room: usize| {
+        let editor = match &scene {
+            Some(scene) => SceneEditorView {
+                widgets: scene.widgets.clone(),
+                running: Some(scene.widgets.len()),
+                ..editor
+            },
+            None => editor,
+        };
+        let mut view = scenes_page.clone();
+        view.scenes = SceneData {
+            scenes: Some(three_scenes().into_iter().chain(scene).collect()),
+            installed: Some(installed),
+            widget_room: Some(widget_room),
+            editor: Some(editor),
+            ..SceneData::default()
+        };
+        view
+    };
+    let with = |scene, editor| with_data(scene, editor, installed_widgets(), 20);
+    let new_scene = SceneEditorView {
+        scene: None,
+        revision: 0,
+        grid: bmc_system_overlay::SlotGrid {
+            columns: 4,
+            rows: 2,
+        },
+        widgets: Vec::new(),
+        running: Some(0),
+        picker: None,
+        picker_page: 0,
+        selected: None,
+        confirm_delete: false,
+        saving: false,
+        refusal: None,
+        blinking: Vec::new(),
+    };
+    let existing = SceneEditorView {
+        scene: Some("e".to_owned()),
+        ..new_scene.clone()
+    };
+    let selected = |id: &str| SceneEditorView {
+        selected: Some(id.to_owned()),
+        ..existing.clone()
+    };
+    let filled = || {
+        edited(vec![
+            placed_widget("w1", "Clock", Large, 0, 0),
+            placed_widget("w2", "Weather", Medium, 0, 2),
+            placed_widget("w3", "Bitcoin Price", Small, 1, 2),
+            placed_widget("w4", "Formula 1", Small, 1, 3),
+        ])
+    };
+    let roomy = || {
+        edited(vec![
+            placed_widget("w1", "Clock", Large, 0, 0),
+            placed_widget("w3", "Bitcoin Price", Small, 1, 2),
+        ])
+    };
+    let squeezed = || {
+        edited(vec![
+            placed_widget("w1", "Clock", Large, 0, 0),
+            placed_widget("w3", "Bitcoin Price", Small, 1, 2),
+            placed_widget("w4", "Formula 1", Small, 1, 3),
+        ])
+    };
+    let many_installed: Vec<_> = installed_widgets()
+        .into_iter()
+        .chain((1..=12).map(|n| bmc_system_overlay::InstalledWidget {
+            id: format!("extra-{n}"),
+            name: format!("Widget {n}"),
+            sizes: vec![Small, Medium],
+        }))
+        .collect();
+    vec![
+        (
+            "Scene editor, a new scene: a + on every slot",
+            with(None, new_scene.clone()),
+            &TRAY_SCENE_EDITOR_NEW,
+        ),
+        (
+            "Scene editor, a new scene, its widget resized to the full screen: the arrows inert",
+            with(
+                None,
+                SceneEditorView {
+                    widgets: vec![placed_widget(
+                        "new:1",
+                        "Clock",
+                        bmc_system_overlay::WidgetSize::Full,
+                        0,
+                        0,
+                    )],
+                    selected: Some("new:1".to_owned()),
+                    ..new_scene.clone()
+                },
+            ),
+            &TRAY_SCENE_EDITOR_FULLSCREEN_PICKED,
+        ),
+        (
+            "Scene editor, a new scene with two widgets drafted, which Add makes",
+            with(
+                None,
+                SceneEditorView {
+                    widgets: roomy().widgets,
+                    ..new_scene
+                },
+            ),
+            &TRAY_SCENE_EDITOR_NEW_DRAFTED,
+        ),
+        (
+            "Scene editor, the picker for the last free slot, the widgets with no small size greyed",
+            with(
+                Some(edited(vec![
+                    placed_widget("w1", "Clock", Large, 0, 0),
+                    placed_widget("w2", "Weather", Medium, 0, 2),
+                    placed_widget("w3", "Bitcoin Price", Small, 1, 2),
+                ])),
+                SceneEditorView {
+                    picker: Some(Cell { row: 1, col: 3 }),
+                    ..existing.clone()
+                },
+            ),
+            &TRAY_SCENE_EDITOR_PICKER,
+        ),
+        (
+            "Scene editor, every slot taken: Large, Medium and two Small placed",
+            with(Some(filled()), existing.clone()),
+            &TRAY_SCENE_EDITOR_FILLED,
+        ),
+        (
+            "Scene editor, a placed widget tapped: its sizes, Delete widget, Save and the arrows",
+            with(Some(roomy()), selected("w3")),
+            &TRAY_SCENE_EDITOR_SELECTED,
+        ),
+        (
+            "Scene editor, asking before the scene is deleted",
+            with(
+                Some(filled()),
+                SceneEditorView {
+                    confirm_delete: true,
+                    ..existing.clone()
+                },
+            ),
+            &TRAY_SCENE_EDITOR_CONFIRM,
+        ),
+        (
+            "Scene editor, Save tapped: the Deck saving the scene",
+            with(
+                Some(filled()),
+                SceneEditorView {
+                    saving: true,
+                    ..existing.clone()
+                },
+            ),
+            &TRAY_SCENE_EDITOR_SAVING,
+        ),
+        (
+            "Scene editor, a save refused: the Deck runs all the widgets it can",
+            with(
+                Some(roomy()),
+                SceneEditorView {
+                    refusal: Some(EditorRefusal::CapacityFull),
+                    ..existing.clone()
+                },
+            ),
+            &TRAY_SCENE_EDITOR_REFUSED,
+        ),
+        (
+            "Scene editor, a save refused: the scene was changed elsewhere",
+            with(
+                Some(roomy()),
+                SceneEditorView {
+                    refusal: Some(EditorRefusal::Conflict),
+                    ..existing.clone()
+                },
+            ),
+            &TRAY_SCENE_EDITOR_CONFLICT,
+        ),
+        (
+            "Scene editor, a save refused: the Deck is busy with a preview",
+            with(
+                Some(roomy()),
+                SceneEditorView {
+                    refusal: Some(EditorRefusal::Busy),
+                    ..existing.clone()
+                },
+            ),
+            &TRAY_SCENE_EDITOR_BUSY,
+        ),
+        (
+            "Scene editor, a tapped widget with no room to grow Large",
+            with(Some(squeezed()), selected("w4")),
+            &TRAY_SCENE_EDITOR_RESIZE_NO_ROOM,
+        ),
+        (
+            "Scene editor, the Deck runs all the widgets it can",
+            with_data(Some(roomy()), existing.clone(), installed_widgets(), 0),
+            &TRAY_SCENE_EDITOR_FULL_DECK,
+        ),
+        (
+            "Scene editor, Large tapped with no room: the widget in the way blinks",
+            with(
+                Some(squeezed()),
+                SceneEditorView {
+                    blinking: vec!["w3".to_owned()],
+                    ..selected("w4")
+                },
+            ),
+            &TRAY_SCENE_EDITOR_BLINK,
+        ),
+        (
+            "Scene editor, moved against the edge: the tapped widget blinks",
+            with(
+                Some(squeezed()),
+                SceneEditorView {
+                    blinking: vec!["w4".to_owned()],
+                    ..selected("w4")
+                },
+            ),
+            &TRAY_SCENE_EDITOR_EDGE_BLINK,
+        ),
+        (
+            "Scene editor, the picker's first page of many",
+            with_data(
+                Some(roomy()),
+                SceneEditorView {
+                    picker: Some(Cell { row: 1, col: 3 }),
+                    ..existing
+                },
+                many_installed,
+                20,
+            ),
+            &TRAY_SCENE_EDITOR_PICKER_PAGES,
+        ),
+    ]
+}
+
+fn scene_editor_screens(ctx: &mut SceneCtx, ui: &mut Ui, stage: TrayStage) {
+    use bmc_overlay_settings_tray::ui::settings::Category;
+    let flat = ctx.toggle("Flat backdrop", false).get();
+    let cards = scene_editor_cards(&settings_page(stage, stage.caps, Category::Scenes));
+    tray_cards(ctx, ui, stage, flat, "Scene editor", &cards);
+}
+
+fn scene_screens(ctx: &mut SceneCtx, ui: &mut Ui, stage: TrayStage) {
+    use bmc_overlay_settings_tray::ui::settings::Category;
+    let flat = ctx.toggle("Flat backdrop", false).get();
+    let cards = scene_cards(&settings_page(stage, stage.caps, Category::Scenes));
+    tray_cards(ctx, ui, stage, flat, "Scenes", &cards);
+}
+
 fn tray_cards(
     ctx: &mut SceneCtx,
     ui: &mut Ui,
@@ -2587,7 +3086,10 @@ mod upgrade_bmm101 {
 mod settings_tray_bmc100 {
     use bmc_gallery::prelude::{SceneCtx, Ui, scene, scene_meta};
 
-    use super::{BMC100_TRAY, alarm_editor_screens, settings_screens, settings_tray_screens};
+    use super::{
+        BMC100_TRAY, alarm_editor_screens, scene_editor_screens, scene_screens, settings_screens,
+        settings_tray_screens,
+    };
 
     scene_meta! { title: "Overlays / Settings Tray / BMC100" }
 
@@ -2604,6 +3106,16 @@ mod settings_tray_bmc100 {
     #[scene("Alarm Editor")]
     fn alarm_editor(ctx: &mut SceneCtx, ui: &mut Ui) {
         alarm_editor_screens(ctx, ui, BMC100_TRAY);
+    }
+
+    #[scene("Scenes")]
+    fn scenes(ctx: &mut SceneCtx, ui: &mut Ui) {
+        scene_screens(ctx, ui, BMC100_TRAY);
+    }
+
+    #[scene("Scene Editor")]
+    fn scene_editor(ctx: &mut SceneCtx, ui: &mut Ui) {
+        scene_editor_screens(ctx, ui, BMC100_TRAY);
     }
 }
 
