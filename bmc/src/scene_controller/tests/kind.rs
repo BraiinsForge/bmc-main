@@ -18,19 +18,22 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
-//! A full screen scene keeps its widget where it is, at full size.
+//! A scene's kind follows its widgets, whichever edit changed them.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
-use super::{Fixture, fixture};
-use crate::scene::{Scene, SceneId, WidgetId, WidgetPlacement, WidgetPosition, WidgetSize};
+use super::{Fixture, deck_caps, fixture};
+use crate::scene::{
+    Scene, SceneId, SceneKind, WidgetId, WidgetPlacement, WidgetPosition, WidgetSize,
+};
 use crate::scene_controller::{SceneError, WidgetEdit, WidgetSettings};
 
 const ORIGIN: WidgetPosition = WidgetPosition { row: 0, col: 0 };
 
-fn edit(position: WidgetPosition, size: WidgetSize) -> WidgetEdit {
+fn edit(size: WidgetSize) -> WidgetEdit {
     WidgetEdit {
-        position,
+        position: ORIGIN,
         placement: WidgetPlacement::from(size),
         settings: WidgetSettings::default(),
     }
@@ -56,59 +59,78 @@ async fn full_screen(fixture: &Fixture) -> (SceneId, WidgetId) {
     ids
 }
 
+async fn kind_and_widgets(fixture: &Fixture, id: SceneId) -> (SceneKind, usize) {
+    let config = fixture.config.read().await;
+    let scene = &config.scenes()[&id];
+    (scene.kind.clone(), scene.widgets.len())
+}
+
 #[tokio::test(start_paused = true)]
-async fn a_full_screen_scene_keeps_its_widget() {
+async fn a_full_size_widget_makes_an_empty_scene_full_screen() {
     let (_temp, fixture) = fixture().await;
+
+    fixture
+        .scenes
+        .add_widget(fixture.scene_id, fixture.widget_uid, edit(WidgetSize::Full))
+        .await
+        .expect("BUG: a full size widget fits an empty scene");
+
+    assert_eq!(
+        kind_and_widgets(&fixture, fixture.scene_id).await,
+        (SceneKind::Fullscreen, 1)
+    );
+    fixture.coordinator.shutdown_widget_manager().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn shrinking_a_full_screen_widget_makes_its_scene_combined() {
+    let (_temp, fixture) = fixture().await;
+    let (scene, widget) = full_screen(&fixture).await;
+
+    fixture
+        .scenes
+        .update_widget(scene, widget, edit(WidgetSize::Small))
+        .await
+        .expect("BUG: the widget draws at the small size");
+
+    assert_eq!(
+        kind_and_widgets(&fixture, scene).await,
+        (SceneKind::Combined, 1)
+    );
+    fixture.coordinator.shutdown_widget_manager().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn removing_a_full_screen_widget_leaves_an_empty_combined_scene() {
+    let (_temp, fixture) = fixture().await;
+    let (scene, widget) = full_screen(&fixture).await;
+
+    fixture
+        .scenes
+        .remove_widget(scene, widget)
+        .await
+        .expect("BUG: a scene's widget may be removed");
+
+    assert_eq!(
+        kind_and_widgets(&fixture, scene).await,
+        (SceneKind::Combined, 0)
+    );
+    fixture.coordinator.shutdown_widget_manager().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn without_a_slot_grid_a_full_screen_scene_keeps_its_widget() {
+    let (_temp, mut fixture) = fixture().await;
+    Arc::get_mut(&mut fixture.scenes)
+        .expect("BUG: the fixture holds the only controller")
+        .set_capabilities(deck_caps(None));
     let (scene, widget) = full_screen(&fixture).await;
 
     let refused = fixture.scenes.remove_widget(scene, widget).await;
 
-    assert_eq!(refused, Err(SceneError::FullScreenWidgetRemoved));
-    fixture.coordinator.shutdown_widget_manager().await;
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_full_screen_widget_is_not_resized() {
-    let (_temp, fixture) = fixture().await;
-    let (scene, widget) = full_screen(&fixture).await;
-
-    let refused = fixture
-        .scenes
-        .update_widget(scene, widget, edit(ORIGIN, WidgetSize::Small))
-        .await;
-
-    assert_eq!(refused.err(), Some(SceneError::FullScreenWidgetResized));
-    fixture.coordinator.shutdown_widget_manager().await;
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_full_screen_widget_is_not_moved() {
-    let (_temp, fixture) = fixture().await;
-    let (scene, widget) = full_screen(&fixture).await;
-
-    let refused = fixture
-        .scenes
-        .update_widget(
-            scene,
-            widget,
-            edit(WidgetPosition { row: 1, col: 0 }, WidgetSize::Full),
-        )
-        .await;
-
-    assert_eq!(refused.err(), Some(SceneError::FullScreenWidgetMoved));
-    fixture.coordinator.shutdown_widget_manager().await;
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_full_screen_widget_may_stay_as_it_is() {
-    let (_temp, fixture) = fixture().await;
-    let (scene, widget) = full_screen(&fixture).await;
-
-    let updated = fixture
-        .scenes
-        .update_widget(scene, widget, edit(ORIGIN, WidgetSize::Full))
-        .await;
-
-    assert!(matches!(updated, Ok(None)), "kept as it was: {updated:?}");
+    assert_eq!(
+        (refused, kind_and_widgets(&fixture, scene).await),
+        (Err(SceneError::NoSlotGrid), (SceneKind::Fullscreen, 1))
+    );
     fixture.coordinator.shutdown_widget_manager().await;
 }

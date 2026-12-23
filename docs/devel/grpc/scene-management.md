@@ -81,7 +81,12 @@ Primary sources:
 ### Placement and scene invariants
 
 - Placement validation rejects out-of-bounds and overlaps in combined scenes.
-- Fullscreen-scene widget is immutable in shape/placement via `UpdateWidget` constraints.
+- A scene's kind follows its widgets: full screen while its only widget is full size, combined otherwise, an empty scene
+  included. `AddWidget`, `UpdateWidget` and `RemoveWidget` settle it, as a save on the Deck does, so removing a full
+  screen scene's widget leaves an empty combined scene. Where the platform has no slot grid, an edit that would leave a
+  combined scene is rejected with `FailedPrecondition`. `AddFullscreenScene` and `AddCombinedScene` are only the
+  starting shapes.
+- Any scene may be switched off or removed, the last one switched on included.
 
 ### Running widget capacity
 

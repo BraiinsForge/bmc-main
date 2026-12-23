@@ -243,10 +243,7 @@ fn outcome_of(error: &SceneError) -> SceneOutcome {
         | SceneError::WidgetTypeChanged(_)
         | SceneError::PositionPastEnd { .. }
         | SceneError::NoSlotGrid
-        | SceneError::CycleTooShort
-        | SceneError::FullScreenWidgetRemoved
-        | SceneError::FullScreenWidgetMoved
-        | SceneError::FullScreenWidgetResized => SceneOutcome::Invalid,
+        | SceneError::CycleTooShort => SceneOutcome::Invalid,
         SceneError::SaveFailed
         | SceneError::DefaultsRefused(_)
         | SceneError::PictureMissing(_)

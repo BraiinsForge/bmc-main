@@ -28,12 +28,12 @@ use uuid::Uuid;
 
 use super::settings::{WidgetSettings, credential_bindings, widget_params};
 use super::{
-    SceneController, SceneError, check_placement, missing_pictures, require_slot_grid,
-    viewport_shape,
+    SceneController, SceneError, check_placement, kind_held_by, missing_pictures,
+    require_slot_grid, viewport_shape,
 };
 use crate::compositor::{CompositorError, WidgetInstanceKey};
 use crate::data::{Account, AccountId};
-use crate::scene::{Scene, SceneId, SceneKind, Widget, WidgetId, WidgetPlacement, WidgetPosition};
+use crate::scene::{Scene, SceneId, Widget, WidgetId, WidgetPlacement, WidgetPosition};
 use crate::widget::WidgetInfo;
 
 /// Where a widget goes in its scene, and what it is asked to show.
@@ -217,15 +217,16 @@ impl SceneController {
                     let scene = config
                         .edit_scene(&scene_id)
                         .ok_or(SceneError::SceneNotFound(scene_id))?;
-                    if scene.get().kind == SceneKind::Combined {
-                        require_slot_grid(&self.capabilities)?;
-                    }
                     check_placement(scene.get(), &widget, None)?;
+                    let kind = kind_held_by(scene.get().widgets.values().chain([&widget]));
+                    self.require_kind(&kind)?;
                     if scene.get().enabled || *preview == Some(scene_id) {
                         capacity?;
                     }
                     self.require_held_pictures(manifest, &widget.params, None)?;
-                    scene.into_mut().widgets.insert(widget.id, widget.clone());
+                    let scene = scene.into_mut();
+                    scene.widgets.insert(widget.id, widget.clone());
+                    scene.kind = kind;
                     Ok(())
                 },
                 || SceneError::SaveFailed,
@@ -269,21 +270,21 @@ impl SceneController {
                         let scene = config
                             .edit_scene(&scene_id)
                             .ok_or(SceneError::SceneNotFound(scene_id))?;
-                        check_full_screen_reshape(
-                            &scene.get().kind,
-                            &edit.position,
-                            &edit.placement,
-                        )?;
-                        if scene.get().kind == SceneKind::Combined {
-                            require_slot_grid(&self.capabilities)?;
-                        }
                         let update =
                             self.updated_widget(scene.get(), widget_id, edit, accounts.accounts())?;
+                        let kind = kind_held_by(
+                            scene
+                                .get()
+                                .widgets
+                                .values()
+                                .filter(|widget| widget.id != widget_id)
+                                .chain([&update.widget]),
+                        );
+                        self.require_kind(&kind)?;
                         let showing = scene.get().enabled || *preview == Some(scene_id);
-                        let replaced = scene
-                            .into_mut()
-                            .widgets
-                            .insert(widget_id, update.widget.clone());
+                        let scene = scene.into_mut();
+                        let replaced = scene.widgets.insert(widget_id, update.widget.clone());
+                        scene.kind = kind;
                         Ok((update, showing, replaced))
                     },
                     || SceneError::SaveFailed,
@@ -388,6 +389,7 @@ impl SceneController {
     }
 
     /// Takes the widget `widget_id` out of the scene `scene_id` and stops it.
+    /// A full screen scene left empty is an empty combined scene, where the display has a slot grid.
     pub(crate) async fn remove_widget(
         &self,
         scene_id: SceneId,
@@ -405,14 +407,18 @@ impl SceneController {
                         .scenes_mut()
                         .get_mut(&scene_id)
                         .ok_or(SceneError::SceneNotFound(scene_id))?;
-                    if scene.kind == SceneKind::Fullscreen {
-                        return Err(SceneError::FullScreenWidgetRemoved);
+                    if !scene.widgets.contains_key(&widget_id) {
+                        return Err(SceneError::WidgetNotFound(widget_id));
                     }
-                    require_slot_grid(&self.capabilities)?;
-                    scene
-                        .widgets
-                        .shift_remove(&widget_id)
-                        .ok_or(SceneError::WidgetNotFound(widget_id))?;
+                    let kind = kind_held_by(
+                        scene
+                            .widgets
+                            .values()
+                            .filter(|widget| widget.id != widget_id),
+                    );
+                    self.require_kind(&kind)?;
+                    scene.widgets.shift_remove(&widget_id);
+                    scene.kind = kind;
                     Ok(())
                 },
                 || SceneError::SaveFailed,
@@ -447,24 +453,6 @@ impl SceneController {
             Err(SceneError::PicturesGone(missing))
         }
     }
-}
-
-/// Refuses moving or resizing the widget of a full screen scene, which stays at full size where it is.
-fn check_full_screen_reshape(
-    kind: &SceneKind,
-    position: &WidgetPosition,
-    placement: &WidgetPlacement,
-) -> Result<(), SceneError> {
-    if *kind != SceneKind::Fullscreen {
-        return Ok(());
-    }
-    if (position.row, position.col) != (0, 0) {
-        return Err(SceneError::FullScreenWidgetMoved);
-    }
-    if *placement != WidgetPlacement::Fullscreen {
-        return Err(SceneError::FullScreenWidgetResized);
-    }
-    Ok(())
 }
 
 /// A widget as an update leaves it, and what the update changed.

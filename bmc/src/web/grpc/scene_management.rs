@@ -223,21 +223,6 @@ fn scene_status(intl: &Intl, error: SceneError) -> ConnectError {
             default_message: "Another widget is already in that slot.",
             description: "Error when placing a widget in a combined scene over another one",
         )),
-        SceneError::FullScreenWidgetRemoved => ConnectError::failed_precondition(format_message!(
-            intl,
-            default_message: "A full screen widget cannot be removed from its scene.",
-            description: "Error when removing the only widget of a full screen scene",
-        )),
-        SceneError::FullScreenWidgetMoved => ConnectError::failed_precondition(format_message!(
-            intl,
-            default_message: "A full screen widget cannot be moved.",
-            description: "Error when changing the position of a full screen scene's widget",
-        )),
-        SceneError::FullScreenWidgetResized => ConnectError::failed_precondition(format_message!(
-            intl,
-            default_message: "A full screen widget cannot be resized.",
-            description: "Error when changing the size of a full screen scene's widget",
-        )),
         SceneError::ParamsRefused(violations) => {
             bad_request_status(intl, params_violations(intl, &violations))
         }
@@ -3026,9 +3011,6 @@ mod tests {
                     SceneError::CycleTooShort,
                     SceneError::OutOfBounds,
                     SceneError::Occupied,
-                    SceneError::FullScreenWidgetRemoved,
-                    SceneError::FullScreenWidgetMoved,
-                    SceneError::FullScreenWidgetResized,
                     SceneError::WidgetLacksSize(Uuid::nil()),
                 ]
                 .into_iter()
@@ -5015,26 +4997,24 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn unsupported_combined_scene_is_reported_before_running_capacity() {
+    async fn without_slots_a_full_size_widget_makes_its_scene_full_screen() {
         let mut fixture = preview_lifecycle_fixture(true, false).await;
         let service = Arc::get_mut(&mut fixture.service)
             .expect("BUG: fixture owns the only service reference");
         Arc::get_mut(&mut service.scenes)
             .expect("BUG: the service owns the only controller reference")
             .set_capabilities(bmc100_caps(None));
-        fill_active_widgets(&fixture, MAX_RUNNING_WIDGETS).await;
         let mut request = add_widget_request(&fixture);
         request.size = web::WidgetSize::Full.into();
 
-        let status = add_widget(&fixture.service, request)
+        add_widget(&fixture.service, request)
             .await
-            .expect_err("BUG: unsupported combined scene must be rejected");
+            .expect("BUG: a full screen scene needs no slots");
 
-        assert_eq!(status.code, ErrorCode::FailedPrecondition);
-        assert_eq!(
-            status.message.as_deref(),
-            Some("This device does not support combined scenes.")
-        );
+        let kind = fixture.config.read().await.scenes()[&fixture.scene_id]
+            .kind
+            .clone();
+        assert_eq!(kind, scene::SceneKind::Fullscreen);
         fixture.coordinator.shutdown_widget_manager().await;
     }
 

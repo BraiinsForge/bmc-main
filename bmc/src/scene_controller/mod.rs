@@ -89,12 +89,6 @@ pub(crate) enum SceneError {
     OutOfBounds,
     #[error("another widget is in the slot")]
     Occupied,
-    #[error("a full screen scene keeps its widget")]
-    FullScreenWidgetRemoved,
-    #[error("a full screen widget stays where it is")]
-    FullScreenWidgetMoved,
-    #[error("a full screen widget keeps its size")]
-    FullScreenWidgetResized,
     #[error("widget {0} is laid out twice")]
     WidgetTwice(WidgetId),
     #[error("widget {0} is laid out as another type")]
@@ -643,8 +637,8 @@ impl Drop for PreviewHold {
     }
 }
 
-/// What a saved layout makes its scene: full screen while a full size widget fills it,
-/// combined otherwise, an empty scene included.
+/// What a scene's widgets make it, whichever client laid them out: full screen while
+/// a full size widget fills it, combined otherwise, an empty scene included.
 fn kind_held_by<'a>(widgets: impl IntoIterator<Item = &'a Widget>) -> SceneKind {
     let filled = widgets
         .into_iter()

@@ -949,11 +949,6 @@
     "translation": "[Ƒȧȧīŀḗḗḓ ŧǿǿ şƈħḗḗḓŭŭŀḗḗ ŧħḗḗ ȧȧŀȧȧřḿ!]",
     "description": "Error when the device could not set up an alarm to ring at its time"
   },
-  "PwCjWKN6cR": {
-    "source": "A full screen widget cannot be resized.",
-    "translation": "[Ȧ ƒŭŭŀŀ şƈřḗḗḗḗƞ ẇīḓɠḗḗŧ ƈȧȧƞƞǿǿŧ ƀḗḗ řḗḗşīẑḗḗḓ.]",
-    "description": "Error when changing the size of a full screen scene's widget"
-  },
   "PwddTctIJq": {
     "source": "Ethernet is not connected, so Wi-Fi setup is required.",
     "translation": "[Ḗŧħḗḗřƞḗḗŧ īş ƞǿǿŧ ƈǿǿƞƞḗḗƈŧḗḗḓ, şǿǿ Ẇī-Ƒī şḗḗŧŭŭƥ īş řḗḗɋŭŭīřḗḗḓ.]",
@@ -1243,11 +1238,6 @@
     "source": "Enter the network's name.",
     "translation": "[Ḗƞŧḗḗř ŧħḗḗ ƞḗḗŧẇǿǿřķ'ş ƞȧȧḿḗḗ.]",
     "description": "Device-info Wi-Fi setup, the body of the dialog when a network typed in by hand was given no name"
-  },
-  "WavM3uFvMw": {
-    "source": "A full screen widget cannot be removed from its scene.",
-    "translation": "[Ȧ ƒŭŭŀŀ şƈřḗḗḗḗƞ ẇīḓɠḗḗŧ ƈȧȧƞƞǿǿŧ ƀḗḗ řḗḗḿǿǿṽḗḗḓ ƒřǿǿḿ īŧş şƈḗḗƞḗḗ.]",
-    "description": "Error when removing the only widget of a full screen scene"
   },
   "WjT+LdMYru": {
     "source": "Some of the fields are invalid.",
@@ -2363,11 +2353,6 @@
     "source": "Could not verify the credential.",
     "translation": "[Ƈǿǿŭŭŀḓ ƞǿǿŧ ṽḗḗřīƒẏ ŧħḗḗ ƈřḗḗḓḗḗƞŧīȧȧŀ.]",
     "description": "Error above the account form when the device could not check the token with its service, which may well be fine"
-  },
-  "xNe7wQhyYg": {
-    "source": "A full screen widget cannot be moved.",
-    "translation": "[Ȧ ƒŭŭŀŀ şƈřḗḗḗḗƞ ẇīḓɠḗḗŧ ƈȧȧƞƞǿǿŧ ƀḗḗ ḿǿǿṽḗḗḓ.]",
-    "description": "Error when changing the position of a full screen scene's widget"
   },
   "xNekicRf08": {
     "source": "This can't be undone.",

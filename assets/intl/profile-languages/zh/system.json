@@ -949,11 +949,6 @@
     "translation": "设置闹钟时间失败！",
     "description": "Error when the device could not set up an alarm to ring at its time"
   },
-  "PwCjWKN6cR": {
-    "source": "A full screen widget cannot be resized.",
-    "translation": "全屏小组件无法调整大小。",
-    "description": "Error when changing the size of a full screen scene's widget"
-  },
   "PwddTctIJq": {
     "source": "Ethernet is not connected, so Wi-Fi setup is required.",
     "translation": "未连接以太网，因此必须设置 Wi-Fi。",
@@ -1243,11 +1238,6 @@
     "source": "Enter the network's name.",
     "translation": "请输入网络名称。",
     "description": "Device-info Wi-Fi setup, the body of the dialog when a network typed in by hand was given no name"
-  },
-  "WavM3uFvMw": {
-    "source": "A full screen widget cannot be removed from its scene.",
-    "translation": "全屏小组件无法从其场景中移除。",
-    "description": "Error when removing the only widget of a full screen scene"
   },
   "WjT+LdMYru": {
     "source": "Some of the fields are invalid.",
@@ -2363,11 +2353,6 @@
     "source": "Could not verify the credential.",
     "translation": "无法验证凭据。",
     "description": "Error above the account form when the device could not check the token with its service, which may well be fine"
-  },
-  "xNe7wQhyYg": {
-    "source": "A full screen widget cannot be moved.",
-    "translation": "全屏小组件无法移动。",
-    "description": "Error when changing the position of a full screen scene's widget"
   },
   "xNekicRf08": {
     "source": "This can't be undone.",
