@@ -57,7 +57,7 @@ fn screen_asking(
         width: 1_280.0,
         height: 480.0,
         category,
-        categories: Category::offered(alarms),
+        categories: Category::offered(alarms, true),
         icons: ForgeIcons::default(),
         press: None,
         network,
@@ -65,6 +65,7 @@ fn screen_asking(
         alarms: &AlarmData::default(),
         alarm_list: &AlarmListView::default(),
         editor: None,
+        scenes: &crate::ui::settings::scenes::SceneData::default(),
         system: &SystemView::default(),
         confirm,
     }
@@ -175,7 +176,7 @@ fn system_page(system: &SystemView) -> Node {
         width: 1_280.0,
         height: 480.0,
         category: Category::System,
-        categories: Category::offered(true),
+        categories: Category::offered(true, true),
         icons: ForgeIcons::default(),
         press: None,
         network: network(),
@@ -183,6 +184,7 @@ fn system_page(system: &SystemView) -> Node {
         alarms: &AlarmData::default(),
         alarm_list: &AlarmListView::default(),
         editor: None,
+        scenes: &crate::ui::settings::scenes::SceneData::default(),
         system,
         confirm: None,
     }

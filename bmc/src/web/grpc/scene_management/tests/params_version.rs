@@ -25,22 +25,15 @@ use std::sync::Arc;
 
 use tokio::sync::RwLock;
 
-use super::{
-    RecordingCompositor, add_fullscreen_scene, add_widget, bmc100_caps, empty_secret_store,
-    fields_one, string_value, update_widget,
-};
-use crate::compositor::SlotGrid;
+use super::{add_fullscreen_scene, add_widget, fields_one, string_value, update_widget};
 use crate::config::ConfigHandle;
 use crate::scene;
-use crate::test_support::manifest::{
-    exact_viewport, param_key, string_param, widget_manifest, write_manifest,
-};
 use crate::web::grpc::scene_management::SceneManagementService;
 use crate::widget::Coordinator;
 use bmc_grpc::web;
 use bmc_widget_manifest::{ParamDefinition, ParamKey};
 
-const WIDGET_VERSION: semver::Version = semver::Version::new(1, 0, 0);
+const WIDGET_VERSION: semver::Version = crate::scene_controller::tests::WIDGET_VERSION;
 
 pub(super) struct Fixture {
     pub(super) service: SceneManagementService,
@@ -51,99 +44,27 @@ pub(super) struct Fixture {
     pub(super) uploads_dir: std::path::PathBuf,
 }
 
-/// A real package with a sleeping binary, since an added widget is spawned
-/// and the coordinator keeps retrying a binary that does not exist.
-fn write_stamp_package(
-    package: &std::path::Path,
-    params: impl IntoIterator<Item = (ParamKey, ParamDefinition)>,
-) -> uuid::Uuid {
-    std::fs::create_dir(package).expect("BUG: create widget package");
-    let widget_uid = uuid::Uuid::new_v4();
-    let mut manifest = widget_manifest(widget_uid, WIDGET_VERSION, 317, 238);
-    manifest.supported_viewports.push(exact_viewport(1280, 480));
-    manifest
-        .params
-        .insert(param_key("label"), string_param("old"));
-    manifest.params.extend(params);
-    write_manifest(package, &manifest);
-    crate::test_support::write_executable(
-        &package.join("widget"),
-        crate::test_support::SLEEPING_WIDGET,
-    );
-    widget_uid
-}
-
 /// Each test ends with `shutdown_widget_manager` to reap the package's widget.
 pub(super) async fn fixture() -> (tempfile::TempDir, Fixture) {
     fixture_with([]).await
 }
 
-/// [`fixture`] with `params` declared beside `label`.
+/// The scene controller's fixture, with `params` declared beside `label`, served to the web app.
 pub(super) async fn fixture_with(
     params: impl IntoIterator<Item = (ParamKey, ParamDefinition)>,
 ) -> (tempfile::TempDir, Fixture) {
-    let temp = tempfile::tempdir().expect("BUG: tempdir");
-    let widget_uid = write_stamp_package(&temp.path().join("widget-package"), params);
-    let uploads_dir = temp.path().join("uploads");
-    std::fs::create_dir(&uploads_dir).expect("BUG: create the uploads dir");
-
-    let config_path = temp.path().join("bmc-config.json");
-    let config = Arc::new(RwLock::new(
-        ConfigHandle::init(
-            config_path,
-            crate::config::ConfigDefaults::for_tests(bmc_platform::Product::Bmc100),
-        )
-        .await
-        .0,
-    ));
-
-    let widget_manager =
-        crate::widget::WidgetManager::init(vec![temp.path().to_path_buf()], false).await;
-    let registry = widget_manager.registry();
-    let upload_store = Arc::new(crate::uploads::UploadStore::new(
-        uploads_dir.clone(),
-        crate::uploads::UPLOADS_BUDGET_BYTES,
-    ));
-    let compositor: Arc<dyn crate::compositor::Compositor> =
-        Arc::new(RecordingCompositor::default());
-    let capabilities = bmc100_caps(Some(SlotGrid {
-        columns: 4,
-        rows: 2,
-    }));
-    let coordinator = Arc::new(Coordinator::new(
-        widget_manager,
-        compositor,
-        Some("test-display".to_owned()),
-        Arc::clone(&registry),
-        capabilities,
-        empty_secret_store().await,
-        Arc::clone(&upload_store),
-    ));
-
+    let (temp, scenes) = crate::scene_controller::tests::fixture_with(params).await;
     let (led_tx, _led_rx) = tokio::sync::mpsc::channel(16);
     let led_coordinator = crate::led_coordinator::spawn_led_coordinator(led_tx);
-    let service = SceneManagementService::new(
-        registry,
-        Arc::clone(&config),
-        empty_secret_store().await,
-        Arc::clone(&coordinator),
-        capabilities,
-        led_coordinator,
-        upload_store,
-    );
-
-    let scene = scene::Scene::combined();
-    let scene_id = scene.id;
-    config.write().await.scenes_mut().insert(scene_id, scene);
     (
         temp,
         Fixture {
-            service,
-            coordinator,
-            config,
-            widget_uid,
-            scene_id,
-            uploads_dir,
+            service: SceneManagementService::new(scenes.scenes, led_coordinator),
+            coordinator: scenes.coordinator,
+            config: scenes.config,
+            widget_uid: scenes.widget_uid,
+            scene_id: scenes.scene_id,
+            uploads_dir: scenes.uploads_dir,
         },
     )
 }

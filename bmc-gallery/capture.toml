@@ -675,6 +675,11 @@ scene = "bmc_gallery::overlays::settings_tray_bmc100::Alarm Editor"
 frames = 2
 
 [[shot]]
+name = "settings-tray-bmc100-scenes"
+scene = "bmc_gallery::overlays::settings_tray_bmc100::Scenes"
+frames = 2
+
+[[shot]]
 name = "settings-tray-bmm101"
 scene = "bmc_gallery::overlays::settings_tray_bmm101::Settings Tray"
 frames = 2

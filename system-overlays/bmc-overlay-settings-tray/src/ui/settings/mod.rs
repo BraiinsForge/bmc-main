@@ -25,6 +25,7 @@ pub mod alarms;
 pub mod clock;
 pub mod confirm;
 mod network;
+pub mod scenes;
 pub mod system;
 #[cfg(test)]
 mod tests;
@@ -76,19 +77,21 @@ pub enum Screen {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Category {
     Alarms,
+    Scenes,
     Network,
     System,
 }
 
 impl Category {
     /// The categories a compositor offers, in the column's order:
-    /// Alarms only where it lists alarms.
+    /// Alarms only where it lists alarms, Scenes only where it lists scenes.
     #[must_use]
-    pub fn offered(alarms: bool) -> &'static [Self] {
-        if alarms {
-            &[Self::Alarms, Self::Network, Self::System]
-        } else {
-            &[Self::Network, Self::System]
+    pub fn offered(alarms: bool, scenes: bool) -> &'static [Self] {
+        match (alarms, scenes) {
+            (true, true) => &[Self::Alarms, Self::Scenes, Self::Network, Self::System],
+            (true, false) => &[Self::Alarms, Self::Network, Self::System],
+            (false, true) => &[Self::Scenes, Self::Network, Self::System],
+            (false, false) => &[Self::Network, Self::System],
         }
     }
 
@@ -97,6 +100,7 @@ impl Category {
     pub fn key(self) -> &'static str {
         match self {
             Self::Alarms => "settings_alarms",
+            Self::Scenes => "settings_scenes",
             Self::Network => "settings_network",
             Self::System => "settings_system",
         }
@@ -104,7 +108,7 @@ impl Category {
 
     #[must_use]
     pub fn from_key(key: &str) -> Option<Self> {
-        [Self::Alarms, Self::Network, Self::System]
+        [Self::Alarms, Self::Scenes, Self::Network, Self::System]
             .into_iter()
             .find(|category| category.key() == key)
     }
@@ -115,6 +119,11 @@ impl Category {
                 intl,
                 default_message: "Alarms",
                 description: "Settings, the alarms category: its entry in the category list and its page's title",
+            ),
+            Self::Scenes => format_message!(
+                intl,
+                default_message: "Scenes",
+                description: "Settings, the scenes category: its entry in the category list and its page's title",
             ),
             Self::Network => format_message!(
                 intl,
@@ -142,6 +151,14 @@ pub struct ForgeIcons {
     pub cog: Option<SvgId>,
     pub delete: Option<SvgId>,
     pub ethernet: Option<SvgId>,
+    pub move_down: Option<SvgId>,
+    pub move_left: Option<SvgId>,
+    pub move_right: Option<SvgId>,
+    pub move_to_bottom: Option<SvgId>,
+    pub move_to_top: Option<SvgId>,
+    pub move_up: Option<SvgId>,
+    /// Scenes taking turns, as cards in a carousel.
+    pub scenes: Option<SvgId>,
     pub tag: Option<SvgId>,
     pub web: Option<SvgId>,
     pub wifi: Option<SvgId>,
@@ -165,6 +182,7 @@ pub struct SettingsScreen<'a> {
     pub alarm_list: &'a alarms::AlarmListView,
     /// The alarm editor, while it is open over the alarm list.
     pub editor: Option<&'a alarms::editor::EditorView>,
+    pub scenes: &'a scenes::SceneData,
     pub system: &'a system::SystemView,
     /// The question open over the page, if it asks about this one.
     pub confirm: Option<&'a confirm::ConfirmView>,
@@ -175,6 +193,9 @@ impl SettingsScreen<'_> {
     pub fn view(&self) -> Node {
         if let (Category::Alarms, Some(editor)) = (self.category, self.editor) {
             return alarms::editor::page(self, editor);
+        }
+        if let (Category::Scenes, Some(editor)) = (self.category, self.scenes.editor.as_ref()) {
+            return scenes::editor::page(self, editor);
         }
         let column_width = category_item::WIDTH;
         let pane_width = self.width - 2.0 * SCREEN_MARGIN - column_width - SCREEN_MARGIN;
@@ -244,9 +265,25 @@ impl SettingsScreen<'_> {
     /// The selected category's title and Close, over the pane.
     fn pane_bar(&self, width: f32) -> Node {
         let title = self.category.title(self.intl);
-        let action = match self.category {
-            Category::Alarms => alarms::header_action(self),
-            Category::Network | Category::System => None,
+        let alarm_action = (self.category == Category::Alarms)
+            .then(|| alarms::header_action(self))
+            .flatten();
+        let scene_actions = if self.category == Category::Scenes {
+            scenes::header_actions(self)
+        } else {
+            Vec::new()
+        };
+        let actions: Vec<_> = match self.category {
+            Category::Alarms => alarm_action
+                .as_ref()
+                .map(|action| action.button(self))
+                .into_iter()
+                .collect(),
+            Category::Scenes => scene_actions
+                .iter()
+                .map(|action| action.button(self))
+                .collect(),
+            Category::Network | Category::System => Vec::new(),
         };
         row(
             props!(width: width),
@@ -255,7 +292,7 @@ impl SettingsScreen<'_> {
                 HeaderBar {
                     back: None,
                     title: &title,
-                    action: action.as_ref().map(|action| action.button(self)),
+                    actions: &actions,
                     close: IconButton {
                         icon: self.icons.close,
                         availability: Availability::Enabled,
@@ -298,6 +335,7 @@ impl SettingsScreen<'_> {
     fn category_icon(&self, category: Category) -> Option<SvgId> {
         match category {
             Category::Alarms => self.icons.alarm,
+            Category::Scenes => self.icons.scenes,
             Category::Network => self.icons.wifi,
             Category::System => self.icons.cog,
         }
@@ -307,6 +345,7 @@ impl SettingsScreen<'_> {
     fn summary(&self, category: Category) -> Option<String> {
         match category {
             Category::Alarms => alarms::summary(self),
+            Category::Scenes => scenes::summary(self),
             Category::Network => Some(self.network.connection.name(self.intl)),
             Category::System => None,
         }
@@ -315,6 +354,7 @@ impl SettingsScreen<'_> {
     fn pane(&self, width: f32) -> Node {
         match self.category {
             Category::Alarms => alarms::page(self, width),
+            Category::Scenes => scenes::page(self, width),
             Category::Network => self.network.view(self, width),
             Category::System => system::page(self, width),
         }

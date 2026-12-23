@@ -28,9 +28,10 @@ use std::fmt::{Display, Formatter};
 use std::time::Duration;
 use uuid::Uuid;
 
+/// How much of the slot grid a widget takes, by the names the clients give it.
 #[derive(Copy, Clone, Debug, Serialize, Deserialize, Eq, PartialEq)]
 #[serde(rename_all = "snake_case")]
-pub(crate) enum WidgetSize {
+pub enum WidgetSize {
     Small,
     Medium,
     Large,
@@ -103,6 +104,27 @@ impl From<WidgetSize> for WidgetPlacement {
                 rows: 2,
             }),
             WidgetSize::Full => Self::Fullscreen,
+        }
+    }
+}
+
+/// A slot span no [`WidgetSize`] names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("no widget size spans these slots")]
+pub struct UnnamedSpan;
+
+impl TryFrom<&WidgetPlacement> for WidgetSize {
+    type Error = UnnamedSpan;
+
+    fn try_from(placement: &WidgetPlacement) -> Result<Self, Self::Error> {
+        match placement {
+            WidgetPlacement::Fullscreen => Ok(Self::Full),
+            WidgetPlacement::SlotSpan(span) => match (span.columns, span.rows) {
+                (1, 1) => Ok(Self::Small),
+                (2, 1) => Ok(Self::Medium),
+                (2, 2) => Ok(Self::Large),
+                _ => Err(UnnamedSpan),
+            },
         }
     }
 }

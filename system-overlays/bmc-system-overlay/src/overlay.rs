@@ -454,6 +454,174 @@ pub enum AlarmManagementRequest {
     },
 }
 
+/// A request an overlay wants to send over `deck_scene_management_v1`;
+/// each is answered by a fresh [`SystemOverlay::on_scenes`],
+/// and all but `List` then by [`SystemOverlay::on_scene_result`] under their serial.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SceneManagementRequest {
+    List,
+    SetEnabled {
+        serial: u32,
+        id: String,
+        enabled: bool,
+    },
+    /// Move a scene to a zero-based position in the cycling order.
+    Move {
+        serial: u32,
+        id: String,
+        to_index: u32,
+    },
+    /// Save the scene `id`, or a new one, holding exactly `widgets`,
+    /// whole or not at all; its result names the scene.
+    /// An existing scene is saved only while it is at `revision`,
+    /// as [`ListedScene::revision`] gave it; otherwise the result is
+    /// [`SceneOutcome::Conflict`].
+    Save {
+        serial: u32,
+        id: Option<String>,
+        revision: u32,
+        widgets: Vec<SavedWidget>,
+    },
+    Delete {
+        serial: u32,
+        id: String,
+    },
+}
+
+/// A widget of a scene to save: one it holds, named by `id`, or a new one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SavedWidget {
+    pub id: Option<String>,
+    /// As [`InstalledWidget::id`] names it.
+    pub widget_type: String,
+    pub size: WidgetSize,
+    pub row: u8,
+    pub col: u8,
+}
+
+/// How much of the slot grid a widget takes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WidgetSize {
+    /// One slot.
+    Small,
+    /// Two slots across.
+    Medium,
+    /// Two slots across and two down.
+    Large,
+    /// The whole screen.
+    Full,
+}
+
+impl WidgetSize {
+    /// Smallest first.
+    pub const ALL: [Self; 4] = [Self::Small, Self::Medium, Self::Large, Self::Full];
+
+    /// The columns and rows it spans on `grid`.
+    #[must_use]
+    pub const fn span(self, grid: SlotGrid) -> (u8, u8) {
+        match self {
+            Self::Small => (1, 1),
+            Self::Medium => (2, 1),
+            Self::Large => (2, 2),
+            Self::Full => (grid.columns, grid.rows),
+        }
+    }
+}
+
+/// The grid a combined scene is laid out on, as the compositor sends it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SlotGrid {
+    pub columns: u8,
+    pub rows: u8,
+}
+
+/// One of the device's scenes, as the compositor lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListedScene {
+    pub id: String,
+    /// Changes whenever its widgets or their places do; a save names it.
+    pub revision: u32,
+    /// In the scene's order.
+    pub widgets: Vec<ListedWidget>,
+    pub enabled: bool,
+    /// On screen now.
+    pub current: bool,
+}
+
+/// A widget placed in a listed scene.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListedWidget {
+    pub id: String,
+    /// As [`InstalledWidget::id`] names it.
+    pub widget_type: String,
+    /// Empty for a widget whose package is not installed.
+    pub name: String,
+    pub size: WidgetSize,
+    pub row: u8,
+    pub col: u8,
+}
+
+/// An installed widget, with the sizes it can be placed at.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InstalledWidget {
+    pub id: String,
+    pub name: String,
+    pub sizes: Vec<WidgetSize>,
+}
+
+/// How a scene request ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SceneOutcome {
+    Ok,
+    NotFound,
+    /// A preview is open or the widgets are reloading, so the same request may pass shortly.
+    Busy,
+    /// The device runs as many widgets as it can.
+    CapacityFull,
+    /// The scene changed since the revision the save named.
+    Conflict,
+    /// A widget the request names is not installed, or does not draw at its size.
+    Unavailable,
+    /// A widget is past the grid's edge, on another widget, or laid out twice.
+    Invalid,
+    /// Not done, for a reason the protocol does not name.
+    Failed,
+}
+
+/// The answer to the scene request sent under `serial`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SceneResult {
+    pub serial: u32,
+    pub outcome: SceneOutcome,
+    /// The scene a save saved.
+    pub scene: Option<String>,
+}
+
+/// An incoming `deck_scene_management_v1` event, queued in arrival order:
+/// the list that shows a change must reach the overlay before the answer that confirms it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum SceneManagementEvent {
+    SlotGrid(SlotGrid),
+    /// One complete list, and how many more widgets the device can run.
+    Installed(Vec<InstalledWidget>, usize),
+    /// One complete list.
+    Scenes(Vec<ListedScene>),
+    Result(SceneResult),
+}
+
+impl SceneManagementEvent {
+    pub(crate) fn deliver(self, overlay: &mut dyn SystemOverlay) {
+        match self {
+            Self::SlotGrid(grid) => overlay.on_slot_grid(grid),
+            Self::Installed(widgets, widget_room) => {
+                overlay.on_installed_widgets(&widgets, widget_room);
+            }
+            Self::Scenes(scenes) => overlay.on_scenes(&scenes),
+            Self::Result(result) => overlay.on_scene_result(result),
+        }
+    }
+}
+
 /// One of the device's alarms, as the compositor lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListedAlarm {
@@ -1366,6 +1534,36 @@ pub trait SystemOverlay {
     /// The alarm management requests made since the last drain,
     /// those made during this pass's render included. Default: none.
     fn drain_alarm_management_requests(&mut self) -> Vec<AlarmManagementRequest> {
+        Vec::new()
+    }
+
+    /// Whether this overlay binds `deck_scene_management_v1`.
+    /// `false` (default) means the framework neither binds it
+    /// nor passes on its events and requests.
+    fn uses_scene_management(&self) -> bool {
+        false
+    }
+
+    /// The grid a combined scene is laid out on, once on bind,
+    /// ahead of any list. Default: no-op.
+    fn on_slot_grid(&mut self, _grid: SlotGrid) {}
+
+    /// The device's complete scene list in cycling order, replacing the previous one:
+    /// on bind, after every change to the scenes or the installed widgets,
+    /// whoever made it, and whenever the scene on screen changes,
+    /// before `tick`. Default: no-op.
+    fn on_scenes(&mut self, _scenes: &[ListedScene]) {}
+
+    /// The installed widgets, replacing the previous list, and how many more widgets
+    /// the device can run, ahead of each scene list. Default: no-op.
+    fn on_installed_widgets(&mut self, _widgets: &[InstalledWidget], _widget_room: usize) {}
+
+    /// The answer to a scene request, after the list it caused. Default: no-op.
+    fn on_scene_result(&mut self, _result: SceneResult) {}
+
+    /// The scene management requests made since the last drain,
+    /// those made during this pass's render included. Default: none.
+    fn drain_scene_management_requests(&mut self) -> Vec<SceneManagementRequest> {
         Vec::new()
     }
 

@@ -42,7 +42,8 @@ use super::{
 use bmc::compositor::{
     AccessPointInfo, ActiveScene, AlarmCommand, AlarmListItem, AlarmManagementCommand,
     AlarmOutcome, AlarmTicket, Compositor, CompositorError, CompositorEvent, DeclineReason,
-    DeviceInfoCommand, InstanceId, LedRequestStatusEvent, SceneLayout, SettingsCommand,
+    DeviceInfoCommand, InstalledWidgetItem, InstanceId, LedRequestStatusEvent, SceneLayout,
+    SceneListItem, SceneManagementCommand, SceneOutcome, SceneTicket, SettingsCommand,
     SetupProgress, WidgetAction, WidgetInstanceKey, WidgetRegistration, WifiJoinAnswer, WifiJoinId,
     WifiScanAnswer, WifiSetupCommand,
 };
@@ -263,7 +264,9 @@ pub struct EglCompositor {
     alarm_tx: mpsc::UnboundedSender<AlarmCommand>,
     alarm_rx: Mutex<Option<mpsc::UnboundedReceiver<AlarmCommand>>>,
     alarm_management_tx: mpsc::UnboundedSender<AlarmManagementCommand>,
+    scene_management_tx: mpsc::UnboundedSender<SceneManagementCommand>,
     alarm_management_rx: Mutex<Option<mpsc::UnboundedReceiver<AlarmManagementCommand>>>,
+    scene_management_rx: Mutex<Option<mpsc::UnboundedReceiver<SceneManagementCommand>>>,
     wifi_setup_tx: mpsc::UnboundedSender<WifiSetupCommand>,
     wifi_setup_rx: Mutex<Option<mpsc::UnboundedReceiver<WifiSetupCommand>>>,
     device_info_tx: mpsc::UnboundedSender<DeviceInfoCommand>,
@@ -338,6 +341,7 @@ impl EglCompositor {
         let (settings_tx, settings_rx) = mpsc::unbounded_channel();
         let (alarm_tx, alarm_rx) = mpsc::unbounded_channel();
         let (alarm_management_tx, alarm_management_rx) = mpsc::unbounded_channel();
+        let (scene_management_tx, scene_management_rx) = mpsc::unbounded_channel();
         let (wifi_setup_tx, wifi_setup_rx) = mpsc::unbounded_channel();
         let (device_info_tx, device_info_rx) = mpsc::unbounded_channel();
 
@@ -357,7 +361,9 @@ impl EglCompositor {
             alarm_tx,
             alarm_rx: Mutex::new(Some(alarm_rx)),
             alarm_management_tx,
+            scene_management_tx,
             alarm_management_rx: Mutex::new(Some(alarm_management_rx)),
+            scene_management_rx: Mutex::new(Some(scene_management_rx)),
             wifi_setup_tx,
             wifi_setup_rx: Mutex::new(Some(wifi_setup_rx)),
             device_info_tx,
@@ -417,6 +423,7 @@ impl EglCompositor {
         settings_tx: mpsc::UnboundedSender<SettingsCommand>,
         alarm_tx: mpsc::UnboundedSender<AlarmCommand>,
         alarm_management_tx: mpsc::UnboundedSender<AlarmManagementCommand>,
+        scene_management_tx: mpsc::UnboundedSender<SceneManagementCommand>,
         wifi_setup_tx: mpsc::UnboundedSender<WifiSetupCommand>,
         device_info_tx: mpsc::UnboundedSender<DeviceInfoCommand>,
         status_rx: mpsc::UnboundedReceiver<LedRequestStatusEvent>,
@@ -582,6 +589,7 @@ impl EglCompositor {
             settings_tx,
             alarm_tx,
             alarm_management_tx,
+            scene_management_tx,
             wifi_setup_tx,
             device_info_tx,
             status_rx,
@@ -1116,6 +1124,7 @@ struct AppState {
     settings_tx: mpsc::UnboundedSender<SettingsCommand>,
     alarm_tx: mpsc::UnboundedSender<AlarmCommand>,
     alarm_management_tx: mpsc::UnboundedSender<AlarmManagementCommand>,
+    scene_management_tx: mpsc::UnboundedSender<SceneManagementCommand>,
     wifi_setup_tx: mpsc::UnboundedSender<WifiSetupCommand>,
     device_info_tx: mpsc::UnboundedSender<DeviceInfoCommand>,
     status_rx: mpsc::UnboundedReceiver<LedRequestStatusEvent>,
@@ -2698,6 +2707,28 @@ fn handle_command(state: &mut AppState, cmd: CompositorCommand) {
         CompositorCommand::SetPackagesVersion { version } => {
             state.compositor.platform.set_packages_version(version);
         }
+        CompositorCommand::SetScenes { scenes } => {
+            state.compositor.scene_management.set_scenes(scenes);
+        }
+        CompositorCommand::SetInstalledWidgets {
+            widgets,
+            widget_room,
+        } => {
+            state
+                .compositor
+                .scene_management
+                .set_installed_widgets(widgets, widget_room);
+        }
+        CompositorCommand::AnswerSceneRequest {
+            ticket,
+            outcome,
+            scene_id,
+        } => {
+            state
+                .compositor
+                .scene_management
+                .scene_result(ticket, outcome, scene_id);
+        }
         CompositorCommand::SetAlarms { alarms } => {
             state.compositor.alarm_management.set_alarms(alarms);
         }
@@ -2923,6 +2954,13 @@ fn process_protocol_events(state: &mut AppState) {
         }
     }
 
+    for cmd in state.compositor.scene_management.drain_commands() {
+        if let Err(e) = state.scene_management_tx.send(cmd) {
+            tracing::error!(?e, "dropped scene request: handler receiver closed");
+            state.compositor.scene_management.refuse_undelivered(&e.0);
+        }
+    }
+
     for cmd in state.compositor.alarm_management.drain_commands() {
         if let Err(e) = state.alarm_management_tx.send(cmd) {
             tracing::error!(?e, "dropped alarm change: handler receiver closed");
@@ -3005,6 +3043,7 @@ impl Compositor for EglCompositor {
         let settings_tx = self.settings_tx.clone();
         let alarm_tx = self.alarm_tx.clone();
         let alarm_management_tx = self.alarm_management_tx.clone();
+        let scene_management_tx = self.scene_management_tx.clone();
         let wifi_setup_tx = self.wifi_setup_tx.clone();
         let device_info_tx = self.device_info_tx.clone();
         let status_rx = self
@@ -3036,6 +3075,7 @@ impl Compositor for EglCompositor {
                     settings_tx,
                     alarm_tx,
                     alarm_management_tx,
+                    scene_management_tx,
                     wifi_setup_tx,
                     device_info_tx,
                     status_rx,
@@ -3247,6 +3287,40 @@ impl Compositor for EglCompositor {
             .map_err(|e| CompositorError::SendError(e.to_string()))
     }
 
+    fn broadcast_scenes(&self, scenes: Vec<SceneListItem>) -> Result<(), CompositorError> {
+        self.command_tx
+            .send(CompositorCommand::SetScenes { scenes })
+            .map_err(|e| CompositorError::SendError(e.to_string()))
+    }
+
+    fn broadcast_installed_widgets(
+        &self,
+        widgets: Vec<InstalledWidgetItem>,
+        widget_room: usize,
+    ) -> Result<(), CompositorError> {
+        self.command_tx
+            .send(CompositorCommand::SetInstalledWidgets {
+                widgets,
+                widget_room,
+            })
+            .map_err(|e| CompositorError::SendError(e.to_string()))
+    }
+
+    fn answer_scene_request(
+        &self,
+        ticket: SceneTicket,
+        outcome: SceneOutcome,
+        scene_id: Option<String>,
+    ) -> Result<(), CompositorError> {
+        self.command_tx
+            .send(CompositorCommand::AnswerSceneRequest {
+                ticket,
+                outcome,
+                scene_id,
+            })
+            .map_err(|e| CompositorError::SendError(e.to_string()))
+    }
+
     fn broadcast_alarms(&self, alarms: Vec<AlarmListItem>) -> Result<(), CompositorError> {
         self.command_tx
             .send(CompositorCommand::SetAlarms { alarms })
@@ -3382,6 +3456,14 @@ impl Compositor for EglCompositor {
             .expect("BUG: alarm_rx lock poisoned")
             .take()
             .expect("BUG: alarm_receiver already taken")
+    }
+
+    fn scene_management_receiver(&self) -> mpsc::UnboundedReceiver<SceneManagementCommand> {
+        self.scene_management_rx
+            .lock()
+            .expect("BUG: scene_management_rx lock poisoned")
+            .take()
+            .expect("BUG: scene_management_receiver already taken")
     }
 
     fn alarm_management_receiver(&self) -> mpsc::UnboundedReceiver<AlarmManagementCommand> {

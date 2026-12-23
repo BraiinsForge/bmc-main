@@ -42,6 +42,7 @@ pub(crate) fn ripples(key: &str) -> bool {
             | ui::main_page::CONTINUE_SETUP_KEY
     ) || Category::from_key(key).is_some()
         || alarms::Alarms::ripples(key)
+        || crate::scenes::Scenes::ripples(key)
 }
 
 /// The fixed point the library's motion values count their time from.

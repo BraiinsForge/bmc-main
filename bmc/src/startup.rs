@@ -40,6 +40,7 @@ use crate::initial_setup::{InitSetupState, InitialSetup, Uplink};
 use crate::led::{LedController, run_led_state_task};
 use crate::led_coordinator::LedCoordinatorHandle;
 use crate::manager::{BmcManager, BmcState, UpgradeMarker};
+use crate::scene_controller::SceneController;
 use crate::secret_store::SecretStoreHandle;
 use crate::sound::SoundController;
 use crate::system_manager::{ScreenRequest, SystemManager};
@@ -792,7 +793,7 @@ where
     alarm_backend: AlarmBackend,
     hardware_capabilities: HardwareCapabilities,
     upgrade_route: boser::UpgradeRoute,
-    upload_store: Arc<crate::uploads::UploadStore>,
+    scene_controller: Arc<SceneController>,
     upload_collector: Arc<crate::uploads::UploadCollector>,
 }
 
@@ -1152,6 +1153,21 @@ where
             )
         };
 
+        let scene_controller = Arc::new(SceneController::new(
+            widget_registry.clone(),
+            config_handle.clone(),
+            secret_store.clone(),
+            widget_coordinator.clone(),
+            hardware_capabilities,
+            Arc::clone(&upload_store),
+        ));
+        // The compositor advertises scene management only where the display has a slot grid.
+        if hardware_capabilities.slot_grid.is_some() {
+            crate::scene_management::spawn_scene_management(
+                compositor.clone(),
+                Arc::clone(&scene_controller),
+            );
+        }
         crate::widget::action_handler::spawn_action_handler(
             crate::widget::action_handler::CompositorIo {
                 action_rx: compositor.action_receiver(),
@@ -1310,7 +1326,7 @@ where
             alarm_backend,
             hardware_capabilities,
             upgrade_route,
-            upload_store,
+            scene_controller,
             upload_collector,
             upload_gc_task,
         })
@@ -1336,14 +1352,13 @@ where
             self.initial_setup,
             self.led_controller,
             self.widget_registry,
-            self.widget_coordinator,
+            self.scene_controller,
             self.led_coordinator,
             self.system_manager,
             self.sound_controller,
             self.alarm_backend.controller(),
             self.hardware_capabilities,
             self.upgrade_route,
-            Arc::clone(&self.upload_store),
             self.upload_collector,
         );
 

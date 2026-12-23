@@ -74,6 +74,16 @@
     "translation": "[Ɓŭŭīŀḓīƞɠ]",
     "description": "Upgrade overlay, short title before a percentage on a small display: building packages"
   },
+  "/Xr+NAC3sG": {
+    "source": "Full screen",
+    "translation": "[Ƒŭŭŀŀ şƈřḗḗḗḗƞ]",
+    "description": "Scene editor, under the name of a full-screen scene's widget in the drawing of the screen: its size"
+  },
+  "/bCPkz4zMU": {
+    "source": "Small <dim>1×1</dim>",
+    "translation": "[Şḿȧȧŀŀ <dim>1×1</dim>]",
+    "description": "Scene editor, a widget size: one slot across and one down, an eighth of the screen; <dim> marks the slots across and down, drawn lighter, and may move"
+  },
   "/bog61Qqsv": {
     "source": "Must be a number",
     "translation": "[Ḿŭŭşŧ ƀḗḗ ȧȧ ƞŭŭḿƀḗḗř]",
@@ -99,6 +109,11 @@
     "translation": "[Ŧħḗḗ ƥȧȧşşẇǿǿřḓ ƒǿǿř {ssid} ẇȧȧş řḗḗĵḗḗƈŧḗḗḓ.]",
     "description": "Error when connecting to a Wi-Fi network with a wrong password; ssid is the network's name"
   },
+  "0EAjZpqv3A": {
+    "source": "Cancel",
+    "translation": "[Ƈȧȧƞƈḗḗŀ]",
+    "description": "Scene editor, the widget picker: the button that closes it without placing a widget"
+  },
   "0ViOu7TUpW": {
     "source": "This alarm was changed in the web app while you were editing it.",
     "translation": "[Ŧħīş ȧȧŀȧȧřḿ ẇȧȧş ƈħȧȧƞɠḗḗḓ īƞ ŧħḗḗ ẇḗḗƀ ȧȧƥƥ ẇħīŀḗḗ ẏǿǿŭŭ ẇḗḗřḗḗ ḗḗḓīŧīƞɠ īŧ.]",
@@ -113,6 +128,11 @@
     "source": "Failed to save the temperature unit!",
     "translation": "[Ƒȧȧīŀḗḗḓ ŧǿǿ şȧȧṽḗḗ ŧħḗḗ ŧḗḗḿƥḗḗřȧȧŧŭŭřḗḗ ŭŭƞīŧ!]",
     "description": "Error when the device could not store whether it shows Celsius or Fahrenheit"
+  },
+  "12nEJfw92F": {
+    "source": "Medium · 2×1",
+    "translation": "[Ḿḗḗḓīŭŭḿ · 2×1]",
+    "description": "Scene editor, under a placed widget's name in the drawing of the screen: its size, two slots across and one down"
   },
   "1KxN6IjflZ": {
     "source": "This language is not available on this device.",
@@ -133,6 +153,11 @@
     "source": "{count, plural, one {Must be at most {count} character} other {Must be at most {count} characters}}",
     "translation": "[{count, plural, one {Ḿŭŭşŧ ƀḗḗ ȧȧŧ ḿǿǿşŧ {count} ƈħȧȧřȧȧƈŧḗḗř} other {Ḿŭŭşŧ ƀḗḗ ȧȧŧ ḿǿǿşŧ {count} ƈħȧȧřȧȧƈŧḗḗřş}}]",
     "description": "Error under a widget text setting; count is the longest allowed"
+  },
+  "1cAlqopkfu": {
+    "source": "Choose a widget",
+    "translation": "[Ƈħǿǿǿǿşḗḗ ȧȧ ẇīḓɠḗḗŧ]",
+    "description": "Scene editor, the title over the installed widgets, one of which goes in the free space tapped"
   },
   "1cXvAKA3/1": {
     "source": "Invalid sound!",
@@ -294,6 +319,11 @@
     "translation": "[Ƒȧȧīŀḗḗḓ ŧǿǿ şḗḗŧ ŧīḿḗḗẑǿǿƞḗḗ!]",
     "description": "Error when the device could not apply the chosen timezone"
   },
+  "5gtqzUid3E": {
+    "source": "Delete",
+    "translation": "[Ḓḗḗŀḗḗŧḗḗ]",
+    "description": "Scene editor, asked whether to delete the scene: the button that deletes it and its widgets"
+  },
   "5kQYXsPgl4": {
     "source": "Waiting for Wi-Fi connection",
     "translation": "[Ẇȧȧīŧīƞɠ ƒǿǿř Ẇī-Ƒī ƈǿǿƞƞḗḗƈŧīǿǿƞ]",
@@ -354,6 +384,11 @@
     "translation": "[{page}/{count}]",
     "description": "Settings › Alarms, between the alarm list's up and down arrows: the page shown and how many there are, such as 2/3; page and count are whole numbers"
   },
+  "7g6mL/J+Xr": {
+    "source": "Cancel",
+    "translation": "[Ƈȧȧƞƈḗḗŀ]",
+    "description": "Scene editor, asked whether to delete the scene: the button that keeps it"
+  },
   "7ggyx5LkEZ": {
     "source": "Failed to read the network settings!",
     "translation": "[Ƒȧȧīŀḗḗḓ ŧǿǿ řḗḗȧȧḓ ŧħḗḗ ƞḗḗŧẇǿǿřķ şḗḗŧŧīƞɠş!]",
@@ -408,6 +443,11 @@
     "source": "The new alarm won't be added.",
     "translation": "[Ŧħḗḗ ƞḗḗẇ ȧȧŀȧȧřḿ ẇǿǿƞ'ŧ ƀḗḗ ȧȧḓḓḗḗḓ.]",
     "description": "Asked when the alarm editor is closed on a new alarm that is not saved yet, under the question"
+  },
+  "9+i/TfrqX7": {
+    "source": "{count, plural, one {{count} scene in rotation} other {All {count} in rotation}}",
+    "translation": "[{count, plural, one {{count} şƈḗḗƞḗḗ īƞ řǿǿŧȧȧŧīǿǿƞ} other {Ȧŀŀ {count} īƞ řǿǿŧȧȧŧīǿǿƞ}}]",
+    "description": "Settings, under Scenes in the category list when every scene takes its turn on screen; count is how many scenes the Deck has"
   },
   "9552cBcduS": {
     "source": "Widget package rejected: \"{path}\" must be executable.",
@@ -469,6 +509,21 @@
     "translation": "[Ƈǿǿƞŧīƞŭŭḗḗ ẇīŧħ ḓḗḗƒȧȧŭŭŀŧş]",
     "description": "Device-info setup, a button on the settings step that finishes the setup on the device itself, keeping the settings it already has, instead of in a web browser; keep it short"
   },
+  "AKPs1HdVyD": {
+    "source": "{count, plural, other {{on} of {count} in rotation}}",
+    "translation": "[{count, plural, other {{on} ǿǿƒ {count} īƞ řǿǿŧȧȧŧīǿǿƞ}}]",
+    "description": "Settings, under Scenes in the category list: how many of the Deck's scenes take their turn on screen; on and count are whole numbers"
+  },
+  "AhqbIuEic/": {
+    "source": "Done",
+    "translation": "[Ḓǿǿƞḗḗ]",
+    "description": "Settings › Scenes, the button beside the title that leaves reorder mode"
+  },
+  "AqB/P96OcF": {
+    "source": "Delete this empty scene?",
+    "translation": "[Ḓḗḗŀḗḗŧḗḗ ŧħīş ḗḗḿƥŧẏ şƈḗḗƞḗḗ?]",
+    "description": "Scene editor, the question beside Delete and Cancel after Delete scene was tapped on a scene with no installed widget"
+  },
   "BD5it9Z4Fq": {
     "source": "{hours} {minutes}",
     "translation": "[{hours} {minutes}]",
@@ -479,6 +534,11 @@
     "translation": "[Şḗḗŧŧīƞɠş]",
     "description": "Settings tray, the button at the top of the main page that opens Settings"
   },
+  "BhG3TLwTmh": {
+    "source": "Delete the scene with {widgets}?",
+    "translation": "[Ḓḗḗŀḗḗŧḗḗ ŧħḗḗ şƈḗḗƞḗḗ ẇīŧħ {widgets}?]",
+    "description": "Scene editor, the question beside Delete and Cancel after Delete scene was tapped; widgets names the scene's widgets as the scene list does, such as \"Clock, Weather +2 more\""
+  },
   "BsQpa08si4": {
     "source": "Color is required for this effect type.",
     "translation": "[Ƈǿǿŀǿǿř īş řḗḗɋŭŭīřḗḗḓ ƒǿǿř ŧħīş ḗḗƒƒḗḗƈŧ ŧẏƥḗḗ.]",
@@ -488,6 +548,11 @@
     "source": "Couldn't restart. Try again.",
     "translation": "[Ƈǿǿŭŭŀḓƞ'ŧ řḗḗşŧȧȧřŧ. Ŧřẏ ȧȧɠȧȧīƞ.]",
     "description": "Asked before Settings restarts the Deck, in place of the text under the question once the Deck did not restart"
+  },
+  "C8rl1w9kda": {
+    "source": "Scenes",
+    "translation": "[Şƈḗḗƞḗḗş]",
+    "description": "Settings, the scenes category: its entry in the category list and its page's title"
   },
   "C9S9Si98Va": {
     "source": "Invalid ID!",
@@ -549,6 +614,11 @@
     "translation": "[Řḗḗşŧȧȧřŧīƞɠ ŧħḗḗ ḓḗḗṽīƈḗḗ…]",
     "description": "Settings tray notice title after the restart hold completed"
   },
+  "EEh3965+Co": {
+    "source": "Up",
+    "translation": "[Ŭƥ]",
+    "description": "Settings › Scenes in reorder mode, the button that moves the selected scene one place earlier in the order"
+  },
   "EMSnOHa7GF": {
     "source": "No alarms",
     "translation": "[Ƞǿǿ ȧȧŀȧȧřḿş]",
@@ -568,6 +638,11 @@
     "source": "Failed to log out!",
     "translation": "[Ƒȧȧīŀḗḗḓ ŧǿǿ ŀǿǿɠ ǿǿŭŭŧ!]",
     "description": "Error when the device could not end the session after the user chose to log out"
+  },
+  "EeBmol+tVn": {
+    "source": "Adding…",
+    "translation": "[Ȧḓḓīƞɠ…]",
+    "description": "Scene editor on a new scene, the Add button while the Deck adds the scene"
   },
   "EgohaeVxCG": {
     "source": "Failed to change automatic updates!",
@@ -674,6 +749,11 @@
     "translation": "[Ƈǿǿƞƞḗḗƈŧḗḗḓ ƀŭŭŧ ƞǿǿŧħīƞɠ ħȧȧƥƥḗḗƞş?]",
     "description": "Device-info setup, first line of the headline above the QR code"
   },
+  "GrFrYi63i6": {
+    "source": "Full screen",
+    "translation": "[Ƒŭŭŀŀ şƈřḗḗḗḗƞ]",
+    "description": "Scene editor, a widget size: the whole screen"
+  },
   "GyqsvqeN4a": {
     "source": "Turning off…",
     "translation": "[Ŧŭŭřƞīƞɠ ǿǿƒƒ…]",
@@ -684,6 +764,11 @@
     "translation": "[{value} īş ƞǿǿŧ ȧȧ ṽȧȧŀīḓ ĪƤṽ4.]",
     "description": "Error under a network address field; value is what was typed"
   },
+  "H67z4i0D0J": {
+    "source": "Not installed",
+    "translation": "[Ƞǿǿŧ īƞşŧȧȧŀŀḗḗḓ]",
+    "description": "Scene editor, the name shown for a placed widget whose package is no longer on the Deck"
+  },
   "HfwpNDwXu6": {
     "source": "Failed to save the date format!",
     "translation": "[Ƒȧȧīŀḗḗḓ ŧǿǿ şȧȧṽḗḗ ŧħḗḗ ḓȧȧŧḗḗ ƒǿǿřḿȧȧŧ!]",
@@ -693,6 +778,11 @@
     "source": "Back",
     "translation": "[Ɓȧȧƈķ]",
     "description": "Device-info Wi-Fi setup, a button that leaves the security picker for the form unchanged; keep it short"
+  },
+  "HkFRh40zVN": {
+    "source": "Large · 2×2",
+    "translation": "[Ŀȧȧřɠḗḗ · 2×2]",
+    "description": "Scene editor, under a placed widget's name in the drawing of the screen: its size, two slots across and two down"
   },
   "HsiwpZhFtX": {
     "source": "Can't restart now",
@@ -754,6 +844,11 @@
     "translation": "[{page} / {count}]",
     "description": "Device-info Wi-Fi list, between the pager's arrows: the page shown and how many pages there are"
   },
+  "JO0AIpeBIZ": {
+    "source": "A widget here is no longer installed or can't be this size. Change it and try again.",
+    "translation": "[Ȧ ẇīḓɠḗḗŧ ħḗḗřḗḗ īş ƞǿǿ ŀǿǿƞɠḗḗř īƞşŧȧȧŀŀḗḗḓ ǿǿř ƈȧȧƞ'ŧ ƀḗḗ ŧħīş şīẑḗḗ. Ƈħȧȧƞɠḗḗ īŧ ȧȧƞḓ ŧřẏ ȧȧɠȧȧīƞ.]",
+    "description": "Scene editor, in the bar for a few seconds after a save was refused because one of the scene's widgets was uninstalled meanwhile or does not draw at the size chosen"
+  },
   "JaclmV/9sO": {
     "source": "Must be an absolute path",
     "translation": "[Ḿŭŭşŧ ƀḗḗ ȧȧƞ ȧȧƀşǿǿŀŭŭŧḗḗ ƥȧȧŧħ]",
@@ -763,6 +858,16 @@
     "source": "Complete the setup{br}by accessing",
     "translation": "[Ƈǿǿḿƥŀḗḗŧḗḗ ŧħḗḗ şḗḗŧŭŭƥ{br}ƀẏ ȧȧƈƈḗḗşşīƞɠ]",
     "description": "Device-info setup title above the device address; {br} is the line break between its two lines"
+  },
+  "Jg62yQaOUu": {
+    "source": "New scene",
+    "translation": "[Ƞḗḗẇ şƈḗḗƞḗḗ]",
+    "description": "Settings › Scenes, the button beside the title that opens the editor on a new scene"
+  },
+  "JhzxIGozVv": {
+    "source": "Now",
+    "translation": "[Ƞǿǿẇ]",
+    "description": "Settings › Scenes, a small label beside the scene on screen at the moment"
   },
   "JkfoKLzFy/": {
     "source": "{hours, plural, one {{hours} hour} other {{hours} hours}} {minutes, plural, one {{minutes} minute} other {{minutes} minutes}} ago",
@@ -828,6 +933,11 @@
     "source": "The upload ended before the archive was complete.",
     "translation": "[Ŧħḗḗ ŭŭƥŀǿǿȧȧḓ ḗḗƞḓḗḗḓ ƀḗḗƒǿǿřḗḗ ŧħḗḗ ȧȧřƈħīṽḗḗ ẇȧȧş ƈǿǿḿƥŀḗḗŧḗḗ.]",
     "description": "Error when a widget package upload broke off midway"
+  },
+  "LhztvsMERG": {
+    "source": "Delete scene",
+    "translation": "[Ḓḗḗŀḗḗŧḗḗ şƈḗḗƞḗḗ]",
+    "description": "Scene editor, the bar of the scene: the button that asks whether to delete the scene"
   },
   "LloWt957Ez": {
     "source": "This slot does not exist!",
@@ -944,15 +1054,15 @@
     "translation": "[Ȧƈŧīṽȧȧŧīƞɠ]",
     "description": "Upgrade overlay, short title before a percentage on a small display: activating packages"
   },
+  "PWPZKdWA2q": {
+    "source": "Delete widget",
+    "translation": "[Ḓḗḗŀḗḗŧḗḗ ẇīḓɠḗḗŧ]",
+    "description": "Scene editor, the bar of a tapped widget: the button that takes the widget out of the scene"
+  },
   "PbuJa42pVy": {
     "source": "Failed to schedule the alarm!",
     "translation": "[Ƒȧȧīŀḗḗḓ ŧǿǿ şƈħḗḗḓŭŭŀḗḗ ŧħḗḗ ȧȧŀȧȧřḿ!]",
     "description": "Error when the device could not set up an alarm to ring at its time"
-  },
-  "PwCjWKN6cR": {
-    "source": "A full screen widget cannot be resized.",
-    "translation": "[Ȧ ƒŭŭŀŀ şƈřḗḗḗḗƞ ẇīḓɠḗḗŧ ƈȧȧƞƞǿǿŧ ƀḗḗ řḗḗşīẑḗḗḓ.]",
-    "description": "Error when changing the size of a full screen scene's widget"
   },
   "PwddTctIJq": {
     "source": "Ethernet is not connected, so Wi-Fi setup is required.",
@@ -979,10 +1089,20 @@
     "translation": "[Ƥȧȧşşẇǿǿřḓ]",
     "description": "Device-info Wi-Fi setup, the label of the form's row for the password of the network typed in by hand"
   },
+  "QJgxbXJvx3": {
+    "source": "Large <dim>2×2</dim>",
+    "translation": "[Ŀȧȧřɠḗḗ <dim>2×2</dim>]",
+    "description": "Scene editor, a widget size: two slots across and two down, half the screen; <dim> marks the slots across and down, drawn lighter, and may move"
+  },
   "QOg9GHpuiu": {
     "source": "Invalid time!",
     "translation": "[Īƞṽȧȧŀīḓ ŧīḿḗḗ!]",
     "description": "Error under an alarm's time field when it is not a time of day"
+  },
+  "QU12KuwKDm": {
+    "source": "Small · 1×1",
+    "translation": "[Şḿȧȧŀŀ · 1×1]",
+    "description": "Scene editor, under a placed widget's name in the drawing of the screen: its size, one slot across and one down"
   },
   "QwaVGAL8KH": {
     "source": "Reconfigure Wi-Fi",
@@ -1098,6 +1218,11 @@
     "source": "Incorrect current password!",
     "translation": "[Īƞƈǿǿřřḗḗƈŧ ƈŭŭřřḗḗƞŧ ƥȧȧşşẇǿǿřḓ!]",
     "description": "Error under the current password field when changing or removing the password"
+  },
+  "TSGSetTlev": {
+    "source": "The Deck runs as many widgets as it can. Remove one from another scene first.",
+    "translation": "[Ŧħḗḗ Ḓḗḗƈķ řŭŭƞş ȧȧş ḿȧȧƞẏ ẇīḓɠḗḗŧş ȧȧş īŧ ƈȧȧƞ. Řḗḗḿǿǿṽḗḗ ǿǿƞḗḗ ƒřǿǿḿ ȧȧƞǿǿŧħḗḗř şƈḗḗƞḗḗ ƒīřşŧ.]",
+    "description": "Scene editor, in the bar for a few seconds after a widget could not be added because the Deck already runs as many widgets as it can"
   },
   "TSsTbYxGkT": {
     "source": "Boser rejected the session.",
@@ -1244,11 +1369,6 @@
     "translation": "[Ḗƞŧḗḗř ŧħḗḗ ƞḗḗŧẇǿǿřķ'ş ƞȧȧḿḗḗ.]",
     "description": "Device-info Wi-Fi setup, the body of the dialog when a network typed in by hand was given no name"
   },
-  "WavM3uFvMw": {
-    "source": "A full screen widget cannot be removed from its scene.",
-    "translation": "[Ȧ ƒŭŭŀŀ şƈřḗḗḗḗƞ ẇīḓɠḗḗŧ ƈȧȧƞƞǿǿŧ ƀḗḗ řḗḗḿǿǿṽḗḗḓ ƒřǿǿḿ īŧş şƈḗḗƞḗḗ.]",
-    "description": "Error when removing the only widget of a full screen scene"
-  },
   "WjT+LdMYru": {
     "source": "Some of the fields are invalid.",
     "translation": "[Şǿǿḿḗḗ ǿǿƒ ŧħḗḗ ƒīḗḗŀḓş ȧȧřḗḗ īƞṽȧȧŀīḓ.]",
@@ -1289,6 +1409,11 @@
     "translation": "[Ŧħīş ḓḗḗṽīƈḗḗ ḓǿǿḗḗş ƞǿǿŧ şŭŭƥƥǿǿřŧ ŧħȧȧŧ şīẑḗḗ.]",
     "description": "Error on a widget's size when the request names a size this firmware does not know"
   },
+  "XfBNPcCp1/": {
+    "source": "These widgets don't fit the screen this way. Move one and try again.",
+    "translation": "[Ŧħḗḗşḗḗ ẇīḓɠḗḗŧş ḓǿǿƞ'ŧ ƒīŧ ŧħḗḗ şƈřḗḗḗḗƞ ŧħīş ẇȧȧẏ. Ḿǿǿṽḗḗ ǿǿƞḗḗ ȧȧƞḓ ŧřẏ ȧȧɠȧȧīƞ.]",
+    "description": "Scene editor, in the bar for a few seconds after a save was refused because a widget reaches past the screen or onto another one"
+  },
   "Xj08Iy+sHN": {
     "source": "Failed to save the boot sound setting!",
     "translation": "[Ƒȧȧīŀḗḗḓ ŧǿǿ şȧȧṽḗḗ ŧħḗḗ ƀǿǿǿǿŧ şǿǿŭŭƞḓ şḗḗŧŧīƞɠ!]",
@@ -1313,6 +1438,11 @@
     "source": "Restart {device_name} to try again",
     "translation": "[Řḗḗşŧȧȧřŧ {device_name} ŧǿǿ ŧřẏ ȧȧɠȧȧīƞ]",
     "description": "Device-info setup failure line asking the user to restart; device_name is the product name"
+  },
+  "YDRQ/o9tl8": {
+    "source": "Couldn't turn on",
+    "translation": "[Ƈǿǿŭŭŀḓƞ'ŧ ŧŭŭřƞ ǿǿƞ]",
+    "description": "Settings › Scenes, in a scene's row for a few seconds after the Deck failed to switch the scene on"
   },
   "YJr+4bxqGL": {
     "source": "Cannot check for upgrade: package index is unusable.",
@@ -1469,6 +1599,16 @@
     "translation": "[Ŧħīş īş ǿǿƞŀẏ ȧȧṽȧȧīŀȧȧƀŀḗḗ ǿǿƞƈḗḗ ŧħḗḗ ḓḗḗṽīƈḗḗ ħȧȧş ƒīƞīşħḗḗḓ īŧş şḗḗŧŭŭƥ.]",
     "description": "Error when a network setting is used before the device's first-time setup is done"
   },
+  "bdi248Xqec": {
+    "source": "{first}, {second}, {third}",
+    "translation": "[{first}, {second}, {third}]",
+    "description": "Settings › Scenes, the title of a scene row: the names of its three widgets"
+  },
+  "blNMiDaEpY": {
+    "source": "{first}, {second} {more, plural, other {+{more} more}}",
+    "translation": "[{first}, {second} {more, plural, other {+{more} ḿǿǿřḗḗ}}]",
+    "description": "Settings › Scenes, the title of a scene row with four widgets or more: the names of the first two, then how many more it holds; more is a whole number"
+  },
   "bmLXPGi651": {
     "source": "Wi-Fi setup will open on the screen, where you can choose another network.",
     "translation": "[Ẇī-Ƒī şḗḗŧŭŭƥ ẇīŀŀ ǿǿƥḗḗƞ ǿǿƞ ŧħḗḗ şƈřḗḗḗḗƞ, ẇħḗḗřḗḗ ẏǿǿŭŭ ƈȧȧƞ ƈħǿǿǿǿşḗḗ ȧȧƞǿǿŧħḗḗř ƞḗḗŧẇǿǿřķ.]",
@@ -1544,10 +1684,20 @@
     "translation": "[Ƈǿǿƞŧīƞŭŭḗḗ şḗḗŧŭŭƥ]",
     "description": "Settings tray main page in Wi-Fi setup mode, the button that closes Settings and goes back to the Wi-Fi setup screen"
   },
+  "ci1nZHQeQD": {
+    "source": "Saving…",
+    "translation": "[Şȧȧṽīƞɠ…]",
+    "description": "Scene editor, the Save button while the Deck saves the scene"
+  },
   "csfAr9c73Q": {
     "source": "Failed to get IP address!",
     "translation": "[Ƒȧȧīŀḗḗḓ ŧǿǿ ɠḗḗŧ ĪƤ ȧȧḓḓřḗḗşş!]",
     "description": "Error when the device could not read its own IP address"
+  },
+  "cxvXawi7wL": {
+    "source": "Empty scene",
+    "translation": "[Ḗḿƥŧẏ şƈḗḗƞḗḗ]",
+    "description": "Settings › Scenes, the title of a scene row whose scene holds no widget the Deck knows"
   },
   "d9K8NSW9TS": {
     "source": "Update Finished",
@@ -1654,6 +1804,11 @@
     "translation": "[Ŧħīş ṽȧȧŀŭŭḗḗ ħȧȧş ƞǿǿ ŧẏƥḗḗ!]",
     "description": "Error on a widget setting sent without saying what kind of value it is"
   },
+  "fh830wrDbZ": {
+    "source": "Deck is busy, try again",
+    "translation": "[Ḓḗḗƈķ īş ƀŭŭşẏ, ŧřẏ ȧȧɠȧȧīƞ]",
+    "description": "Settings › Scenes, in a scene's row for a few seconds after its switch could not turn because a scene is open in preview or widgets are being installed; a tap a moment later may work"
+  },
   "fmqKdDsidr": {
     "source": "Edit alarm",
     "translation": "[Ḗḓīŧ ȧȧŀȧȧřḿ]",
@@ -1708,6 +1863,11 @@
     "source": "{count, plural, one {Must have at least {count} item} other {Must have at least {count} items}}",
     "translation": "[{count, plural, one {Ḿŭŭşŧ ħȧȧṽḗḗ ȧȧŧ ŀḗḗȧȧşŧ {count} īŧḗḗḿ} other {Ḿŭŭşŧ ħȧȧṽḗḗ ȧȧŧ ŀḗḗȧȧşŧ {count} īŧḗḗḿş}}]",
     "description": "Error under a widget list setting; count is the fewest rows allowed"
+  },
+  "h05MDhPGNr": {
+    "source": "New scene",
+    "translation": "[Ƞḗḗẇ şƈḗḗƞḗḗ]",
+    "description": "Scene editor, the title while making a new scene"
   },
   "h1Ush1uqEV": {
     "source": "Upgrade id is unknown or already consumed.",
@@ -1794,6 +1954,11 @@
     "translation": "[Ŧħḗḗ ḓḗḗṽīƈḗḗ īş ȧȧŀřḗḗȧȧḓẏ ƈǿǿƞƞḗḗƈŧīƞɠ ŧǿǿ ȧȧ Ẇī-Ƒī ƞḗḗŧẇǿǿřķ.]",
     "description": "Error when connecting to a Wi-Fi network while an earlier attempt has not finished"
   },
+  "jed/Nc1OPs": {
+    "source": "Medium <dim>2×1</dim>",
+    "translation": "[Ḿḗḗḓīŭŭḿ <dim>2×1</dim>]",
+    "description": "Scene editor, a widget size: two slots across and one down, a quarter of the screen; <dim> marks the slots across and down, drawn lighter, and may move"
+  },
   "jiYeDmpZ17": {
     "source": "Failed to download firmware!",
     "translation": "[Ƒȧȧīŀḗḗḓ ŧǿǿ ḓǿǿẇƞŀǿǿȧȧḓ ƒīřḿẇȧȧřḗḗ!]",
@@ -1823,6 +1988,16 @@
     "source": "Choose a date format",
     "translation": "[Ƈħǿǿǿǿşḗḗ ȧȧ ḓȧȧŧḗḗ ƒǿǿřḿȧȧŧ]",
     "description": "Error under the date format field when nothing is chosen"
+  },
+  "kLCnukE+sA": {
+    "source": "The Deck is busy right now. Try again in a moment.",
+    "translation": "[Ŧħḗḗ Ḓḗḗƈķ īş ƀŭŭşẏ řīɠħŧ ƞǿǿẇ. Ŧřẏ ȧȧɠȧȧīƞ īƞ ȧȧ ḿǿǿḿḗḗƞŧ.]",
+    "description": "Scene editor, in the bar for a few seconds after a change was refused because a scene is open in preview or widgets are being installed"
+  },
+  "kMgj3O5Eu2": {
+    "source": "Down",
+    "translation": "[Ḓǿǿẇƞ]",
+    "description": "Settings › Scenes in reorder mode, the button that moves the selected scene one place later in the order"
   },
   "kNAx4hETiv": {
     "source": "The device could not check the password.",
@@ -1914,6 +2089,11 @@
     "translation": "[Īƞṽȧȧŀīḓ ƒīřḿẇȧȧřḗḗ īḿȧȧɠḗḗ!]",
     "description": "Error when a firmware image is incompatible with the device or wrongly signed"
   },
+  "m4YlypS5Zl": {
+    "source": "Reorder",
+    "translation": "[Řḗḗǿǿřḓḗḗř]",
+    "description": "Settings › Scenes, the button beside the title that lets the scenes be moved in the order they take turns on screen"
+  },
   "mEUSxt792/": {
     "source": "Line {line}: an entry cannot be empty.",
     "translation": "[Ŀīƞḗḗ {line}: ȧȧƞ ḗḗƞŧřẏ ƈȧȧƞƞǿǿŧ ƀḗḗ ḗḗḿƥŧẏ.]",
@@ -1924,6 +2104,11 @@
     "translation": "[Ƒȧȧīŀḗḗḓ ŧǿǿ ƥŀȧȧẏ ŧħḗḗ şǿǿŭŭƞḓ!]",
     "description": "Error when the device could not play the sound chosen to preview"
   },
+  "mItrK0NUyy": {
+    "source": "Too many widgets running",
+    "translation": "[Ŧǿǿǿǿ ḿȧȧƞẏ ẇīḓɠḗḗŧş řŭŭƞƞīƞɠ]",
+    "description": "Settings › Scenes, in a scene's row for a few seconds after switching it on was refused because the Deck already runs as many widgets as it can"
+  },
   "mIxv+jSn8A": {
     "source": "in {duration}",
     "translation": "[īƞ {duration}]",
@@ -1933,6 +2118,16 @@
     "source": "Incorrect username or password!",
     "translation": "[Īƞƈǿǿřřḗḗƈŧ ŭŭşḗḗřƞȧȧḿḗḗ ǿǿř ƥȧȧşşẇǿǿřḓ!]",
     "description": "Error on the login page when the password is wrong"
+  },
+  "midLWcUg6g": {
+    "source": "To top",
+    "translation": "[Ŧǿǿ ŧǿǿƥ]",
+    "description": "Settings › Scenes in reorder mode, the button that moves the selected scene first in the order"
+  },
+  "mp/xUA4kD1": {
+    "source": "Save",
+    "translation": "[Şȧȧṽḗḗ]",
+    "description": "Scene editor, the button that saves the changes to the scene"
   },
   "mvUUcIhjT/": {
     "source": "New alarm",
@@ -2024,6 +2219,11 @@
     "translation": "[Ƞǿǿŧ ƈǿǿƞƒīɠŭŭřḗḗḓ]",
     "description": "Settings tray, in place of the network name when no Wi-Fi is configured"
   },
+  "p46u4br2N5": {
+    "source": "Scene {number}",
+    "translation": "[Şƈḗḗƞḗḗ {number}]",
+    "description": "Scene editor, the title of an existing scene: its place in the scene list, counted from 1; number is a whole number"
+  },
   "p4zzj4kSpT": {
     "source": "{max, plural, one {Use at most {max} character between dots} other {Use at most {max} characters between dots}}",
     "translation": "[{max, plural, one {Ŭşḗḗ ȧȧŧ ḿǿǿşŧ {max} ƈħȧȧřȧȧƈŧḗḗř ƀḗḗŧẇḗḗḗḗƞ ḓǿǿŧş} other {Ŭşḗḗ ȧȧŧ ḿǿǿşŧ {max} ƈħȧȧřȧȧƈŧḗḗřş ƀḗḗŧẇḗḗḗḗƞ ḓǿǿŧş}}]",
@@ -2084,10 +2284,20 @@
     "translation": "[Ḗŧħḗḗřƞḗḗŧ]",
     "description": "Settings tray, in place of the network name while the device is online through its cable"
   },
+  "qEiFwz74kM": {
+    "source": "To bottom",
+    "translation": "[Ŧǿǿ ƀǿǿŧŧǿǿḿ]",
+    "description": "Settings › Scenes in reorder mode, the button that moves the selected scene last in the order"
+  },
   "qOXJdML/a1": {
     "source": "Network name",
     "translation": "[Ƞḗḗŧẇǿǿřķ ƞȧȧḿḗḗ]",
     "description": "Device-info Wi-Fi setup, the title over the on-screen keyboard, and the placeholder in its empty field, for the name of a network typed in by hand"
+  },
+  "qTUhBXrlRG": {
+    "source": "{first}, {second}",
+    "translation": "[{first}, {second}]",
+    "description": "Settings › Scenes, the title of a scene row: the names of its two widgets"
   },
   "qbH95oXq4g": {
     "source": "Took too long",
@@ -2129,6 +2339,11 @@
     "translation": "[Ẇīḓɠḗḗŧ ƥȧȧƈķȧȧɠḗḗ řḗḗĵḗḗƈŧḗḗḓ: \"{path}\" īş ȧȧ ƞȧȧŧīṽḗḗ ẇīḓɠḗḗŧ ƀīƞȧȧřẏ; ǿǿƞŀẏ ẆȦŞḾ ẇīḓɠḗḗŧş ƈȧȧƞ ƀḗḗ īƞşŧȧȧŀŀḗḗḓ.]",
     "description": "Error on an uploaded widget package with a program built for the device; path is its path in the package; WASM is a technology name"
   },
+  "rCNoRImcYa": {
+    "source": "Couldn't turn off",
+    "translation": "[Ƈǿǿŭŭŀḓƞ'ŧ ŧŭŭřƞ ǿǿƒƒ]",
+    "description": "Settings › Scenes, in a scene's row for a few seconds after the Deck failed to switch the scene off"
+  },
   "rFhSMy8WRC": {
     "source": "The widgets are being set up. Try again in a moment.",
     "translation": "[Ŧħḗḗ ẇīḓɠḗḗŧş ȧȧřḗḗ ƀḗḗīƞɠ şḗḗŧ ŭŭƥ. Ŧřẏ ȧȧɠȧȧīƞ īƞ ȧȧ ḿǿǿḿḗḗƞŧ.]",
@@ -2153,6 +2368,11 @@
     "source": "Failed to switch night mode!",
     "translation": "[Ƒȧȧīŀḗḗḓ ŧǿǿ şẇīŧƈħ ƞīɠħŧ ḿǿǿḓḗḗ!]",
     "description": "Error when the device could not apply the night mode switch"
+  },
+  "rxVHUrUPnA": {
+    "source": "{page}/{count}",
+    "translation": "[{page}/{count}]",
+    "description": "Settings › Scenes, between the scene list's up and down arrows: the page shown and how many there are, such as 2/3; page and count are whole numbers"
   },
   "sE15x+Fe2Q": {
     "source": "Unknown field!",
@@ -2189,6 +2409,11 @@
     "translation": "[Ƞǿǿŧ şḗḗŧ]",
     "description": "Device-info Wi-Fi setup, in place of a value the form has not been given yet, such as the network's name"
   },
+  "t2I4VBsDHX": {
+    "source": "This scene was changed elsewhere, so it now shows as it is. Make your change again.",
+    "translation": "[Ŧħīş şƈḗḗƞḗḗ ẇȧȧş ƈħȧȧƞɠḗḗḓ ḗḗŀşḗḗẇħḗḗřḗḗ, şǿǿ īŧ ƞǿǿẇ şħǿǿẇş ȧȧş īŧ īş. Ḿȧȧķḗḗ ẏǿǿŭŭř ƈħȧȧƞɠḗḗ ȧȧɠȧȧīƞ.]",
+    "description": "Scene editor, in the bar for a few seconds after a save was refused because the scene was changed elsewhere, for example in the web app, while it was being edited; the editor then shows the scene as saved, without the change just made"
+  },
   "t7xuQK4wPs": {
     "source": "Night Mode: On",
     "translation": "[Ƞīɠħŧ Ḿǿǿḓḗḗ: Ǿƞ]",
@@ -2219,6 +2444,11 @@
     "translation": "[Ɓǿǿşḗḗř ḓīḓ ƞǿǿŧ ȧȧƞşẇḗḗř.]",
     "description": "Error when Boser stayed silent on an upgrade request; Boser is a product name"
   },
+  "tjc63KHV4L": {
+    "source": "Add",
+    "translation": "[Ȧḓḓ]",
+    "description": "Scene editor on a new scene, the button that adds the scene, with no widget in it too"
+  },
   "tpw4MjU4Gk": {
     "source": "{limit, plural, one {Widget package rejected: directory name \"{name}\" must be at most {limit} lowercase letter, digit or dash, not starting with a dash.} other {Widget package rejected: directory name \"{name}\" must be at most {limit} lowercase letters, digits and dashes, not starting with a dash.}}",
     "translation": "[{limit, plural, one {Ẇīḓɠḗḗŧ ƥȧȧƈķȧȧɠḗḗ řḗḗĵḗḗƈŧḗḗḓ: ḓīřḗḗƈŧǿǿřẏ ƞȧȧḿḗḗ \"{name}\" ḿŭŭşŧ ƀḗḗ ȧȧŧ ḿǿǿşŧ {limit} ŀǿǿẇḗḗřƈȧȧşḗḗ ŀḗḗŧŧḗḗř, ḓīɠīŧ ǿǿř ḓȧȧşħ, ƞǿǿŧ şŧȧȧřŧīƞɠ ẇīŧħ ȧȧ ḓȧȧşħ.} other {Ẇīḓɠḗḗŧ ƥȧȧƈķȧȧɠḗḗ řḗḗĵḗḗƈŧḗḗḓ: ḓīřḗḗƈŧǿǿřẏ ƞȧȧḿḗḗ \"{name}\" ḿŭŭşŧ ƀḗḗ ȧȧŧ ḿǿǿşŧ {limit} ŀǿǿẇḗḗřƈȧȧşḗḗ ŀḗḗŧŧḗḗřş, ḓīɠīŧş ȧȧƞḓ ḓȧȧşħḗḗş, ƞǿǿŧ şŧȧȧřŧīƞɠ ẇīŧħ ȧȧ ḓȧȧşħ.}}]",
@@ -2229,6 +2459,11 @@
     "translation": "[ẆƤȦ2]",
     "description": "Device-info Wi-Fi setup, a security type; WPA2 is a product name"
   },
+  "u/QpicjWoc": {
+    "source": "Couldn't save the change. Try again.",
+    "translation": "[Ƈǿǿŭŭŀḓƞ'ŧ şȧȧṽḗḗ ŧħḗḗ ƈħȧȧƞɠḗḗ. Ŧřẏ ȧȧɠȧȧīƞ.]",
+    "description": "Scene editor, in the bar for a few seconds after the Deck failed to save a change to the scene"
+  },
   "uDS7/RsopS": {
     "source": "Preparing update",
     "translation": "[Ƥřḗḗƥȧȧřīƞɠ ŭŭƥḓȧȧŧḗḗ]",
@@ -2238,6 +2473,11 @@
     "source": "Couldn't take it off",
     "translation": "[Ƈǿǿŭŭŀḓƞ'ŧ ŧȧȧķḗḗ īŧ ǿǿƒƒ]",
     "description": "Settings › Alarms, in an alarm's row for a few seconds after turning it off failed because the Deck could not stop it from ringing"
+  },
+  "uIjAEOcB3g": {
+    "source": "{page}/{count}",
+    "translation": "[{page}/{count}]",
+    "description": "Scene editor, the widget picker: between its up and down arrows, the page shown and how many there are, such as 2/3; page and count are whole numbers"
   },
   "uXBrrdcdSV": {
     "source": "On",
@@ -2363,11 +2603,6 @@
     "source": "Could not verify the credential.",
     "translation": "[Ƈǿǿŭŭŀḓ ƞǿǿŧ ṽḗḗřīƒẏ ŧħḗḗ ƈřḗḗḓḗḗƞŧīȧȧŀ.]",
     "description": "Error above the account form when the device could not check the token with its service, which may well be fine"
-  },
-  "xNe7wQhyYg": {
-    "source": "A full screen widget cannot be moved.",
-    "translation": "[Ȧ ƒŭŭŀŀ şƈřḗḗḗḗƞ ẇīḓɠḗḗŧ ƈȧȧƞƞǿǿŧ ƀḗḗ ḿǿǿṽḗḗḓ.]",
-    "description": "Error when changing the position of a full screen scene's widget"
   },
   "xNekicRf08": {
     "source": "This can't be undone.",

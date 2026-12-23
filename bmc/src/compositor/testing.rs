@@ -63,6 +63,18 @@ pub(crate) enum AlarmMessage {
     },
 }
 
+/// What the display was told about scenes, in the order it was told.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum SceneMessage {
+    Installed(Vec<InstalledWidgetItem>, usize),
+    List(Vec<SceneListItem>),
+    Result {
+        ticket: SceneTicket,
+        outcome: SceneOutcome,
+        scene_id: Option<String>,
+    },
+}
+
 #[derive(Default)]
 pub(crate) struct RecordingCompositor {
     hardware_capabilities: Option<HardwareCapabilities>,
@@ -95,6 +107,8 @@ pub(crate) struct RecordingCompositor {
     pub(crate) access_points: Mutex<Vec<Option<AccessPointInfo>>>,
     alarm_messages: Mutex<Vec<AlarmMessage>>,
     alarm_management: Mutex<Option<tokio::sync::mpsc::UnboundedSender<AlarmManagementCommand>>>,
+    scene_messages: Mutex<Vec<SceneMessage>>,
+    scene_management: Mutex<Option<tokio::sync::mpsc::UnboundedSender<SceneManagementCommand>>>,
 }
 
 impl RecordingCompositor {
@@ -114,6 +128,31 @@ impl RecordingCompositor {
             .expect("BUG: nobody has taken the alarm management receiver")
             .send(command)
             .expect("BUG: the alarm management receiver must be alive");
+    }
+
+    pub(crate) fn scene_messages(&self) -> Vec<SceneMessage> {
+        self.scene_messages
+            .lock()
+            .expect("BUG: recording compositor lock must not be poisoned")
+            .clone()
+    }
+
+    /// Ask about scenes as an overlay does, once their receiver was taken.
+    pub(crate) fn request_scene_management(&self, command: SceneManagementCommand) {
+        self.scene_management
+            .lock()
+            .expect("BUG: recording compositor lock must not be poisoned")
+            .as_ref()
+            .expect("BUG: nobody has taken the scene management receiver")
+            .send(command)
+            .expect("BUG: the scene management receiver must be alive");
+    }
+
+    fn record_scene_message(&self, message: SceneMessage) {
+        self.scene_messages
+            .lock()
+            .expect("BUG: recording compositor lock must not be poisoned")
+            .push(message);
     }
 
     fn record_alarm_message(&self, broadcast: AlarmMessage) {
@@ -674,6 +713,17 @@ impl Compositor for RecordingCompositor {
         rx
     }
 
+    fn scene_management_receiver(
+        &self,
+    ) -> tokio::sync::mpsc::UnboundedReceiver<SceneManagementCommand> {
+        let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        *self
+            .scene_management
+            .lock()
+            .expect("BUG: recording compositor lock must not be poisoned") = Some(tx);
+        rx
+    }
+
     fn wifi_setup_receiver(&self) -> tokio::sync::mpsc::UnboundedReceiver<WifiSetupCommand> {
         let (_tx, rx) = tokio::sync::mpsc::unbounded_channel();
         rx
@@ -722,6 +772,34 @@ impl Compositor for RecordingCompositor {
     fn broadcast_finish_setup_failed(&self) -> Result<(), CompositorError> {
         self.finish_setup_failed_broadcasts
             .fetch_add(1, Ordering::Relaxed);
+        Ok(())
+    }
+
+    fn broadcast_scenes(&self, scenes: Vec<SceneListItem>) -> Result<(), CompositorError> {
+        self.record_scene_message(SceneMessage::List(scenes));
+        Ok(())
+    }
+
+    fn broadcast_installed_widgets(
+        &self,
+        widgets: Vec<InstalledWidgetItem>,
+        widget_room: usize,
+    ) -> Result<(), CompositorError> {
+        self.record_scene_message(SceneMessage::Installed(widgets, widget_room));
+        Ok(())
+    }
+
+    fn answer_scene_request(
+        &self,
+        ticket: SceneTicket,
+        outcome: SceneOutcome,
+        scene_id: Option<String>,
+    ) -> Result<(), CompositorError> {
+        self.record_scene_message(SceneMessage::Result {
+            ticket,
+            outcome,
+            scene_id,
+        });
         Ok(())
     }
 

@@ -74,6 +74,16 @@
     "translation": "正在构建",
     "description": "Upgrade overlay, short title before a percentage on a small display: building packages"
   },
+  "/Xr+NAC3sG": {
+    "source": "Full screen",
+    "translation": "全屏",
+    "description": "Scene editor, under the name of a full-screen scene's widget in the drawing of the screen: its size"
+  },
+  "/bCPkz4zMU": {
+    "source": "Small <dim>1×1</dim>",
+    "translation": "小 <dim>1×1</dim>",
+    "description": "Scene editor, a widget size: one slot across and one down, an eighth of the screen; <dim> marks the slots across and down, drawn lighter, and may move"
+  },
   "/bog61Qqsv": {
     "source": "Must be a number",
     "translation": "必须是数字",
@@ -99,6 +109,11 @@
     "translation": "{ssid} 的密码不正确。",
     "description": "Error when connecting to a Wi-Fi network with a wrong password; ssid is the network's name"
   },
+  "0EAjZpqv3A": {
+    "source": "Cancel",
+    "translation": "取消",
+    "description": "Scene editor, the widget picker: the button that closes it without placing a widget"
+  },
   "0ViOu7TUpW": {
     "source": "This alarm was changed in the web app while you were editing it.",
     "translation": "您编辑期间，此闹钟已在网页应用中被更改。",
@@ -113,6 +128,11 @@
     "source": "Failed to save the temperature unit!",
     "translation": "保存温度单位失败！",
     "description": "Error when the device could not store whether it shows Celsius or Fahrenheit"
+  },
+  "12nEJfw92F": {
+    "source": "Medium · 2×1",
+    "translation": "中 · 2×1",
+    "description": "Scene editor, under a placed widget's name in the drawing of the screen: its size, two slots across and one down"
   },
   "1KxN6IjflZ": {
     "source": "This language is not available on this device.",
@@ -133,6 +153,11 @@
     "source": "{count, plural, one {Must be at most {count} character} other {Must be at most {count} characters}}",
     "translation": "{count, plural, other {最多 {count} 个字符}}",
     "description": "Error under a widget text setting; count is the longest allowed"
+  },
+  "1cAlqopkfu": {
+    "source": "Choose a widget",
+    "translation": "选择小组件",
+    "description": "Scene editor, the title over the installed widgets, one of which goes in the free space tapped"
   },
   "1cXvAKA3/1": {
     "source": "Invalid sound!",
@@ -294,6 +319,11 @@
     "translation": "设置时区失败！",
     "description": "Error when the device could not apply the chosen timezone"
   },
+  "5gtqzUid3E": {
+    "source": "Delete",
+    "translation": "删除",
+    "description": "Scene editor, asked whether to delete the scene: the button that deletes it and its widgets"
+  },
   "5kQYXsPgl4": {
     "source": "Waiting for Wi-Fi connection",
     "translation": "正在等待 Wi-Fi 连接",
@@ -354,6 +384,11 @@
     "translation": "{page}/{count}",
     "description": "Settings › Alarms, between the alarm list's up and down arrows: the page shown and how many there are, such as 2/3; page and count are whole numbers"
   },
+  "7g6mL/J+Xr": {
+    "source": "Cancel",
+    "translation": "取消",
+    "description": "Scene editor, asked whether to delete the scene: the button that keeps it"
+  },
   "7ggyx5LkEZ": {
     "source": "Failed to read the network settings!",
     "translation": "读取网络设置失败！",
@@ -408,6 +443,11 @@
     "source": "The new alarm won't be added.",
     "translation": "将不会添加新闹钟。",
     "description": "Asked when the alarm editor is closed on a new alarm that is not saved yet, under the question"
+  },
+  "9+i/TfrqX7": {
+    "source": "{count, plural, one {{count} scene in rotation} other {All {count} in rotation}}",
+    "translation": "{count, plural, other {全部 {count} 个轮播中}}",
+    "description": "Settings, under Scenes in the category list when every scene takes its turn on screen; count is how many scenes the Deck has"
   },
   "9552cBcduS": {
     "source": "Widget package rejected: \"{path}\" must be executable.",
@@ -469,6 +509,21 @@
     "translation": "使用默认设置继续",
     "description": "Device-info setup, a button on the settings step that finishes the setup on the device itself, keeping the settings it already has, instead of in a web browser; keep it short"
   },
+  "AKPs1HdVyD": {
+    "source": "{count, plural, other {{on} of {count} in rotation}}",
+    "translation": "{count, plural, other {{count} 个中 {on} 个轮播中}}",
+    "description": "Settings, under Scenes in the category list: how many of the Deck's scenes take their turn on screen; on and count are whole numbers"
+  },
+  "AhqbIuEic/": {
+    "source": "Done",
+    "translation": "完成",
+    "description": "Settings › Scenes, the button beside the title that leaves reorder mode"
+  },
+  "AqB/P96OcF": {
+    "source": "Delete this empty scene?",
+    "translation": "删除这个空场景？",
+    "description": "Scene editor, the question beside Delete and Cancel after Delete scene was tapped on a scene with no installed widget"
+  },
   "BD5it9Z4Fq": {
     "source": "{hours} {minutes}",
     "translation": "{hours}{minutes}",
@@ -479,6 +534,11 @@
     "translation": "设置",
     "description": "Settings tray, the button at the top of the main page that opens Settings"
   },
+  "BhG3TLwTmh": {
+    "source": "Delete the scene with {widgets}?",
+    "translation": "删除包含 {widgets} 的场景？",
+    "description": "Scene editor, the question beside Delete and Cancel after Delete scene was tapped; widgets names the scene's widgets as the scene list does, such as \"Clock, Weather +2 more\""
+  },
   "BsQpa08si4": {
     "source": "Color is required for this effect type.",
     "translation": "此效果类型需要指定颜色。",
@@ -488,6 +548,11 @@
     "source": "Couldn't restart. Try again.",
     "translation": "无法重启，请重试。",
     "description": "Asked before Settings restarts the Deck, in place of the text under the question once the Deck did not restart"
+  },
+  "C8rl1w9kda": {
+    "source": "Scenes",
+    "translation": "场景",
+    "description": "Settings, the scenes category: its entry in the category list and its page's title"
   },
   "C9S9Si98Va": {
     "source": "Invalid ID!",
@@ -549,6 +614,11 @@
     "translation": "正在重启设备…",
     "description": "Settings tray notice title after the restart hold completed"
   },
+  "EEh3965+Co": {
+    "source": "Up",
+    "translation": "上移",
+    "description": "Settings › Scenes in reorder mode, the button that moves the selected scene one place earlier in the order"
+  },
   "EMSnOHa7GF": {
     "source": "No alarms",
     "translation": "暂无闹钟",
@@ -568,6 +638,11 @@
     "source": "Failed to log out!",
     "translation": "退出登录失败！",
     "description": "Error when the device could not end the session after the user chose to log out"
+  },
+  "EeBmol+tVn": {
+    "source": "Adding…",
+    "translation": "正在添加…",
+    "description": "Scene editor on a new scene, the Add button while the Deck adds the scene"
   },
   "EgohaeVxCG": {
     "source": "Failed to change automatic updates!",
@@ -674,6 +749,11 @@
     "translation": "已连接但没有反应？",
     "description": "Device-info setup, first line of the headline above the QR code"
   },
+  "GrFrYi63i6": {
+    "source": "Full screen",
+    "translation": "全屏",
+    "description": "Scene editor, a widget size: the whole screen"
+  },
   "GyqsvqeN4a": {
     "source": "Turning off…",
     "translation": "正在关闭…",
@@ -684,6 +764,11 @@
     "translation": "{value} 不是有效的 IPv4 地址。",
     "description": "Error under a network address field; value is what was typed"
   },
+  "H67z4i0D0J": {
+    "source": "Not installed",
+    "translation": "未安装",
+    "description": "Scene editor, the name shown for a placed widget whose package is no longer on the Deck"
+  },
   "HfwpNDwXu6": {
     "source": "Failed to save the date format!",
     "translation": "保存日期格式失败！",
@@ -693,6 +778,11 @@
     "source": "Back",
     "translation": "返回",
     "description": "Device-info Wi-Fi setup, a button that leaves the security picker for the form unchanged; keep it short"
+  },
+  "HkFRh40zVN": {
+    "source": "Large · 2×2",
+    "translation": "大 · 2×2",
+    "description": "Scene editor, under a placed widget's name in the drawing of the screen: its size, two slots across and two down"
   },
   "HsiwpZhFtX": {
     "source": "Can't restart now",
@@ -754,6 +844,11 @@
     "translation": "{page} / {count}",
     "description": "Device-info Wi-Fi list, between the pager's arrows: the page shown and how many pages there are"
   },
+  "JO0AIpeBIZ": {
+    "source": "A widget here is no longer installed or can't be this size. Change it and try again.",
+    "translation": "此处有小组件已被卸载或无法使用此尺寸。请更改后重试。",
+    "description": "Scene editor, in the bar for a few seconds after a save was refused because one of the scene's widgets was uninstalled meanwhile or does not draw at the size chosen"
+  },
   "JaclmV/9sO": {
     "source": "Must be an absolute path",
     "translation": "必须是绝对路径",
@@ -763,6 +858,16 @@
     "source": "Complete the setup{br}by accessing",
     "translation": "访问以下地址{br}以完成设置",
     "description": "Device-info setup title above the device address; {br} is the line break between its two lines"
+  },
+  "Jg62yQaOUu": {
+    "source": "New scene",
+    "translation": "新建场景",
+    "description": "Settings › Scenes, the button beside the title that opens the editor on a new scene"
+  },
+  "JhzxIGozVv": {
+    "source": "Now",
+    "translation": "当前",
+    "description": "Settings › Scenes, a small label beside the scene on screen at the moment"
   },
   "JkfoKLzFy/": {
     "source": "{hours, plural, one {{hours} hour} other {{hours} hours}} {minutes, plural, one {{minutes} minute} other {{minutes} minutes}} ago",
@@ -828,6 +933,11 @@
     "source": "The upload ended before the archive was complete.",
     "translation": "上传在归档完整之前就已结束。",
     "description": "Error when a widget package upload broke off midway"
+  },
+  "LhztvsMERG": {
+    "source": "Delete scene",
+    "translation": "删除场景",
+    "description": "Scene editor, the bar of the scene: the button that asks whether to delete the scene"
   },
   "LloWt957Ez": {
     "source": "This slot does not exist!",
@@ -944,15 +1054,15 @@
     "translation": "正在启用",
     "description": "Upgrade overlay, short title before a percentage on a small display: activating packages"
   },
+  "PWPZKdWA2q": {
+    "source": "Delete widget",
+    "translation": "删除小组件",
+    "description": "Scene editor, the bar of a tapped widget: the button that takes the widget out of the scene"
+  },
   "PbuJa42pVy": {
     "source": "Failed to schedule the alarm!",
     "translation": "设置闹钟时间失败！",
     "description": "Error when the device could not set up an alarm to ring at its time"
-  },
-  "PwCjWKN6cR": {
-    "source": "A full screen widget cannot be resized.",
-    "translation": "全屏小组件无法调整大小。",
-    "description": "Error when changing the size of a full screen scene's widget"
   },
   "PwddTctIJq": {
     "source": "Ethernet is not connected, so Wi-Fi setup is required.",
@@ -979,10 +1089,20 @@
     "translation": "密码",
     "description": "Device-info Wi-Fi setup, the label of the form's row for the password of the network typed in by hand"
   },
+  "QJgxbXJvx3": {
+    "source": "Large <dim>2×2</dim>",
+    "translation": "大 <dim>2×2</dim>",
+    "description": "Scene editor, a widget size: two slots across and two down, half the screen; <dim> marks the slots across and down, drawn lighter, and may move"
+  },
   "QOg9GHpuiu": {
     "source": "Invalid time!",
     "translation": "时间无效！",
     "description": "Error under an alarm's time field when it is not a time of day"
+  },
+  "QU12KuwKDm": {
+    "source": "Small · 1×1",
+    "translation": "小 · 1×1",
+    "description": "Scene editor, under a placed widget's name in the drawing of the screen: its size, one slot across and one down"
   },
   "QwaVGAL8KH": {
     "source": "Reconfigure Wi-Fi",
@@ -1098,6 +1218,11 @@
     "source": "Incorrect current password!",
     "translation": "当前密码不正确！",
     "description": "Error under the current password field when changing or removing the password"
+  },
+  "TSGSetTlev": {
+    "source": "The Deck runs as many widgets as it can. Remove one from another scene first.",
+    "translation": "Deck 运行的小组件已达上限。请先从其他场景中移除一个。",
+    "description": "Scene editor, in the bar for a few seconds after a widget could not be added because the Deck already runs as many widgets as it can"
   },
   "TSsTbYxGkT": {
     "source": "Boser rejected the session.",
@@ -1244,11 +1369,6 @@
     "translation": "请输入网络名称。",
     "description": "Device-info Wi-Fi setup, the body of the dialog when a network typed in by hand was given no name"
   },
-  "WavM3uFvMw": {
-    "source": "A full screen widget cannot be removed from its scene.",
-    "translation": "全屏小组件无法从其场景中移除。",
-    "description": "Error when removing the only widget of a full screen scene"
-  },
   "WjT+LdMYru": {
     "source": "Some of the fields are invalid.",
     "translation": "部分字段无效。",
@@ -1289,6 +1409,11 @@
     "translation": "此设备不支持该尺寸。",
     "description": "Error on a widget's size when the request names a size this firmware does not know"
   },
+  "XfBNPcCp1/": {
+    "source": "These widgets don't fit the screen this way. Move one and try again.",
+    "translation": "这些小组件这样摆放超出了屏幕。请移动其中一个后重试。",
+    "description": "Scene editor, in the bar for a few seconds after a save was refused because a widget reaches past the screen or onto another one"
+  },
   "Xj08Iy+sHN": {
     "source": "Failed to save the boot sound setting!",
     "translation": "保存开机音效设置失败！",
@@ -1313,6 +1438,11 @@
     "source": "Restart {device_name} to try again",
     "translation": "请重启 {device_name} 后重试",
     "description": "Device-info setup failure line asking the user to restart; device_name is the product name"
+  },
+  "YDRQ/o9tl8": {
+    "source": "Couldn't turn on",
+    "translation": "无法开启",
+    "description": "Settings › Scenes, in a scene's row for a few seconds after the Deck failed to switch the scene on"
   },
   "YJr+4bxqGL": {
     "source": "Cannot check for upgrade: package index is unusable.",
@@ -1469,6 +1599,16 @@
     "translation": "设备完成初始设置后才能使用此功能。",
     "description": "Error when a network setting is used before the device's first-time setup is done"
   },
+  "bdi248Xqec": {
+    "source": "{first}, {second}, {third}",
+    "translation": "{first}、{second}、{third}",
+    "description": "Settings › Scenes, the title of a scene row: the names of its three widgets"
+  },
+  "blNMiDaEpY": {
+    "source": "{first}, {second} {more, plural, other {+{more} more}}",
+    "translation": "{first}、{second} {more, plural, other {等另外 {more} 个}}",
+    "description": "Settings › Scenes, the title of a scene row with four widgets or more: the names of the first two, then how many more it holds; more is a whole number"
+  },
   "bmLXPGi651": {
     "source": "Wi-Fi setup will open on the screen, where you can choose another network.",
     "translation": "屏幕上将打开 Wi-Fi 设置，您可以在那里选择其他网络。",
@@ -1544,10 +1684,20 @@
     "translation": "继续 Wi-Fi 设置",
     "description": "Settings tray main page in Wi-Fi setup mode, the button that closes Settings and goes back to the Wi-Fi setup screen"
   },
+  "ci1nZHQeQD": {
+    "source": "Saving…",
+    "translation": "正在保存…",
+    "description": "Scene editor, the Save button while the Deck saves the scene"
+  },
   "csfAr9c73Q": {
     "source": "Failed to get IP address!",
     "translation": "获取 IP 地址失败！",
     "description": "Error when the device could not read its own IP address"
+  },
+  "cxvXawi7wL": {
+    "source": "Empty scene",
+    "translation": "空场景",
+    "description": "Settings › Scenes, the title of a scene row whose scene holds no widget the Deck knows"
   },
   "d9K8NSW9TS": {
     "source": "Update Finished",
@@ -1654,6 +1804,11 @@
     "translation": "此值没有类型！",
     "description": "Error on a widget setting sent without saying what kind of value it is"
   },
+  "fh830wrDbZ": {
+    "source": "Deck is busy, try again",
+    "translation": "Deck 正忙，请重试",
+    "description": "Settings › Scenes, in a scene's row for a few seconds after its switch could not turn because a scene is open in preview or widgets are being installed; a tap a moment later may work"
+  },
   "fmqKdDsidr": {
     "source": "Edit alarm",
     "translation": "编辑闹钟",
@@ -1708,6 +1863,11 @@
     "source": "{count, plural, one {Must have at least {count} item} other {Must have at least {count} items}}",
     "translation": "{count, plural, other {至少需要 {count} 项}}",
     "description": "Error under a widget list setting; count is the fewest rows allowed"
+  },
+  "h05MDhPGNr": {
+    "source": "New scene",
+    "translation": "新建场景",
+    "description": "Scene editor, the title while making a new scene"
   },
   "h1Ush1uqEV": {
     "source": "Upgrade id is unknown or already consumed.",
@@ -1794,6 +1954,11 @@
     "translation": "设备正在连接 Wi-Fi 网络。",
     "description": "Error when connecting to a Wi-Fi network while an earlier attempt has not finished"
   },
+  "jed/Nc1OPs": {
+    "source": "Medium <dim>2×1</dim>",
+    "translation": "中 <dim>2×1</dim>",
+    "description": "Scene editor, a widget size: two slots across and one down, a quarter of the screen; <dim> marks the slots across and down, drawn lighter, and may move"
+  },
   "jiYeDmpZ17": {
     "source": "Failed to download firmware!",
     "translation": "下载固件失败！",
@@ -1823,6 +1988,16 @@
     "source": "Choose a date format",
     "translation": "请选择日期格式",
     "description": "Error under the date format field when nothing is chosen"
+  },
+  "kLCnukE+sA": {
+    "source": "The Deck is busy right now. Try again in a moment.",
+    "translation": "Deck 现在正忙。请稍后重试。",
+    "description": "Scene editor, in the bar for a few seconds after a change was refused because a scene is open in preview or widgets are being installed"
+  },
+  "kMgj3O5Eu2": {
+    "source": "Down",
+    "translation": "下移",
+    "description": "Settings › Scenes in reorder mode, the button that moves the selected scene one place later in the order"
   },
   "kNAx4hETiv": {
     "source": "The device could not check the password.",
@@ -1914,6 +2089,11 @@
     "translation": "固件镜像无效！",
     "description": "Error when a firmware image is incompatible with the device or wrongly signed"
   },
+  "m4YlypS5Zl": {
+    "source": "Reorder",
+    "translation": "排序",
+    "description": "Settings › Scenes, the button beside the title that lets the scenes be moved in the order they take turns on screen"
+  },
   "mEUSxt792/": {
     "source": "Line {line}: an entry cannot be empty.",
     "translation": "第 {line} 行：条目不能为空。",
@@ -1924,6 +2104,11 @@
     "translation": "播放铃声失败！",
     "description": "Error when the device could not play the sound chosen to preview"
   },
+  "mItrK0NUyy": {
+    "source": "Too many widgets running",
+    "translation": "运行的小组件已达上限",
+    "description": "Settings › Scenes, in a scene's row for a few seconds after switching it on was refused because the Deck already runs as many widgets as it can"
+  },
   "mIxv+jSn8A": {
     "source": "in {duration}",
     "translation": "{duration}后",
@@ -1933,6 +2118,16 @@
     "source": "Incorrect username or password!",
     "translation": "用户名或密码不正确！",
     "description": "Error on the login page when the password is wrong"
+  },
+  "midLWcUg6g": {
+    "source": "To top",
+    "translation": "移至顶部",
+    "description": "Settings › Scenes in reorder mode, the button that moves the selected scene first in the order"
+  },
+  "mp/xUA4kD1": {
+    "source": "Save",
+    "translation": "保存",
+    "description": "Scene editor, the button that saves the changes to the scene"
   },
   "mvUUcIhjT/": {
     "source": "New alarm",
@@ -2024,6 +2219,11 @@
     "translation": "未配置",
     "description": "Settings tray, in place of the network name when no Wi-Fi is configured"
   },
+  "p46u4br2N5": {
+    "source": "Scene {number}",
+    "translation": "场景 {number}",
+    "description": "Scene editor, the title of an existing scene: its place in the scene list, counted from 1; number is a whole number"
+  },
   "p4zzj4kSpT": {
     "source": "{max, plural, one {Use at most {max} character between dots} other {Use at most {max} characters between dots}}",
     "translation": "{max, plural, other {点号之间的每一部分最多 {max} 个字符}}",
@@ -2084,10 +2284,20 @@
     "translation": "以太网",
     "description": "Settings tray, in place of the network name while the device is online through its cable"
   },
+  "qEiFwz74kM": {
+    "source": "To bottom",
+    "translation": "移至底部",
+    "description": "Settings › Scenes in reorder mode, the button that moves the selected scene last in the order"
+  },
   "qOXJdML/a1": {
     "source": "Network name",
     "translation": "网络名称",
     "description": "Device-info Wi-Fi setup, the title over the on-screen keyboard, and the placeholder in its empty field, for the name of a network typed in by hand"
+  },
+  "qTUhBXrlRG": {
+    "source": "{first}, {second}",
+    "translation": "{first}、{second}",
+    "description": "Settings › Scenes, the title of a scene row: the names of its two widgets"
   },
   "qbH95oXq4g": {
     "source": "Took too long",
@@ -2129,6 +2339,11 @@
     "translation": "小组件软件包被拒绝：“{path}”是原生小组件二进制文件；只能安装 WASM 小组件。",
     "description": "Error on an uploaded widget package with a program built for the device; path is its path in the package; WASM is a technology name"
   },
+  "rCNoRImcYa": {
+    "source": "Couldn't turn off",
+    "translation": "无法关闭",
+    "description": "Settings › Scenes, in a scene's row for a few seconds after the Deck failed to switch the scene off"
+  },
   "rFhSMy8WRC": {
     "source": "The widgets are being set up. Try again in a moment.",
     "translation": "小组件正在设置中，请稍后重试。",
@@ -2153,6 +2368,11 @@
     "source": "Failed to switch night mode!",
     "translation": "切换夜间模式失败！",
     "description": "Error when the device could not apply the night mode switch"
+  },
+  "rxVHUrUPnA": {
+    "source": "{page}/{count}",
+    "translation": "{page}/{count}",
+    "description": "Settings › Scenes, between the scene list's up and down arrows: the page shown and how many there are, such as 2/3; page and count are whole numbers"
   },
   "sE15x+Fe2Q": {
     "source": "Unknown field!",
@@ -2189,6 +2409,11 @@
     "translation": "未设置",
     "description": "Device-info Wi-Fi setup, in place of a value the form has not been given yet, such as the network's name"
   },
+  "t2I4VBsDHX": {
+    "source": "This scene was changed elsewhere, so it now shows as it is. Make your change again.",
+    "translation": "此场景已在别处被更改，现显示其当前状态。请重新进行更改。",
+    "description": "Scene editor, in the bar for a few seconds after a save was refused because the scene was changed elsewhere, for example in the web app, while it was being edited; the editor then shows the scene as saved, without the change just made"
+  },
   "t7xuQK4wPs": {
     "source": "Night Mode: On",
     "translation": "夜间模式：开",
@@ -2219,6 +2444,11 @@
     "translation": "Boser 没有响应。",
     "description": "Error when Boser stayed silent on an upgrade request; Boser is a product name"
   },
+  "tjc63KHV4L": {
+    "source": "Add",
+    "translation": "添加",
+    "description": "Scene editor on a new scene, the button that adds the scene, with no widget in it too"
+  },
   "tpw4MjU4Gk": {
     "source": "{limit, plural, one {Widget package rejected: directory name \"{name}\" must be at most {limit} lowercase letter, digit or dash, not starting with a dash.} other {Widget package rejected: directory name \"{name}\" must be at most {limit} lowercase letters, digits and dashes, not starting with a dash.}}",
     "translation": "{limit, plural, other {小组件软件包被拒绝：目录名称“{name}”最多只能包含 {limit} 个小写字母、数字和连字符，且不能以连字符开头。}}",
@@ -2229,6 +2459,11 @@
     "translation": "WPA2",
     "description": "Device-info Wi-Fi setup, a security type; WPA2 is a product name"
   },
+  "u/QpicjWoc": {
+    "source": "Couldn't save the change. Try again.",
+    "translation": "无法保存更改，请重试。",
+    "description": "Scene editor, in the bar for a few seconds after the Deck failed to save a change to the scene"
+  },
   "uDS7/RsopS": {
     "source": "Preparing update",
     "translation": "正在准备更新",
@@ -2238,6 +2473,11 @@
     "source": "Couldn't take it off",
     "translation": "无法取消响铃",
     "description": "Settings › Alarms, in an alarm's row for a few seconds after turning it off failed because the Deck could not stop it from ringing"
+  },
+  "uIjAEOcB3g": {
+    "source": "{page}/{count}",
+    "translation": "{page}/{count}",
+    "description": "Scene editor, the widget picker: between its up and down arrows, the page shown and how many there are, such as 2/3; page and count are whole numbers"
   },
   "uXBrrdcdSV": {
     "source": "On",
@@ -2363,11 +2603,6 @@
     "source": "Could not verify the credential.",
     "translation": "无法验证凭据。",
     "description": "Error above the account form when the device could not check the token with its service, which may well be fine"
-  },
-  "xNe7wQhyYg": {
-    "source": "A full screen widget cannot be moved.",
-    "translation": "全屏小组件无法移动。",
-    "description": "Error when changing the position of a full screen scene's widget"
   },
   "xNekicRf08": {
     "source": "This can't be undone.",

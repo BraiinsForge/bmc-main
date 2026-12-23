@@ -1,0 +1,215 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<protocol name="deck_scene_management_v1">
+  <copyright>
+    Copyright (C) 2026  Braiins Forge s.r.o.
+    SPDX-License-Identifier: MIT
+  </copyright>
+
+  <interface name="deck_scene_management_v1" version="1">
+    <description summary="list and change the device's scenes">
+      Lets an overlay list the device's scenes, switch them on and off,
+      change their order, lay them out and delete them. bmc keeps the scenes
+      and the rules every edit follows, whichever client makes it; the
+      compositor only carries the requests to it and the lists and the
+      answers back.
+
+      The lists are sent on bind, once bmc has sent them, and again after
+      every change to the scenes or to the installed widgets, whoever made
+      it, the web app included, and whenever the scene on screen changes.
+
+      Advertised only on a device whose display has a slot grid, so a
+      client that binds it knows scenes can be laid out here.
+    </description>
+
+    <request name="destroy" type="destructor">
+      <description summary="release the object">
+        Release the binding. Requests still unanswered are carried out, but
+        their answers are not sent.
+      </description>
+    </request>
+
+    <request name="list_scenes">
+      <description summary="ask for the lists">
+        Answered by the installed widgets and the scenes, as on bind.
+      </description>
+    </request>
+
+    <request name="set_scene_enabled">
+      <description summary="switch a scene on or off">
+        Any scene may be switched off, the last one on included, which
+        leaves the display no scene to show. Answered by one list of
+        scenes, unchanged when refused, then a scene_result.
+      </description>
+      <arg name="serial" type="uint" summary="chosen by the client, echoed by scene_result"/>
+      <arg name="scene_id" type="string" summary="the scene, as the scene event named it"/>
+      <arg name="enabled" type="uint" summary="1 = on, 0 = off"/>
+    </request>
+
+    <request name="move_scene">
+      <description summary="move a scene in the cycling order">
+        Answered by one list of scenes, unchanged when refused,
+        then a scene_result.
+      </description>
+      <arg name="serial" type="uint" summary="chosen by the client, echoed by scene_result"/>
+      <arg name="scene_id" type="string" summary="the scene, as the scene event named it"/>
+      <arg name="to_index" type="uint" summary="the scene's new zero-based position"/>
+    </request>
+
+    <request name="create_layout">
+      <description summary="start drafting the widgets of a scene">
+        The layout collects widgets for one save_scene, which reads it as
+        it is when the save is sent.
+      </description>
+      <arg name="id" type="new_id" interface="deck_scene_layout_v1"/>
+    </request>
+
+    <request name="save_scene">
+      <description summary="save a scene holding exactly a layout's widgets">
+        bmc saves the scene whole or not at all, starting, moving and
+        stopping its widgets to match. A widget the scene holds keeps its
+        settings at its new place; a new one gets its defaults; one left out
+        is deleted. Answered by one list of scenes, unchanged when refused,
+        then a scene_result naming the scene.
+
+        Without a scene_id it makes a scene, switched on and last in the
+        cycling order. An existing scene is saved only while it is at the
+        revision its scene event gave; once anyone has changed its widgets
+        or their places since, the save is refused with conflict.
+
+        A scene holding a widget of size full is a full screen scene; that
+        widget is then its only one, at row 0, column 0. Any other scene,
+        an empty one included, is a combined scene. The web app's edits
+        settle a scene's kind the same way.
+      </description>
+      <arg name="serial" type="uint" summary="chosen by the client, echoed by scene_result"/>
+      <arg name="scene_id" type="string" allow-null="true" summary="the scene to save, as the scene event named it; null for a new one"/>
+      <arg name="revision" type="uint" summary="the scene's revision the layout was drafted from; ignored for a new one"/>
+      <arg name="layout" type="object" interface="deck_scene_layout_v1" summary="the widgets the scene is to hold"/>
+    </request>
+
+    <request name="delete_scene">
+      <description summary="delete a scene and its widgets">
+        Any scene may be deleted, the last one on included. Answered by
+        one list of scenes, then a scene_result.
+      </description>
+      <arg name="serial" type="uint" summary="chosen by the client, echoed by scene_result"/>
+      <arg name="scene_id" type="string" summary="the scene, as the scene event named it"/>
+    </request>
+
+    <enum name="outcome">
+      <entry name="ok" value="0" summary="done"/>
+      <entry name="not_found" value="1" summary="no scene or widget has that id"/>
+      <entry name="busy" value="2" summary="a preview is open or the widgets are reloading; the same request may pass shortly"/>
+      <entry name="capacity_full" value="3" summary="the device runs as many widgets as it can"/>
+      <entry name="conflict" value="4" summary="the scene changed since the revision the save named"/>
+      <entry name="unavailable" value="5" summary="a widget the request names is not installed, or does not draw at its size"/>
+      <entry name="invalid" value="6" summary="a widget is past the grid's edge, on another widget, or laid out twice"/>
+      <entry name="failed" value="7" summary="not done, for a reason the protocol does not name"/>
+    </enum>
+
+    <enum name="size">
+      <entry name="small" value="0" summary="one slot"/>
+      <entry name="medium" value="1" summary="two slots across"/>
+      <entry name="large" value="2" summary="two slots across and two down"/>
+      <entry name="full" value="3" summary="the whole screen"/>
+    </enum>
+
+    <event name="slot_grid">
+      <description summary="the grid a combined scene is laid out on">
+        Sent once on bind, ahead of any list.
+      </description>
+      <arg name="columns" type="uint"/>
+      <arg name="rows" type="uint"/>
+    </event>
+
+    <event name="scenes_begin">
+      <description summary="a list of the device's scenes starts">
+        The scene events up to the next scenes_done make up one complete list
+        of the device's scenes in cycling order, replacing the previous one.
+      </description>
+    </event>
+
+    <event name="scene">
+      <description summary="one scene of the list">
+        Followed by a scene_widget event for each of its widgets, in order.
+      </description>
+      <arg name="scene_id" type="string" summary="the scene's identifier"/>
+      <arg name="revision" type="uint" summary="changes whenever its widgets or their places do; save_scene names it"/>
+      <arg name="enabled" type="uint" summary="1 = on, 0 = off"/>
+      <arg name="current" type="uint" summary="1 = on screen now"/>
+    </event>
+
+    <event name="scene_widget">
+      <description summary="one widget of the scene sent last">
+        A widget whose package is not installed has an empty name.
+      </description>
+      <arg name="widget_id" type="string" summary="the placed widget's identifier"/>
+      <arg name="widget_type" type="string" summary="the installed widget it is, as installed_widget names it"/>
+      <arg name="name" type="string" summary="the widget's name"/>
+      <arg name="size" type="uint" enum="size"/>
+      <arg name="row" type="uint" summary="its top row, from 0"/>
+      <arg name="col" type="uint" summary="its left column, from 0"/>
+    </event>
+
+    <event name="scenes_done">
+      <description summary="the list of scenes is complete"/>
+    </event>
+
+    <event name="scene_result">
+      <description summary="the answer to one request">
+        Sent only to the client that made the request, after the list
+        it caused.
+      </description>
+      <arg name="serial" type="uint" summary="the serial the request carried"/>
+      <arg name="outcome" type="uint" enum="outcome"/>
+      <arg name="scene_id" type="string" allow-null="true" summary="the scene a save saved"/>
+    </event>
+
+    <event name="installed_widgets_begin">
+      <description summary="a list of the installed widgets starts">
+        The installed_widget events up to the next installed_widgets_done
+        make up one complete list, replacing the previous one. Sent ahead
+        of every list of scenes.
+      </description>
+    </event>
+
+    <event name="installed_widget">
+      <description summary="one installed widget"/>
+      <arg name="widget_type" type="string" summary="the widget's identifier"/>
+      <arg name="name" type="string" summary="the widget's name"/>
+      <arg name="sizes" type="uint" summary="the sizes it can be placed at, bit 1 &lt;&lt; size for each"/>
+    </event>
+
+    <event name="installed_widgets_done">
+      <description summary="the list of installed widgets is complete">
+        Carries how many more widgets the device can run, which a widget
+        added to an enabled scene takes from.
+      </description>
+      <arg name="widget_room" type="uint" summary="how many more widgets the device can run"/>
+    </event>
+  </interface>
+
+  <interface name="deck_scene_layout_v1" version="1">
+    <description summary="the widgets a scene is to hold">
+      Drafted for one save_scene: the widgets it adds make up the scene's
+      whole layout, in order. Adding a widget changes nothing on the device;
+      only save_scene does.
+    </description>
+
+    <request name="destroy" type="destructor">
+      <description summary="release the layout"/>
+    </request>
+
+    <request name="add_widget">
+      <description summary="one widget of the layout">
+        A widget of a size the compositor does not know makes the save
+        that reads this layout fail.
+      </description>
+      <arg name="widget_id" type="string" allow-null="true" summary="the placed widget, as scene_widget named it; null for a new one"/>
+      <arg name="widget_type" type="string" summary="the installed widget, as installed_widget named it"/>
+      <arg name="size" type="uint" enum="deck_scene_management_v1.size"/>
+      <arg name="row" type="uint" summary="the widget's top row, from 0"/>
+      <arg name="col" type="uint" summary="the widget's left column, from 0"/>
+    </request>
+  </interface>
+</protocol>

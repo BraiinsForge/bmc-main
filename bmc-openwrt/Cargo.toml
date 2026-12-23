@@ -47,6 +47,7 @@ deck-alarm-v1 = { workspace = true }
 deck-device-info-v1 = { workspace = true }
 deck-localization-v1 = { workspace = true }
 deck-platform-v1 = { workspace = true }
+deck-scene-management-v1 = { workspace = true }
 deck-screen-edge-v1 = { workspace = true }
 deck-settings-v1 = { workspace = true }
 deck-upgrade-v1 = { workspace = true }

@@ -585,7 +585,18 @@ fn settings_opens_on_alarms() {
 }
 
 #[test]
-fn settings_opens_on_network_where_there_are_no_alarms() {
+fn settings_opens_on_scenes_where_there_are_no_alarms() {
+    let t0 = Instant::now();
+    let mut overlay = SettingsTrayOverlay::new(None, t0);
+    overlay.env = Box::new(NoNetworkEnv);
+    overlay.on_capabilities(DECK_CAPS);
+    overlay.on_scenes(&[]);
+    nav(&mut overlay, Nav::OpenSettings, t0);
+    assert_eq!(overlay.screen, Screen::Settings(Category::Scenes));
+}
+
+#[test]
+fn settings_leaves_scenes_out_where_the_compositor_lists_none() {
     let t0 = Instant::now();
     let mut overlay = SettingsTrayOverlay::new(None, t0);
     overlay.env = Box::new(NoNetworkEnv);

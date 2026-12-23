@@ -37,13 +37,14 @@ use crate::i18n::I18nMarker;
 use crate::initial_setup::InitialSetup;
 use crate::led::LedController;
 use crate::led_coordinator::LedCoordinatorHandle;
+use crate::scene_controller::SceneController;
 use crate::secret_store::SecretStoreHandle;
 use crate::session::Manager as SessionManager;
 use crate::shutdown::{DRAIN_DEADLINE, DRAIN_QUIET};
 use crate::sound::SoundController;
 use crate::system_manager::SystemManager;
 use crate::system_upgrade::boser::UpgradeRoute;
-use crate::widget::{Coordinator, WidgetRegistry};
+use crate::widget::WidgetRegistry;
 use crate::{BmcManager, system_upgrade::SystemUpgradeService};
 use anyhow::Result;
 use axum::{ServiceExt, extract::Request, http::header::CONTENT_TYPE};
@@ -71,14 +72,13 @@ pub(crate) struct WebService<
     initial_setup: InitialSetup<T, U>,
     led_controller: LedController<T>,
     widget_registry: Arc<WidgetRegistry>,
-    widget_coordinator: Arc<Coordinator>,
+    scene_controller: Arc<SceneController>,
     led_coordinator: LedCoordinatorHandle,
     system_manager: SystemManager<V>,
     sound_controller: SoundController,
     alarm_controller: Option<AlarmController>,
     hardware_capabilities: HardwareCapabilities,
     upgrade_route: UpgradeRoute,
-    upload_store: Arc<crate::uploads::UploadStore>,
     upload_collector: Arc<crate::uploads::UploadCollector>,
 }
 
@@ -102,14 +102,13 @@ impl<T: BmcManager, S: SessionManager, U: FirmwareIndex, V: DisplayBacklightDriv
         initial_setup: InitialSetup<T, U>,
         led_controller: LedController<T>,
         widget_registry: Arc<WidgetRegistry>,
-        widget_coordinator: Arc<Coordinator>,
+        scene_controller: Arc<SceneController>,
         led_coordinator: LedCoordinatorHandle,
         system_manager: SystemManager<V>,
         sound_controller: SoundController,
         alarm_controller: Option<AlarmController>,
         hardware_capabilities: HardwareCapabilities,
         upgrade_route: UpgradeRoute,
-        upload_store: Arc<crate::uploads::UploadStore>,
         upload_collector: Arc<crate::uploads::UploadCollector>,
     ) -> Self {
         Self {
@@ -122,14 +121,13 @@ impl<T: BmcManager, S: SessionManager, U: FirmwareIndex, V: DisplayBacklightDriv
             initial_setup,
             led_controller,
             widget_registry,
-            widget_coordinator,
+            scene_controller,
             led_coordinator,
             system_manager,
             sound_controller,
             alarm_controller,
             hardware_capabilities,
             upgrade_route,
-            upload_store,
             upload_collector,
         }
     }
@@ -148,8 +146,7 @@ impl<T: BmcManager, S: SessionManager, U: FirmwareIndex, V: DisplayBacklightDriv
             self.secret_store,
             self.initial_setup,
             self.led_controller,
-            self.widget_registry,
-            self.widget_coordinator,
+            self.scene_controller,
             self.led_coordinator,
             self.system_manager,
             self.sound_controller,
@@ -157,7 +154,6 @@ impl<T: BmcManager, S: SessionManager, U: FirmwareIndex, V: DisplayBacklightDriv
             self.hardware_capabilities,
             self.upgrade_route,
             I18nMarker::new(self.config.i18n_marker.clone()),
-            self.upload_store,
         );
         (self.config, grpc_web)
     }

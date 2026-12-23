@@ -61,6 +61,8 @@ pub struct Scheme {
     pub on_surface_variant: Color,
     /// A ringing alarm. Our own role, since M3's `error` means a failure. Never the accent.
     pub alarm: Color,
+    /// What stands in the way of a refused action, as Material 3's `error`.
+    pub error: Color,
     /// Laid over the page under a dialog. Black at 60 % leaves the page at 40 % of its brightness:
     /// M3's 32 % scrim barely shows on the near-black surface.
     pub scrim: Color,
@@ -77,6 +79,7 @@ impl Scheme {
         on_surface: Color::from_hex(0xF8F4F2),
         on_surface_variant: Color::from_hex(0xC8C8C8),
         alarm: Color::from_hex(0xEB6307),
+        error: Color::from_hex(0xFF5C5C),
         scrim: Color::from_rgba(0, 0, 0, 153),
     };
 

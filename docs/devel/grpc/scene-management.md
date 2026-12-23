@@ -9,7 +9,9 @@ Widget-runtime protocol details (`deck_widget`) are documented separately in
 Primary sources:
 
 - `bmc-grpc/proto/web/scene_management.proto`
-- `bmc/src/web/grpc/scene_management.rs`
+- `bmc/src/web/grpc/scene_management.rs`, which parses the requests and words the refusals
+- `bmc/src/scene_controller/`, which holds the rules and makes the edits, for this service and for the Deck's settings
+  tray alike
 
 ## Key RPCs
 
@@ -79,7 +81,12 @@ Primary sources:
 ### Placement and scene invariants
 
 - Placement validation rejects out-of-bounds and overlaps in combined scenes.
-- Fullscreen-scene widget is immutable in shape/placement via `UpdateWidget` constraints.
+- A scene's kind follows its widgets: full screen while its only widget is full size, combined otherwise, an empty scene
+  included. `AddWidget`, `UpdateWidget` and `RemoveWidget` settle it, as a save on the Deck does, so removing a full
+  screen scene's widget leaves an empty combined scene. Where the platform has no slot grid, an edit that would leave a
+  combined scene is rejected with `FailedPrecondition`. `AddFullscreenScene` and `AddCombinedScene` are only the
+  starting shapes.
+- Any scene may be switched off or removed, the last one switched on included.
 
 ### Running widget capacity
 

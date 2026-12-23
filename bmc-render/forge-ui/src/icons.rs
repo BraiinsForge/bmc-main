@@ -64,8 +64,15 @@ pub type Icon = bmc_ui::Svg<bmc_ui::PackageSource>;
 pub type Icon = bmc_ui::Svg<bmc_ui::EmbeddedSource>;
 
 pub const ALARM: Icon = include_svg!(bmc_ui, "assets/mdi/alarm.svg");
+/// To the bottom of a list.
+pub const ARROW_COLLAPSE_DOWN: Icon = include_svg!(bmc_ui, "assets/mdi/arrow-collapse-down.svg");
+/// To the top of a list.
+pub const ARROW_COLLAPSE_UP: Icon = include_svg!(bmc_ui, "assets/mdi/arrow-collapse-up.svg");
+pub const ARROW_DOWN: Icon = include_svg!(bmc_ui, "assets/mdi/arrow-down.svg");
 /// Back.
 pub const ARROW_LEFT: Icon = include_svg!(bmc_ui, "assets/mdi/arrow-left.svg");
+pub const ARROW_RIGHT: Icon = include_svg!(bmc_ui, "assets/mdi/arrow-right.svg");
+pub const ARROW_UP: Icon = include_svg!(bmc_ui, "assets/mdi/arrow-up.svg");
 pub const BRIGHTNESS: Icon = include_svg!(bmc_ui, "assets/mdi/brightness-6.svg");
 pub const CHEVRON_DOWN: Icon = include_svg!(bmc_ui, "assets/mdi/chevron-down.svg");
 pub const CHEVRON_RIGHT: Icon = include_svg!(bmc_ui, "assets/mdi/chevron-right.svg");

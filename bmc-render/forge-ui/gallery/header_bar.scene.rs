@@ -46,28 +46,28 @@ fn header_bar(ctx: &mut SceneCtx, ui: &mut Ui) {
         let sub_page = HeaderBar {
             back: Some(button(&icons::ARROW_LEFT, "back")),
             title: "Alarms",
-            action: Some(action("Add alarm", "add")),
+            actions: &[action("Add alarm", "add")],
             close: button(&icons::CLOSE, "close"),
             width: WIDTH,
         };
         let top_page = HeaderBar {
             back: None,
             title: "Settings",
-            action: None,
+            actions: &[],
             close: button(&icons::CLOSE, "close-top"),
             width: WIDTH,
         };
         let german = HeaderBar {
             back: Some(button(&icons::ARROW_LEFT, "back-de")),
             title: "Wecker",
-            action: Some(action("Wecker hinzufügen", "add-de")),
+            actions: &[action("Wecker hinzufügen", "add-de")],
             close: button(&icons::CLOSE, "close-de"),
             width: WIDTH,
         };
         let long_title = HeaderBar {
             back: Some(button(&icons::ARROW_LEFT, "back-long")),
             title: "Benachrichtigungen, Töne, Ruhezeiten über Nacht und am Wochenende für jeden Wecker",
-            action: Some(action("Hinzufügen", "add-long")),
+            actions: &[action("Hinzufügen", "add-long")],
             close: button(&icons::CLOSE, "close-long"),
             width: WIDTH,
         };

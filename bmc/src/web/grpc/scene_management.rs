@@ -21,20 +21,19 @@
 
 mod held_files;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::fmt::Display;
-use std::str::FromStr as _;
 use std::sync::Arc;
 use std::time::Duration;
 
-use bmc_field_schema::{MissingValues, UnreadableValue};
+use bmc_field_schema::{UnreadableValue, Violation};
 use bmc_grpc::web;
 use bmc_grpc::web::SceneManagementService as GrpcSceneManagementService;
 use bmc_intl::{Intl, format_message};
 use bmc_widget_manifest::{
-    ArrayParam, BooleanParam, CredentialKey, DoubleParam, EnumControl, FileFormat, FileParam,
-    IntegerParam, ListItems, ObjectParam, ParamDefinition, ParamKind, RowUniqueness, ScalarField,
-    ScalarKind, StringParam, TimezoneParam,
+    ArrayParam, BooleanParam, DoubleParam, EnumControl, FileFormat, FileParam, IntegerParam,
+    ListItems, ObjectParam, ParamDefinition, ParamKind, RowUniqueness, ScalarField, ScalarKind,
+    StringParam, TimezoneParam,
 };
 use buffa::EnumValue;
 use buffa_types::google::protobuf::{Empty, StringValue};
@@ -43,84 +42,52 @@ use connectrpc::{
 };
 use futures::stream::StreamExt;
 use indexmap::IndexMap;
-use tokio::sync::{Mutex, Notify, RwLock, RwLockReadGuard};
 use tokio::time;
 use tokio_stream::wrappers::IntervalStream;
 use uuid::Uuid;
 
-use bmc_platform::HardwareCapabilities;
-
-use crate::compositor::WidgetInstanceKey;
-use crate::config::{ConfigHandle, MAX_RUNNING_WIDGETS, fits_running_widgets};
+use crate::config::MAX_RUNNING_WIDGETS;
 use crate::credential;
 use crate::data::{Account, AccountId, SceneCycling, SceneCyclingTransition};
 use crate::led_coordinator::{Layer, LedCoordinatorHandle};
 use crate::scene;
-use crate::secret_store::SecretStoreHandle;
+use crate::scene_controller::{
+    CredentialRefusal, CredentialViolation, PlatformDescriptor, PreviewHold, SceneController,
+    SceneError, WidgetEdit, WidgetSettings, WidgetValues,
+};
 use crate::web::grpc::intl::intl;
 use crate::web::grpc::shared::{
     FieldViolations, bad_request, internal_error, missing_value, unchecked_field, violation_message,
 };
-use crate::widget::coordinator::{PendingWidgetRegistration, WidgetStopBatch};
-use crate::widget::{Coordinator, WidgetRegistry};
-use held_files::require_held_files;
-
-pub(crate) struct PlatformDescriptor {
-    fullscreen: crate::widget::ViewportDescriptor,
-    slot_sizes: Vec<(web::WidgetSize, crate::widget::ViewportDescriptor)>,
-}
-
-fn slot_size_descriptors() -> Vec<(web::WidgetSize, crate::widget::ViewportDescriptor)> {
-    [
-        web::WidgetSize::Small,
-        web::WidgetSize::Medium,
-        web::WidgetSize::Large,
-    ]
-    .into_iter()
-    .map(|size| {
-        let descriptor = match scene::WidgetPlacement::try_from(size) {
-            Ok(scene::WidgetPlacement::SlotSpan(span)) => {
-                crate::widget::slot_span_descriptor(span.columns, span.rows)
-            }
-            Ok(scene::WidgetPlacement::Fullscreen) | Err(UnsupportedWidgetSize) => None,
-        }
-        .expect("BUG: slot size labels resolve to slot span descriptors");
-        (size, descriptor)
-    })
-    .collect()
-}
-
-#[cfg(test)]
-fn bmc100_platform_descriptor() -> PlatformDescriptor {
-    PlatformDescriptor::from(
-        &bmc_platform::HardwareProfile::for_product(bmc_platform::Product::Bmc100).capabilities(),
-    )
-}
+use held_files::pictures_gone;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("unsupported widget size label")]
 pub struct UnsupportedWidgetSize;
 
+impl From<scene::WidgetSize> for web::WidgetSize {
+    fn from(size: scene::WidgetSize) -> Self {
+        match size {
+            scene::WidgetSize::Small => Self::Small,
+            scene::WidgetSize::Medium => Self::Medium,
+            scene::WidgetSize::Large => Self::Large,
+            scene::WidgetSize::Full => Self::Full,
+        }
+    }
+}
+
 impl TryFrom<web::WidgetSize> for scene::WidgetPlacement {
     type Error = UnsupportedWidgetSize;
 
     fn try_from(size: web::WidgetSize) -> Result<Self, Self::Error> {
-        match size {
-            web::WidgetSize::Small => Ok(Self::SlotSpan(scene::SlotSpan {
-                columns: 1,
-                rows: 1,
-            })),
-            web::WidgetSize::Medium => Ok(Self::SlotSpan(scene::SlotSpan {
-                columns: 2,
-                rows: 1,
-            })),
-            web::WidgetSize::Large => Ok(Self::SlotSpan(scene::SlotSpan {
-                columns: 2,
-                rows: 2,
-            })),
-            web::WidgetSize::Full => Ok(Self::Fullscreen),
-            web::WidgetSize::Unspecified => Err(UnsupportedWidgetSize),
-        }
+        let size = match size {
+            web::WidgetSize::Small => scene::WidgetSize::Small,
+            web::WidgetSize::Medium => scene::WidgetSize::Medium,
+            web::WidgetSize::Large => scene::WidgetSize::Large,
+            web::WidgetSize::Full => scene::WidgetSize::Full,
+            web::WidgetSize::Unspecified => return Err(UnsupportedWidgetSize),
+        };
+        Ok(Self::from(size))
     }
 }
 
@@ -128,58 +95,9 @@ impl TryFrom<&scene::WidgetPlacement> for web::WidgetSize {
     type Error = UnsupportedWidgetSize;
 
     fn try_from(placement: &scene::WidgetPlacement) -> Result<Self, Self::Error> {
-        match placement {
-            scene::WidgetPlacement::Fullscreen => Ok(Self::Full),
-            scene::WidgetPlacement::SlotSpan(s) => match (s.columns, s.rows) {
-                (1, 1) => Ok(Self::Small),
-                (2, 1) => Ok(Self::Medium),
-                (2, 2) => Ok(Self::Large),
-                _ => Err(UnsupportedWidgetSize),
-            },
-        }
-    }
-}
-
-impl PlatformDescriptor {
-    fn descriptor_for_size(
-        &self,
-        size: web::WidgetSize,
-    ) -> Option<crate::widget::ViewportDescriptor> {
-        if size == web::WidgetSize::Full {
-            return Some(self.fullscreen);
-        }
-        self.slot_sizes
-            .iter()
-            .find_map(|(label, descriptor)| (*label == size).then_some(*descriptor))
-    }
-
-    fn descriptor_for_placement(
-        &self,
-        placement: &scene::WidgetPlacement,
-    ) -> Option<crate::widget::ViewportDescriptor> {
-        web::WidgetSize::try_from(placement)
-            .ok()
-            .and_then(|size| self.descriptor_for_size(size))
-    }
-}
-
-impl From<&HardwareCapabilities> for PlatformDescriptor {
-    fn from(caps: &HardwareCapabilities) -> Self {
-        let fullscreen = crate::widget::ViewportDescriptor {
-            viewport_shape: widget_viewport_shape_from_caps(caps),
-            width: caps.display.width,
-            height: caps.display.height,
-            dpi: caps.display.dpi,
-        };
-        let slot_sizes = if caps.slot_grid.is_some() {
-            slot_size_descriptors()
-        } else {
-            Vec::new()
-        };
-        Self {
-            fullscreen,
-            slot_sizes,
-        }
+        scene::WidgetSize::try_from(placement)
+            .map(Self::from)
+            .map_err(|_| UnsupportedWidgetSize)
     }
 }
 
@@ -235,15 +153,6 @@ fn size_not_supported(intl: &Intl) -> ConnectError {
     ))
 }
 
-fn widget_lacks_size(intl: &Intl, widget_type: impl Display) -> ConnectError {
-    tracing::warn!("Widget {widget_type} does not support the requested size");
-    ConnectError::failed_precondition(format_message!(
-        intl,
-        default_message: "This widget does not support that size.",
-        description: "Error when placing a widget at a size it cannot draw itself in",
-    ))
-}
-
 fn cycle_duration_too_short(intl: &Intl) -> ConnectError {
     ConnectError::invalid_argument(format_message!(
         intl,
@@ -253,55 +162,81 @@ fn cycle_duration_too_short(intl: &Intl) -> ConnectError {
     ))
 }
 
-fn reject_combined_when_no_slot_grid(
-    intl: &Intl,
-    caps: &HardwareCapabilities,
-) -> Result<(), ConnectError> {
-    if caps.slot_grid.is_none() {
-        return Err(ConnectError::failed_precondition(format_message!(
+/// The status the web app gets for a scene edit refused, worded in its language.
+fn scene_status(intl: &Intl, error: SceneError) -> ConnectError {
+    match error {
+        SceneError::SceneNotFound(id) => scene_not_found(intl, id),
+        SceneError::WidgetNotFound(id) => widget_not_found(intl, id),
+        SceneError::Reloading => ConnectError::unavailable(format_message!(
+            intl,
+            default_message: "The widgets are being set up. Try again in a moment.",
+            description: "Error when changing widgets or scenes while widget packages reload",
+        )),
+        SceneError::Previewed => ConnectError::failed_precondition(format_message!(
+            intl,
+            default_message: "This scene is being previewed, so it cannot be removed.",
+            description: "Error when removing a scene whose settings are open somewhere",
+        )),
+        SceneError::PreviewBusy => ConnectError::failed_precondition(format_message!(
+            intl,
+            default_message: "Another scene is already being previewed.",
+            description: "Error when opening a scene's settings while another scene's are open",
+        )),
+        SceneError::OverCapacity => ConnectError::resource_exhausted(format_message!(
+            intl,
+            default_message: "Too many widgets are running. The limit is {max}.",
+            description: "Error when enabling more widgets than the device runs at once; max is a whole number",
+            values: {
+                max: u64::try_from(MAX_RUNNING_WIDGETS)
+                    .expect("BUG: running widget limit fits in u64"),
+            },
+        )),
+        SceneError::SaveFailed => save_failed(intl),
+        SceneError::PositionPastEnd { index, len } => {
+            tracing::warn!("Scene index {index} is past the end of {len} scenes");
+            ConnectError::invalid_argument(format_message!(
+                intl,
+                default_message: "This position is past the end of the list!",
+                description: "Error when moving a scene to a position its list does not have",
+            ))
+        }
+        SceneError::CycleTooShort => cycle_duration_too_short(intl),
+        SceneError::NoSlotGrid => ConnectError::failed_precondition(format_message!(
             intl,
             default_message: "This device does not support combined scenes.",
             description: "Error when using a combined scene on a device whose screen has no slots",
-        )));
+        )),
+        SceneError::WidgetNotInstalled(_) => widget_not_installed(intl),
+        SceneError::SizeNotSupported => size_not_supported(intl),
+        SceneError::WidgetLacksSize(_) => ConnectError::failed_precondition(format_message!(
+            intl,
+            default_message: "This widget does not support that size.",
+            description: "Error when placing a widget at a size it cannot draw itself in",
+        )),
+        SceneError::OutOfBounds => ConnectError::invalid_argument(format_message!(
+            intl,
+            default_message: "The widget does not fit in that slot.",
+            description: "Error when placing a widget in a combined scene past the screen's edge",
+        )),
+        SceneError::Occupied => ConnectError::invalid_argument(format_message!(
+            intl,
+            default_message: "Another widget is already in that slot.",
+            description: "Error when placing a widget in a combined scene over another one",
+        )),
+        SceneError::ParamsRefused(violations) => {
+            bad_request_status(intl, params_violations(intl, &violations))
+        }
+        SceneError::CredentialsRefused(violations) => {
+            bad_request_status(intl, credential_violations(intl, &violations))
+        }
+        SceneError::PicturesGone(paths) => bad_request_status(intl, pictures_gone(intl, &paths)),
+        // Only a layout saved whole, which the web app does not send, is refused so.
+        error @ (SceneError::Conflict
+        | SceneError::WidgetTwice(_)
+        | SceneError::WidgetTypeChanged(_)
+        | SceneError::DefaultsRefused(_)
+        | SceneError::PictureMissing(_)) => internal_error(intl, &error.to_string()),
     }
-    Ok(())
-}
-
-fn widget_viewport_shape_from_caps(
-    caps: &HardwareCapabilities,
-) -> bmc_widget_manifest::ViewportShape {
-    use crate::compositor::DisplayShape as Caps;
-    use bmc_widget_manifest::ViewportShape as Manifest;
-    match caps.display.shape {
-        Caps::Rectangular => Manifest::Rectangular,
-        Caps::Round => Manifest::Round,
-    }
-}
-
-fn stamp_widget_viewport_shape_from_caps(widget: &mut scene::Widget, caps: &HardwareCapabilities) {
-    widget.viewport_shape = widget_viewport_shape_from_caps(caps);
-}
-
-pub(crate) fn supported_sizes_for_constraints(
-    platform: &PlatformDescriptor,
-    constraints: &[bmc_widget_manifest::WidgetViewportConstraint],
-) -> Vec<web::WidgetSize> {
-    platform
-        .slot_sizes
-        .iter()
-        .filter_map(|(size, descriptor)| {
-            constraints
-                .iter()
-                .any(|c| descriptor.matched_by(c))
-                .then_some(*size)
-        })
-        .chain(
-            constraints
-                .iter()
-                .any(|c| platform.fullscreen.matched_by(c))
-                .then_some(web::WidgetSize::Full),
-        )
-        .collect()
 }
 
 /// Wrap FieldViolations into InvalidArgument + BadRequest details. Callers
@@ -476,28 +411,12 @@ fn parse_add_widget_shape(
 struct ParsedUpdateWidgetShape {
     scene_id: Uuid,
     widget_id: Uuid,
-    proto_position: web::WidgetPosition,
     position: scene::WidgetPosition,
     placement: scene::WidgetPlacement,
     /// `None` keeps the stored params as they are, unchecked against the manifest.
     params: Option<web::FieldValues>,
     /// `None` keeps the stored bindings rather than clearing them.
     credential_bindings: Option<web::CredentialBindings>,
-}
-
-struct ValidatedWidgetUpdate {
-    widget: scene::Widget,
-    placement_changed: bool,
-    params_changed: bool,
-}
-
-struct PendingWidgetUpdateCompletion {
-    scene_id: scene::SceneId,
-    widget_id: scene::WidgetId,
-    replacement: Option<WidgetStopBatch>,
-    registration: Option<PendingWidgetRegistration>,
-    retry_params: bool,
-    response_error: Option<ConnectError>,
 }
 
 fn parse_update_widget_shape(
@@ -522,7 +441,6 @@ fn parse_update_widget_shape(
             Ok(ParsedUpdateWidgetShape {
                 scene_id,
                 widget_id,
-                proto_position,
                 position: scene::WidgetPosition { row, col },
                 placement,
                 params: req.params.into_option(),
@@ -533,349 +451,55 @@ fn parse_update_widget_shape(
     }
 }
 
-/// How long `remove_scene` waits for a preview of that scene to end before refusing.
-/// A client that closed its preview looks live until the server sees the stream drop.
-/// That took under 40 ms on the mock. The margin is for a slower Deck, which is unmeasured.
-const PREVIEW_RELEASE_WAIT: Duration = Duration::from_secs(2);
+fn save_failed(intl: &Intl) -> ConnectError {
+    ConnectError::internal(format_message!(
+        intl,
+        default_message: "Failed to save the widgets!",
+        description: "Error when the device could not store a change to its widgets and scenes",
+    ))
+}
 
 #[derive(Clone)]
 pub(crate) struct SceneManagementService {
-    widget_registry: Arc<WidgetRegistry>,
-    config_handle: Arc<RwLock<ConfigHandle>>,
-    /// Lock order wherever both are held: `config_handle` first, then this.
-    secret_store: Arc<RwLock<SecretStoreHandle>>,
-    coordinator: Arc<Coordinator>,
-    capabilities: HardwareCapabilities,
+    scenes: Arc<SceneController>,
     led_coordinator: LedCoordinatorHandle,
-    upload_store: Arc<crate::uploads::UploadStore>,
-    /// Scene currently held open by a `preview_scene` stream. While set,
-    /// that scene overrides normal compositor scene refreshes so edits made
-    /// during a preview stay focused on it.
-    ///
-    /// **Lock order:** always acquire this mutex *before* `config_handle`.
-    /// `PreviewGuard::drop` and every method on this service follows that
-    /// order; without it tokio's write-preferring `RwLock` can deadlock
-    /// under a queued config writer.
-    preview_scene_id: Arc<Mutex<Option<scene::SceneId>>>,
-    /// Signalled by `PreviewGuard` once it has released `preview_scene_id`.
-    preview_released: Arc<Notify>,
 }
 
 impl SceneManagementService {
-    pub(crate) fn new(
-        widget_registry: Arc<WidgetRegistry>,
-        config_handle: Arc<RwLock<ConfigHandle>>,
-        secret_store: Arc<RwLock<SecretStoreHandle>>,
-        coordinator: Arc<Coordinator>,
-        capabilities: HardwareCapabilities,
-        led_coordinator: LedCoordinatorHandle,
-        upload_store: Arc<crate::uploads::UploadStore>,
-    ) -> Self {
-        let preview_scene_id = coordinator.preview_scene_state();
+    pub(crate) fn new(scenes: Arc<SceneController>, led_coordinator: LedCoordinatorHandle) -> Self {
         Self {
-            widget_registry,
-            config_handle,
-            secret_store,
-            coordinator,
-            capabilities,
+            scenes,
             led_coordinator,
-            upload_store,
-            preview_scene_id,
-            preview_released: Arc::new(Notify::new()),
         }
     }
+}
 
-    /// Returns once `scene_id` is not being previewed, or after [`PREVIEW_RELEASE_WAIT`].
-    /// Holds no lock while waiting, as the release itself needs `preview_scene_id`.
-    async fn wait_for_preview_release(&self, scene_id: scene::SceneId) {
-        let wait = async {
-            loop {
-                // Hears `notify_waiters` from creation, so a release during the check still wakes it.
-                let released = self.preview_released.notified();
-                if self.preview_scene_id.lock().await.as_ref() != Some(&scene_id) {
-                    return;
-                }
-                released.await;
-            }
-        };
-        // The caller re-checks under its locks, so running out of time needs no handling here.
-        let _ = time::timeout(PREVIEW_RELEASE_WAIT, wait).await;
+/// How many widgets run, and how many the device runs at most, as the web app shows them.
+fn running_widget_capacity(running: usize) -> (u32, u32) {
+    (
+        u32::try_from(running).expect("BUG: running widget count fits in u32"),
+        u32::try_from(MAX_RUNNING_WIDGETS).expect("BUG: running widget limit fits in u32"),
+    )
+}
+
+/// A widget's settings and accounts as the web app sent them, `None` where it sent none.
+fn widget_settings(
+    params: Option<web::FieldValues>,
+    credential_bindings: Option<web::CredentialBindings>,
+) -> WidgetSettings {
+    WidgetSettings {
+        params: params.map(|params| wire_values(&params)),
+        credential_bindings: credential_bindings
+            .map(|bindings| bindings.bindings.into_iter().collect()),
     }
+}
 
-    /// Hold a package reload off this edit, or refuse the edit once a gate
-    /// has held the scenes past `SCENE_EDIT_WAIT`.
-    async fn begin_scene_edit(&self, intl: &Intl) -> Result<RwLockReadGuard<'_, ()>, ConnectError> {
-        self.coordinator.begin_scene_edit().await.map_err(|_| {
-            ConnectError::unavailable(format_message!(
-                intl,
-                default_message: "The widgets are being set up. Try again in a moment.",
-                description: "Error when changing widgets or scenes while widget packages reload",
-            ))
-        })
-    }
-
-    /// Refresh the compositor's scene state from current config. With no
-    /// preview held this pushes the full cycling list; while a preview is
-    /// active it instead pins that single scene so cycling and drag stay off.
-    async fn refresh_compositor_scenes(&self) {
-        let preview_id = *self.preview_scene_id.lock().await;
-        let config = self.config_handle.read().await;
-        if let Some(preview_id) = preview_id
-            && let Some(scene) = config.scenes().get(&preview_id)
-        {
-            // A held preview pins exactly one scene so automatic cycling and
-            // manual drag cannot move off the scene being edited. Other edits
-            // are picked up by the full refresh when the preview ends.
-            self.coordinator.pin_preview_scene(scene);
-            return;
-        }
-        self.coordinator.refresh_scene_cycling(config.scenes());
-    }
-
-    /// Save config, returning a gRPC-friendly error on failure.
-    async fn save_config(intl: &Intl, config: &mut ConfigHandle) -> Result<(), ConnectError> {
-        config.save().await.map_err(|e| {
-            tracing::warn!("Failed to save the scenes: {e}");
-            ConnectError::internal(format_message!(
-                intl,
-                default_message: "Failed to save the widgets!",
-                description: "Error when the device could not store a change to its widgets and scenes",
-            ))
-        })
-    }
-
-    fn running_widget_count(
-        config: &ConfigHandle,
-        preview_scene_id: Option<scene::SceneId>,
-    ) -> usize {
-        let preview_widget_count = preview_scene_id
-            .and_then(|id| config.scenes().get(&id))
-            .filter(|scene| !scene.enabled) // Enabled previews are already included in active_widget_count().
-            .map_or(0, |scene| scene.widgets.len());
-        config.active_widget_count() + preview_widget_count
-    }
-
-    fn require_widget_capacity(
-        intl: &Intl,
-        config: &ConfigHandle,
-        preview_scene_id: Option<scene::SceneId>,
-        additional_widgets: usize,
-    ) -> Result<(), ConnectError> {
-        let running_widget_count = Self::running_widget_count(config, preview_scene_id);
-        if fits_running_widgets(running_widget_count, additional_widgets) {
-            return Ok(());
-        }
-
-        tracing::warn!(
-            "Running widget limit: {running_widget_count} running, {additional_widgets} more asked for, maximum {MAX_RUNNING_WIDGETS}",
-        );
-        Err(ConnectError::resource_exhausted(format_message!(
-            intl,
-            default_message: "Too many widgets are running. The limit is {max}.",
-            description: "Error when enabling more widgets than the device runs at once; max is a whole number",
-            values: {
-                max: u64::try_from(MAX_RUNNING_WIDGETS)
-                    .expect("BUG: running widget limit fits in u64"),
-            },
-        )))
-    }
-
-    fn running_widget_capacity(
-        config: &ConfigHandle,
-        preview_scene_id: Option<scene::SceneId>,
-    ) -> (u32, u32) {
-        (
-            u32::try_from(Self::running_widget_count(config, preview_scene_id))
-                .expect("BUG: running widget count fits in u32"),
-            u32::try_from(MAX_RUNNING_WIDGETS).expect("BUG: running widget limit fits in u32"),
-        )
-    }
-
-    fn validate_widget_update(
-        &self,
-        intl: &Intl,
-        scene: &scene::Scene,
-        widget_id: scene::WidgetId,
-        parsed: ParsedUpdateWidgetShape,
-        accounts: &IndexMap<AccountId, Account>,
-    ) -> Result<ValidatedWidgetUpdate, ConnectError> {
-        let existing = scene
-            .widgets
-            .get(&widget_id)
-            .ok_or_else(|| widget_not_found(intl, widget_id))?;
-        let info = self
-            .widget_registry
-            .get(&existing.widget_type_id)
-            .ok_or_else(|| widget_not_installed(intl))?;
-        let platform = PlatformDescriptor::from(&self.capabilities);
-        let Some(descriptor) = platform.descriptor_for_placement(&parsed.placement) else {
-            return Err(size_not_supported(intl));
-        };
-        if !self
-            .widget_registry
-            .supports_viewport(&existing.widget_type_id, &descriptor)
-        {
-            return Err(widget_lacks_size(intl, existing.widget_type_id));
-        }
-
-        let typed_params = match parsed.params {
-            None => existing.params.clone(),
-            Some(params) => {
-                validate_widget_params(intl, &info.manifest, &params, ValidateMode::Update)
-                    .map_err(|violations| bad_request_status(intl, violations))?
-            }
-        };
-        let typed_bindings = match parsed.credential_bindings {
-            None => existing.credential_bindings.clone(),
-            Some(requested) => {
-                validate_credential_bindings(intl, &info.manifest, &requested.bindings, accounts)
-                    .map_err(|violations| bad_request_status(intl, violations))?
-            }
-        };
-        let params_changed = existing.params != typed_params;
-        let mut widget = scene::Widget {
-            id: widget_id,
-            position: parsed.position,
-            placement: parsed.placement,
-            widget_type_id: existing.widget_type_id,
-            viewport_shape: bmc_widget_manifest::ViewportShape::Rectangular,
-            params: typed_params,
-            params_version: if params_changed {
-                Some(info.manifest.version.clone())
-            } else {
-                existing.params_version.clone()
-            },
-            credential_bindings: typed_bindings,
-        };
-        stamp_widget_viewport_shape_from_caps(&mut widget, &self.capabilities);
-        validate_widget_placement(intl, scene, &widget, Some(widget_id))?;
-        require_held_files(
-            intl,
-            &info.manifest,
-            &widget.params,
-            Some(&existing.params),
-            &self.upload_store,
-        )?;
-
-        Ok(ValidatedWidgetUpdate {
-            placement_changed: existing.placement != widget.placement,
-            params_changed,
-            widget,
-        })
-    }
-
-    async fn update_widget_transaction(
-        self,
-        intl: Arc<Intl>,
-        parsed: ParsedUpdateWidgetShape,
-    ) -> ServiceResult<Empty> {
-        let _edit = self.begin_scene_edit(&intl).await?;
-        let scene_id_key = scene::SceneId::from(parsed.scene_id);
-        let widget_id_key = scene::WidgetId::from(parsed.widget_id);
-        let completion = {
-            let preview = self.preview_scene_id.lock().await;
-            let mut config = self.config_handle.write().await;
-            let accounts = self.secret_store.read().await;
-            let scene = config
-                .edit_scene(&scene_id_key)
-                .ok_or_else(|| scene_not_found(&intl, scene_id_key))?;
-
-            reject_update_widget_in_fullscreen(
-                &intl,
-                &scene.get().kind,
-                &parsed.proto_position,
-                &parsed.placement,
-            )?;
-            if scene.get().kind == scene::SceneKind::Combined {
-                reject_combined_when_no_slot_grid(&intl, &self.capabilities)?;
-            }
-
-            let ValidatedWidgetUpdate {
-                widget,
-                placement_changed,
-                params_changed,
-            } = self.validate_widget_update(
-                &intl,
-                scene.get(),
-                widget_id_key,
-                parsed,
-                accounts.accounts(),
-            )?;
-            let showing = scene.get().enabled || *preview == Some(scene_id_key);
-            if let Some(replaced) = scene.into_mut().widgets.insert(widget.id, widget.clone()) {
-                self.upload_store
-                    .restart_dropped(&replaced.params, &widget.params);
-            }
-            Self::save_config(&intl, &mut config).await?;
-
-            let replacement = if showing && placement_changed {
-                Some(
-                    self.coordinator
-                        .enqueue_widget_replacement(WidgetInstanceKey::new(widget.id.as_uuid()))
-                        .await,
-                )
-            } else {
-                None
-            };
-            let registration = if placement_changed {
-                self.coordinator.enqueue_configured_widget_registration(
-                    &config,
-                    accounts.accounts(),
-                    scene_id_key,
-                    widget_id_key,
-                )
-            } else {
-                None
-            };
-            let mut response_error = None;
-            let retry_params = if replacement.is_none() && params_changed {
-                match self.coordinator.update_widget_params(&widget) {
-                    Ok(()) => true,
-                    Err(error) => {
-                        response_error = Some(live_params_status(&intl, &error));
-                        false
-                    }
-                }
-            } else {
-                false
-            };
-            PendingWidgetUpdateCompletion {
-                scene_id: scene_id_key,
-                widget_id: widget_id_key,
-                replacement,
-                registration,
-                retry_params,
-                response_error,
-            }
-        };
-
-        self.finish_widget_update(completion).await
-    }
-
-    async fn finish_widget_update(
-        &self,
-        completion: PendingWidgetUpdateCompletion,
-    ) -> ServiceResult<Empty> {
-        let retry = completion.retry_params;
-        if let Some(cutoff) = completion.replacement {
-            cutoff.wait().await;
-        }
-        if let Some(registration) = completion.registration {
-            self.coordinator
-                .finish_widget_registration(&self.config_handle, completion.scene_id, registration)
-                .await;
-        }
-        if retry {
-            self.coordinator
-                .retry_pending_widget(&completion.widget_id.to_string())
-                .await;
-        }
-        self.refresh_compositor_scenes().await;
-
-        completion
-            .response_error
-            .map_or_else(|| Response::ok(Empty::default()), Err)
-    }
+fn wire_values(params: &web::FieldValues) -> WidgetValues {
+    params
+        .fields
+        .iter()
+        .map(|(key, value)| (key.clone(), decode_wire_value(value)))
+        .collect()
 }
 
 fn params_to_field_values(
@@ -1194,9 +818,10 @@ fn widget_info_to_proto(
         description: manifest.description.clone(),
         config_help: manifest.config_help.clone(),
         version: manifest.version.to_string(),
-        supported_sizes: supported_sizes_for_constraints(platform, &manifest.supported_viewports)
+        supported_sizes: platform
+            .supported_sizes(&manifest.supported_viewports)
             .into_iter()
-            .map(Into::into)
+            .map(|size| web::WidgetSize::from(size).into())
             .collect(),
         params: manifest
             .params
@@ -1223,124 +848,16 @@ fn widget_info_to_proto(
     }
 }
 
-/// Rejects widgets that either fall outside the display grid or collide with
-/// another widget in the same scene. `exclude_id` is set to the widget's own
-/// id when validating an update so it doesn't report overlapping with itself.
-fn validate_widget_placement(
-    intl: &Intl,
-    scene: &scene::Scene,
-    widget: &scene::Widget,
-    exclude_id: Option<scene::WidgetId>,
-) -> Result<(), ConnectError> {
-    if !widget.in_bounds() {
-        tracing::warn!(
-            "Widget at ({},{}) size {:?} is out of grid bounds",
-            widget.position.row,
-            widget.position.col,
-            widget.placement,
+/// Words each param `violations` names, at the path the web app marks.
+fn params_violations(intl: &Intl, violations: &[Violation]) -> FieldViolations {
+    let mut fields = FieldViolations::new();
+    for violation in violations {
+        fields.push(
+            format!("params{}", violation.path),
+            violation_message(intl, &violation.kind),
         );
-        return Err(ConnectError::invalid_argument(format_message!(
-            intl,
-            default_message: "The widget does not fit in that slot.",
-            description: "Error when placing a widget in a combined scene past the screen's edge",
-        )));
     }
-
-    let overlaps = scene
-        .widgets
-        .iter()
-        .any(|(id, existing)| exclude_id != Some(*id) && existing.overlaps(widget));
-    if overlaps {
-        return Err(ConnectError::invalid_argument(format_message!(
-            intl,
-            default_message: "Another widget is already in that slot.",
-            description: "Error when placing a widget in a combined scene over another one",
-        )));
-    }
-
-    Ok(())
-}
-
-fn reject_remove_widget_in_fullscreen(
-    intl: &Intl,
-    kind: &scene::SceneKind,
-) -> Result<(), ConnectError> {
-    if *kind == scene::SceneKind::Fullscreen {
-        return Err(ConnectError::failed_precondition(format_message!(
-            intl,
-            default_message: "A full screen widget cannot be removed from its scene.",
-            description: "Error when removing the only widget of a full screen scene",
-        )));
-    }
-    Ok(())
-}
-
-fn reject_update_widget_in_fullscreen(
-    intl: &Intl,
-    kind: &scene::SceneKind,
-    new_position: &web::WidgetPosition,
-    new_placement: &scene::WidgetPlacement,
-) -> Result<(), ConnectError> {
-    if *kind != scene::SceneKind::Fullscreen {
-        return Ok(());
-    }
-    if new_position.row != 0 || new_position.col != 0 {
-        return Err(ConnectError::failed_precondition(format_message!(
-            intl,
-            default_message: "A full screen widget cannot be moved.",
-            description: "Error when changing the position of a full screen scene's widget",
-        )));
-    }
-    if *new_placement != scene::WidgetPlacement::Fullscreen {
-        return Err(ConnectError::failed_precondition(format_message!(
-            intl,
-            default_message: "A full screen widget cannot be resized.",
-            description: "Error when changing the size of a full screen scene's widget",
-        )));
-    }
-    Ok(())
-}
-
-pub(crate) enum ValidateMode {
-    Add,
-    Update,
-}
-
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "enum is cheap; by-value keeps call-site ergonomic"
-)]
-/// Validate `FieldValues` against the manifest and project them onto
-/// a typed `BTreeMap<ParamKey, ParamValue>`. On `Add`, manifest keys missing
-/// from `params` are seeded with the manifest's default (or `Null` for
-/// optional params without a default). On `Update`, missing keys are
-/// reported as violations. Unknown override keys are also reported.
-pub(crate) fn validate_widget_params(
-    intl: &Intl,
-    manifest: &bmc_widget_manifest::Manifest,
-    params: &web::FieldValues,
-    mode: ValidateMode,
-) -> Result<BTreeMap<bmc_widget_manifest::ParamKey, bmc_widget_manifest::ParamValue>, FieldViolations>
-{
-    let values = params
-        .fields
-        .iter()
-        .map(|(key, value)| (key.clone(), decode_wire_value(value)))
-        .collect();
-    let missing = match mode {
-        ValidateMode::Add => MissingValues::Default,
-        ValidateMode::Update => MissingValues::Reject,
-    };
-    bmc_field_schema::validate_values(&manifest.params, &values, missing).map_err(|violations| {
-        let mut field_violations = FieldViolations::new();
-        for v in violations {
-            field_violations.push(
-                format!("params{}", v.path),
-                violation_message(intl, &v.kind),
-            );
-        }
-        field_violations
-    })
+    fields
 }
 
 /// `unreadable` sitting `step` deeper below the value being decoded.
@@ -1397,74 +914,29 @@ fn decode_wire_value(
     }
 }
 
-/// Validate a binding set against the manifest's slots and the stored accounts,
-/// projecting it onto a typed map. A required slot left unbound is *not* a violation:
-/// an operator may save a widget before creating the account it needs.
-///
-/// Callers read `accounts` under the config write lock that also inserts the result:
-/// a removal slipping between check and insert would persist a binding
-/// with no account behind it, the state the delete cascade exists to prevent.
-pub(crate) fn validate_credential_bindings<S: std::hash::BuildHasher>(
-    intl: &Intl,
-    manifest: &bmc_widget_manifest::Manifest,
-    bindings: &HashMap<String, String, S>,
-    accounts: &IndexMap<AccountId, Account>,
-) -> Result<BTreeMap<CredentialKey, AccountId>, FieldViolations> {
-    let mut violations = FieldViolations::new();
-    let mut typed = BTreeMap::new();
-
-    for (key, slot) in &manifest.credentials {
-        // The picker's "— None —" sends an empty id rather than dropping the key.
-        let Some(raw) = bindings.get(key.as_str()).filter(|id| !id.is_empty()) else {
-            continue;
-        };
-        let path = format!("credential_bindings[{:?}]", key.as_str());
-        match AccountId::from_str(raw)
-            .ok()
-            .and_then(|id| accounts.get_key_value(&id))
-        {
-            None => violations.push(
-                path,
-                format_message!(
-                    intl,
-                    default_message: "Account not found!",
-                    description: "Error under a widget's account picker when the chosen account is gone",
-                ),
+fn credential_violations(intl: &Intl, violations: &[CredentialViolation]) -> FieldViolations {
+    let mut fields = FieldViolations::new();
+    for violation in violations {
+        let words = match violation.refusal {
+            CredentialRefusal::AccountNotFound => format_message!(
+                intl,
+                default_message: "Account not found!",
+                description: "Error under a widget's account picker when the chosen account is gone",
             ),
-            Some((_, account)) if account.type_id != slot.type_id => {
-                violations.push(
-                    path,
-                    format_message!(
-                        intl,
-                        default_message: "This account is of a different type!",
-                        description: "Error under a widget's account picker when the account does not fit the widget",
-                    ),
-                );
-            }
-            Some((id, _)) => {
-                typed.insert(key.clone(), id.clone());
-            }
-        }
+            CredentialRefusal::OtherAccountType => format_message!(
+                intl,
+                default_message: "This account is of a different type!",
+                description: "Error under a widget's account picker when the account does not fit the widget",
+            ),
+            CredentialRefusal::SlotUnused => format_message!(
+                intl,
+                default_message: "This widget does not use this account!",
+                description: "Error for an account given to a widget that has no use for it",
+            ),
+        };
+        fields.push(format!("credential_bindings[{:?}]", violation.slot), words);
     }
-
-    for key in bindings.keys() {
-        if !manifest.credentials.contains_key(key.as_str()) {
-            violations.push(
-                format!("credential_bindings[{key:?}]"),
-                format_message!(
-                    intl,
-                    default_message: "This widget does not use this account!",
-                    description: "Error for an account given to a widget that has no use for it",
-                ),
-            );
-        }
-    }
-
-    if violations.is_empty() {
-        Ok(typed)
-    } else {
-        Err(violations)
-    }
+    fields
 }
 
 fn scene_widget_to_proto(
@@ -1521,43 +993,16 @@ fn scene_to_proto(scene: &scene::Scene, accounts: &IndexMap<AccountId, Account>)
     }
 }
 
-/// Holds a scene preview open; dropping it, as the preview stream does when the client
-/// goes away, restores the LEDs and scene cycling, then releases the preview slot.
+/// Holds a scene preview open with the LEDs lit white; dropping it, as the preview stream does
+/// when the client goes away, restores the LEDs, then lets the preview go.
 struct PreviewGuard {
-    coordinator: Arc<Coordinator>,
-    config_handle: Arc<RwLock<ConfigHandle>>,
-    preview_scene_id: Arc<Mutex<Option<scene::SceneId>>>,
-    preview_released: Arc<Notify>,
+    _hold: PreviewHold,
     led_coordinator: LedCoordinatorHandle,
 }
 
 impl Drop for PreviewGuard {
     fn drop(&mut self) {
         self.led_coordinator.publish(Layer::Preview, None);
-        let coordinator = Arc::clone(&self.coordinator);
-        let config_handle = Arc::clone(&self.config_handle);
-        let preview_scene_id = Arc::clone(&self.preview_scene_id);
-        let preview_released = Arc::clone(&self.preview_released);
-        tokio::spawn(async move {
-            let mut preview = preview_scene_id.lock().await;
-            let stop = {
-                let config = config_handle.read().await;
-                match preview.as_ref().and_then(|id| config.scenes().get(id)) {
-                    Some(scene) if !scene.enabled => {
-                        Some(coordinator.enqueue_scene_stop(scene).await)
-                    }
-                    _ => None,
-                }
-            };
-            if let Some(stop) = stop {
-                stop.wait().await;
-            }
-            let config = config_handle.read().await;
-            coordinator.refresh_scene_cycling(config.scenes());
-            // Release after restoration so a successor cannot pin before it.
-            preview.take();
-            preview_released.notify_waiters();
-        });
     }
 }
 
@@ -1593,9 +1038,10 @@ impl GrpcSceneManagementService for SceneManagementService {
         _ctx: RequestContext,
         _request: ServiceRequest<'_, Empty>,
     ) -> ServiceResult<web::GetAvailableWidgetsResponse> {
-        let platform = PlatformDescriptor::from(&self.capabilities);
-        let available = self.widget_registry.list();
-        let widgets = available
+        let platform = self.scenes.platform();
+        let widgets = self
+            .scenes
+            .widget_infos()
             .iter()
             .map(|info| widget_info_to_proto(info, &platform))
             .collect();
@@ -1611,14 +1057,11 @@ impl GrpcSceneManagementService for SceneManagementService {
         let intl = intl(&ctx);
         let uid =
             Uuid::parse_str(request.value).map_err(|_| invalid_widget_id(&intl, request.value))?;
-
         let info = self
-            .widget_registry
-            .get(&uid)
-            .ok_or_else(|| widget_not_found(&intl, uid))?;
-
-        let platform = PlatformDescriptor::from(&self.capabilities);
-        Response::ok(widget_info_to_proto(&info, &platform))
+            .scenes
+            .installed(uid)
+            .map_err(|_| widget_not_found(&intl, uid))?;
+        Response::ok(widget_info_to_proto(&info, &self.scenes.platform()))
     }
 
     // ── Scene read RPCs (from config) ──────────────────────────────────
@@ -1628,23 +1071,22 @@ impl GrpcSceneManagementService for SceneManagementService {
         _ctx: RequestContext,
         _request: ServiceRequest<'_, Empty>,
     ) -> ServiceResult<web::GetScenesResponse> {
-        let preview = self.preview_scene_id.lock().await;
-        let config = self.config_handle.read().await;
-        let preview_scene_id = *preview;
-        drop(preview);
-        let store = self.secret_store.read().await;
-        let scenes = config
-            .scenes()
-            .values()
-            .map(|scene| scene_to_proto(scene, store.accounts()))
-            .collect();
-        let (running_widget_count, max_running_widget_count) =
-            Self::running_widget_capacity(&config, preview_scene_id);
-        Response::ok(web::GetScenesResponse {
-            scenes,
-            running_widget_count,
-            max_running_widget_count,
-        })
+        let response = self
+            .scenes
+            .read_scenes(|scenes, accounts, running| {
+                let (running_widget_count, max_running_widget_count) =
+                    running_widget_capacity(running);
+                web::GetScenesResponse {
+                    scenes: scenes
+                        .values()
+                        .map(|scene| scene_to_proto(scene, accounts))
+                        .collect(),
+                    running_widget_count,
+                    max_running_widget_count,
+                }
+            })
+            .await;
+        Response::ok(response)
     }
 
     async fn get_scene(
@@ -1655,23 +1097,21 @@ impl GrpcSceneManagementService for SceneManagementService {
         let intl = intl(&ctx);
         let id =
             Uuid::parse_str(request.value).map_err(|_| invalid_scene_id(&intl, request.value))?;
-
-        let preview = self.preview_scene_id.lock().await;
-        let config = self.config_handle.read().await;
-        let preview_scene_id = *preview;
-        drop(preview);
-        let scene = config
-            .scenes()
-            .get(&scene::SceneId::from(id))
+        let response = self
+            .scenes
+            .read_scenes(|scenes, accounts, running| {
+                let scene = scenes.get(&scene::SceneId::from(id))?;
+                let (running_widget_count, max_running_widget_count) =
+                    running_widget_capacity(running);
+                Some(web::SceneResponse {
+                    scene: scene_to_proto(scene, accounts).into(),
+                    running_widget_count,
+                    max_running_widget_count,
+                })
+            })
+            .await
             .ok_or_else(|| scene_not_found(&intl, id))?;
-        let store = self.secret_store.read().await;
-        let (running_widget_count, max_running_widget_count) =
-            Self::running_widget_capacity(&config, preview_scene_id);
-        Response::ok(web::SceneResponse {
-            scene: scene_to_proto(scene, store.accounts()).into(),
-            running_widget_count,
-            max_running_widget_count,
-        })
+        Response::ok(response)
     }
 
     async fn add_fullscreen_scene(
@@ -1682,77 +1122,17 @@ impl GrpcSceneManagementService for SceneManagementService {
         let intl = intl(&ctx);
         let ParsedAddFullscreenShape { config, widget_uid } =
             parse_add_fullscreen_shape(&intl, request.to_owned_message())?;
-
-        let _edit = self.begin_scene_edit(&intl).await?;
-        let info = self
-            .widget_registry
-            .get(&widget_uid)
-            .ok_or_else(|| widget_not_installed(&intl))?;
-        let manifest = &info.manifest;
-
-        let platform = PlatformDescriptor::from(&self.capabilities);
-        if !self
-            .widget_registry
-            .supports_viewport(&widget_uid, &platform.fullscreen)
-        {
-            return Err(widget_lacks_size(&intl, widget_uid));
-        }
-
-        let params = config.params.into_option().unwrap_or_default();
-        let typed_params = validate_widget_params(&intl, manifest, &params, ValidateMode::Add)
-            .map_err(|violations| bad_request_status(&intl, violations))?;
-        let requested_bindings = config
-            .credential_bindings
-            .into_option()
-            .unwrap_or_default()
-            .bindings;
-
-        let mut scene = scene::Scene::fullscreen(widget_uid, typed_params);
-        for widget in scene.widgets.values_mut() {
-            stamp_widget_viewport_shape_from_caps(widget, &self.capabilities);
-            widget.params_version = Some(manifest.version.clone());
-        }
-        let scene_id = scene.id.to_string();
-
-        let scene_key = scene.id;
-
-        let registrations;
-        {
-            let preview = self.preview_scene_id.lock().await;
-            let mut config = self.config_handle.write().await;
-            Self::require_widget_capacity(&intl, &config, *preview, scene.widgets.len())?;
-            let accounts = self.secret_store.read().await;
-            let typed_bindings = validate_credential_bindings(
-                &intl,
-                manifest,
-                &requested_bindings,
-                accounts.accounts(),
-            )
-            .map_err(|violations| bad_request_status(&intl, violations))?;
-            for widget in scene.widgets.values_mut() {
-                widget.credential_bindings = typed_bindings.clone();
-            }
-            for widget in scene.widgets.values() {
-                require_held_files(&intl, manifest, &widget.params, None, &self.upload_store)?;
-            }
-            config.scenes_mut().insert(scene.id, scene);
-            Self::save_config(&intl, &mut config).await?;
-            registrations = self.coordinator.enqueue_configured_scene_registrations(
-                &config,
-                accounts.accounts(),
-                scene_key,
-            );
-        }
-
-        for registration in registrations {
-            self.coordinator
-                .finish_widget_registration(&self.config_handle, scene_key, registration)
-                .await;
-        }
-        self.refresh_compositor_scenes().await;
-
+        let settings = widget_settings(
+            config.params.into_option(),
+            config.credential_bindings.into_option(),
+        );
+        let scene_id = self
+            .scenes
+            .add_fullscreen_scene(widget_uid, settings)
+            .await
+            .map_err(|error| scene_status(&intl, error))?;
         Response::ok(StringValue {
-            value: scene_id,
+            value: scene_id.to_string(),
             ..Default::default()
         })
     }
@@ -1763,28 +1143,13 @@ impl GrpcSceneManagementService for SceneManagementService {
         _request: ServiceRequest<'_, Empty>,
     ) -> ServiceResult<StringValue> {
         let intl = intl(&ctx);
-        reject_combined_when_no_slot_grid(&intl, &self.capabilities)?;
-
-        let _edit = self.begin_scene_edit(&intl).await?;
-        let scene = scene::Scene {
-            id: scene::SceneId::generate(),
-            enabled: true,
-            cycle_duration: None,
-            kind: scene::SceneKind::Combined,
-            widgets: indexmap::IndexMap::new(),
-        };
-        let scene_id = scene.id.to_string();
-
-        {
-            let mut config = self.config_handle.write().await;
-            config.scenes_mut().insert(scene.id, scene);
-            Self::save_config(&intl, &mut config).await?;
-        }
-
-        self.refresh_compositor_scenes().await;
-
+        let scene_id = self
+            .scenes
+            .add_combined_scene()
+            .await
+            .map_err(|error| scene_status(&intl, error))?;
         Response::ok(StringValue {
-            value: scene_id,
+            value: scene_id.to_string(),
             ..Default::default()
         })
     }
@@ -1797,66 +1162,13 @@ impl GrpcSceneManagementService for SceneManagementService {
         let intl = intl(&ctx);
         let id = Uuid::parse_str(request.id).map_err(|_| invalid_scene_id(&intl, request.id))?;
 
-        let scene_id_key = scene::SceneId::from(id);
-        let _edit = self.begin_scene_edit(&intl).await?;
-        let (stop, start) = {
-            let preview = self.preview_scene_id.lock().await;
-            let previewing = *preview == Some(scene_id_key);
-            let mut config = self.config_handle.write().await;
-            let stored_scene = config
-                .scenes()
-                .get(&scene_id_key)
-                .ok_or_else(|| scene_not_found(&intl, scene_id_key))?;
-            if request.enabled && !stored_scene.enabled {
-                let additional_widgets = if previewing {
-                    // The disabled scene's widgets are already counted by its preview.
-                    0
-                } else {
-                    stored_scene.widgets.len()
-                };
-                Self::require_widget_capacity(&intl, &config, *preview, additional_widgets)?;
-            }
-            let scene = config
-                .scenes_mut()
-                .get_mut(&scene_id_key)
-                .expect("BUG: scene existence checked above");
-
-            let cycle_duration = request
-                .cycle_duration_sec
-                .map(|s| Duration::from_secs(u64::from(s)));
-            if cycle_duration.is_some_and(|duration| duration < scene::Scene::MIN_CYCLE_DURATION) {
-                return Err(cycle_duration_too_short(&intl));
-            }
-
-            let was_enabled = scene.enabled;
-            let was_shown = was_enabled || previewing;
-            scene.enabled = request.enabled;
-            scene.cycle_duration = cycle_duration;
-            let is_shown = scene.enabled || previewing;
-            let became_enabled = !was_enabled && scene.enabled;
-            let scene_to_stop = (was_shown && !is_shown).then(|| scene.clone());
-
-            Self::save_config(&intl, &mut config).await?;
-            if let Some(scene) = scene_to_stop {
-                (
-                    Some(self.coordinator.enqueue_scene_stop(&scene).await),
-                    false,
-                )
-            } else {
-                (None, became_enabled)
-            }
-        };
-
-        if let Some(stop) = stop {
-            stop.wait().await;
-        } else if start {
-            self.coordinator
-                .spawn_configured_scene_widgets(&self.config_handle, scene_id_key)
-                .await;
-        }
-
-        self.refresh_compositor_scenes().await;
-
+        let cycle_duration = request
+            .cycle_duration_sec
+            .map(|s| Duration::from_secs(u64::from(s)));
+        self.scenes
+            .update_scene(scene::SceneId::from(id), request.enabled, cycle_duration)
+            .await
+            .map_err(|error| scene_status(&intl, error))?;
         Response::ok(Empty::default())
     }
 
@@ -1868,34 +1180,10 @@ impl GrpcSceneManagementService for SceneManagementService {
         let intl = intl(&ctx);
         let id = Uuid::parse_str(request.id).map_err(|_| invalid_scene_id(&intl, request.id))?;
 
-        let _edit = self.begin_scene_edit(&intl).await?;
-        let mut config = self.config_handle.write().await;
-        let scene_id = scene::SceneId::from(id);
-
-        let current_idx = config
-            .scenes()
-            .get_index_of(&scene_id)
-            .ok_or_else(|| scene_not_found(&intl, scene_id))?;
-
-        let target_idx = request.index as usize;
-        if target_idx >= config.scenes().len() {
-            tracing::warn!(
-                "Scene index {target_idx} is past the end of {} scenes",
-                config.scenes().len()
-            );
-            return Err(ConnectError::invalid_argument(format_message!(
-                intl,
-                default_message: "This position is past the end of the list!",
-                description: "Error when moving a scene to a position its list does not have",
-            )));
-        }
-        config.scenes_mut().move_index(current_idx, target_idx);
-
-        Self::save_config(&intl, &mut config).await?;
-        drop(config);
-
-        self.refresh_compositor_scenes().await;
-
+        self.scenes
+            .reorder_scene(scene::SceneId::from(id), request.index as usize)
+            .await
+            .map_err(|error| scene_status(&intl, error))?;
         Response::ok(Empty::default())
     }
 
@@ -1907,56 +1195,13 @@ impl GrpcSceneManagementService for SceneManagementService {
         let intl = intl(&ctx);
         let id =
             Uuid::parse_str(request.value).map_err(|_| invalid_scene_id(&intl, request.value))?;
-
-        let _edit = self.begin_scene_edit(&intl).await?;
-        let preview = self.preview_scene_id.lock().await;
-        let mut config = self.config_handle.write().await;
-        let (source_idx, mut cloned) = config
-            .scenes()
-            .get_full(&scene::SceneId::from(id))
-            .map(|(idx, _, scene)| (idx, scene.clone()))
-            .ok_or_else(|| scene_not_found(&intl, id))?;
-        if cloned.enabled {
-            Self::require_widget_capacity(&intl, &config, *preview, cloned.widgets.len())?;
-        }
-
-        cloned.id = scene::SceneId::generate();
-        // Give each widget a new ID
-        let old_widgets = std::mem::take(&mut cloned.widgets);
-        for (_, widget) in old_widgets {
-            let new_widget = widget.clone_with_new_id();
-            cloned.widgets.insert(new_widget.id, new_widget);
-        }
-
-        let cloned_id = cloned.id.to_string();
-        let cloned_key = cloned.id;
-        // Insert right after the source scene
-        let scenes = config.scenes_mut();
-        scenes.insert(cloned.id, cloned);
-        let last_idx = scenes.len() - 1;
-        scenes.move_index(last_idx, source_idx + 1);
-
-        Self::save_config(&intl, &mut config).await?;
-        let registrations = {
-            let accounts = self.secret_store.read().await;
-            self.coordinator.enqueue_configured_scene_registrations(
-                &config,
-                accounts.accounts(),
-                cloned_key,
-            )
-        };
-        drop(config);
-        drop(preview);
-
-        for registration in registrations {
-            self.coordinator
-                .finish_widget_registration(&self.config_handle, cloned_key, registration)
-                .await;
-        }
-        self.refresh_compositor_scenes().await;
-
+        let cloned = self
+            .scenes
+            .clone_scene(scene::SceneId::from(id))
+            .await
+            .map_err(|error| scene_status(&intl, error))?;
         Response::ok(StringValue {
-            value: cloned_id,
+            value: cloned.to_string(),
             ..Default::default()
         })
     }
@@ -1969,33 +1214,10 @@ impl GrpcSceneManagementService for SceneManagementService {
         let intl = intl(&ctx);
         let id =
             Uuid::parse_str(request.value).map_err(|_| invalid_scene_id(&intl, request.value))?;
-        let scene_id_key = scene::SceneId::from(id);
-        self.wait_for_preview_release(scene_id_key).await;
-
-        let _edit = self.begin_scene_edit(&intl).await?;
-        let preview = self.preview_scene_id.lock().await;
-        if preview.as_ref() == Some(&scene_id_key) {
-            return Err(ConnectError::failed_precondition(format_message!(
-                intl,
-                default_message: "This scene is being previewed, so it cannot be removed.",
-                description: "Error when removing a scene whose settings are open somewhere",
-            )));
-        }
-
-        let stop = {
-            let mut config = self.config_handle.write().await;
-            let removed_scene = config
-                .scenes_mut()
-                .shift_remove(&scene_id_key)
-                .ok_or_else(|| scene_not_found(&intl, scene_id_key))?;
-            Self::save_config(&intl, &mut config).await?;
-            self.coordinator.enqueue_scene_delete(&removed_scene).await
-        };
-        drop(preview);
-
-        stop.wait().await;
-        self.refresh_compositor_scenes().await;
-
+        self.scenes
+            .delete_scene(scene::SceneId::from(id))
+            .await
+            .map_err(|error| scene_status(&intl, error))?;
         Response::ok(Empty::default())
     }
 
@@ -2007,46 +1229,11 @@ impl GrpcSceneManagementService for SceneManagementService {
         let intl = intl(&ctx);
         let id =
             Uuid::parse_str(request.value).map_err(|_| invalid_scene_id(&intl, request.value))?;
-        let scene_id = scene::SceneId::from(id);
-
-        let _edit = self.begin_scene_edit(&intl).await?;
-        let scene_was_disabled = {
-            let mut preview = self.preview_scene_id.lock().await;
-            if preview.is_some() {
-                return Err(ConnectError::failed_precondition(format_message!(
-                    intl,
-                    default_message: "Another scene is already being previewed.",
-                    description: "Error when opening a scene's settings while another scene's are open",
-                )));
-            }
-
-            let config = self.config_handle.read().await;
-            let scene = config
-                .scenes()
-                .get(&scene_id)
-                .ok_or_else(|| scene_not_found(&intl, scene_id))?;
-
-            if !scene.enabled {
-                Self::require_widget_capacity(&intl, &config, None, scene.widgets.len())?;
-            }
-
-            *preview = Some(scene_id);
-
-            !scene.enabled
-        };
-        let guard = PreviewGuard {
-            coordinator: Arc::clone(&self.coordinator),
-            config_handle: Arc::clone(&self.config_handle),
-            preview_scene_id: Arc::clone(&self.preview_scene_id),
-            preview_released: Arc::clone(&self.preview_released),
-            led_coordinator: self.led_coordinator.clone(),
-        };
-        if scene_was_disabled {
-            self.coordinator
-                .spawn_configured_scene_widgets(&self.config_handle, scene_id)
-                .await;
-        }
-        self.refresh_compositor_scenes().await;
+        let hold = self
+            .scenes
+            .begin_preview(scene::SceneId::from(id))
+            .await
+            .map_err(|error| scene_status(&intl, error))?;
         self.led_coordinator.publish(
             Layer::Preview,
             Some(bmc_led::data::LedScene {
@@ -2055,6 +1242,10 @@ impl GrpcSceneManagementService for SceneManagementService {
                 duration: None,
             }),
         );
+        let guard = PreviewGuard {
+            _hold: hold,
+            led_coordinator: self.led_coordinator.clone(),
+        };
 
         // Heartbeat every 5s so the client sees a live stream; the guard
         // rides along in the unfold state and drops with the stream.
@@ -2082,34 +1273,13 @@ impl GrpcSceneManagementService for SceneManagementService {
             .map_err(|_| invalid_scene_id(&intl, request.scene_id))?;
         let widget_id =
             Uuid::parse_str(request.id).map_err(|_| invalid_widget_id(&intl, request.id))?;
-
-        let _edit = self.begin_scene_edit(&intl).await?;
-        let stop = {
-            let mut config = self.config_handle.write().await;
-            let scene = config
-                .scenes_mut()
-                .get_mut(&scene::SceneId::from(scene_id))
-                .ok_or_else(|| scene_not_found(&intl, scene_id))?;
-
-            reject_remove_widget_in_fullscreen(&intl, &scene.kind)?;
-            if scene.kind == scene::SceneKind::Combined {
-                reject_combined_when_no_slot_grid(&intl, &self.capabilities)?;
-            }
-
-            scene
-                .widgets
-                .shift_remove(&scene::WidgetId::from(widget_id))
-                .ok_or_else(|| widget_not_found(&intl, widget_id))?;
-
-            Self::save_config(&intl, &mut config).await?;
-            self.coordinator
-                .enqueue_widget_delete(WidgetInstanceKey::new(widget_id))
-                .await
-        };
-
-        stop.wait().await;
-        self.refresh_compositor_scenes().await;
-
+        self.scenes
+            .remove_widget(
+                scene::SceneId::from(scene_id),
+                scene::WidgetId::from(widget_id),
+            )
+            .await
+            .map_err(|error| scene_status(&intl, error))?;
         Response::ok(Empty::default())
     }
 
@@ -2118,8 +1288,7 @@ impl GrpcSceneManagementService for SceneManagementService {
         _ctx: RequestContext,
         _request: ServiceRequest<'_, Empty>,
     ) -> ServiceResult<web::GetSceneCyclingResponse> {
-        let config = self.config_handle.read().await;
-        let cycling = config.scene_cycling();
+        let cycling = self.scenes.scene_cycling().await;
         Response::ok(web::GetSceneCyclingResponse {
             scene_cycling: web::SceneCycling {
                 automatic_cycling_enabled: cycling.automatic_cycling_enabled,
@@ -2151,32 +1320,17 @@ impl GrpcSceneManagementService for SceneManagementService {
             ))
         })?;
 
-        let default_duration =
-            Duration::from_secs(u64::from(cycling.automatic_cycling_default_duration_sec));
-        if default_duration < scene::Scene::MIN_CYCLE_DURATION {
-            return Err(cycle_duration_too_short(&intl));
-        }
-
-        let config_to_apply = SceneCycling {
+        let cycling = SceneCycling {
             automatic_cycling_enabled: cycling.automatic_cycling_enabled,
-            automatic_cycling_default_duration: default_duration,
+            automatic_cycling_default_duration: Duration::from_secs(u64::from(
+                cycling.automatic_cycling_default_duration_sec,
+            )),
             transition: parse_scene_cycling_transition(&intl, cycling.transition)?,
         };
-
-        let _edit = self.begin_scene_edit(&intl).await?;
-        let mut config = self.config_handle.write().await;
-        config.set_scene_cycling(config_to_apply.clone());
-        Self::save_config(&intl, &mut config).await?;
-        drop(config);
-
-        if let Err(err) = self
-            .coordinator
-            .compositor()
-            .set_scene_cycling_config(config_to_apply)
-        {
-            tracing::warn!(error = %err, "failed to apply scene cycling config");
-        }
-
+        self.scenes
+            .set_scene_cycling(cycling)
+            .await
+            .map_err(|error| scene_status(&intl, error))?;
         Response::ok(Empty::default())
     }
 
@@ -2193,88 +1347,21 @@ impl GrpcSceneManagementService for SceneManagementService {
             config_req,
             widget_uid,
         } = parse_add_widget_shape(&intl, request.to_owned_message())?;
-
-        let _edit = self.begin_scene_edit(&intl).await?;
-        let info = self
-            .widget_registry
-            .get(&widget_uid)
-            .ok_or_else(|| widget_not_installed(&intl))?;
-        let manifest = &info.manifest;
-
-        let platform = PlatformDescriptor::from(&self.capabilities);
-        let Some(descriptor) = platform.descriptor_for_placement(&placement) else {
-            return Err(size_not_supported(&intl));
+        let edit = WidgetEdit {
+            position,
+            placement,
+            settings: widget_settings(
+                config_req.params.into_option(),
+                config_req.credential_bindings.into_option(),
+            ),
         };
-        if !self
-            .widget_registry
-            .supports_viewport(&widget_uid, &descriptor)
-        {
-            return Err(widget_lacks_size(&intl, widget_uid));
-        }
-
-        let params = config_req.params.into_option().unwrap_or_default();
-        let typed_params = validate_widget_params(&intl, manifest, &params, ValidateMode::Add)
-            .map_err(|violations| bad_request_status(&intl, violations))?;
-
-        let mut widget = scene::Widget::new(widget_uid, typed_params, position, placement);
-        stamp_widget_viewport_shape_from_caps(&mut widget, &self.capabilities);
-        widget.params_version = Some(manifest.version.clone());
-        let widget_id = widget.id.to_string();
-        let requested_bindings = config_req
-            .credential_bindings
-            .into_option()
-            .unwrap_or_default()
-            .bindings;
-
-        let scene_id_key = scene::SceneId::from(scene_id);
-
-        let registration = {
-            let preview = self.preview_scene_id.lock().await;
-            let mut config = self.config_handle.write().await;
-            let accounts = self.secret_store.read().await;
-            widget.credential_bindings = validate_credential_bindings(
-                &intl,
-                manifest,
-                &requested_bindings,
-                accounts.accounts(),
-            )
-            .map_err(|violations| bad_request_status(&intl, violations))?;
-            let capacity_check = Self::require_widget_capacity(&intl, &config, *preview, 1);
-            let scene = config
-                .edit_scene(&scene_id_key)
-                .ok_or_else(|| scene_not_found(&intl, scene_id_key))?;
-
-            if scene.get().kind == scene::SceneKind::Combined {
-                reject_combined_when_no_slot_grid(&intl, &self.capabilities)?;
-            }
-
-            validate_widget_placement(&intl, scene.get(), &widget, None)?;
-
-            if scene.get().enabled || *preview == Some(scene_id_key) {
-                capacity_check?;
-            }
-
-            require_held_files(&intl, manifest, &widget.params, None, &self.upload_store)?;
-            scene.into_mut().widgets.insert(widget.id, widget.clone());
-            Self::save_config(&intl, &mut config).await?;
-
-            self.coordinator.enqueue_configured_widget_registration(
-                &config,
-                accounts.accounts(),
-                scene_id_key,
-                widget.id,
-            )
-        };
-
-        if let Some(registration) = registration {
-            self.coordinator
-                .finish_widget_registration(&self.config_handle, scene_id_key, registration)
-                .await;
-        }
-        self.refresh_compositor_scenes().await;
-
+        let widget_id = self
+            .scenes
+            .add_widget(scene::SceneId::from(scene_id), widget_uid, edit)
+            .await
+            .map_err(|error| scene_status(&intl, error))?;
         Response::ok(StringValue {
-            value: widget_id,
+            value: widget_id.to_string(),
             ..Default::default()
         })
     }
@@ -2286,12 +1373,29 @@ impl GrpcSceneManagementService for SceneManagementService {
     ) -> ServiceResult<Empty> {
         let intl = intl(&ctx);
         let parsed = parse_update_widget_shape(&intl, request.to_owned_message())?;
-        tokio::spawn(
-            self.clone()
-                .update_widget_transaction(Arc::clone(&intl), parsed),
-        )
+        let edit = WidgetEdit {
+            position: parsed.position,
+            placement: parsed.placement,
+            settings: widget_settings(parsed.params, parsed.credential_bindings),
+        };
+        let scenes = Arc::clone(&self.scenes);
+        // A task of its own, so a client that goes away halfway does not leave the widget half moved.
+        let updated = tokio::spawn(async move {
+            scenes
+                .update_widget(
+                    scene::SceneId::from(parsed.scene_id),
+                    scene::WidgetId::from(parsed.widget_id),
+                    edit,
+                )
+                .await
+        })
         .await
-        .map_err(|error| internal_error(&intl, &format!("widget update task failed: {error}")))?
+        .map_err(|error| internal_error(&intl, &format!("widget update task failed: {error}")))?;
+        match updated {
+            Ok(None) => Response::ok(Empty::default()),
+            Ok(Some(live_error)) => Err(live_params_status(&intl, &live_error)),
+            Err(error) => Err(scene_status(&intl, error)),
+        }
     }
 }
 
@@ -2303,10 +1407,29 @@ mod tests {
     use crate::web::grpc::tests::{
         assert_worded, no_session, reasons, status_text, the_reason, wire_request,
     };
-    use bmc_field_schema::ViolationKind;
+    use std::collections::HashMap;
+
+    use bmc_field_schema::{MissingValues, ViolationKind};
     use bmc_grpc::google::rpc::bad_request::FieldViolation;
+    use std::str::FromStr as _;
+
+    use bmc_widget_manifest::CredentialKey;
+    use tokio::sync::RwLock;
+
+    use crate::compositor::WidgetInstanceKey;
+    use crate::config::ConfigHandle;
+    use crate::scene_controller::{credential_bindings, widget_params};
+    use crate::secret_store::SecretStoreHandle;
+    use crate::widget::{Coordinator, WidgetRegistry};
     use connectrpc::ErrorCode;
 
+    #[derive(Clone, Copy)]
+    enum ValidateMode {
+        Add,
+        Update,
+    }
+
+    /// `params` checked as the controller checks a widget's settings, worded as the web app gets them.
     fn validate_widget_params(
         manifest: &bmc_widget_manifest::Manifest,
         params: &web::FieldValues,
@@ -2315,7 +1438,12 @@ mod tests {
         BTreeMap<bmc_widget_manifest::ParamKey, bmc_widget_manifest::ParamValue>,
         FieldViolations,
     > {
-        super::validate_widget_params(&english(), manifest, params, mode)
+        let missing = match mode {
+            ValidateMode::Add => MissingValues::Default,
+            ValidateMode::Update => MissingValues::Reject,
+        };
+        widget_params(manifest, &super::wire_values(params), missing)
+            .map_err(|violations| super::params_violations(&english(), &violations))
     }
 
     fn english() -> Arc<Intl> {
@@ -2352,28 +1480,13 @@ mod tests {
         super::parse_scene_cycling_transition(&english(), value)
     }
 
-    fn reject_combined_when_no_slot_grid(caps: &HardwareCapabilities) -> Result<(), ConnectError> {
-        super::reject_combined_when_no_slot_grid(&english(), caps)
-    }
-
-    fn reject_remove_widget_in_fullscreen(kind: &scene::SceneKind) -> Result<(), ConnectError> {
-        super::reject_remove_widget_in_fullscreen(&english(), kind)
-    }
-
-    fn reject_update_widget_in_fullscreen(
-        kind: &scene::SceneKind,
-        new_position: &web::WidgetPosition,
-        new_placement: &scene::WidgetPlacement,
-    ) -> Result<(), ConnectError> {
-        super::reject_update_widget_in_fullscreen(&english(), kind, new_position, new_placement)
-    }
-
     fn validate_credential_bindings<S: std::hash::BuildHasher>(
         manifest: &bmc_widget_manifest::Manifest,
         bindings: &HashMap<String, String, S>,
         accounts: &IndexMap<AccountId, Account>,
     ) -> Result<BTreeMap<CredentialKey, AccountId>, FieldViolations> {
-        super::validate_credential_bindings(&english(), manifest, bindings, accounts)
+        credential_bindings(manifest, bindings, accounts)
+            .map_err(|violations| super::credential_violations(&english(), &violations))
     }
 
     mod held_files;
@@ -2382,6 +1495,27 @@ mod tests {
     mod refused_add;
     mod refused_update;
     mod reload_gate;
+
+    /// The web service over a fresh scene controller.
+    pub(super) fn service_with(
+        registry: Arc<WidgetRegistry>,
+        config: Arc<RwLock<ConfigHandle>>,
+        secret_store: Arc<RwLock<SecretStoreHandle>>,
+        coordinator: Arc<Coordinator>,
+        capabilities: HardwareCapabilities,
+        led_coordinator: LedCoordinatorHandle,
+        upload_store: Arc<crate::uploads::UploadStore>,
+    ) -> SceneManagementService {
+        let scenes = SceneController::new(
+            registry,
+            config,
+            secret_store,
+            coordinator,
+            capabilities,
+            upload_store,
+        );
+        SceneManagementService::new(Arc::new(scenes), led_coordinator)
+    }
 
     fn wrapped_string(value: &str) -> StringValue {
         StringValue {
@@ -2465,77 +1599,6 @@ mod tests {
     ) -> ServiceResult<Empty> {
         wire_request!(request, message);
         service.set_scene_cycling(no_session(), request).await
-    }
-
-    #[test]
-    fn reject_remove_widget_in_fullscreen_passes_for_combined() {
-        assert!(reject_remove_widget_in_fullscreen(&scene::SceneKind::Combined).is_ok());
-    }
-
-    #[test]
-    fn reject_remove_widget_in_fullscreen_rejects_with_failed_precondition() {
-        let err = reject_remove_widget_in_fullscreen(&scene::SceneKind::Fullscreen)
-            .expect_err("BUG: must reject fullscreen");
-        assert_eq!(err.code, ErrorCode::FailedPrecondition);
-    }
-
-    #[test]
-    fn reject_update_widget_in_fullscreen_passes_for_combined() {
-        let pos = web::WidgetPosition { row: 1, col: 2 };
-        let result = reject_update_widget_in_fullscreen(
-            &scene::SceneKind::Combined,
-            &pos,
-            &scene::WidgetPlacement::SlotSpan(scene::SlotSpan {
-                columns: 1,
-                rows: 1,
-            }),
-        );
-        assert!(result.is_ok());
-    }
-
-    #[test]
-    fn reject_update_widget_in_fullscreen_allows_full_size_at_origin() {
-        let pos = web::WidgetPosition::default();
-        let result = reject_update_widget_in_fullscreen(
-            &scene::SceneKind::Fullscreen,
-            &pos,
-            &scene::WidgetPlacement::Fullscreen,
-        );
-        assert!(result.is_ok());
-    }
-
-    #[test]
-    fn reject_update_widget_in_fullscreen_rejects_position_change() {
-        let pos = web::WidgetPosition { row: 1, col: 0 };
-        let err = reject_update_widget_in_fullscreen(
-            &scene::SceneKind::Fullscreen,
-            &pos,
-            &scene::WidgetPlacement::Fullscreen,
-        )
-        .expect_err("BUG: must reject moved fullscreen widget");
-        assert_eq!(err.code, ErrorCode::FailedPrecondition);
-        assert!(err.message.as_deref().unwrap_or_default().contains("move"));
-    }
-
-    #[test]
-    fn reject_update_widget_in_fullscreen_rejects_size_change() {
-        let pos = web::WidgetPosition::default();
-        let err = reject_update_widget_in_fullscreen(
-            &scene::SceneKind::Fullscreen,
-            &pos,
-            &scene::WidgetPlacement::SlotSpan(scene::SlotSpan {
-                columns: 1,
-                rows: 1,
-            }),
-        )
-        .expect_err("BUG: must reject resized fullscreen widget");
-        assert_eq!(err.code, ErrorCode::FailedPrecondition);
-        assert!(
-            err.message
-                .as_deref()
-                .unwrap_or_default()
-                .contains("resize")
-        );
     }
 
     #[test]
@@ -3867,8 +2930,9 @@ mod tests {
         assert_worded(|intl| {
             let binding = |key: &str, id: &str| {
                 let bindings = HashMap::from([(key.to_owned(), id.to_owned())]);
-                super::validate_credential_bindings(intl, &manifest, &bindings, &accounts)
-                    .expect_err("BUG: the binding is refused")
+                let refused = credential_bindings(&manifest, &bindings, &accounts)
+                    .expect_err("BUG: the binding is refused");
+                super::credential_violations(intl, &refused)
             };
             let mut fields = FieldViolations::new();
             let _ = super::parse_uuid_field(intl, "1", "id", &mut fields);
@@ -3881,9 +2945,15 @@ mod tests {
             );
             let _ = super::parse_widget_size(intl, EnumValue::Unknown(9999), "size", &mut fields);
             let params = fields_one("1", boolean_value(true));
-            let unknown_param =
-                super::validate_widget_params(intl, &manifest, &params, ValidateMode::Add)
-                    .expect_err("BUG: the manifest declares no such param");
+            let unknown_param = super::params_violations(
+                intl,
+                &widget_params(
+                    &manifest,
+                    &super::wire_values(&params),
+                    MissingValues::Default,
+                )
+                .expect_err("BUG: the manifest declares no such param"),
+            );
 
             let mut refusals = vec![
                 the_reason(binding("pool", "2")),
@@ -3915,62 +2985,38 @@ mod tests {
     #[test]
     fn every_scene_refusal_status_is_worded() {
         assert_worded(|intl| {
-            let refused =
-                |result: Result<(), ConnectError>| status_text(&result.expect_err("BUG: refused"));
-            let fullscreen = scene::SceneKind::Fullscreen;
-            let placed = scene_with_widget(Uuid::new_v4(), BTreeMap::new());
-            let widget = placed
-                .widgets
-                .values()
-                .next()
-                .expect("BUG: the scene holds a widget")
-                .clone();
-            let mut past_the_edge = widget.clone();
-            past_the_edge.position.row = 1;
             vec![
-                refused(super::validate_widget_placement(
-                    intl,
-                    &placed,
-                    &past_the_edge,
-                    None,
-                )),
-                refused(super::validate_widget_placement(
-                    intl, &placed, &widget, None,
-                )),
                 status_text(&super::invalid_scene_id(intl, "1")),
                 status_text(&super::invalid_widget_id(intl, "1")),
                 status_text(&super::scene_not_found(intl, 1)),
                 status_text(&super::widget_not_found(intl, 1)),
                 status_text(&super::widget_not_installed(intl)),
                 status_text(&super::size_not_supported(intl)),
-                status_text(&super::widget_lacks_size(intl, 1)),
-                status_text(&super::cycle_duration_too_short(intl)),
                 status_text(&super::bad_request_status(intl, FieldViolations::new())),
                 status_text(&super::live_params_status(
                     intl,
                     &crate::compositor::CompositorError::NotStarted,
                 )),
-                refused(super::reject_combined_when_no_slot_grid(
-                    intl,
-                    &bmc100_caps(None),
-                )),
-                refused(super::reject_remove_widget_in_fullscreen(intl, &fullscreen)),
-                refused(super::reject_update_widget_in_fullscreen(
-                    intl,
-                    &fullscreen,
-                    &web::WidgetPosition { row: 1, col: 0 },
-                    &scene::WidgetPlacement::Fullscreen,
-                )),
-                refused(super::reject_update_widget_in_fullscreen(
-                    intl,
-                    &fullscreen,
-                    &web::WidgetPosition::default(),
-                    &scene::WidgetPlacement::SlotSpan(scene::SlotSpan {
-                        columns: 1,
-                        rows: 1,
-                    }),
-                )),
+                status_text(&super::scene_status(intl, SceneError::NoSlotGrid)),
             ]
+            .into_iter()
+            .chain(
+                [
+                    SceneError::Reloading,
+                    SceneError::Previewed,
+                    SceneError::PreviewBusy,
+                    SceneError::OverCapacity,
+                    SceneError::SaveFailed,
+                    SceneError::PositionPastEnd { index: 1, len: 1 },
+                    SceneError::CycleTooShort,
+                    SceneError::OutOfBounds,
+                    SceneError::Occupied,
+                    SceneError::WidgetLacksSize(Uuid::nil()),
+                ]
+                .into_iter()
+                .map(|error| status_text(&super::scene_status(intl, error))),
+            )
+            .collect()
         });
     }
 
@@ -4436,7 +3482,11 @@ mod tests {
             None,
         );
 
-        let slots = widget_info_to_proto(&info, &bmc100_platform_descriptor()).credentials;
+        let slots = widget_info_to_proto(
+            &info,
+            &crate::scene_controller::bmc100_platform_descriptor(),
+        )
+        .credentials;
 
         assert_eq!(
             slots,
@@ -4588,7 +3638,7 @@ mod tests {
         ));
         let (led_tx, _led_rx) = tokio::sync::mpsc::channel(16);
         let led_coordinator = crate::led_coordinator::spawn_led_coordinator(led_tx);
-        let service = SceneManagementService::new(
+        let service = service_with(
             widget_registry,
             Arc::clone(&config_handle),
             empty_secret_store().await,
@@ -4661,7 +3711,7 @@ mod tests {
         ));
         let (led_tx, _led_rx) = tokio::sync::mpsc::channel(16);
         let led_coordinator = crate::led_coordinator::spawn_led_coordinator(led_tx);
-        let service = SceneManagementService::new(
+        let service = service_with(
             widget_registry,
             Arc::clone(&config_handle),
             empty_secret_store().await,
@@ -4727,7 +3777,7 @@ mod tests {
         ));
         let (led_tx, _led_rx) = tokio::sync::mpsc::channel(16);
         let led_coordinator = crate::led_coordinator::spawn_led_coordinator(led_tx);
-        let service = SceneManagementService::new(
+        let service = service_with(
             widget_registry,
             Arc::clone(&config_handle),
             empty_secret_store().await,
@@ -4827,7 +3877,7 @@ mod tests {
         ));
         let (led_tx, _led_rx) = tokio::sync::mpsc::channel(16);
         let led_coordinator = crate::led_coordinator::spawn_led_coordinator(led_tx);
-        let service = SceneManagementService::new(
+        let service = service_with(
             widget_registry,
             Arc::clone(&config_handle),
             empty_secret_store().await,
@@ -4837,7 +3887,7 @@ mod tests {
             empty_upload_store(),
         );
 
-        service.refresh_compositor_scenes().await;
+        service.scenes.refresh_compositor_scenes().await;
         {
             let lists = compositor
                 .scene_cycling_lists
@@ -4847,8 +3897,8 @@ mod tests {
             assert_eq!(last.len(), 2, "without a preview both scenes must cycle");
         }
 
-        *service.preview_scene_id.lock().await = Some(preview_id);
-        service.refresh_compositor_scenes().await;
+        *service.scenes.lock_preview().await = Some(preview_id);
+        service.scenes.refresh_compositor_scenes().await;
         {
             let lists = compositor
                 .scene_cycling_lists
@@ -5229,86 +4279,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn platform_descriptor_maps_fullscreen_size() {
-        let desc = bmc100_platform_descriptor()
-            .descriptor_for_placement(&scene::WidgetPlacement::Fullscreen)
-            .expect("BUG: fullscreen must derive");
-        assert_eq!(desc, bmc100_platform_descriptor().fullscreen);
-    }
-
-    #[test]
-    fn platform_descriptor_maps_bmc100_slot_sizes() {
-        let desc = bmc100_platform_descriptor()
-            .descriptor_for_size(web::WidgetSize::Large)
-            .expect("BUG: large must derive");
-        assert_eq!(desc.width, 638);
-        assert_eq!(desc.height, 480);
-    }
-
-    #[test]
-    fn platform_descriptor_rejects_unknown_slot_span() {
-        assert!(
-            bmc100_platform_descriptor()
-                .descriptor_for_placement(&scene::WidgetPlacement::SlotSpan(scene::SlotSpan {
-                    columns: 3,
-                    rows: 1
-                }))
-                .is_none()
-        );
-    }
-
-    #[test]
-    fn manifest_supported_sizes_are_calculated_from_constraints() {
-        let constraints = vec![bmc_widget_manifest::WidgetViewportConstraint {
-            viewport_shape: bmc_widget_manifest::ViewportShape::Rectangular,
-            min_width: Some(638),
-            max_width: Some(638),
-            min_height: Some(480),
-            max_height: Some(480),
-            min_dpi: None,
-            max_dpi: None,
-        }];
-        assert_eq!(
-            supported_sizes_for_constraints(&bmc100_platform_descriptor(), &constraints),
-            vec![web::WidgetSize::Large]
-        );
-    }
-
-    #[test]
-    fn bmc100_slot_size_requires_exact_descriptor_match() {
-        let constraints = vec![bmc_widget_manifest::WidgetViewportConstraint {
-            viewport_shape: bmc_widget_manifest::ViewportShape::Rectangular,
-            min_width: Some(638),
-            max_width: Some(638),
-            min_height: Some(480),
-            max_height: Some(480),
-            min_dpi: Some(2),
-            max_dpi: Some(2),
-        }];
-        assert!(
-            !supported_sizes_for_constraints(&bmc100_platform_descriptor(), &constraints)
-                .contains(&web::WidgetSize::Large)
-        );
-    }
-
-    #[test]
-    fn supported_sizes_include_fullscreen_when_full_descriptor_matches() {
-        let constraints = vec![bmc_widget_manifest::WidgetViewportConstraint {
-            viewport_shape: bmc_widget_manifest::ViewportShape::Rectangular,
-            min_width: Some(1280),
-            max_width: Some(1280),
-            min_height: Some(480),
-            max_height: Some(480),
-            min_dpi: None,
-            max_dpi: None,
-        }];
-        assert_eq!(
-            supported_sizes_for_constraints(&bmc100_platform_descriptor(), &constraints),
-            vec![web::WidgetSize::Full]
-        );
-    }
-
     use crate::compositor::{DisplayInfo, DisplayShape, HardwareCapabilities, SlotGrid};
 
     fn caps_with(
@@ -5335,97 +4305,6 @@ mod tests {
     }
 
     #[test]
-    fn reject_combined_without_slot_grid_errors() {
-        let err = reject_combined_when_no_slot_grid(&bmc100_caps(None))
-            .expect_err("BUG: must reject combined ops without a slot grid");
-        assert_eq!(err.code, ErrorCode::FailedPrecondition);
-    }
-
-    #[test]
-    fn reject_combined_with_slot_grid_passes() {
-        assert!(
-            reject_combined_when_no_slot_grid(&bmc100_caps(Some(SlotGrid {
-                columns: 4,
-                rows: 2
-            })))
-            .is_ok()
-        );
-    }
-
-    #[test]
-    fn widget_viewport_shape_from_caps_rectangular() {
-        let caps = caps_with(None, DisplayShape::Rectangular, 320, 240);
-        assert_eq!(
-            widget_viewport_shape_from_caps(&caps),
-            bmc_widget_manifest::ViewportShape::Rectangular,
-        );
-    }
-
-    #[test]
-    fn widget_viewport_shape_from_caps_round() {
-        let caps = caps_with(None, DisplayShape::Round, 480, 480);
-        assert_eq!(
-            widget_viewport_shape_from_caps(&caps),
-            bmc_widget_manifest::ViewportShape::Round,
-        );
-    }
-
-    #[test]
-    fn stamp_widget_viewport_shape_updates_fullscreen_scene_widget() {
-        let caps = caps_with(None, DisplayShape::Round, 480, 480);
-        let mut scene = scene::Scene::fullscreen(Uuid::new_v4(), BTreeMap::new());
-        let widget = scene
-            .widgets
-            .values_mut()
-            .next()
-            .expect("BUG: Scene::fullscreen always contains one widget");
-        stamp_widget_viewport_shape_from_caps(widget, &caps);
-        assert_eq!(
-            widget.viewport_shape,
-            bmc_widget_manifest::ViewportShape::Round,
-        );
-    }
-
-    #[test]
-    fn supported_sizes_use_fullscreen_descriptor_from_capabilities() {
-        let caps = caps_with(None, DisplayShape::Round, 480, 480);
-        let constraints = vec![bmc_widget_manifest::WidgetViewportConstraint {
-            viewport_shape: bmc_widget_manifest::ViewportShape::Round,
-            min_width: Some(480),
-            max_width: Some(480),
-            min_height: Some(480),
-            max_height: Some(480),
-            min_dpi: None,
-            max_dpi: None,
-        }];
-        let platform = PlatformDescriptor::from(&caps);
-        assert_eq!(
-            supported_sizes_for_constraints(&platform, &constraints),
-            vec![web::WidgetSize::Full]
-        );
-    }
-
-    #[test]
-    fn slot_sizes_present_when_slot_grid_present() {
-        let caps = bmc100_caps(Some(SlotGrid {
-            columns: 4,
-            rows: 2,
-        }));
-        let platform = PlatformDescriptor::from(&caps);
-        assert!(
-            !platform.slot_sizes.is_empty(),
-            "slot_grid present → slot sizes emitted"
-        );
-    }
-
-    #[test]
-    fn slot_sizes_empty_when_slot_grid_absent() {
-        let caps = caps_with(None, DisplayShape::Rectangular, 320, 240);
-        let platform = PlatformDescriptor::from(&caps);
-        assert!(platform.slot_sizes.is_empty());
-    }
-
-    #[test]
     fn widget_info_to_proto_sets_icon_url_only_with_icon() {
         use std::str::FromStr as _;
 
@@ -5448,7 +4327,10 @@ mod tests {
             std::path::PathBuf::from("/w/bin/test"),
             Some(std::path::PathBuf::from("/w/icon.svg")),
         );
-        let proto = widget_info_to_proto(&with_icon, &bmc100_platform_descriptor());
+        let proto = widget_info_to_proto(
+            &with_icon,
+            &crate::scene_controller::bmc100_platform_descriptor(),
+        );
         assert_eq!(proto.icon_url, Some(format!("/widgets/{uid}/icon")));
         assert_eq!(proto.subname, None, "no subname declared");
 
@@ -5456,7 +4338,10 @@ mod tests {
             icon_path: None,
             ..with_icon
         };
-        let proto = widget_info_to_proto(&without_icon, &bmc100_platform_descriptor());
+        let proto = widget_info_to_proto(
+            &without_icon,
+            &crate::scene_controller::bmc100_platform_descriptor(),
+        );
         assert_eq!(proto.icon_url, None);
     }
 
@@ -5482,7 +4367,10 @@ mod tests {
             std::path::PathBuf::from("/w/bin/test"),
             None,
         );
-        let proto = widget_info_to_proto(&info, &bmc100_platform_descriptor());
+        let proto = widget_info_to_proto(
+            &info,
+            &crate::scene_controller::bmc100_platform_descriptor(),
+        );
         assert_eq!(proto.subname.as_deref(), Some("Analog"));
     }
 
@@ -5509,7 +4397,11 @@ mod tests {
                 std::path::PathBuf::from("/w/bin/test"),
                 None,
             );
-            widget_info_to_proto(&info, &bmc100_platform_descriptor()).category
+            widget_info_to_proto(
+                &info,
+                &crate::scene_controller::bmc100_platform_descriptor(),
+            )
+            .category
         };
 
         assert_eq!(
@@ -5625,7 +4517,7 @@ mod tests {
             coordinator.file_tokens().subscribe(),
         );
         let (led_tx, _led_rx) = tokio::sync::mpsc::channel(16);
-        let service = Arc::new(SceneManagementService::new(
+        let service = Arc::new(service_with(
             registry,
             Arc::clone(&config),
             secret_store,
@@ -5682,7 +4574,7 @@ mod tests {
 
     fn observe_registration_from_config_edit(fixture: &PreviewLifecycleFixture) {
         let config = Arc::clone(&fixture.config);
-        let secret_store = Arc::clone(&fixture.service.secret_store);
+        let secret_store = Arc::clone(fixture.service.scenes.secret_store());
         fixture.compositor.observe_next_registration(move || {
             assert!(
                 config.try_read().is_err(),
@@ -5780,7 +4672,13 @@ mod tests {
 
     async fn wait_for_preview_lock(service: &SceneManagementService) {
         let deadline = tokio::time::Instant::now() + ASYNC_TEST_TIMEOUT;
-        while service.preview_scene_id.try_lock().is_ok() {
+        while service
+            .scenes
+            .coordinator()
+            .preview_scene_state()
+            .try_lock()
+            .is_ok()
+        {
             assert!(
                 tokio::time::Instant::now() < deadline,
                 "the first lifecycle operation did not acquire the preview lock"
@@ -5792,7 +4690,14 @@ mod tests {
     async fn wait_for_preview_clear(service: &SceneManagementService) {
         let deadline = tokio::time::Instant::now() + ASYNC_TEST_TIMEOUT;
         loop {
-            if service.preview_scene_id.lock().await.is_none() {
+            if service
+                .scenes
+                .coordinator()
+                .preview_scene_state()
+                .lock()
+                .await
+                .is_none()
+            {
                 return;
             }
             assert!(
@@ -5872,7 +4777,8 @@ mod tests {
         .expect("equivalent update must succeed");
         fixture
             .service
-            .secret_store
+            .scenes
+            .secret_store()
             .write()
             .await
             .save()
@@ -5890,7 +4796,7 @@ mod tests {
     async fn binding_update_holds_config_while_waiting_for_secrets() {
         let fixture = preview_lifecycle_fixture(true, true).await;
         let widget_id = fixture_widget_id(&fixture).await;
-        let secret_guard = fixture.service.secret_store.write().await;
+        let secret_guard = fixture.service.scenes.secret_store().write().await;
         let service = Arc::clone(&fixture.service);
         let request = hot_update_request(&fixture, widget_id, "old", Some(&fixture.account_id));
         let update = tokio::spawn(async move { update_widget(&service, request).await });
@@ -5941,7 +4847,7 @@ mod tests {
             "receipt wait must release configuration"
         );
         assert!(
-            fixture.service.secret_store.try_write().is_ok(),
+            fixture.service.scenes.secret_store().try_write().is_ok(),
             "receipt wait must release accounts"
         );
         fixture.compositor.release_credential_receipts();
@@ -5965,7 +4871,8 @@ mod tests {
             .expect("saved binding must not await credential delivery");
         fixture
             .service
-            .secret_store
+            .scenes
+            .secret_store()
             .write()
             .await
             .save()
@@ -6090,24 +4997,24 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn unsupported_combined_scene_is_reported_before_running_capacity() {
+    async fn without_slots_a_full_size_widget_makes_its_scene_full_screen() {
         let mut fixture = preview_lifecycle_fixture(true, false).await;
-        Arc::get_mut(&mut fixture.service)
-            .expect("BUG: fixture owns the only service reference")
-            .capabilities = bmc100_caps(None);
-        fill_active_widgets(&fixture, MAX_RUNNING_WIDGETS).await;
+        let service = Arc::get_mut(&mut fixture.service)
+            .expect("BUG: fixture owns the only service reference");
+        Arc::get_mut(&mut service.scenes)
+            .expect("BUG: the service owns the only controller reference")
+            .set_capabilities(bmc100_caps(None));
         let mut request = add_widget_request(&fixture);
         request.size = web::WidgetSize::Full.into();
 
-        let status = add_widget(&fixture.service, request)
+        add_widget(&fixture.service, request)
             .await
-            .expect_err("BUG: unsupported combined scene must be rejected");
+            .expect("BUG: a full screen scene needs no slots");
 
-        assert_eq!(status.code, ErrorCode::FailedPrecondition);
-        assert_eq!(
-            status.message.as_deref(),
-            Some("This device does not support combined scenes.")
-        );
+        let kind = fixture.config.read().await.scenes()[&fixture.scene_id]
+            .kind
+            .clone();
+        assert_eq!(kind, scene::SceneKind::Fullscreen);
         fixture.coordinator.shutdown_widget_manager().await;
     }
 
@@ -6316,7 +5223,7 @@ mod tests {
             .expect("BUG: the removal task must not panic")
             .expect("removal must succeed once the preview has ended");
         assert!(
-            started.elapsed() < PREVIEW_RELEASE_WAIT,
+            started.elapsed() < crate::scene_controller::PREVIEW_RELEASE_WAIT,
             "the end of the preview must end the wait, not its limit",
         );
         assert!(
@@ -6342,7 +5249,7 @@ mod tests {
 
         assert_eq!(status.code, ErrorCode::FailedPrecondition);
         assert!(
-            started.elapsed() >= PREVIEW_RELEASE_WAIT,
+            started.elapsed() >= crate::scene_controller::PREVIEW_RELEASE_WAIT,
             "a client that just left must get the whole wait to be seen leaving",
         );
         assert!(
@@ -6370,7 +5277,7 @@ mod tests {
 
         assert_eq!(status.code, ErrorCode::NotFound);
         assert!(
-            started.elapsed() < PREVIEW_RELEASE_WAIT,
+            started.elapsed() < crate::scene_controller::PREVIEW_RELEASE_WAIT,
             "only a preview of the removed scene is worth waiting for",
         );
         drop(stream);
@@ -6464,7 +5371,16 @@ mod tests {
         };
 
         assert_eq!(status.code, ErrorCode::ResourceExhausted);
-        assert!(fixture.service.preview_scene_id.lock().await.is_none());
+        assert!(
+            fixture
+                .service
+                .scenes
+                .coordinator()
+                .preview_scene_state()
+                .lock()
+                .await
+                .is_none()
+        );
         assert_eq!(
             fixture.config.read().await.active_widget_count(),
             MAX_RUNNING_WIDGETS
@@ -6642,7 +5558,8 @@ mod tests {
         wait_for_credential_attempts(&fixture.compositor, 1).await;
         fixture
             .service
-            .secret_store
+            .scenes
+            .secret_store()
             .write()
             .await
             .save()
@@ -6956,7 +5873,13 @@ mod tests {
         tokio::task::yield_now().await;
 
         assert!(
-            fixture.service.preview_scene_id.try_lock().is_err(),
+            fixture
+                .service
+                .scenes
+                .coordinator()
+                .preview_scene_state()
+                .try_lock()
+                .is_err(),
             "preview teardown must reserve the slot until restoration is enqueued"
         );
         let service = Arc::clone(&fixture.service);

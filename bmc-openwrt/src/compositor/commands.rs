@@ -20,8 +20,9 @@
 
 use bmc::compositor::{
     AccessPointInfo, AlarmListItem, AlarmOutcome, AlarmTicket, CompositorEvent, DeclineReason,
-    SceneCycling, SceneLayout, SetupProgress, UpgradeRunSnapshot, WidgetAction, WidgetInstanceKey,
-    WidgetRegistration, WifiJoinAnswer, WifiJoinId, WifiScanAnswer,
+    InstalledWidgetItem, SceneCycling, SceneLayout, SceneListItem, SceneOutcome, SceneTicket,
+    SetupProgress, UpgradeRunSnapshot, WidgetAction, WidgetInstanceKey, WidgetRegistration,
+    WifiJoinAnswer, WifiJoinId, WifiScanAnswer,
 };
 use bmc::manager::BmcState;
 use bmc_widget_protocol::SettingUpdate;
@@ -96,6 +97,18 @@ pub enum CompositorCommand {
     },
     SetPackagesVersion {
         version: Option<String>,
+    },
+    SetScenes {
+        scenes: Vec<SceneListItem>,
+    },
+    SetInstalledWidgets {
+        widgets: Vec<InstalledWidgetItem>,
+        widget_room: usize,
+    },
+    AnswerSceneRequest {
+        ticket: SceneTicket,
+        outcome: SceneOutcome,
+        scene_id: Option<String>,
     },
     SetAlarms {
         alarms: Vec<AlarmListItem>,

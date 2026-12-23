@@ -46,6 +46,8 @@ pub mod manager;
 pub mod manifest_test_support;
 mod night_mode;
 pub mod scene;
+mod scene_controller;
+mod scene_management;
 pub mod secret_store;
 pub mod session;
 pub mod shutdown;

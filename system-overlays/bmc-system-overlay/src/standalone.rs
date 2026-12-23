@@ -110,6 +110,7 @@ pub fn run_standalone(mut overlay: Box<dyn SystemOverlay>) -> anyhow::Result<()>
         deliver_alarm_events(&mut client, &mut *overlay);
         deliver_device_info_events(&mut client, &mut *overlay);
         deliver_alarm_management_events(&mut client, &mut *overlay);
+        deliver_scene_management_events(&mut client, &mut *overlay);
         deliver_wifi_setup_events(&mut client, &mut *overlay);
 
         let now = Instant::now();
@@ -167,6 +168,7 @@ pub fn run_standalone(mut overlay: Box<dyn SystemOverlay>) -> anyhow::Result<()>
         forward_settings_requests(&mut client, &mut *overlay);
         forward_alarm_requests(&mut client, &mut *overlay);
         forward_alarm_management_requests(&mut client, &mut *overlay);
+        forward_scene_management_requests(&mut client, &mut *overlay);
         forward_wifi_setup_requests(&mut client, &mut *overlay);
         forward_localization_requests(&mut client, &mut *overlay);
         forward_device_info_requests(&mut client, &mut *overlay);
@@ -315,6 +317,32 @@ fn forward_alarm_management_requests(
     for req in overlay.drain_alarm_management_requests() {
         if let Err(e) = client.send_alarm_management_request(req) {
             tracing::warn!("alarm management request failed: {e}");
+        }
+    }
+}
+
+fn deliver_scene_management_events(
+    client: &mut LayerSurfaceClient,
+    overlay: &mut dyn SystemOverlay,
+) {
+    if !overlay.uses_scene_management() {
+        return;
+    }
+    for event in client.take_scene_management_events() {
+        event.deliver(overlay);
+    }
+}
+
+fn forward_scene_management_requests(
+    client: &mut LayerSurfaceClient,
+    overlay: &mut dyn SystemOverlay,
+) {
+    if !overlay.uses_scene_management() {
+        return;
+    }
+    for req in overlay.drain_scene_management_requests() {
+        if let Err(e) = client.send_scene_management_request(req) {
+            tracing::warn!("scene management request failed: {e}");
         }
     }
 }

@@ -41,6 +41,8 @@ use ::deck_platform_v1::client::deck_platform_v1::{
     self, Capability as PlatformCapability, DeckPlatformV1,
     DisplayShape as WirePlatformDisplayShape,
 };
+use ::deck_scene_management_v1::client::deck_scene_layout_v1::{self, DeckSceneLayoutV1};
+use ::deck_scene_management_v1::client::deck_scene_management_v1::{self, DeckSceneManagementV1};
 use ::deck_upgrade_v1::UpgradeDecoder;
 use ::deck_upgrade_v1::client::deck_upgrade_v1::{self, DeckUpgradeV1};
 use ::deck_wifi_setup_v1::client::deck_wifi_join_v1::{self, DeckWifiJoinV1};
@@ -189,6 +191,16 @@ struct State {
     /// The alarm list arriving between `alarms_begin` and `alarms_done`.
     alarms_arriving: Option<Vec<crate::overlay::ListedAlarm>>,
 
+    /// Whether this overlay opted into `deck_scene_management_v1`
+    /// (its `SystemOverlay::uses_scene_management`).
+    wants_scene_management: bool,
+    scene_management: Option<DeckSceneManagementV1>,
+    pending_scene_management: Vec<crate::overlay::SceneManagementEvent>,
+    /// The scene list arriving between `scenes_begin` and `scenes_done`.
+    scenes_arriving: Option<Vec<crate::overlay::ListedScene>>,
+    /// The installed widgets arriving between `installed_widgets_begin` and `_done`.
+    installed_arriving: Option<Vec<crate::overlay::InstalledWidget>>,
+
     /// Whether this overlay opted into `deck_wifi_setup_v1`
     /// (its `SystemOverlay::uses_wifi_setup`).
     wants_wifi_setup: bool,
@@ -283,6 +295,11 @@ impl Default for State {
             alarm_management: None,
             pending_alarm_management: Vec::new(),
             alarms_arriving: None,
+            wants_scene_management: false,
+            scene_management: None,
+            pending_scene_management: Vec::new(),
+            scenes_arriving: None,
+            installed_arriving: None,
             wants_wifi_setup: false,
             wifi_setup: None,
             pending_wifi_setup: Vec::new(),
@@ -515,6 +532,7 @@ pub struct ProtocolOptIns {
     pub upgrade: bool,
     pub device_info: bool,
     pub alarm_management: bool,
+    pub scene_management: bool,
     pub wifi_setup: bool,
 }
 
@@ -526,6 +544,7 @@ impl ProtocolOptIns {
             upgrade: overlay.uses_upgrade(),
             device_info: overlay.uses_device_info(),
             alarm_management: overlay.uses_alarm_management(),
+            scene_management: overlay.uses_scene_management(),
             wifi_setup: overlay.uses_wifi_setup(),
         }
     }
@@ -550,6 +569,7 @@ impl LayerSurfaceClient {
             wants_upgrade: opt_ins.upgrade,
             wants_device_info: opt_ins.device_info,
             wants_alarm_management: opt_ins.alarm_management,
+            wants_scene_management: opt_ins.scene_management,
             wants_wifi_setup: opt_ins.wifi_setup,
             ..State::default()
         };
@@ -930,6 +950,12 @@ impl LayerSurfaceClient {
         std::mem::take(&mut self.state.pending_alarm_management)
     }
 
+    pub(crate) fn take_scene_management_events(
+        &mut self,
+    ) -> Vec<crate::overlay::SceneManagementEvent> {
+        std::mem::take(&mut self.state.pending_scene_management)
+    }
+
     pub(crate) fn take_wifi_setup_events(&mut self) -> Vec<crate::overlay::WifiSetupEvent> {
         std::mem::take(&mut self.state.pending_wifi_setup)
     }
@@ -1025,6 +1051,52 @@ impl LayerSurfaceClient {
                 minute,
                 days,
             } => alarms.query_draft_ring(serial, hour, minute, days),
+        }
+        self.flush()
+    }
+
+    pub fn send_scene_management_request(
+        &self,
+        req: crate::overlay::SceneManagementRequest,
+    ) -> anyhow::Result<()> {
+        use crate::overlay::SceneManagementRequest;
+        let scenes = self
+            .state
+            .scene_management
+            .as_ref()
+            .context("deck_scene_management_v1 not bound")?;
+        match req {
+            SceneManagementRequest::List => scenes.list_scenes(),
+            SceneManagementRequest::SetEnabled {
+                serial,
+                id,
+                enabled,
+            } => scenes.set_scene_enabled(serial, id, u32::from(enabled)),
+            SceneManagementRequest::Move {
+                serial,
+                id,
+                to_index,
+            } => scenes.move_scene(serial, id, to_index),
+            SceneManagementRequest::Save {
+                serial,
+                id,
+                revision,
+                widgets,
+            } => {
+                let layout = scenes.create_layout(&self.queue.handle(), ());
+                for widget in widgets {
+                    layout.add_widget(
+                        widget.id,
+                        widget.widget_type,
+                        wire_size(widget.size),
+                        u32::from(widget.row),
+                        u32::from(widget.col),
+                    );
+                }
+                scenes.save_scene(serial, id, revision, &layout);
+                layout.destroy();
+            }
+            SceneManagementRequest::Delete { serial, id } => scenes.delete_scene(serial, id),
         }
         self.flush()
     }
@@ -1252,6 +1324,9 @@ impl Dispatch<wl_registry::WlRegistry, ()> for State {
                     state
                         .pending_alarm_management
                         .push(crate::overlay::AlarmManagementEvent::Offered);
+                }
+                "deck_scene_management_v1" if state.wants_scene_management => {
+                    state.scene_management = Some(registry.bind(name, version.min(1), qh, ()));
                 }
                 "deck_wifi_setup_v1" if state.wants_wifi_setup => {
                     let wifi_setup =
@@ -1665,6 +1740,208 @@ fn ring_kind(kind: WEnum<deck_alarm_management_v1::RingKind>) -> crate::overlay:
             tracing::warn!(?kind, "unknown ring kind, read as the alarm's own time");
             crate::overlay::RingKind::Scheduled
         }
+    }
+}
+
+impl Dispatch<DeckSceneManagementV1, ()> for State {
+    fn event(
+        state: &mut Self,
+        _: &DeckSceneManagementV1,
+        event: deck_scene_management_v1::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        use deck_scene_management_v1::Event;
+        match event {
+            Event::SlotGrid { columns, rows } => {
+                let grid = crate::overlay::SlotGrid {
+                    columns: grid_axis(columns),
+                    rows: grid_axis(rows),
+                };
+                state
+                    .pending_scene_management
+                    .push(crate::overlay::SceneManagementEvent::SlotGrid(grid));
+            }
+            Event::ScenesBegin => state.scenes_arriving = Some(Vec::new()),
+            Event::Scene {
+                scene_id,
+                revision,
+                enabled,
+                current,
+            } => {
+                if let Some(arriving) = state.scenes_arriving.as_mut() {
+                    arriving.push(crate::overlay::ListedScene {
+                        id: scene_id,
+                        revision,
+                        widgets: Vec::new(),
+                        enabled: enabled != 0,
+                        current: current != 0,
+                    });
+                } else {
+                    tracing::warn!("dropping a scene sent outside scenes_begin/scenes_done");
+                }
+            }
+            Event::SceneWidget {
+                widget_id,
+                widget_type,
+                name,
+                size,
+                row,
+                col,
+            } => {
+                if let Some(scene) = state
+                    .scenes_arriving
+                    .as_mut()
+                    .and_then(|arriving| arriving.last_mut())
+                {
+                    scene.widgets.push(crate::overlay::ListedWidget {
+                        id: widget_id,
+                        widget_type,
+                        name,
+                        size: widget_size(size),
+                        row: grid_axis(row),
+                        col: grid_axis(col),
+                    });
+                } else {
+                    tracing::warn!("dropping a scene widget sent before any scene");
+                }
+            }
+            Event::SceneResult {
+                serial,
+                outcome,
+                scene_id,
+            } => {
+                let result = crate::overlay::SceneResult {
+                    serial,
+                    outcome: scene_outcome(outcome),
+                    scene: scene_id,
+                };
+                state
+                    .pending_scene_management
+                    .push(crate::overlay::SceneManagementEvent::Result(result));
+            }
+            Event::InstalledWidgetsBegin => state.installed_arriving = Some(Vec::new()),
+            Event::InstalledWidget {
+                widget_type,
+                name,
+                sizes,
+            } => state.note_installed_widget(widget_type, name, sizes),
+            Event::InstalledWidgetsDone { widget_room } => {
+                state.finish_installed_widgets(widget_room);
+            }
+            Event::ScenesDone => {
+                if let Some(scenes) = state.scenes_arriving.take() {
+                    state
+                        .pending_scene_management
+                        .push(crate::overlay::SceneManagementEvent::Scenes(scenes));
+                } else {
+                    tracing::warn!("scenes_done without scenes_begin");
+                }
+            }
+            other => tracing::debug!(?other, "unhandled deck_scene_management_v1 event"),
+        }
+    }
+}
+
+impl State {
+    fn note_installed_widget(&mut self, widget_type: String, name: String, sizes: u32) {
+        if let Some(arriving) = self.installed_arriving.as_mut() {
+            arriving.push(crate::overlay::InstalledWidget {
+                id: widget_type,
+                name,
+                sizes: sizes_of(sizes),
+            });
+        } else {
+            tracing::warn!("dropping an installed widget sent outside its list");
+        }
+    }
+
+    fn finish_installed_widgets(&mut self, widget_room: u32) {
+        if let Some(widgets) = self.installed_arriving.take() {
+            let widget_room = usize::try_from(widget_room).unwrap_or(usize::MAX);
+            self.pending_scene_management
+                .push(crate::overlay::SceneManagementEvent::Installed(
+                    widgets,
+                    widget_room,
+                ));
+        } else {
+            tracing::warn!("installed_widgets_done without installed_widgets_begin");
+        }
+    }
+}
+
+fn wire_size(size: crate::overlay::WidgetSize) -> deck_scene_management_v1::Size {
+    use crate::overlay::WidgetSize;
+    use deck_scene_management_v1::Size;
+    match size {
+        WidgetSize::Small => Size::Small,
+        WidgetSize::Medium => Size::Medium,
+        WidgetSize::Large => Size::Large,
+        WidgetSize::Full => Size::Full,
+    }
+}
+
+/// The sizes `bits` holds, one bit at `1 << size` each.
+fn sizes_of(bits: u32) -> Vec<crate::overlay::WidgetSize> {
+    crate::overlay::WidgetSize::ALL
+        .into_iter()
+        .filter(|&size| bits & (1 << u32::from(wire_size(size))) != 0)
+        .collect()
+}
+
+fn widget_size(size: WEnum<deck_scene_management_v1::Size>) -> crate::overlay::WidgetSize {
+    crate::overlay::WidgetSize::ALL
+        .into_iter()
+        .find(|&known| WEnum::Value(wire_size(known)) == size)
+        .unwrap_or_else(|| {
+            tracing::warn!(
+                ?size,
+                "a placed widget of a size the overlay does not know, read as full"
+            );
+            crate::overlay::WidgetSize::Full
+        })
+}
+
+/// A grid row or column; one past `u8` lies off any grid.
+fn grid_axis(value: u32) -> u8 {
+    u8::try_from(value).unwrap_or(u8::MAX)
+}
+
+fn scene_outcome(
+    outcome: WEnum<deck_scene_management_v1::Outcome>,
+) -> crate::overlay::SceneOutcome {
+    use crate::overlay::SceneOutcome;
+    use deck_scene_management_v1::Outcome;
+    match outcome {
+        WEnum::Value(Outcome::Ok) => SceneOutcome::Ok,
+        WEnum::Value(Outcome::NotFound) => SceneOutcome::NotFound,
+        WEnum::Value(Outcome::Busy) => SceneOutcome::Busy,
+        WEnum::Value(Outcome::CapacityFull) => SceneOutcome::CapacityFull,
+        WEnum::Value(Outcome::Conflict) => SceneOutcome::Conflict,
+        WEnum::Value(Outcome::Unavailable) => SceneOutcome::Unavailable,
+        WEnum::Value(Outcome::Invalid) => SceneOutcome::Invalid,
+        WEnum::Value(Outcome::Failed) => SceneOutcome::Failed,
+        // The wire enum is non-exhaustive.
+        WEnum::Value(_) | WEnum::Unknown(_) => {
+            tracing::warn!(
+                ?outcome,
+                "a scene request failed for a cause the overlay does not know"
+            );
+            SceneOutcome::Failed
+        }
+    }
+}
+
+impl Dispatch<DeckSceneLayoutV1, ()> for State {
+    fn event(
+        _: &mut Self,
+        _: &DeckSceneLayoutV1,
+        _: deck_scene_layout_v1::Event,
+        (): &(),
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
     }
 }
 

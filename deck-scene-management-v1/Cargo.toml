@@ -1,0 +1,23 @@
+[package]
+name = "deck-scene-management-v1"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+authors = ["Braiins Forge s.r.o."]
+description = "deck_scene_management_v1 Wayland protocol (scene list and editing IPC)"
+
+# Wayland protocol XML read by wayland_scanner proc macros;
+# the nix source filter keeps only rust/toml/lock unless
+# a crate opts extra files in here.
+[package.metadata.nix]
+include = ["protocol/deck-scene-management-v1.xml"]
+
+[dependencies]
+bitflags.workspace = true
+wayland-backend.workspace = true
+wayland-client.workspace = true
+wayland-scanner.workspace = true
+wayland-server.workspace = true
+
+[lints]
+workspace = true

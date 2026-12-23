@@ -18,7 +18,7 @@
 // under any terms, and such a grant shall be considered distinct from
 // the grant above.
 
-//! A page's top bar: Back if the page has a parent, its title, an action right beside the title,
+//! A page's top bar: Back if the page has a parent, its title, any actions right beside the title,
 //! and Close at the right end.
 //!
 //! It spans the width it is given.
@@ -37,7 +37,8 @@ const ACTION_GAP: f32 = 16.0;
 pub struct HeaderBar<'a> {
     pub back: Option<IconButton<'a>>,
     pub title: &'a str,
-    pub action: Option<PillButton<'a>>,
+    /// Beside the title, in order.
+    pub actions: &'a [PillButton<'a>],
     pub close: IconButton<'a>,
     pub width: f32,
 }
@@ -53,7 +54,7 @@ impl HeaderBar<'_> {
                 vec![Span::plain(self.title)],
             ),
         )];
-        words.extend(self.action.map(|action| action.view(theme)));
+        words.extend(self.actions.iter().map(|action| action.view(theme)));
         words.push(col(props!(flex: 1), []));
         let mut children: Vec<Node> = self.back.map(|back| back.view(theme)).into_iter().collect();
         children.push(row(
@@ -86,11 +87,13 @@ mod tests {
         }
     }
 
+    const ADD_ALARM: [PillButton<'static>; 1] = [PillButton::new("Add alarm", "add-alarm")];
+
     fn bar(back: bool, action: bool) -> HeaderBar<'static> {
         HeaderBar {
             back: back.then(|| button("back")),
             title: "Alarms",
-            action: action.then_some(PillButton::new("Add alarm", "add-alarm")),
+            actions: if action { &ADD_ALARM } else { &[] },
             close: button("close"),
             width: 1232.0,
         }
@@ -100,6 +103,20 @@ mod tests {
     fn a_sub_page_reads_back_title_action_close_from_the_left() {
         let node = bar(true, true).view(&Theme::default());
         assert_eq!(interaction_keys(&node), ["back", "add-alarm", "close"]);
+    }
+
+    #[test]
+    fn actions_follow_the_title_in_order() {
+        let actions = [
+            PillButton::new("New scene", "new"),
+            PillButton::new("Reorder", "reorder"),
+        ];
+        let node = HeaderBar {
+            actions: &actions,
+            ..bar(false, false)
+        }
+        .view(&Theme::default());
+        assert_eq!(interaction_keys(&node), ["new", "reorder", "close"]);
     }
 
     #[test]

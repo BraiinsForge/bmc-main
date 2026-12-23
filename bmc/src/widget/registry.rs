@@ -25,6 +25,7 @@ use std::sync::RwLock;
 
 use bmc_widget_manifest::{Manifest, ManifestError, ViewportShape, WidgetViewportConstraint};
 use semver::Version;
+use tokio::sync::watch;
 use tracing::warn;
 use uuid::Uuid;
 
@@ -237,6 +238,8 @@ pub struct WidgetRegistry {
     /// registry built from an explicit widget set (tests); its `refresh`
     /// is a no-op so it is never wiped.
     paths: Option<Vec<PathBuf>>,
+    /// Marked changed whenever the widget set is swapped.
+    swapped: watch::Sender<()>,
 }
 
 impl WidgetRegistry {
@@ -248,6 +251,7 @@ impl WidgetRegistry {
         Self {
             widgets: RwLock::new(Self::build_map(widgets)),
             paths: None,
+            swapped: watch::channel(()).0,
         }
     }
 
@@ -258,6 +262,7 @@ impl WidgetRegistry {
         Self {
             widgets: RwLock::new(Self::build_map(widgets)),
             paths: Some(paths),
+            swapped: watch::channel(()).0,
         }
     }
 
@@ -276,7 +281,13 @@ impl WidgetRegistry {
             .widgets
             .write()
             .expect("BUG: widget registry lock poisoned") = map;
+        self.swapped.send_replace(());
         Ok(())
+    }
+
+    /// Changes after every [`Self::refresh`], as a package is installed, updated or removed.
+    pub fn subscribe_swaps(&self) -> watch::Receiver<()> {
+        self.swapped.subscribe()
     }
 
     fn build_map(widgets: impl IntoIterator<Item = WidgetInfo>) -> HashMap<Uuid, WidgetInfo> {
@@ -307,6 +318,7 @@ impl WidgetRegistry {
             .write()
             .expect("BUG: widget registry lock poisoned")
             .remove(uid);
+        self.swapped.send_replace(());
     }
 
     /// Re-point a widget type at another build, standing in for the package swap
@@ -318,6 +330,7 @@ impl WidgetRegistry {
             .write()
             .expect("BUG: widget registry lock poisoned")
             .insert(info.manifest.uid, info);
+        self.swapped.send_replace(());
     }
 
     /// Get a widget by its UID.
@@ -328,6 +341,16 @@ impl WidgetRegistry {
             .expect("BUG: widget registry lock poisoned")
             .get(uid)
             .cloned()
+    }
+
+    /// The manifest name of the widget `uid`.
+    #[must_use]
+    pub fn name(&self, uid: &Uuid) -> Option<String> {
+        self.widgets
+            .read()
+            .expect("BUG: widget registry lock poisoned")
+            .get(uid)
+            .map(|widget| widget.manifest.name.clone())
     }
 
     /// List all available widgets.
