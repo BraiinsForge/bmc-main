@@ -29,8 +29,8 @@ use bmc::compositor::{
     ActiveScene, AlarmCommand, AlarmManagementCommand, Compositor, CompositorError,
     CompositorEvent, CompositorReceipt, CredentialSecrets, CredentialUpdateReceipt,
     DeviceInfoCommand, HardwareCapabilities, InstanceId, LedRequestStatusEvent, SceneCycling,
-    SceneLayout, SettingUpdate, SettingsCommand, UpgradeRunSnapshot, WidgetAction,
-    WidgetConnectionMode, WidgetInstanceKey, WidgetRegistration, WifiSetupCommand,
+    SceneLayout, SceneManagementCommand, SettingUpdate, SettingsCommand, UpgradeRunSnapshot,
+    WidgetAction, WidgetConnectionMode, WidgetInstanceKey, WidgetRegistration, WifiSetupCommand,
 };
 use bmc_platform::{HardwareProfile, Product};
 use tokio::sync::{broadcast, mpsc, watch};
@@ -405,6 +405,11 @@ impl Compositor for MockCompositor {
             .expect("BUG: alarm_rx lock poisoned")
             .take()
             .expect("BUG: alarm_receiver already taken")
+    }
+
+    fn scene_management_receiver(&self) -> mpsc::UnboundedReceiver<SceneManagementCommand> {
+        let (_tx, rx) = mpsc::unbounded_channel();
+        rx
     }
 
     fn alarm_management_receiver(&self) -> mpsc::UnboundedReceiver<AlarmManagementCommand> {

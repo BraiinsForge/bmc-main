@@ -35,6 +35,7 @@ use tokio::sync::{broadcast, mpsc, watch};
 use crate::manager::BmcState;
 
 pub use crate::data::{SceneCycling, SceneCyclingTransition};
+pub use crate::scene::WidgetSize;
 pub use bmc_platform::{DisplayInfo, DisplayShape, HardwareCapabilities, SlotGrid};
 pub use bmc_upgrade_types::{DownloadProgress, ExecutionId, UpgradeKind};
 pub use bmc_widget_protocol::{
@@ -411,6 +412,118 @@ pub enum AlarmManagementCommand {
     },
 }
 
+/// Names the request an answer about scenes belongs to, as [`AlarmTicket`] does for alarms.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct SceneTicket(pub u64);
+
+/// Requests about scenes an overlay sends over `deck_scene_management_v1`,
+/// each answered by a fresh [`Compositor::broadcast_scenes`],
+/// and all but `List` then by [`Compositor::answer_scene_request`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SceneManagementCommand {
+    List,
+    SetEnabled {
+        ticket: SceneTicket,
+        scene_id: String,
+        enabled: bool,
+    },
+    Move {
+        ticket: SceneTicket,
+        scene_id: String,
+        to_index: usize,
+    },
+    /// The scene `scene_id`, or a new one, holding exactly `widgets`, saved whole or not at all.
+    /// An existing scene is saved only while it is at `revision`, as [`SceneListItem`] gave it.
+    Save {
+        ticket: SceneTicket,
+        scene_id: Option<String>,
+        revision: u32,
+        widgets: Vec<SceneLayoutWidget>,
+    },
+    Delete {
+        ticket: SceneTicket,
+        scene_id: String,
+    },
+}
+
+/// A widget of a scene an overlay saves: one the scene holds, named by `id`, or a new one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SceneLayoutWidget {
+    pub id: Option<String>,
+    /// As [`InstalledWidgetItem::widget_type`] names it.
+    pub widget_type: String,
+    pub size: WidgetSize,
+    pub row: u8,
+    pub col: u8,
+}
+
+impl SceneManagementCommand {
+    /// The ticket its answer goes back under; `None` for a list, which has no answer of its own.
+    #[must_use]
+    pub fn ticket(&self) -> Option<SceneTicket> {
+        match self {
+            Self::List => None,
+            Self::SetEnabled { ticket, .. }
+            | Self::Move { ticket, .. }
+            | Self::Save { ticket, .. }
+            | Self::Delete { ticket, .. } => Some(*ticket),
+        }
+    }
+}
+
+/// How a scene request an overlay made ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SceneOutcome {
+    Ok,
+    /// No scene or widget has the id the request named.
+    NotFound,
+    /// A preview is open or the widget packages are reloading, so the same request may pass shortly.
+    Busy,
+    /// The device runs as many widgets as it can.
+    CapacityFull,
+    /// The scene changed since the revision the save named.
+    Conflict,
+    /// A widget the request names is not installed, or does not draw at the size it asks for.
+    Unavailable,
+    /// The request breaks the scene grid: a widget past its edge, on another, or laid out twice.
+    Invalid,
+    /// Not done, for a reason the protocol does not name.
+    Failed,
+}
+
+/// One scene as `deck_scene_management_v1` lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SceneListItem {
+    pub id: String,
+    /// Changes with the scene's widgets and their places.
+    pub revision: u32,
+    /// In the scene's order.
+    pub widgets: Vec<SceneListWidget>,
+    pub enabled: bool,
+    pub current: bool,
+}
+
+/// One widget placed in a listed scene.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SceneListWidget {
+    pub id: String,
+    /// As [`InstalledWidgetItem::widget_type`] names it.
+    pub widget_type: String,
+    /// Empty for a widget whose package is not installed.
+    pub name: String,
+    pub size: WidgetSize,
+    pub row: u8,
+    pub col: u8,
+}
+
+/// An installed widget an overlay can place, with the sizes it can take on this device.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InstalledWidgetItem {
+    pub widget_type: String,
+    pub name: String,
+    pub sizes: Vec<WidgetSize>,
+}
+
 /// Lossless alarm commands routed through the compositor-owned mpsc channel
 /// instead of the lossy broadcast stream.
 #[derive(Debug)]
@@ -725,6 +838,35 @@ pub trait Compositor: Send + Sync {
         Ok(())
     }
 
+    /// Report the complete scene list
+    /// via `deck_scene_management_v1`'s `scenes_begin`, `scene` and `scenes_done`. Default: no-op.
+    fn broadcast_scenes(&self, _scenes: Vec<SceneListItem>) -> Result<(), CompositorError> {
+        Ok(())
+    }
+
+    /// Report the installed widgets an overlay can place, and how many more widgets
+    /// the device can run, via `deck_scene_management_v1`'s `installed_widget` events.
+    /// Default: no-op.
+    fn broadcast_installed_widgets(
+        &self,
+        _widgets: Vec<InstalledWidgetItem>,
+        _widget_room: usize,
+    ) -> Result<(), CompositorError> {
+        Ok(())
+    }
+
+    /// Answer the scene request `ticket` came with,
+    /// via `deck_scene_management_v1`'s `scene_result`;
+    /// `scene_id` is the scene a save saved. Default: no-op.
+    fn answer_scene_request(
+        &self,
+        _ticket: SceneTicket,
+        _outcome: SceneOutcome,
+        _scene_id: Option<String>,
+    ) -> Result<(), CompositorError> {
+        Ok(())
+    }
+
     /// Answer the alarm change `ticket` came with,
     /// via `deck_alarm_management_v1`'s `alarm_result`; `id` is the alarm it concerned. Default: no-op.
     fn answer_alarm_edit(
@@ -843,6 +985,10 @@ pub trait Compositor: Send + Sync {
     /// Get a receiver for the requests about alarms
     /// an overlay sends over `deck_alarm_management_v1`.
     fn alarm_management_receiver(&self) -> mpsc::UnboundedReceiver<AlarmManagementCommand>;
+
+    /// Get a receiver for the requests about scenes
+    /// an overlay sends over `deck_scene_management_v1`.
+    fn scene_management_receiver(&self) -> mpsc::UnboundedReceiver<SceneManagementCommand>;
 
     /// Get a receiver for the Wi-Fi setup commands
     /// the device-info overlay sends over `deck_wifi_setup_v1`.

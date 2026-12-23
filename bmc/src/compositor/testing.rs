@@ -674,6 +674,13 @@ impl Compositor for RecordingCompositor {
         rx
     }
 
+    fn scene_management_receiver(
+        &self,
+    ) -> tokio::sync::mpsc::UnboundedReceiver<SceneManagementCommand> {
+        let (_tx, rx) = tokio::sync::mpsc::unbounded_channel();
+        rx
+    }
+
     fn wifi_setup_receiver(&self) -> tokio::sync::mpsc::UnboundedReceiver<WifiSetupCommand> {
         let (_tx, rx) = tokio::sync::mpsc::unbounded_channel();
         rx

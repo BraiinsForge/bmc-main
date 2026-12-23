@@ -36,6 +36,7 @@ mod platform;
 mod protocol;
 mod render;
 mod scene_cycling;
+mod scene_management;
 mod scene_renderer;
 mod screen_edge;
 mod settings;
