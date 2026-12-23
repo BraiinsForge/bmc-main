@@ -841,6 +841,7 @@ fn run_loop(
             overlay.forward_settings_requests();
             overlay.forward_alarm_requests();
             overlay.forward_alarm_management_requests();
+            overlay.forward_scene_management_requests();
             overlay.forward_wifi_setup_requests();
             overlay.forward_localization_requests();
             overlay.forward_device_info_requests();

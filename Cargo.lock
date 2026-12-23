@@ -1534,6 +1534,7 @@ dependencies = [
  "deck-device-info-v1",
  "deck-localization-v1",
  "deck-platform-v1",
+ "deck-scene-management-v1",
  "deck-screen-edge-v1",
  "deck-settings-v1",
  "deck-upgrade-v1",

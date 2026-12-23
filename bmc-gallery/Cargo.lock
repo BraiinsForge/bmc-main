@@ -1201,6 +1201,7 @@ dependencies = [
  "deck-device-info-v1",
  "deck-localization-v1",
  "deck-platform-v1",
+ "deck-scene-management-v1",
  "deck-screen-edge-v1",
  "deck-settings-v1",
  "deck-upgrade-v1",
@@ -2109,6 +2110,17 @@ dependencies = [
 
 [[package]]
 name = "deck-platform-v1"
+version = "0.1.0"
+dependencies = [
+ "bitflags 2.13.2",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-scanner",
+ "wayland-server",
+]
+
+[[package]]
+name = "deck-scene-management-v1"
 version = "0.1.0"
 dependencies = [
  "bitflags 2.13.2",

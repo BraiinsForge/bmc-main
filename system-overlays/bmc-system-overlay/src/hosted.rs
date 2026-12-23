@@ -230,6 +230,11 @@ impl HostedOverlay {
                 event.deliver(&mut *self.overlay);
             }
         }
+        if self.overlay.uses_scene_management() {
+            for event in self.client.take_scene_management_events() {
+                event.deliver(&mut *self.overlay);
+            }
+        }
         if self.overlay.uses_wifi_setup() {
             for event in self.client.take_wifi_setup_events() {
                 event.deliver(&mut *self.overlay);
@@ -708,6 +713,20 @@ impl HostedOverlay {
         for req in self.overlay.drain_alarm_management_requests() {
             if let Err(e) = self.client.send_alarm_management_request(req) {
                 tracing::warn!("alarm management request failed: {e}");
+            }
+        }
+    }
+
+    /// Forward the overlay's requests about the device's scenes to the compositor.
+    ///
+    /// No-op unless the overlay opted into `deck_scene_management_v1`.
+    pub fn forward_scene_management_requests(&mut self) {
+        if !self.overlay.uses_scene_management() {
+            return;
+        }
+        for req in self.overlay.drain_scene_management_requests() {
+            if let Err(e) = self.client.send_scene_management_request(req) {
+                tracing::warn!("scene management request failed: {e}");
             }
         }
     }
